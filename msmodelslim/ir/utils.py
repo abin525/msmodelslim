@@ -28,6 +28,8 @@ Internal Methods:
 import torch
 from msmodelslim.utils.exception import SchemaValidateError
 
+FP4_MAX_NORMAL = 6.0
+
 
 def reshape_to_blocks(a, axes, block_size):
     if axes is None:
