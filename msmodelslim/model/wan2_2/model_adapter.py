@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Optional, Dict, Any, Tuple, Generator, List, Callable
 from importlib import import_module
-
+from msmodelslim.core.graph import AdapterConfig, MappingConfig
 import torch
 from torch import nn, distributed as dist
 from tqdm import tqdm
@@ -43,7 +43,8 @@ from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
-from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface
+from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface, \
+    IterSmoothInterface
 
 MAX_RECURSION_DEPTH = 20
 
@@ -83,6 +84,7 @@ class Wan2Point2Adapter(BaseModelAdapter,
                         MultimodalSDPipelineInterface,
                         FA3QuantAdapterInterface,
                         OnlineQuaRotInterface,
+                        IterSmoothInterface,
                         ):
     def __init__(self,
                  model_type: str,
@@ -132,7 +134,6 @@ class Wan2Point2Adapter(BaseModelAdapter,
             raise TransformersForwardBreak()
 
         hooks = [transformer_blocks[0][1].register_forward_pre_hook(break_hook, with_kwargs=True)]
-
         try:
             if isinstance(inputs, list) or isinstance(inputs, tuple):
                 model(*inputs)
@@ -170,7 +171,133 @@ class Wan2Point2Adapter(BaseModelAdapter,
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
+    
+    
+    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
+        """
+        Get adapter config for subgraph-based anti-outlier processing (iter_smooth).
+        
+        Defines the subgraph structure for non-fusion.
+        Based on wan2_2.py implementation but adapted for Wan2.2 model.
+        
+        Includes both vision encoder and text decoder layers.
+        """
+        adapter_config = []
 
+        # Text decoder layers
+        for layer_idx in range(self.transformer.num_layers):
+            # Non-fusion: non-fusion
+            self_attn_qkv_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.self_attn.q",
+                        f"blocks.{layer_idx}.self_attn.k",
+                        f"blocks.{layer_idx}.self_attn.v"]
+            )
+            
+            # Cross-Attention Q 与 K/V 来源不同，分开统计其smooth scale
+            cross_attn_q_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.cross_attn.q"]
+            )
+            cross_attn_kv_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.cross_attn.k",
+                        f"blocks.{layer_idx}.cross_attn.v"]
+            )
+            # cross_attn_k_mapping_config = MappingConfig(
+            #     targets=[f"blocks.{layer_idx}.cross_attn.k"]
+            # )
+            # cross_attn_v_mapping_config = MappingConfig(
+            #     targets=[f"blocks.{layer_idx}.cross_attn.v"]
+            # )
+
+            # Norm-Linear mappings
+            adapter_config.extend([
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=self_attn_qkv_mapping_config
+                ),
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=cross_attn_q_mapping_config
+                ),
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=cross_attn_kv_mapping_config
+                ),
+                # AdapterConfig(
+                #     subgraph_type="norm-linear",
+                #     mapping=cross_attn_k_mapping_config
+                # ),
+                # AdapterConfig(
+                #     subgraph_type="norm-linear",
+                #     mapping=cross_attn_v_mapping_config
+                # ),
+            ])
+
+            # # OV mappings (V -> O)
+            # ov_self_mapping_config = MappingConfig(
+            #     source=f"blocks.{layer_idx}.self_attn.v",
+            #     targets=[f"blocks.{layer_idx}.self_attn.o"]
+            # )
+            # ov_cross_mapping_config = MappingConfig(
+            #     source=f"blocks.{layer_idx}.cross_attn.v",
+            #     targets=[f"blocks.{layer_idx}.cross_attn.o"]
+            # )
+            # adapter_config.extend([
+            #     AdapterConfig(
+            #         subgraph_type="ov",
+            #         mapping=ov_self_mapping_config
+            #     ),
+            #     AdapterConfig(
+            #         subgraph_type="ov",
+            #         mapping=ov_cross_mapping_config
+            #     ),
+            # ])
+
+            # O层 非融合
+            o_self_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.self_attn.o"]
+            )
+            o_cross_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.cross_attn.o"]
+            )
+            adapter_config.extend([
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=o_self_mapping_config
+                ),
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=o_cross_mapping_config
+                ),
+            ])
+
+            # Up-Down mappings (FFN up proj -> down proj)
+            # up_down_mapping_config = MappingConfig(
+            #     source=f"blocks.{layer_idx}.ffn.0",
+            #     targets=[f"blocks.{layer_idx}.ffn.2"]
+            # )
+            up_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.ffn.0"]
+            )
+            down_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.ffn.2"]
+            )
+            adapter_config.extend([
+                # AdapterConfig(
+                #     subgraph_type="up-down",
+                #     mapping=up_down_mapping_config
+                # )
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=up_mapping_config
+                ),
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=down_mapping_config
+                ),
+            ])
+
+        return adapter_config
+       
     def run_calib_inference(self):
         from wan.configs import SIZE_CONFIGS, MAX_AREA_CONFIGS
         from PIL import Image
@@ -240,7 +367,19 @@ class Wan2Point2Adapter(BaseModelAdapter,
 
         no_sync_low_noise = getattr(self.low_noise_model, 'no_sync', noop_no_sync)
         no_sync_high_noise = getattr(self.high_noise_model, 'no_sync', noop_no_sync)
-
+         
+        # 遍历所有子模块，将非blocks部分移至npu
+        for name, module in self.transformer.named_modules():
+            # 最大的一层，不处理
+            if not name:
+                continue
+            # 处理非blocks模块：确保在npu上
+            if not name.startswith('blocks'):
+                module.to('npu')
+            # 处理blocks模块：确保在cpu上
+            else:
+                module.to('cpu')
+ 	 
         with (
                 amp.autocast(dtype=self.model_args.param_dtype),
                 torch.no_grad(),

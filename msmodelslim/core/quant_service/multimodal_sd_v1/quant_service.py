@@ -93,18 +93,23 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
 
         # 遍历所有专家模型进行量化
         for expert_name, expert_model in models.items():
-            get_logger().info(f"========== Quantizing {model_adapter.model_args.task_config}_{expert_name} ==========")
+            # get_logger().info(f"========== Quantizing {model_adapter.model_args.task_config}_{expert_name} ==========")
+            get_logger().info(f"========== Quantizing {expert_name} ==========")
 
             if expert_name not in calib_data:
+                # get_logger().error(f"========== \
+                #     Calib data missing {model_adapter.model_args.task_config}_{expert_name}, continued ==========")
                 get_logger().error(f"========== \
-                    Calib data missing {model_adapter.model_args.task_config}_{expert_name}, continued ==========")
+                    Calib data missing {expert_name}, continued ==========")
                 continue
 
             model_adapter.transformer = expert_model
 
             # 自动生成专家专属保存路径
             if expert_name != '':
-                expert_save_path = save_path.joinpath(f"{model_adapter.model_args.task_config}_{expert_name}")
+                # expert_save_path = save_path.joinpath(f"{model_adapter.model_args.task_config}_{expert_name}")
+                expert_save_path = save_path.joinpath(f"{expert_name}")
+                
                 expert_save_path.mkdir(parents=True, exist_ok=True)
             else:
                 expert_save_path = save_path
@@ -139,7 +144,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
     def quant_process(self, quant_config: MultimodalSDModelslimV1QuantConfig,
                       model_adapter: MultimodalPipelineInterface,
                       save_path: Optional[Path], device: DeviceType = DeviceType.NPU):
-
+        breakpoint()
         model_adapter.set_model_args(quant_config.spec.multimodal_sd_config.model_extra['model_config'])
         model_adapter.load_pipeline()
 
@@ -178,7 +183,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             save_path=save_path,
             device=device
         )
-
+        breakpoint()
         self.quantize_multi_expert_models(config)
 
         get_logger().info(f"==========QUANTIZATION: END==========")

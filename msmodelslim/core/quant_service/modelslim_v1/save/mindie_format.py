@@ -174,7 +174,8 @@ class MindIEFormatSaver(AutoSaverProcessor):
         self.safetensors_writer = self.get_safetensors_writer(config)
         self.dist_helper: Optional[DistHelper] = None
         self.shared_modules_slice: Optional[List[str]] = None
-
+        breakpoint()
+        
     def support_distributed(self) -> bool:
         return True
 
@@ -336,7 +337,8 @@ class MindIEFormatSaver(AutoSaverProcessor):
             )
             self.write_tensor(prefix + ".weight_dual_scale", "W4A4_MXFP4_DUALSCALE", weight_dual_scale.cpu().to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W4A4_MXFP4_DUALSCALE", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
+                # self.write_tensor(prefix + ".bias", "W4A4_MXFP4_DUALSCALE", module.bias.to(torch.float32))
 
         if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
@@ -371,3 +373,9 @@ class MindIEFormatSaver(AutoSaverProcessor):
             self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
         else:
             raise SchemaValidateError(f"FakeQuantActivationPerToken Unsupported dtype: {module.x_q_scheme.dtype}")
+     
+    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
+        wrapped_module = module.wrapped_module
+        self.write_tensor(prefix + ".div.mul_scale", "FLOAT", module.scales)
+        prefix = prefix + ".linear"
+        self._process_module(prefix, wrapped_module)

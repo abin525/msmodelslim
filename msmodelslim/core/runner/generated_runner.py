@@ -86,6 +86,7 @@ class GeneratedProcessUnit:
     def make_progress(self) -> bool:
         requests = []
         inputs = self.data_recorder.input if self.data_recorder.input else [None for _ in self.generators]
+        
         for gen, response in zip(self.generators, inputs):
             try:
                 request = gen.send(response)
