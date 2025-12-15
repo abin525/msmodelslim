@@ -94,7 +94,7 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 from typing import List, Optional
-
+import functools
 import torch
 from torch import Tensor
 from torch.optim.optimizer import Optimizer
@@ -111,6 +111,7 @@ required = _RequiredParameter()
 
 
 def _use_grad_for_differentiable(func):
+    @functools.wraps(func)
     def _use_grad(self, *args, **kwargs):
         prev_grad = torch.is_grad_enabled()
         try:
