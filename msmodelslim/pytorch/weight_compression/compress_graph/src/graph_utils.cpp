@@ -24,8 +24,9 @@ using namespace std;
 namespace GraphUtils {
 int CheckShape(vector<int64_t> &shape)
 {
+    static constexpr uint64_t MAX_SHAPE = 50000;
     for (auto const &val : shape) {
-        if (val > 50000) {
+        if (val > MAX_SHAPE) {
             return GraphUtils::FAILED;
         }
     }
@@ -39,7 +40,7 @@ void GetDataSizeFromShape(vector<int64_t> shape, int64_t &size)
     }
 }
 
-bool GetDataFromBin(string input_path, vector<int64_t> shapes, uint8_t **data, int data_type_size)
+bool GetDataFromBin(string input_path, vector<int64_t> shapes, uint8_t *&data, int data_type_size)
 {
     ifstream inFile(input_path.c_str(), std::ios::in | std::ios::binary);
     if (!inFile.is_open()) {
