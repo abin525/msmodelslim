@@ -35,25 +35,12 @@ std::string File::GetFullPath(const std::string &originPath)
         return originPath;
     }
 
-    char* cwd = nullptr;
-    char* cwdBuf = nullptr;
-    try {
-        cwdBuf = new char[PATH_MAX];
-    } catch (const std::bad_alloc& e) {
-        ERROR_LOG("create buffer failed: %s", e.what());
-        throw std::runtime_error("No memory.");
-    }
-    cwd = getcwd(cwdBuf, PATH_MAX);
-    if (cwd == nullptr) {
-        delete[] cwdBuf;
-        return "";
+    char buffer[PATH_MAX];
+    if (getcwd(buffer, sizeof(buffer)) == nullptr) {
+        throw std::system_error(errno, std::generic_category(), "getcwd() failed");
     }
 
-    std::string fullPath = std::move(std::string(cwd) + PATH_SEPARATOR + originPath);
-    delete[] cwdBuf;
-    cwdBuf = nullptr;
-
-    return fullPath;
+    return std::string(buffer) + PATH_SEPARATOR + originPath;
 }
 
 static std::vector<std::string> SplitPath(const std::string &path)
