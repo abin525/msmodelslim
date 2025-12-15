@@ -24,8 +24,9 @@ using namespace std;
 namespace GraphUtils {
 int CheckShape(vector<int64_t> &shape)
 {
+    static constexpr uint64_t MAX_SHAPE = 50000;
     for (auto const &val : shape) {
-        if (val > 50000) {
+        if (val > MAX_SHAPE) {
             return GraphUtils::FAILED;
         }
     }
