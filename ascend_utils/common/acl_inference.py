@@ -117,7 +117,12 @@ class AclInference:
             self.context, ret = acl.rt.create_context(device_id)
             _check_ret("acl.rt.create_context", ret)
             logger.info(f"end to create_context")
+        except Exception as e:
+            logger.error("Failed to create ACL runtime context: %s", e)
+            self.release_resource()
+            raise
 
+        try:
             self.model_id, ret = acl.mdl.load_from_file(self.model_path)
             _check_ret("acl.mdl.load_from_file", ret)
 
