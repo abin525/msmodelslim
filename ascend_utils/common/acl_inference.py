@@ -117,7 +117,12 @@ class AclInference:
             self.context, ret = acl.rt.create_context(device_id)
             _check_ret("acl.rt.create_context", ret)
             logger.info(f"end to create_context")
+        except Exception as e:
+            logger.error("Failed to create ACL runtime context: %s", e)
+            self.release_resource()
+            raise
 
+        try:
             self.model_id, ret = acl.mdl.load_from_file(self.model_path)
             _check_ret("acl.mdl.load_from_file", ret)
 
@@ -135,12 +140,6 @@ class AclInference:
             if any([ii.shape is None for ii in self.outputs]):
                 raise ValueError("model dynamic input or output currently not supported")
 
-            self.input_data_buffer = self._init_input_device_buffer()
-            self.output_data_buffer = self._init_output_device_buffer()
-            self.output_host_bytes_data, self.output_host_buffer = self._init_output_host_buffer()
-            self.execute_time_ms = 0  # Recording the latest executing time
-            self._init_success = True
-
         except Exception as e:
             # -------------------------- 异常时提示，由finally释放已分配资源 --------------------------
             logger.error("Initialization failed: %r", str(e))
@@ -151,6 +150,12 @@ class AclInference:
             if not self._init_success:
                 # 释放内存资源（后分配先释放）
                 self.release_resource()
+
+        self.input_data_buffer = self._init_input_device_buffer()
+        self.output_data_buffer = self._init_output_device_buffer()
+        self.output_host_bytes_data, self.output_host_buffer = self._init_output_host_buffer()
+        self.execute_time_ms = 0  # Recording the latest executing time
+        self._init_success = True
 
     def __call__(self, input_data):
         acl.rt.set_context(self.context)
