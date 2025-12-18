@@ -7,14 +7,10 @@ set -euo pipefail
 
 
 # -------------------------- 基础配置 --------------------------
-# 脚本自身目录（实现相对路径适配，任意目录可执行）
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
-# 默认核心文件路径（基于脚本目录的相对路径）
 DEFAULT_PY_SCRIPT="${SCRIPT_DIR}/run_st.py"
-DEFAULT_INSTALL_SCRIPT="${SCRIPT_DIR}/../install.sh"  # install.sh在上一层目录
-# 失败日志截取配置（显示最后N行报错栈）
+DEFAULT_INSTALL_SCRIPT="${SCRIPT_DIR}/../install.sh"
 ERROR_STACK_LINES=15
-# 颜色定义
 RED='\033[0;31m'    # 错误/失败
 GREEN='\033[0;32m'  # 成功
 YELLOW='\033[1;33m' # 提示
@@ -41,21 +37,24 @@ check_file_exists() {
     fi
 }
 
-# 从总日志中提取失败用例信息（返回：用例名 模块名 日志起始行号）
+# 修复1：提取失败用例（修正sed正则、grep固定匹配、行号计算）
 extract_failed_cases() {
     local task_log="$1"
-    # 匹配用例块中的“状态：失败/超时/异常”，提取用例名、模块名、起始行号
-    sed -n '/=== 用例执行详情 ===/,/=== 执行结果 ===/{
-        /状态：(失败|超时|异常)/{
+    # 1. sed启用扩展正则（-r），匹配Python输出的「状态：失败/超时/异常」
+    sed -rn '/=== 用例执行详情 ===/,/=== 执行结果 ===/{
+        /状态：(失败|超时|异常)/{  # ERE支持未转义的()和|，匹配Python结构化状态
             H;x;
-            s/.*模块名：\([^ ]*\).*用例名：\([^ ]*\).*/\1 \2/p;
+            s/.*模块名：([^ ]*).*用例名：([^ ]*).*/\1 \2/p;  # 提取模块名和用例名
             x;
         }
     }' "$task_log" | while read -r module case_name; do
-        # 查找该用例块的起始行号
-        start_line=$(grep -n "用例名：${case_name}" "$task_log" | head -1 | cut -d: -f1)
-        # 向上查找“=== 用例执行详情 ===”的行号（确保是用例块起始）
-        start_line=$(sed -n "1,${start_line}p" "$task_log" | grep -n "=== 用例执行详情 ===" | tail -1 | cut -d: -f1)
+        if [ -z "$module" ] || [ -z "$case_name" ]; then
+            continue
+        fi
+        # 2. grep添加-F（固定字符串匹配），避免用例名含括号导致语法错误
+        start_line=$(grep -Fn "用例名：${case_name}" "$task_log" | head -1 | cut -d: -f1)
+        # 3. 查找用例块起始行（=== 用例执行详情 ===）
+        start_line=$(sed -n "1,${start_line}p" "$task_log" | grep -Fn "=== 用例执行详情 ===" | tail -1 | cut -d: -f1)
         echo "${module} ${case_name} ${start_line}"
     done
 }
@@ -72,48 +71,40 @@ check_command "wc" "行号计算"
 echo -e "${GREEN}[OK] 所有工具就绪${NC}"
 
 
-# -------------------------- 步骤2：前置安装（关键修改：目录切换） --------------------------
+# -------------------------- 步骤2：前置安装 --------------------------
 echo -e "\n${YELLOW}[2/5] 执行前置安装...${NC}"
 if [ -f "$DEFAULT_INSTALL_SCRIPT" ]; then
     echo -e "${YELLOW}  发现安装脚本：${CYAN}${DEFAULT_INSTALL_SCRIPT}${NC}"
-    
-    # 1. 保存当前工作目录（执行完install后需切回）
     CUR_DIR=$(pwd)
-    # 2. 获取install.sh所在目录（即SCRIPT_DIR的上一层）
     INSTALL_DIR=$(dirname "$DEFAULT_INSTALL_SCRIPT")
     echo -e "${YELLOW}  切换到安装脚本目录：${CYAN}${INSTALL_DIR}${NC}"
     cd "$INSTALL_DIR" || {
         echo -e "${RED}[ERROR] 无法切换到目录：${INSTALL_DIR}${NC}"
-        exit 1
-    }
-
-    # 赋予执行权限（此时路径已切换，用相对路径即可）
-    if [ ! -x "install.sh" ]; then
-        echo -e "${YELLOW}  自动添加执行权限（chmod +x install.sh）${NC}"
-        chmod +x "install.sh" || {
-            echo -e "${RED}[ERROR] 无法添加权限，请手动切换到${INSTALL_DIR}执行：bash install.sh${NC}"
-            # 切换回原目录再退出，避免影响用户当前环境
-            cd "$CUR_DIR" || exit 1
-            exit 1
-        }
-    fi
-
-    # 执行安装（相对路径执行）
-    echo -e "${YELLOW}  正在安装...${NC}"
-    bash "install.sh" || {
-        echo -e "${RED}[ERROR] 前置安装失败${NC}"
-        # 切换回原目录再退出
         cd "$CUR_DIR" || exit 1
         exit 1
     }
 
-    # 3. 切回原工作目录
+    if [ ! -x "install.sh" ]; then
+        echo -e "${YELLOW}  自动添加执行权限（chmod +x install.sh）${NC}"
+        chmod +x "install.sh" || {
+            echo -e "${RED}[ERROR] 无法添加权限，请手动切换到${INSTALL_DIR}执行：bash install.sh${NC}"
+            cd "$CUR_DIR" || exit 1
+            exit 1
+        }
+    }
+
+    echo -e "${YELLOW}  正在安装...${NC}"
+    bash "install.sh" || {
+        echo -e "${RED}[ERROR] 前置安装失败${NC}"
+        cd "$CUR_DIR" || exit 1
+        exit 1
+    }
+
     echo -e "${YELLOW}  切换回原目录：${CYAN}${CUR_DIR}${NC}"
     cd "$CUR_DIR" || {
         echo -e "${RED}[ERROR] 无法切换回原目录：${CUR_DIR}${NC}"
         exit 1
     }
-
     echo -e "${GREEN}[OK] 安装完成${NC}"
 else
     echo -e "${YELLOW}  未找到安装脚本，跳过${NC}"
@@ -126,16 +117,15 @@ check_file_exists "$DEFAULT_PY_SCRIPT" "Python测试脚本（run_st.py）"
 echo -e "${GREEN}[OK] 核心脚本就绪：${CYAN}${DEFAULT_PY_SCRIPT}${NC}"
 
 
-# -------------------------- 步骤4：执行测试 --------------------------
+# -------------------------- 步骤4：执行测试（修复日志提取） --------------------------
 echo -e "\n${YELLOW}[4/5] 开始执行测试用例...${NC}"
 echo -e "${YELLOW}  执行命令：python3 ${DEFAULT_PY_SCRIPT} $*${NC}\n"
 
-# 执行Python脚本，捕获退出码和总日志文件名
-# （通过Python脚本的stdout提取总日志名，匹配“单次任务总日志：xxx.log”）
+# 提取Python输出的「单次任务总日志：xxx.log」（支持相对/绝对路径）
 TASK_LOG=$(python3 "$DEFAULT_PY_SCRIPT" "$@" | grep -oP '单次任务总日志：\K.*?(?=（|$))' | tail -1)
 PY_EXIT_CODE=$?
 
-# 验证总日志是否存在
+# 验证日志文件（转为绝对路径，避免相对路径问题）
 if [ -z "$TASK_LOG" ] || [ ! -f "$TASK_LOG" ]; then
     echo -e "${RED}[WARNING] 未找到单次任务总日志，可能执行异常${NC}"
     exit "$PY_EXIT_CODE"
@@ -144,30 +134,27 @@ TASK_LOG_ABS=$(realpath "$TASK_LOG")
 echo -e "\n${YELLOW}  单次任务总日志：${CYAN}${TASK_LOG_ABS}${NC}"
 
 
-# -------------------------- 步骤5：失败用例解析与打屏 --------------------------
+# -------------------------- 步骤5：失败用例解析（修复行号计算） --------------------------
 echo -e "\n${YELLOW}[5/5] 解析测试结果...${NC}"
-
-# 提取失败用例（模块名 用例名 日志起始行号）
 FAILED_CASES=$(extract_failed_cases "$TASK_LOG_ABS")
 FAILED_COUNT=$(echo "$FAILED_CASES" | wc -l | tr -d ' ')
 
 if [ "$FAILED_COUNT" -gt 0 ]; then
     echo -e "${RED}[FAIL] 共 ${FAILED_COUNT} 个用例失败，详情如下：${NC}"
     echo "$FAILED_CASES" | while read -r module case_name start_line; do
-        if [ -z "$module" ] || [ -z "$case_name" ]; then
-            continue
+        # 修复2：计算用例块结束行（下一个「=== 用例分隔线 ===」或日志末尾）
+        end_line=$(sed -n "${start_line},$p" "$TASK_LOG_ABS" | grep -Fn "=== 用例分隔线 ===" | head -1 | cut -d: -f1)
+        if [ -z "$end_line" ]; then
+            end_line=$(wc -l < "$TASK_LOG_ABS")  # 无分隔线则取日志最后一行
+        else
+            end_line=$((start_line + end_line - 2))  # 调整到分隔线前一行
         fi
-        # 计算用例块结束行号（下一个“=== 用例分隔线 ===”的前一行）
-        end_line=$(sed -n "${start_line},$p" "$TASK_LOG_ABS" | grep -n "=== 用例分隔线 ===" | head -1 | cut -d: -f1)
-        end_line=$((start_line + end_line - 2)) # 调整为分隔线前一行
 
-        # 打屏失败用例基本信息
+        # 输出失败用例详情
         echo -e "\n${RED}  🔴 失败用例：${CYAN}${module}/${case_name}${NC}"
         echo -e "${RED}     日志定位：起始行${CYAN}${start_line} ~ 结束行${CYAN}${end_line}${NC}"
-        echo -e "${RED}     完整日志：sed -n '${start_line},${end_line}p' ${TASK_LOG_ABS}${NC}"
+        echo -e "${RED}     查看完整日志：sed -n '${start_line},${end_line}p' ${TASK_LOG_ABS}${NC}"
         echo -e "${RED}     报错栈（最后${ERROR_STACK_LINES}行）：${NC}"
-
-        # 提取用例块的最后N行（报错栈）
         sed -n "${start_line},${end_line}p" "$TASK_LOG_ABS" | tail -n "$ERROR_STACK_LINES" | sed 's/^/     /'
         echo -e "${RED}     ------------------------------${NC}"
     done
