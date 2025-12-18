@@ -60,7 +60,7 @@ class TestCaseExecutor:
             raise  # 日志初始化失败需终止任务
 
     def discover_test_cases(self, pattern: str = "**/*.sh") -> List[Path]:
-        """发现测试用例（使用类属性self.task_log_file写入日志）"""
+        """发现测试用例（修复Shell敏感符号问题）"""
         test_cases = []
         try:
             for test_file in self.base_dir.glob(pattern):
@@ -68,8 +68,9 @@ class TestCaseExecutor:
                     if os.access(test_file, os.X_OK):
                         test_cases.append(test_file)
                     else:
-                        # 优化：显示相对于base-dir的路径，更简洁
-                        logger.warning(f"跳过无执行权限：{test_file.relative_to(self.base_dir)}（执行 chmod +x 赋予权限）")
+                        # 核心修复：移除()、+等Shell敏感符号，改用纯文本描述
+                        rel_path = test_file.relative_to(self.base_dir)
+                        logger.warning(f"跳过无执行权限：{rel_path} - 请执行 chmod x {rel_path} 赋予执行权限")
 
             # 按目录+文件名排序，确保执行顺序一致
             test_cases.sort(key=lambda x: (x.parent.name, x.name))
@@ -101,7 +102,8 @@ class TestCaseExecutor:
 
         case_name = test_case.name
         module_name = test_case.parent.name
-        logger.info(f"【执行进度：{case_idx}】开始执行：{module_name}/{case_name}")
+        # 优化：移除[]符号，避免Shell解析问题
+        logger.info(f"执行进度 {case_idx}：开始执行 {module_name}/{case_name}")
 
         start_time = time.time()
         start_time_str = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(start_time))
@@ -151,10 +153,10 @@ class TestCaseExecutor:
 
             # 判定结果
             if result.returncode == 0:
-                logger.info(f"用例执行成功（耗时：{exec_time:.2f}秒）")
+                logger.info(f"用例执行成功 - 耗时：{exec_time:.2f}秒")
                 return True, full_output_str, exec_time, log_start_line
             else:
-                logger.error(f"用例执行失败（返回码：{result.returncode}）")
+                logger.error(f"用例执行失败 - 返回码：{result.returncode}")
                 return False, full_output_str, exec_time, log_start_line
 
         except subprocess.TimeoutExpired as e:
@@ -171,14 +173,15 @@ class TestCaseExecutor:
                 f"耗时：{exec_time:.2f}秒",
                 "",
                 f"=== 执行结果 ===",
-                f"状态：超时（超过{self.timeout}秒）",
-                f"超时详情：{str(e)}"
+                f"状态：超时",
+                f"超时详情：超过{self.timeout}秒"
             ]
             full_output_str = "\n".join(full_output)
             # 追加超时日志（替换为self.task_log_file）
             with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(full_output_str + CASE_SEPARATOR)
-            logger.error(f"用例执行超时（{self.timeout}秒）")
+            # 优化：移除()符号，避免Shell解析问题
+            logger.error(f"用例执行超时 - 超时时间 {self.timeout} 秒")
             return False, full_output_str, exec_time, log_start_line
 
         except Exception as e:
@@ -207,7 +210,7 @@ class TestCaseExecutor:
 
     def execute_sequentially(self, test_cases: List[Path]) -> bool:
         """顺序执行用例（失败不中断，记录所有结果）"""
-        logger.info(f"\n开始执行 {len(test_cases)} 个用例（失败不中断）")
+        logger.info(f"\n开始执行 {len(test_cases)} 个用例 - 失败不中断")
         all_passed = True
         self.results = []
 
@@ -247,7 +250,7 @@ class TestCaseExecutor:
             failed_cases = [r for r in self.results if not r["success"]]
             if failed_cases:
                 for r in failed_cases:
-                    f.write(f"  - {r['module']}/{r['case_name']}（日志起始行：{r['log_start_line']}）\n")
+                    f.write(f"  - {r['module']}/{r['case_name']} - 日志起始行：{r['log_start_line']}\n")
             else:
                 f.write(f"  无失败用例\n")
             f.write("=" * 80 + "\n")
@@ -256,13 +259,13 @@ class TestCaseExecutor:
 
     def execute_in_parallel(self, test_cases: List[Path]) -> bool:
         """并行执行（预留接口，自动切换为顺序执行）"""
-        logger.warning("并行执行未实现，自动切换为顺序执行")
+        logger.warning("并行执行未实现 - 自动切换为顺序执行")
         return self.execute_sequentially(test_cases)
 
     def generate_report(self) -> str:
         """生成执行报告（含总日志路径+用例定位行号，避免全局变量）"""
         if not self.results:
-            return "\n【报告】无执行结果（未发现用例）"
+            return "\n【报告】无执行结果 - 未发现用例"
 
         # 基础统计（使用类属性self.task_log_file，已为绝对路径）
         total = len(self.results)
@@ -284,14 +287,14 @@ class TestCaseExecutor:
             else:
                 module_stats[module]["failed"] += 1
 
-        # 构建报告（彩色标识+定位信息）
+        # 构建报告（彩色标识+定位信息，移除Shell敏感符号）
         report = [
             "\n" + "=" * 100,
             "                      测试用例执行报告（日志合并版）",
             "=" * 100,
             f"任务启动时间：{time.strftime('%Y-%m-%d %H:%M:%S')}",
-            f"单次任务总日志：\033[96m{task_log_rel}\033[0m（所有用例日志合并在此文件）",
-            f"全局流程日志：\033[96m{GLOBAL_LOG_FILE}\033[0m（记录执行进度）",
+            f"单次任务总日志：\033[96m{task_log_rel}\033[0m - 所有用例日志合并在此文件",
+            f"全局流程日志：\033[96m{GLOBAL_LOG_FILE}\033[0m - 记录执行进度",
             "-" * 100,
             f"总用例数：{total:>6} | 通过：\033[92m{passed:>6}\033[0m | 失败：\033[91m{failed:>6}\033[0m",
             f"总耗时：{total_time:.2f}秒 | 平均耗时：{total_time / total:.2f}秒/用例",
@@ -313,8 +316,8 @@ class TestCaseExecutor:
 
         report.extend([
             "-" * 100,
-            "【详细结果】（状态 | 模块/用例名 | 耗时 | 日志定位）",
-            f"  日志定位说明：在总日志中执行「sed -n '行号,$p' {task_log_rel}」可查看用例完整日志",
+            "【详细结果】- 状态 | 模块/用例名 | 耗时 | 日志定位",
+            f"  日志定位说明：在总日志中执行 sed -n '行号,$p' {task_log_rel} 可查看用例完整日志",
             "-" * 100
         ])
 
@@ -340,7 +343,7 @@ class TestCaseExecutor:
         if failed > 0:
             report.extend([
                 "-" * 100,
-                f"\033[91m⚠️  提示：{failed}个用例失败，可通过日志行号快速定位（总日志：{task_log_rel}）\033[0m",
+                f"\033[91m⚠️  提示：{failed}个用例失败，可通过日志行号快速定位 - 总日志：{task_log_rel}\033[0m",
                 "=" * 100
             ])
         else:
