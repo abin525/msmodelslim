@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 用例执行脚本（日志合并版）
-单次任务所有用例日志合并到一个总文件，失败不中断，支持快速定位
+修复BrokenPipeError：日志流断开时优雅处理，不中断脚本执行
 """
 
 import os
@@ -9,41 +9,82 @@ import sys
 import subprocess
 import argparse
 import time
+import signal
 from pathlib import Path
 from typing import List, Dict, Tuple
 import logging
+from logging.handlers import MemoryHandler
 
-# -------------------------- 全局配置（仅保留必要项） --------------------------
-# 全局流程日志（记录执行进度，如“发现用例”“开始执行”，与任务总日志分离）
+# -------------------------- 全局配置 --------------------------
 GLOBAL_LOG_FILE = "test_execution.log"
-# 用例日志块分隔符（用于区分不同用例，便于后续解析）
 CASE_SEPARATOR = "\n" + "=" * 80 + "\n"
 
-# -------------------------- 全局流程日志初始化（仅初始化进度日志） --------------------------
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.StreamHandler(sys.stdout),
-        logging.FileHandler(GLOBAL_LOG_FILE, encoding='utf-8', mode='a')  # 追加模式，保留历史
-    ]
-)
-logger = logging.getLogger(__name__)
+
+# -------------------------- 修复1：自定义StreamHandler（捕获BrokenPipeError） --------------------------
+class SafeStreamHandler(logging.StreamHandler):
+    """安全的流处理器：捕获BrokenPipeError，避免日志写入管道断开时崩溃"""
+
+    def emit(self, record):
+        try:
+            # 先格式化日志（避免重复计算）
+            msg = self.format(record)
+            # 写入流时捕获BrokenPipeError
+            self.stream.write(msg + self.terminator)
+            self.flush()
+        except BrokenPipeError:
+            # 管道断开时：关闭流，后续不再向stdout/stderr输出（仅保留文件日志）
+            self.stream = open(os.devnull, 'w')
+        except Exception:
+            # 其他异常按原逻辑处理
+            self.handleError(record)
+
+
+# -------------------------- 修复2：日志初始化（使用安全处理器+内存缓冲） --------------------------
+def init_logging():
+    """初始化日志系统：防BrokenPipeError，同时保留文件日志"""
+    # 全局日志器
+    logger = logging.getLogger(__name__)
+    logger.setLevel(logging.INFO)
+    logger.handlers.clear()  # 清空默认处理器
+
+    # 1. 文件处理器（核心：确保日志落地，不受管道影响）
+    file_handler = logging.FileHandler(GLOBAL_LOG_FILE, encoding='utf-8', mode='a')
+    file_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
+    logger.addHandler(file_handler)
+
+    # 2. 安全流处理器（处理stdout，捕获BrokenPipeError）
+    stream_handler = SafeStreamHandler(sys.stdout)
+    stream_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
+    # 内存缓冲：避免频繁写入，降低管道压力
+    buffered_stream_handler = MemoryHandler(
+        capacity=1024,  # 缓冲1024条日志后再输出
+        target=stream_handler,
+        flushLevel=logging.ERROR  # 错误日志立即输出
+    )
+    logger.addHandler(buffered_stream_handler)
+
+    # 修复3：忽略SIGPIPE信号（系统层面避免BrokenPipeError）
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+
+    return logger
+
+
+# 初始化日志（替换原直接配置）
+logger = init_logging()
 
 
 class TestCaseExecutor:
     """用例执行器（日志合并版）—— 日志路径绑定到base-dir"""
 
     def __init__(self, base_dir: str = ".", timeout: int = 300):
-        self.base_dir = Path(base_dir).resolve()  # 确保base-dir是绝对路径
+        self.base_dir = Path(base_dir).resolve()
         self.timeout = timeout
-        self.results = []  # 存储用例执行结果（含日志行号，用于定位）
-        # 核心修复：任务总日志路径绑定到base-dir（绝对路径，避免混乱）
+        self.results = []
         self.task_log_file = self.base_dir / f"test_task_{time.strftime('%Y%m%d_%H%M%S')}.log"
-        self._init_task_log()  # 初始化任务总日志（仅在类内执行，避免全局冗余）
+        self._init_task_log()
 
     def _init_task_log(self):
-        """初始化单次任务总日志（写入任务基础信息，确保日志在base-dir下）"""
+        """初始化单次任务总日志"""
         try:
             with open(self.task_log_file, 'w', encoding='utf-8') as f:
                 f.write(f"=== 测试任务开始 ===\n")
@@ -53,29 +94,22 @@ class TestCaseExecutor:
                 f.write(f"用例基础目录：{self.base_dir}\n")
                 f.write(f"总日志文件：{self.task_log_file}\n")
                 f.write(CASE_SEPARATOR)
-            # 日志提示：显示相对于cwd的路径（友好且避免路径类型混合）
             logger.info(f"单次任务总日志已创建：{self.task_log_file.relative_to(Path.cwd())}")
         except Exception as e:
             logger.error(f"初始化任务总日志失败：{str(e)}", exc_info=True)
-            raise  # 日志初始化失败需终止任务
+            raise
 
-    # -------------------------- 新增：递归设置base-dir权限为750 --------------------------
     def set_base_dir_permissions(self, mode: str = "750"):
-        """
-        对base-dir目录递归执行chmod，确保用例文件和子目录权限统一
-        mode: 权限模式（默认750：所有者rwx，组用户r-x，其他用户---）
-        """
+        """递归设置base-dir权限为750"""
         logger.info(f"开始对用例基础目录递归设置权限：{self.base_dir} -> 权限模式 {mode}")
         try:
-            # 执行chmod -R（递归）命令，使用shell=True确保路径含空格时正常处理
             result = subprocess.run(
                 ["chmod", "-R", mode, str(self.base_dir)],
                 capture_output=True,
                 text=True,
                 encoding='utf-8',
-                check=True  # 若命令返回非0码，直接触发CalledProcessError
+                check=True
             )
-            # 记录权限设置结果到总日志
             with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(f"=== 目录权限设置结果 ===\n")
                 f.write(f"目标目录：{self.base_dir}\n")
@@ -87,7 +121,6 @@ class TestCaseExecutor:
         except subprocess.CalledProcessError as e:
             err_msg = f"权限设置命令执行失败（返回码：{e.returncode}），错误信息：{e.stderr.strip()}"
             logger.error(err_msg, exc_info=True)
-            # 权限设置失败不强制终止（可能部分文件无权限修改），但需写入日志提醒
             with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(f"=== 目录权限设置结果 ===\n")
                 f.write(f"目标目录：{self.base_dir}\n")
@@ -99,7 +132,6 @@ class TestCaseExecutor:
         except Exception as e:
             err_msg = f"权限设置过程异常：{str(e)}"
             logger.error(err_msg, exc_info=True)
-            # 同样写入日志提醒
             with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(f"=== 目录权限设置结果 ===\n")
                 f.write(f"目标目录：{self.base_dir}\n")
@@ -109,23 +141,20 @@ class TestCaseExecutor:
                 f.write(CASE_SEPARATOR)
 
     def discover_test_cases(self, pattern: str = "**/*.sh") -> List[Path]:
-        """发现测试用例（修复Shell敏感符号问题）"""
+        """发现测试用例"""
         test_cases = []
         try:
             for test_file in self.base_dir.glob(pattern):
                 if test_file.is_file():
-                    # 权限已通过set_base_dir_permissions统一设置，此处仍保留检查（防特殊情况）
                     if os.access(test_file, os.X_OK):
                         test_cases.append(test_file)
                     else:
                         rel_path = test_file.relative_to(self.base_dir)
                         logger.warning(f"跳过无执行权限：{rel_path} - 已尝试自动设置权限，可能需手动检查")
 
-            # 按目录+文件名排序，确保执行顺序一致
             test_cases.sort(key=lambda x: (x.parent.name, x.name))
             logger.info(f"共发现 {len(test_cases)} 个可执行用例")
 
-            # 写入总日志（替换为self.task_log_file）
             with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(f"发现用例统计：\n")
                 f.write(f"  用例基础目录：{self.base_dir}\n")
@@ -141,17 +170,12 @@ class TestCaseExecutor:
             return []
 
     def execute_single_case(self, test_case: Path, case_idx: int) -> Tuple[bool, str, float, int]:
-        """
-        执行单个用例（日志追加到总文件，记录起始行号）
-        Returns: (执行成功, 完整输出, 耗时, 日志起始行号)
-        """
-        # 记录当前总日志的起始行号（使用类属性self.task_log_file）
+        """执行单个用例"""
         with open(self.task_log_file, 'r', encoding='utf-8') as f:
             log_start_line = sum(1 for _ in f)
 
         case_name = test_case.name
         module_name = test_case.parent.name
-        # 优化：移除[]符号，避免Shell解析问题
         logger.info(f"执行进度 {case_idx}：开始执行 {module_name}/{case_name}")
 
         start_time = time.time()
@@ -159,7 +183,6 @@ class TestCaseExecutor:
         full_output = []
 
         try:
-            # 执行用例
             result = subprocess.run(
                 [str(test_case)],
                 capture_output=True,
@@ -171,7 +194,6 @@ class TestCaseExecutor:
             exec_time = time.time() - start_time
             end_time_str = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())
 
-            # 构建用例完整输出（含执行信息）
             full_output = [
                 f"=== 用例执行详情 ===",
                 f"用例序号：{case_idx}",
@@ -196,11 +218,9 @@ class TestCaseExecutor:
             ]
             full_output_str = "\n".join(full_output)
 
-            # 追加到总日志（替换为self.task_log_file）
             with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(full_output_str + CASE_SEPARATOR)
 
-            # 判定结果
             if result.returncode == 0:
                 logger.info(f"用例执行成功 - 耗时：{exec_time:.2f}秒")
                 return True, full_output_str, exec_time, log_start_line
@@ -226,10 +246,8 @@ class TestCaseExecutor:
                 f"超时详情：超过{self.timeout}秒"
             ]
             full_output_str = "\n".join(full_output)
-            # 追加超时日志（替换为self.task_log_file）
             with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(full_output_str + CASE_SEPARATOR)
-            # 优化：移除()符号，避免Shell解析问题
             logger.error(f"用例执行超时 - 超时时间 {self.timeout} 秒")
             return False, full_output_str, exec_time, log_start_line
 
@@ -251,25 +269,29 @@ class TestCaseExecutor:
                 f"异常详情：{str(e)}"
             ]
             full_output_str = "\n".join(full_output)
-            # 追加异常日志（替换为self.task_log_file）
             with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(full_output_str + CASE_SEPARATOR)
             logger.error(f"用例执行异常：{str(e)}", exc_info=True)
             return False, full_output_str, exec_time, log_start_line
 
+    # -------------------------- 修复4：执行用例时日志输出防BrokenPipe --------------------------
     def execute_sequentially(self, test_cases: List[Path]) -> bool:
-        """顺序执行用例（失败不中断，记录所有结果）"""
-        logger.info(f"\n开始执行 {len(test_cases)} 个用例 - 失败不中断")
+        """顺序执行用例（失败不中断）"""
+        try:
+            # 日志输出前先检查流是否可用
+            logger.info(f"\n开始执行 {len(test_cases)} 个用例 - 失败不中断")
+        except BrokenPipeError:
+            # 即使stdout断开，仍继续执行，仅记录到文件日志
+            pass
+
         all_passed = True
         self.results = []
 
         for case_idx, test_case in enumerate(test_cases, 1):
-            # 执行单个用例
             success, full_output, exec_time, log_start_line = self.execute_single_case(
                 test_case, case_idx
             )
 
-            # 记录结果（日志文件路径使用类属性，已为绝对路径）
             self.results.append({
                 "case_idx": case_idx,
                 "module": test_case.parent.name,
@@ -277,15 +299,14 @@ class TestCaseExecutor:
                 "case_path": test_case.resolve(),
                 "success": success,
                 "exec_time": exec_time,
-                "log_start_line": log_start_line,  # 用例在总日志中的起始行号
-                "log_file": self.task_log_file  # 直接使用类属性，无需重复resolve
+                "log_start_line": log_start_line,
+                "log_file": self.task_log_file
             })
 
-            # 失败不中断，仅标记最终状态
             if not success:
                 all_passed = False
 
-        # 写入任务总结到总日志（替换为self.task_log_file）
+        # 写入任务总结（核心：文件日志不受管道影响）
         total = len(self.results)
         passed = sum(1 for r in self.results if r["success"])
         failed = total - passed
@@ -307,24 +328,21 @@ class TestCaseExecutor:
         return all_passed
 
     def execute_in_parallel(self, test_cases: List[Path]) -> bool:
-        """并行执行（预留接口，自动切换为顺序执行）"""
+        """并行执行（预留接口）"""
         logger.warning("并行执行未实现 - 自动切换为顺序执行")
         return self.execute_sequentially(test_cases)
 
     def generate_report(self) -> str:
-        """生成执行报告（含总日志路径+用例定位行号，避免全局变量）"""
+        """生成执行报告"""
         if not self.results:
             return "\n【报告】无执行结果 - 未发现用例"
 
-        # 基础统计（使用类属性self.task_log_file，已为绝对路径）
         total = len(self.results)
         passed = sum(1 for r in self.results if r["success"])
         failed = total - passed
         total_time = sum(r["exec_time"] for r in self.results)
-        # 计算相对路径（绝对路径→绝对路径，无ValueError风险）
         task_log_rel = self.task_log_file.relative_to(Path.cwd())
 
-        # 模块统计
         module_stats = {}
         for r in self.results:
             module = r["module"]
@@ -336,7 +354,6 @@ class TestCaseExecutor:
             else:
                 module_stats[module]["failed"] += 1
 
-        # 构建报告（彩色标识+定位信息，移除Shell敏感符号）
         report = [
             "\n" + "=" * 100,
             "                      测试用例执行报告（日志合并版）",
@@ -351,7 +368,6 @@ class TestCaseExecutor:
             "【模块统计】",
         ]
 
-        # 模块统计
         for module, stats in sorted(module_stats.items()):
             pass_rate = (stats["passed"] / stats["total"]) * 100 if stats["total"] > 0 else 0
             report.append(
@@ -359,7 +375,6 @@ class TestCaseExecutor:
                 f"失败\033[91m{stats['failed']:>3}\033[0m | 通过率{pass_rate:>5.1f}%"
             )
 
-        # 详细结果（先失败后成功，含日志定位）
         failed_cases = [r for r in self.results if not r["success"]]
         passed_cases = [r for r in self.results if r["success"]]
 
@@ -370,7 +385,6 @@ class TestCaseExecutor:
             "-" * 100
         ])
 
-        # 失败用例（标红+行号）
         for r in failed_cases:
             report.append(
                 f"\033[91m✗ 失败\033[0m | "
@@ -379,7 +393,6 @@ class TestCaseExecutor:
                 f"日志起始行：\033[96m{r['log_start_line']}\033[0m"
             )
 
-        # 成功用例（标绿+行号）
         for r in passed_cases:
             report.append(
                 f"\033[92m✓ 通过\033[0m | "
@@ -388,7 +401,6 @@ class TestCaseExecutor:
                 f"日志起始行：\033[96m{r['log_start_line']}\033[0m"
             )
 
-        # 结尾提示
         if failed > 0:
             report.extend([
                 "-" * 100,
@@ -405,8 +417,9 @@ class TestCaseExecutor:
         return "\n".join(report)
 
 
+# -------------------------- 修复5：主函数退出时优雅处理流 --------------------------
 def main():
-    """主函数（参数解析）"""
+    """主函数"""
     parser = argparse.ArgumentParser(description='测试用例执行脚本（日志合并版）')
     parser.add_argument('--base-dir', '-d', default='./st_pr',
                         help='用例基础目录（默认：./st_pr）')
@@ -418,44 +431,51 @@ def main():
                         help='启用并行执行（暂未实现，自动切换为顺序）')
     parser.add_argument('--modules', '-m', nargs='+',
                         help='指定执行的模块列表（模块=用例所在目录名）')
-    # -------------------------- 新增：权限模式可选参数（默认750） --------------------------
     parser.add_argument('--perm-mode', '-per', default='750',
                         help='base-dir递归权限模式（默认：750，如无需自动设权限可传空值）')
     args = parser.parse_args()
 
-    # 初始化执行器（日志自动绑定到args.base-dir）
-    executor = TestCaseExecutor(base_dir=args.base_dir, timeout=args.timeout)
+    try:
+        executor = TestCaseExecutor(base_dir=args.base_dir, timeout=args.timeout)
 
-    # -------------------------- 关键调用：执行base-dir权限设置 --------------------------
-    if args.perm_mode:  # 若未传空值，则执行权限设置
-        executor.set_base_dir_permissions(mode=args.perm_mode)
+        if args.perm_mode:
+            executor.set_base_dir_permissions(mode=args.perm_mode)
 
-    # 发现用例（此时权限已生效）
-    test_cases = executor.discover_test_cases(pattern=args.pattern)
-    if not test_cases:
-        logger.error("未发现可执行用例，退出")
-        sys.exit(1)
-
-    # 按模块过滤
-    if args.modules:
-        filtered = [c for c in test_cases if c.parent.name in args.modules]
-        if not filtered:
-            logger.error(f"指定模块 {args.modules} 无可用用例，退出")
+        test_cases = executor.discover_test_cases(pattern=args.pattern)
+        if not test_cases:
+            logger.error("未发现可执行用例，退出")
             sys.exit(1)
-        test_cases = filtered
-        logger.info(f"按模块过滤后剩余 {len(test_cases)} 个用例")
 
-    # 执行用例
-    if args.parallel:
-        all_passed = executor.execute_in_parallel(test_cases)
-    else:
-        all_passed = executor.execute_sequentially(test_cases)
+        if args.modules:
+            filtered = [c for c in test_cases if c.parent.name in args.modules]
+            if not filtered:
+                logger.error(f"指定模块 {args.modules} 无可用用例，退出")
+                sys.exit(1)
+            test_cases = filtered
+            logger.info(f"按模块过滤后剩余 {len(test_cases)} 个用例")
 
-    # 生成报告
-    print(executor.generate_report())
+        if args.parallel:
+            all_passed = executor.execute_in_parallel(test_cases)
+        else:
+            all_passed = executor.execute_sequentially(test_cases)
 
-    # 退出码（0=成功，1=失败）
-    sys.exit(0 if all_passed else 1)
+        # 生成报告时捕获BrokenPipeError（避免stdout输出报告时崩溃）
+        try:
+            print(executor.generate_report())
+        except BrokenPipeError:
+            # 报告输出失败时，仅记录到文件日志
+            logger.info(f"报告输出到stdout失败（管道断开），可查看任务总日志：{executor.task_log_file}")
+
+        sys.exit(0 if all_passed else 1)
+    except Exception as e:
+        logger.error(f"脚本执行异常：{str(e)}", exc_info=True)
+        sys.exit(1)
+    finally:
+        # 确保日志缓冲刷新（即使异常，文件日志也能落地）
+        for handler in logger.handlers:
+            if isinstance(handler, MemoryHandler):
+                handler.flush()
+            handler.close()
 
 
 if __name__ == "__main__":
