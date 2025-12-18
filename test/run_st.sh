@@ -96,7 +96,7 @@ if [ -f "$DEFAULT_INSTALL_SCRIPT" ]; then
             cd "$CUR_DIR" || exit 1
             exit 1
         }
-    }
+    fi
 
     # 执行安装（相对路径执行）
     echo -e "${YELLOW}  正在安装...${NC}"
