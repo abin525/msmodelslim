@@ -59,18 +59,67 @@ class TestCaseExecutor:
             logger.error(f"初始化任务总日志失败：{str(e)}", exc_info=True)
             raise  # 日志初始化失败需终止任务
 
+    # -------------------------- 新增：递归设置base-dir权限为750 --------------------------
+    def set_base_dir_permissions(self, mode: str = "750"):
+        """
+        对base-dir目录递归执行chmod，确保用例文件和子目录权限统一
+        mode: 权限模式（默认750：所有者rwx，组用户r-x，其他用户---）
+        """
+        logger.info(f"开始对用例基础目录递归设置权限：{self.base_dir} -> 权限模式 {mode}")
+        try:
+            # 执行chmod -R（递归）命令，使用shell=True确保路径含空格时正常处理
+            result = subprocess.run(
+                ["chmod", "-R", mode, str(self.base_dir)],
+                capture_output=True,
+                text=True,
+                encoding='utf-8',
+                check=True  # 若命令返回非0码，直接触发CalledProcessError
+            )
+            # 记录权限设置结果到总日志
+            with open(self.task_log_file, 'a', encoding='utf-8') as f:
+                f.write(f"=== 目录权限设置结果 ===\n")
+                f.write(f"目标目录：{self.base_dir}\n")
+                f.write(f"权限模式：{mode}\n")
+                f.write(f"执行命令：chmod -R {mode} {self.base_dir}\n")
+                f.write(f"执行结果：成功（无错误输出）\n")
+                f.write(CASE_SEPARATOR)
+            logger.info(f"用例基础目录权限设置完成：{self.base_dir} -> 权限模式 {mode}")
+        except subprocess.CalledProcessError as e:
+            err_msg = f"权限设置命令执行失败（返回码：{e.returncode}），错误信息：{e.stderr.strip()}"
+            logger.error(err_msg, exc_info=True)
+            # 权限设置失败不强制终止（可能部分文件无权限修改），但需写入日志提醒
+            with open(self.task_log_file, 'a', encoding='utf-8') as f:
+                f.write(f"=== 目录权限设置结果 ===\n")
+                f.write(f"目标目录：{self.base_dir}\n")
+                f.write(f"权限模式：{mode}\n")
+                f.write(f"执行命令：chmod -R {mode} {self.base_dir}\n")
+                f.write(f"执行结果：失败\n")
+                f.write(f"错误详情：{err_msg}\n")
+                f.write(CASE_SEPARATOR)
+        except Exception as e:
+            err_msg = f"权限设置过程异常：{str(e)}"
+            logger.error(err_msg, exc_info=True)
+            # 同样写入日志提醒
+            with open(self.task_log_file, 'a', encoding='utf-8') as f:
+                f.write(f"=== 目录权限设置结果 ===\n")
+                f.write(f"目标目录：{self.base_dir}\n")
+                f.write(f"权限模式：{mode}\n")
+                f.write(f"执行结果：异常\n")
+                f.write(f"异常详情：{err_msg}\n")
+                f.write(CASE_SEPARATOR)
+
     def discover_test_cases(self, pattern: str = "**/*.sh") -> List[Path]:
         """发现测试用例（修复Shell敏感符号问题）"""
         test_cases = []
         try:
             for test_file in self.base_dir.glob(pattern):
                 if test_file.is_file():
+                    # 权限已通过set_base_dir_permissions统一设置，此处仍保留检查（防特殊情况）
                     if os.access(test_file, os.X_OK):
                         test_cases.append(test_file)
                     else:
-                        # 核心修复：移除()、+等Shell敏感符号，改用纯文本描述
                         rel_path = test_file.relative_to(self.base_dir)
-                        logger.warning(f"跳过无执行权限：{rel_path} - 请执行 chmod x {rel_path} 赋予执行权限")
+                        logger.warning(f"跳过无执行权限：{rel_path} - 已尝试自动设置权限，可能需手动检查")
 
             # 按目录+文件名排序，确保执行顺序一致
             test_cases.sort(key=lambda x: (x.parent.name, x.name))
@@ -369,12 +418,19 @@ def main():
                         help='启用并行执行（暂未实现，自动切换为顺序）')
     parser.add_argument('--modules', '-m', nargs='+',
                         help='指定执行的模块列表（模块=用例所在目录名）')
+    # -------------------------- 新增：权限模式可选参数（默认750） --------------------------
+    parser.add_argument('--perm-mode', '-per', default='750',
+                        help='base-dir递归权限模式（默认：750，如无需自动设权限可传空值）')
     args = parser.parse_args()
 
     # 初始化执行器（日志自动绑定到args.base-dir）
     executor = TestCaseExecutor(base_dir=args.base_dir, timeout=args.timeout)
 
-    # 发现用例
+    # -------------------------- 关键调用：执行base-dir权限设置 --------------------------
+    if args.perm_mode:  # 若未传空值，则执行权限设置
+        executor.set_base_dir_permissions(mode=args.perm_mode)
+
+    # 发现用例（此时权限已生效）
     test_cases = executor.discover_test_cases(pattern=args.pattern)
     if not test_cases:
         logger.error("未发现可执行用例，退出")
