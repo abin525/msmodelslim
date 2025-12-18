@@ -25,7 +25,7 @@ disable_names.append('lm_head')
 model.eval()
 w_sym = True
 quant_config = QuantConfig(
-    a_bit=16, w_bit=4, disable_names=disable_names, device_type='npu', dev_id=model.device.index,
+    a_bit=16, w_bit=4, disable_names=disable_names, dev_type='npu', dev_id=model.device.index,
     w_sym=w_sym, mm_tensor=False, is_lowbit=True, open_outlier=False, group_size=64, w_method='HQQ')
 calibrator = Calibrator(model, quant_config, calib_data=[], disable_level='L0')
 calibrator.run()  # 执行PTQ量化校准
