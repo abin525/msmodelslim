@@ -13,16 +13,13 @@ from pathlib import Path
 from typing import List, Dict, Tuple
 import logging
 
-# -------------------------- 全局配置 --------------------------
-# 全局流程日志（记录执行进度，如“发现用例”“开始执行”）
+# -------------------------- 全局配置（仅保留必要项） --------------------------
+# 全局流程日志（记录执行进度，如“发现用例”“开始执行”，与任务总日志分离）
 GLOBAL_LOG_FILE = "test_execution.log"
-# 单次任务总日志（合并所有用例详细输出，含时间戳）
-TASK_LOG_FILE = f"test_task_{time.strftime('%Y%m%d_%H%M%S')}.log"
 # 用例日志块分隔符（用于区分不同用例，便于后续解析）
 CASE_SEPARATOR = "\n" + "=" * 80 + "\n"
 
-# -------------------------- 日志初始化 --------------------------
-# 1. 全局流程日志（终端+独立文件）
+# -------------------------- 全局流程日志初始化（仅初始化进度日志） --------------------------
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s',
@@ -33,27 +30,37 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# 2. 单次任务总日志（初始化，写入任务基本信息）
-with open(TASK_LOG_FILE, 'w', encoding='utf-8') as f:
-    f.write(f"=== 测试任务开始 ===\n")
-    f.write(f"任务启动时间：{time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-    f.write(f"执行脚本路径：{Path(__file__).resolve()}\n")
-    f.write(f"当前工作目录：{os.getcwd()}\n")
-    f.write(f"总日志文件：{Path(TASK_LOG_FILE).resolve()}\n")
-    f.write(CASE_SEPARATOR)
-logger.info(f"单次任务总日志已创建：{Path(TASK_LOG_FILE).relative_to(Path.cwd())}")
-
 
 class TestCaseExecutor:
-    """用例执行器（日志合并版）"""
+    """用例执行器（日志合并版）—— 日志路径绑定到base-dir"""
 
     def __init__(self, base_dir: str = ".", timeout: int = 300):
-        self.base_dir = Path(base_dir).resolve()
+        self.base_dir = Path(base_dir).resolve()  # 确保base-dir是绝对路径
         self.timeout = timeout
         self.results = []  # 存储用例执行结果（含日志行号，用于定位）
+        # 核心修复：任务总日志路径绑定到base-dir（绝对路径，避免混乱）
+        self.task_log_file = self.base_dir / f"test_task_{time.strftime('%Y%m%d_%H%M%S')}.log"
+        self._init_task_log()  # 初始化任务总日志（仅在类内执行，避免全局冗余）
+
+    def _init_task_log(self):
+        """初始化单次任务总日志（写入任务基础信息，确保日志在base-dir下）"""
+        try:
+            with open(self.task_log_file, 'w', encoding='utf-8') as f:
+                f.write(f"=== 测试任务开始 ===\n")
+                f.write(f"任务启动时间：{time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+                f.write(f"执行脚本路径：{Path(__file__).resolve()}\n")
+                f.write(f"当前工作目录：{os.getcwd()}\n")
+                f.write(f"用例基础目录：{self.base_dir}\n")
+                f.write(f"总日志文件：{self.task_log_file}\n")
+                f.write(CASE_SEPARATOR)
+            # 日志提示：显示相对于cwd的路径（友好且避免路径类型混合）
+            logger.info(f"单次任务总日志已创建：{self.task_log_file.relative_to(Path.cwd())}")
+        except Exception as e:
+            logger.error(f"初始化任务总日志失败：{str(e)}", exc_info=True)
+            raise  # 日志初始化失败需终止任务
 
     def discover_test_cases(self, pattern: str = "**/*.sh") -> List[Path]:
-        """发现测试用例（保持原逻辑，增加权限检查）"""
+        """发现测试用例（使用类属性self.task_log_file写入日志）"""
         test_cases = []
         try:
             for test_file in self.base_dir.glob(pattern):
@@ -61,14 +68,15 @@ class TestCaseExecutor:
                     if os.access(test_file, os.X_OK):
                         test_cases.append(test_file)
                     else:
-                        logger.warning(f"跳过无执行权限：{test_file}（执行 chmod +x 赋予权限）")
+                        # 优化：显示相对于base-dir的路径，更简洁
+                        logger.warning(f"跳过无执行权限：{test_file.relative_to(self.base_dir)}（执行 chmod +x 赋予权限）")
 
             # 按目录+文件名排序，确保执行顺序一致
             test_cases.sort(key=lambda x: (x.parent.name, x.name))
             logger.info(f"共发现 {len(test_cases)} 个可执行用例")
 
-            # 写入总日志
-            with open(TASK_LOG_FILE, 'a', encoding='utf-8') as f:
+            # 写入总日志（替换为self.task_log_file）
+            with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(f"发现用例统计：\n")
                 f.write(f"  用例基础目录：{self.base_dir}\n")
                 f.write(f"  匹配模式：{pattern}\n")
@@ -87,8 +95,8 @@ class TestCaseExecutor:
         执行单个用例（日志追加到总文件，记录起始行号）
         Returns: (执行成功, 完整输出, 耗时, 日志起始行号)
         """
-        # 记录当前总日志的起始行号（用于后续定位）
-        with open(TASK_LOG_FILE, 'r', encoding='utf-8') as f:
+        # 记录当前总日志的起始行号（使用类属性self.task_log_file）
+        with open(self.task_log_file, 'r', encoding='utf-8') as f:
             log_start_line = sum(1 for _ in f)
 
         case_name = test_case.name
@@ -137,8 +145,8 @@ class TestCaseExecutor:
             ]
             full_output_str = "\n".join(full_output)
 
-            # 追加到总日志
-            with open(TASK_LOG_FILE, 'a', encoding='utf-8') as f:
+            # 追加到总日志（替换为self.task_log_file）
+            with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(full_output_str + CASE_SEPARATOR)
 
             # 判定结果
@@ -167,7 +175,8 @@ class TestCaseExecutor:
                 f"超时详情：{str(e)}"
             ]
             full_output_str = "\n".join(full_output)
-            with open(TASK_LOG_FILE, 'a', encoding='utf-8') as f:
+            # 追加超时日志（替换为self.task_log_file）
+            with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(full_output_str + CASE_SEPARATOR)
             logger.error(f"用例执行超时（{self.timeout}秒）")
             return False, full_output_str, exec_time, log_start_line
@@ -190,7 +199,8 @@ class TestCaseExecutor:
                 f"异常详情：{str(e)}"
             ]
             full_output_str = "\n".join(full_output)
-            with open(TASK_LOG_FILE, 'a', encoding='utf-8') as f:
+            # 追加异常日志（替换为self.task_log_file）
+            with open(self.task_log_file, 'a', encoding='utf-8') as f:
                 f.write(full_output_str + CASE_SEPARATOR)
             logger.error(f"用例执行异常：{str(e)}", exc_info=True)
             return False, full_output_str, exec_time, log_start_line
@@ -207,7 +217,7 @@ class TestCaseExecutor:
                 test_case, case_idx
             )
 
-            # 记录结果（含日志起始行号，用于定位）
+            # 记录结果（日志文件路径使用类属性，已为绝对路径）
             self.results.append({
                 "case_idx": case_idx,
                 "module": test_case.parent.name,
@@ -216,19 +226,19 @@ class TestCaseExecutor:
                 "success": success,
                 "exec_time": exec_time,
                 "log_start_line": log_start_line,  # 用例在总日志中的起始行号
-                "log_file": Path(TASK_LOG_FILE).resolve()
+                "log_file": self.task_log_file  # 直接使用类属性，无需重复resolve
             })
 
             # 失败不中断，仅标记最终状态
             if not success:
                 all_passed = False
 
-        # 写入任务总结到总日志
+        # 写入任务总结到总日志（替换为self.task_log_file）
         total = len(self.results)
         passed = sum(1 for r in self.results if r["success"])
         failed = total - passed
         total_time = sum(r["exec_time"] for r in self.results)
-        with open(TASK_LOG_FILE, 'a', encoding='utf-8') as f:
+        with open(self.task_log_file, 'a', encoding='utf-8') as f:
             f.write(f"=== 测试任务总结 ===\n")
             f.write(f"任务结束时间：{time.strftime('%Y-%m-%d %H:%M:%S')}\n")
             f.write(f"总用例数：{total} | 通过：{passed} | 失败：{failed}\n")
@@ -250,16 +260,17 @@ class TestCaseExecutor:
         return self.execute_sequentially(test_cases)
 
     def generate_report(self) -> str:
-        """生成执行报告（含总日志路径+用例定位行号）"""
+        """生成执行报告（含总日志路径+用例定位行号，避免全局变量）"""
         if not self.results:
             return "\n【报告】无执行结果（未发现用例）"
 
-        # 基础统计
+        # 基础统计（使用类属性self.task_log_file，已为绝对路径）
         total = len(self.results)
         passed = sum(1 for r in self.results if r["success"])
         failed = total - passed
         total_time = sum(r["exec_time"] for r in self.results)
-        task_log_rel = Path(TASK_LOG_FILE).relative_to(Path.cwd())
+        # 计算相对路径（绝对路径→绝对路径，无ValueError风险）
+        task_log_rel = self.task_log_file.relative_to(Path.cwd())
 
         # 模块统计
         module_stats = {}
@@ -357,7 +368,7 @@ def main():
                         help='指定执行的模块列表（模块=用例所在目录名）')
     args = parser.parse_args()
 
-    # 初始化执行器
+    # 初始化执行器（日志自动绑定到args.base-dir）
     executor = TestCaseExecutor(base_dir=args.base_dir, timeout=args.timeout)
 
     # 发现用例
