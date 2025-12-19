@@ -5,17 +5,17 @@
 [![说明文档](https://img.shields.io/badge/Documentation-latest-brightgreen.svg?style=flat)](./docs/README.md)
 [![license](https://img.shields.io/badge/License-Apache%202.0-blue)](../LICENSE)
 
-[安装指南](./docs/安装指南.md) |
-[快速入门](./docs/快速入门/一键量化快速入门.md) |
-[支持矩阵](./docs/支持矩阵/大模型支持矩阵.md) |
+[安装指南](docs/install_guide.md) |
+[快速入门](docs/quick_quantization_quick_start.md) |
+[支持矩阵](docs/foundation_model_support_matrix.md) |
 [功能指南](./docs/README.md#功能指南) |
-[自主量化](./docs/自主量化/模型接入.md) |
+[自主量化](docs/custom_quantization/integrating_models.md) |
 [案例集](./docs/README.md#案例集) |
 [FAQ](./docs/FAQ.md)
 
 </div>
 
-## 🔥🔥🔥Latest News
+## 最新消息
 - [2025/12/10] 🚀 msModelSlim 支持 [DeepSeek-V3.2-Exp W4A8](./example/DeepSeek/README.md#deepseek-v32-w4a8) 量化，单卡64G显存，100G内存即可执行。
 - [2025/12/5] 🚀 msModelSlim 支持 [Qwen3-VL-235B-A22B W8A8](./example/multimodal_vlm/Qwen3-VL-MoE/README.md) 量化。
 - [2025/10/16] 🚀 msModelSlim 支持 [Qwen3-235B-A22B W4A8](./example/Qwen3-MOE/README.md#qwen3-235b-a22b-w4a8-混合量化)、[Qwen3-30B-A3B W4A8](./example/Qwen3-MOE/README.md#qwen3-30b-a3b-w4a8-混合量化) 量化。vLLM Ascend已支持量化模型推理部署 [部署指导](https://vllm-ascend.readthedocs.io/en/latest/user_guide/feature_guide/quantization.html#)
@@ -35,7 +35,7 @@
 
 > 注： **Prototype**特性未经过充分验证，可能存在不稳定和bug问题，**beta**表示非商用特性
 
-## msModelSlim简介
+## 简介
 
 msModelSlim，全称MindStudio ModelSlim，昇腾模型压缩工具。 
 
@@ -43,21 +43,42 @@ msModelSlim，全称MindStudio ModelSlim，昇腾模型压缩工具。
 
 昇腾AI模型开发用户可以灵活调用Python API接口，适配算法和模型，完成精度性能调优，并支持导出不同格式模型，通过MindIE、vLLM Ascend等推理框架在昇腾AI处理器上运行。
 
+## 目录结构
+关键目录如下
+```
+├─config             # 配置文件
+├─docs               # 文档目录
+├─lab_calib          # 校准集
+├─lab_prctice        # 最佳实践
+├─msmodelslim
+│  ├─app             # 应用
+│  ├─cli             # 命令行和接口
+│  ├─core            # 其他量化模块和组件
+│  ├─infra           # 量化基础设施
+│  ├─model           # 模型适配
+│  ├─quant           
+│  │  ├─ir           # 量化模式 
+│  │  └─processor    # 算法
+│  └─utils           # 通用基础设施
+└─test               # 测试目录
+```
+
+
 ## 安装指南
 
-具体安装步骤请查看[安装指南](./docs/安装指南.md)。
+具体安装步骤请查看[安装指南](docs/install_guide.md)。
 
 ## 快速入门
 
 快速入门旨在帮助用户快速通过一键量化的方式完成大模型量化功能。
 
-具体快速入门请查看[快速入门](./docs/快速入门/一键量化快速入门.md)。
+具体快速入门请查看[快速入门](docs/quick_quantization_quick_start.md)。
 
 ## 支持矩阵
 
 支持矩阵旨在以表格形式呈现不同功能和模型已适配场景的情况。
 
-具体支持矩阵请查看[支持矩阵](./docs/支持矩阵/大模型支持矩阵.md)。
+具体支持矩阵请查看[支持矩阵](docs/foundation_model_support_matrix.md)。
 
 ## 功能指南
 
@@ -68,7 +89,7 @@ msModelSlim，全称MindStudio ModelSlim，昇腾模型压缩工具。
 ## 自主量化
 面向需要将自有模型接入 msModelSlim 的开发者，提供自主将模型接入msModelSlim一键量化的指导。
 
-具体模型接入指南请查看[自主量化模型接入指南](./docs/自主量化/模型接入.md)。
+具体模型接入指南请查看[自主量化模型接入指南](docs/custom_quantization/integrating_models.md)。
 
 ## 案例集
 
@@ -79,10 +100,6 @@ msModelSlim，全称MindStudio ModelSlim，昇腾模型压缩工具。
 ## 常见问题
 
 相关FAQ请参考链接：[FAQ](./docs/FAQ.md)
-
-## 其他资源
-- [提issue](https://gitcode.com/Ascend/msit/issues/create?type=template&title=Bug-Report|%E7%BC%BA%E9%99%B7%E5%8F%8D%E9%A6%88&template=.gitcode%252FISSUE_TEMPLATE%252Fbug-report.yml&default_branch=master&project_path_with_namespace=Ascend%252F.gitcode)
-- [提新功能诉求](https://gitcode.com/Ascend/msit/issues/create?type=template&title=%E6%96%B0%E9%9C%80%E6%B1%82&template=.gitcode%252FISSUE_TEMPLATE%252Ffeature.yml&default_branch=master&project_path_with_namespace=Ascend%252F.gitcode)
 
 ## 免责声明
 
@@ -100,8 +117,24 @@ msModelSlim，全称MindStudio ModelSlim，昇腾模型压缩工具。
 ### 致数据集所有者
 如果您不希望您的数据集在msModelSlim中的模型被提及，或希望更新msModelSlim中的模型关于您的数据集的描述，请在Gitcode[提issue](https://gitcode.com/Ascend/msit/issues/create?type=template&title=Bug-Report|%E7%BC%BA%E9%99%B7%E5%8F%8D%E9%A6%88&template=.gitcode%252FISSUE_TEMPLATE%252Fbug-report.yml&default_branch=master&project_path_with_namespace=Ascend%252F.gitcode)，msModelSlim将根据您的issue要求删除或更新您的数据集描述。衷心感谢您对msModelSlim的理解和贡献。
 
-## License声明
-msModelSlim提供的模型，若其模型目录中包含License文件，则遵循该文件中的许可协议。若未包含License文件，则默认适用Apache 2.0许可证。
+## License
+msModelSlim产品的使用许可证，具体请参见[License](./License)。
+
+msModelSlim产品docs目录下的文档适用CC-BY 4.0许可证，具体请参见[License](./docs/License)。
+
+## 安全声明
+
+描述msModelSlim产品的安全加固信息、公网地址信息及通信矩阵等内容。详情请参见[msModelSlim工具安全声明](./docs/security_statement.md)。
+
+## 建议与交流
+
+欢迎大家为社区做贡献。如果有任何疑问或建议，请提交issues，我们会尽快回复。感谢您的支持。
+
+[issue提交](https://gitcode.com/Ascend/msit/issues/create?type=template&title=Bug-Report|%E7%BC%BA%E9%99%B7%E5%8F%8D%E9%A6%88&template=.gitcode%252FISSUE_TEMPLATE%252Fbug-report.yml&default_branch=master&project_path_with_namespace=Ascend%252F.gitcode)
+
+[新功能诉求](https://gitcode.com/Ascend/msit/issues/create?type=template&title=%E6%96%B0%E9%9C%80%E6%B1%82&template=.gitcode%252FISSUE_TEMPLATE%252Ffeature.yml&default_branch=master&project_path_with_namespace=Ascend%252F.gitcode)
+
+[昇腾论坛](https://www.hiascend.com/forum/forum-0106101385921175006-1.html)
 
 ## 致谢
 msModelSlim 由华为公司的下列部门及昇腾生态合作伙伴联合贡献：
