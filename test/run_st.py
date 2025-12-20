@@ -27,14 +27,14 @@ from typing import List, Dict, Tuple, Optional
 def sanitize_all(s: str, enable: bool = False) -> str:
     """
     过滤可能导致 Shell/grep 解析报错的特殊字符（如括号、管道符、通配符）
-    
+
     Args:
         s: 需要过滤的字符串（如日志内容、文件路径）
         enable: 是否启用过滤（默认 False，因多数场景无需过滤，避免丢失原始信息）
-    
+
     Returns:
         过滤后的字符串（空字符串或非字符串输入返回原内容）
-    
+
     敏感字符说明：
     - ()[]{}：grep 正则元字符，可能导致匹配异常
     - |*?+^$\\：Shell 管道/通配符，可能触发意外命令执行
@@ -75,7 +75,7 @@ class TestCaseExecutor:
     - 日志结构化：便于 Shell 提取日志路径、用例状态等关键信息
     - 异常全覆盖：处理权限、超时、编码、文件缺失等场景
     - 可扩展性：预留并行执行接口，支持模块筛选、权限自定义
-    
+
     Attributes:
         base_dir: 用例基础目录（绝对路径）
         timeout: 单个用例超时时间（秒）
@@ -86,11 +86,11 @@ class TestCaseExecutor:
     def __init__(self, base_dir: str = ".", timeout: int = 300):
         """
         初始化执行器（检查目录有效性 + 创建日志文件 + 初始化配置）
-        
+
         Args:
             base_dir: 用例基础目录（相对路径会转为绝对路径）
             timeout: 单个用例超时时间（默认 300 秒，即 5 分钟）
-        
+
         Raises:
             NotADirectoryError: 若 base_dir 不存在或不是目录
         """
@@ -124,11 +124,11 @@ class TestCaseExecutor:
     def log_output(self, msg: str, end: str = "\n") -> None:
         """
         双日志输出：同时打印到控制台和日志文件（保证信息不丢失）
-        
+
         Args:
             msg: 日志内容（支持任意可字符串化的对象）
             end: 行结尾符（默认换行，适配多行输出场景）
-        
+
         编码说明：
         - 日志文件使用 UTF-8 编码，避免中文乱码
         - 若 msg 非字符串，自动转为字符串（如数字、异常对象）
@@ -151,10 +151,10 @@ class TestCaseExecutor:
     def _validate_perm_mode(self, mode: str) -> bool:
         """
         私有工具：验证权限模式是否合法（如 750、644，3 位数字且每位 0-7）
-        
+
         Args:
             mode: 权限模式字符串（如 "750"）
-        
+
         Returns:
             True：合法；False：非法
         """
@@ -168,10 +168,10 @@ class TestCaseExecutor:
     def set_base_dir_permissions(self, mode: str = "750") -> None:
         """
         递归设置用例基础目录的权限（确保用例可执行、目录可访问）
-        
+
         Args:
             mode: 权限模式（默认 750：所有者读写执行，组用户读执行，其他无权限）
-        
+
         注意：
         - 仅当目录存在且权限模式合法时执行 chmod
         - 若 chmod 执行失败，仅日志告警（不中断后续流程）
@@ -214,17 +214,18 @@ class TestCaseExecutor:
     def discover_test_cases(self, pattern: str = "**/*.sh") -> List[Path]:
         """
         从基础目录中发现可执行测试用例（按 glob 模式匹配）
-        
+
         Args:
             pattern: 用例匹配模式（默认 **/*.sh：递归匹配所有 .sh 脚本）
-        
+
         Returns:
             可执行用例路径列表（按「父目录名 -> 文件名」排序，保证执行顺序稳定）
-        
+
         筛选规则：
         1. 符合 pattern 匹配规则
         2. 是文件（非目录）
         3. 拥有执行权限（os.X_OK）
+        4. 不是符号链接（等效原 follow_symlinks=False 的效果）
         """
         safe_pattern = sanitize_all(pattern)
         safe_dir = sanitize_all(str(self.base_dir))
@@ -232,10 +233,15 @@ class TestCaseExecutor:
 
         test_cases: List[Path] = []
         try:
-            # 递归匹配文件（glob 模式，follow_symlinks=False 避免符号链接循环）
-            for file_path in self.base_dir.glob(pattern, follow_symlinks=False):
-                # 筛选：仅保留可执行文件
-                if file_path.is_file() and os.access(file_path, os.X_OK):
+            # 先 glob 匹配，再过滤符号链接
+            for file_path in self.base_dir.glob(pattern):
+                # 筛选规则：
+                # 1. 是文件（非目录）
+                # 2. 不是符号链接
+                # 3. 拥有执行权限
+                if (file_path.is_file()
+                        and not file_path.is_symlink()  # 过滤符号链接
+                        and os.access(file_path, os.X_OK)):
                     test_cases.append(file_path)
         except OSError as e:
             # 扫描异常（如目录无访问权限）
@@ -248,7 +254,7 @@ class TestCaseExecutor:
 
         # 输出发现结果
         if not test_cases:
-            self.log_output(f"[用例发现] 未找到符合条件的可执行用例（需 .sh 脚本且有执行权限）")
+            self.log_output(f"[用例发现] 未找到符合条件的可执行用例（需 .sh 脚本、非符号链接且有执行权限）")
         else:
             self.log_output(f"[用例发现] 共找到 {len(test_cases)} 个可执行用例：")
             for idx, case in enumerate(test_cases, 1):
@@ -263,14 +269,14 @@ class TestCaseExecutor:
     def execute_single_case(self, test_case: Path, case_idx: int) -> Tuple[bool, float]:
         """
         执行单个测试用例，返回执行结果和耗时
-        
+
         Args:
             test_case: 用例文件路径（绝对路径）
             case_idx: 用例序号（用于日志标识）
-        
+
         Returns:
             Tuple[bool, float]：(执行成功与否, 耗时秒数)
-        
+
         执行逻辑：
         1. 输出结构化用例信息（模块名/用例名/路径，便于 Shell 解析）
         2. 调用 subprocess 执行用例，捕获 stdout/stderr
@@ -354,10 +360,10 @@ class TestCaseExecutor:
     def execute_sequentially(self, test_cases: List[Path]) -> bool:
         """
         顺序执行所有测试用例（失败不中断，保证完整统计）
-        
+
         Args:
             test_cases: 用例路径列表（由 discover_test_cases 生成）
-        
+
         Returns:
             bool：所有用例执行成功返回 True，否则返回 False
         """
@@ -401,13 +407,13 @@ class TestCaseExecutor:
     def execute_in_parallel(self, test_cases: List[Path]) -> bool:
         """
         并行执行测试用例（预留接口，当前未实现，自动降级为顺序执行）
-        
+
         Args:
             test_cases: 用例路径列表
-        
+
         Returns:
             bool：所有用例执行成功返回 True，否则返回 False
-        
+
         1. 使用 concurrent.futures.ProcessPoolExecutor（避免 GIL 限制）
         2. 支持设置最大并行数（--max-workers 参数）
         3. 并行日志需加锁，避免输出混乱

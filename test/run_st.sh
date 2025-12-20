@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+
 # 严格模式：遇到错误立即退出、未定义变量报错、管道命令失败则整体失败
 set -euo pipefail
 
