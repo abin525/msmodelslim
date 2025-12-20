@@ -10,6 +10,27 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 DEFAULT_PY_SCRIPT="${SCRIPT_DIR}/run_st.py"  # 核心Python执行脚本
 DEFAULT_INSTALL_SCRIPT="${SCRIPT_DIR}/../install.sh"  # 前置安装脚本
+
+# ====================== 资源路径环境变量（未设置则报错，无默认值） ======================
+# 1. 模型资源路径：必须提前设置环境变量，未检测到则报错
+if [ -z "${MODEL_RESOURCE_PATH:-}" ]; then  # 检查变量是否为空（-z 表示空字符串）
+    echo -e "\n${RED}[ERROR] 环境变量「MODEL_RESOURCE_PATH」未定义！${NC}"
+    echo -e "${YELLOW}  请先手动设置模型资源路径，示例：${NC}"
+    echo -e "    export MODEL_RESOURCE_PATH=/your/real/models/path （替换为实际模型路径）"
+    exit 1  # 终止脚本，避免后续流程出错
+fi
+export MODEL_RESOURCE_PATH  # 确认变量已存在，导出给子进程使用
+
+# 2. 输出结果路径：必须提前设置环境变量，未检测到则报错
+if [ -z "${OUTPUT_RESOURCE_PATH:-}" ]; then
+    echo -e "\n${RED}[ERROR] 环境变量「OUTPUT_RESOURCE_PATH」未定义！${NC}"
+    echo -e "${YELLOW}  请先手动设置输出结果路径，示例：${NC}"
+    echo -e "    export OUTPUT_RESOURCE_PATH=/your/real/output/path （替换为实际输出路径）"
+    exit 1
+fi
+export OUTPUT_RESOURCE_PATH
+# ==========================================================================================
+
 # 颜色定义（仅保留关键提示，减少字符串处理）
 RED='\033[0;31m'    # 错误
 GREEN='\033[0;32m'  # 成功
