@@ -35,5 +35,7 @@ calibrator = Calibrator(model, quant_config, calib_data=[], disable_level='L0')
 calibrator.run()  # 执行PTQ量化校准
 
 # 获取输出路径（未设置则默认当前目录）
-output_path = os.environ.get("OUTPUT_DIR", os.path.join(os.getcwd(), "llm_ptq_w4a16_pergroup_hqq"))
-calibrator.save(output_path, save_type=["numpy", "safe_tensor"])
+# 「.」代表当前工作目录，与 os.getcwd() 效果一致，此处用「.」更简洁
+output_resource_path = os.environ.get("OUTPUT_RESOURCE_PATH", ".")  
+save_dir = os.path.join(output_resource_path, "llm_ptq_w4a16_pergroup_hqq")
+calibrator.save(save_dir, save_type=["numpy", "safe_tensor"])

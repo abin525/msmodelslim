@@ -39,8 +39,7 @@ class TestCaseExecutor:
         self.timeout = timeout
         self.results = []
         # 新增：生成时间戳日志文件（适配Shell脚本解析）
-        self.timestamp = time.strftime('%Y%m%d%H%M%S')
-        self.log_file = Path(f"test_task_{self.timestamp}.log").resolve()
+        self.log_file = Path(f"test_task_{time.strftime('%Y%m%d%H%M%S')}.log").resolve()
         self.log_file.touch(exist_ok=True)  # 创建空日志文件
         # 双输出：同时打印到控制台和日志文件
         self.log_output(f"\n=== 测试任务初始化 ===")
@@ -116,17 +115,9 @@ class TestCaseExecutor:
         start_time = time.time()
         success = False
 
-        # 1. 时间戳兜底：确保传递的时间戳非空（兼容极端情况）
-        passed_timestamp = self.timestamp if self.timestamp else time.strftime('%Y%m%d%H%M%S')
-        # 2. 传递命名参数 --timestamp
-        safe_timestamp = sanitize_all(passed_timestamp, True)  # 过滤敏感符号
-        # 格式：[用例路径, --参数名, 参数值]
-        cmd = [str(test_case), "--timestamp", safe_timestamp]
-
         try:
-
             result = subprocess.run(
-                cmd,
+                [str(test_case)],
                 capture_output=True,
                 text=True,
                 timeout=self.timeout,
