@@ -1,140 +1,201 @@
 #!/bin/bash
+# Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+
+# 严格模式：遇到错误立即退出、未定义变量报错、管道命令失败则整体失败
 set -euo pipefail
 
-# 用途：一键执行测试用例（纯功能版）
-# 功能：仅保留核心流程（依赖检查+前置安装+调用Python执行），取消所有日志解析
-# 使用：./run_st.sh [Python脚本参数] 例如：./run_st.sh -d ./cases -m module1
+##############################################################################
+# @Description  一键执行测试用例（纯功能精简版）
+# @Core Logic   核心流程：必要环境检查 → 前置依赖安装 → 调用Python执行测试
+# @Usage        ./run_st.sh [Python脚本参数]
+#               示例：./run_st.sh -d ./cases -m module1 （指定用例目录和模块）
+# @Required Env 必须提前设置的环境变量（无默认值，缺失则报错）
+#               1. MODEL_RESOURCE_PATH：模型资源文件存放路径
+#               2. OUTPUT_RESOURCE_PATH：测试结果输出路径
+# @Exit Codes   0：所有测试用例执行成功
+#               1：脚本初始化/依赖检查/安装失败，或Python测试执行失败
+##############################################################################
 
-# 颜色定义（仅保留关键提示，减少字符串处理）
-RED='\033[0;31m'    # 错误
-GREEN='\033[0;32m'  # 成功
-YELLOW='\033[1;33m' # 提示
-NC='\033[0m'        # 重置
+# ============================== 全局配置 ==============================
+# 终端颜色定义（统一视觉提示，避免混乱）
+declare -r RED='\033[0;31m'      # 错误信息
+declare -r GREEN='\033[0;32m'    # 成功信息
+declare -r YELLOW='\033[1;33m'   # 提示/步骤信息
+declare -r NC='\033[0m'          # 重置终端颜色（避免影响后续命令）
 
-# -------------------------- 基础配置（仅保留核心路径） --------------------------
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
-DEFAULT_PY_SCRIPT="${SCRIPT_DIR}/run_st.py"  # 核心Python执行脚本
-DEFAULT_INSTALL_SCRIPT="${SCRIPT_DIR}/../install.sh"  # 前置安装脚本
-
-# ====================== 资源路径环境变量（未设置则报错，无默认值） ======================
-# 1. 模型资源路径：必须提前设置环境变量，未检测到则报错
-if [ -z "${MODEL_RESOURCE_PATH:-}" ]; then  # 检查变量是否为空（-z 表示空字符串）
-    echo -e "\n${RED}[ERROR] 环境变量「MODEL_RESOURCE_PATH」未定义！${NC}"
-    echo -e "${YELLOW}  请先手动设置模型资源路径，示例：${NC}"
-    echo -e "    export MODEL_RESOURCE_PATH=/your/real/models/path （替换为实际模型路径）"
-    exit 1  # 终止脚本，避免后续流程出错
-fi
-export MODEL_RESOURCE_PATH  # 确认变量已存在，导出给子进程使用
-
-# 2. 输出结果路径：必须提前设置环境变量，未检测到则报错
-if [ -z "${OUTPUT_RESOURCE_PATH:-}" ]; then
-    echo -e "\n${RED}[ERROR] 环境变量「OUTPUT_RESOURCE_PATH」未定义！${NC}"
-    echo -e "${YELLOW}  请先手动设置输出结果路径，示例：${NC}"
-    echo -e "    export OUTPUT_RESOURCE_PATH=/your/real/output/path （替换为实际输出路径）"
-    exit 1
-fi
-export OUTPUT_RESOURCE_PATH
-# ==========================================================================================
+# 核心文件路径（脚本运行依赖的关键文件，路径基于当前脚本所在目录计算）
+declare -r SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)  # 当前脚本所在绝对路径
+declare -r CORE_PY_SCRIPT="${SCRIPT_DIR}/run_st.py"                             # 测试执行核心Python脚本
+declare -r PRE_INSTALL_SCRIPT="${SCRIPT_DIR}/../install.sh"                     # 前置依赖安装脚本
 
 
+# ============================== 工具函数（模块化，便于复用和维护） ==============================
+##############################################################################
+# @Function     check_required_env
+# @Description  检查必要环境变量是否已定义（无默认值，缺失则报错退出）
+# @Parameters   $1: 环境变量名（如 MODEL_RESOURCE_PATH）
+#               $2: 环境变量的用途描述（如 "模型资源路径"）
+# @Exit         1：环境变量未定义或为空；0：环境变量正常
+##############################################################################
+check_required_env() {
+    local env_name="$1"
+    local env_desc="$2"
+    
+    # ${!env_name}：间接引用环境变量（通过变量名获取变量值）；-z 检查值是否为空
+    if [[ -z "${!env_name:-}" ]]; then
+        echo -e "\n${RED}[ERROR] 必要环境变量「${env_name}」未定义（用途：${env_desc}）！${NC}"
+        echo -e "${YELLOW}  请先执行以下命令设置（替换为实际路径）：${NC}"
+        echo -e "    export ${env_name}=/your/actual/path"
+        exit 1
+    fi
+    
+    # 导出环境变量，确保子进程（如Python脚本、install.sh）可访问
+    export "${env_name}"
+    echo -e "${GREEN}[OK] 环境变量「${env_name}」已就绪（值：${!env_name}）${NC}"
+}
 
-
-# -------------------------- 核心工具函数（仅保留必要检查） --------------------------
-# 检查命令是否存在（保证执行环境）
+##############################################################################
+# @Function     check_command
+# @Description  检查核心命令是否存在（确保执行环境具备必要工具）
+# @Parameters   $1: 命令名（如 python3、bash）
+#               $2: 命令的用途描述（如 "Python 3解释器"）
+# @Exit         1：命令不存在；0：命令正常
+##############################################################################
 check_command() {
     local cmd="$1"
-    local desc="$2"
-    if ! command -v "$cmd" &> /dev/null; then
-        echo -e "\n${RED}[ERROR] 缺少必要工具「${desc}」（命令：${cmd}），请先安装${NC}"
-        exit 1
-    fi
-}
-
-# 检查文件是否存在（保证核心脚本可用）
-check_file_exists() {
-    local file="$1"
-    local desc="$2"
-    if [ ! -f "$file" ]; then
-        echo -e "\n${RED}[ERROR] 未找到${desc}：${file}${NC}"
-        exit 1
-    fi
-}
-
-
-# -------------------------- 步骤1：依赖检查（仅保留核心工具） --------------------------
-echo -e "${YELLOW}\n[1/3] 检查核心执行工具...${NC}"
-check_command "bash" "Bash解释器"       # 保证Shell正常运行
-check_command "python3" "Python 3"      # 保证Python脚本能执行
-check_command "chmod" "权限设置"        # 保证install.sh可执行
-echo -e "${GREEN}[OK] 所有核心工具就绪${NC}"
-
-
-# -------------------------- 步骤2：前置安装（保留原逻辑，避免依赖缺失） --------------------------
-echo -e "\n${YELLOW}[2/3] 执行前置依赖安装...${NC}"
-if [ -f "$DEFAULT_INSTALL_SCRIPT" ]; then
-    echo -e "${YELLOW}  发现安装脚本：${DEFAULT_INSTALL_SCRIPT}${NC}"
+    local cmd_desc="$2"
     
-    # 保存原目录（避免安装后路径混乱）
-    CUR_DIR=$(pwd)
-    # 切换到install.sh所在目录（保证安装路径正确）
-    INSTALL_DIR=$(dirname "$DEFAULT_INSTALL_SCRIPT")
-    echo -e "${YELLOW}  切换到安装目录：${INSTALL_DIR}${NC}"
-    cd "$INSTALL_DIR" || {
-        echo -e "${RED}[ERROR] 无法切换到安装目录：${INSTALL_DIR}${NC}"
-        cd "$CUR_DIR" || exit 1
+    # command -v：检查命令是否在PATH中，&>/dev/null 屏蔽无关输出
+    if ! command -v "${cmd}" &>/dev/null; then
+        echo -e "\n${RED}[ERROR] 缺失必要工具「${cmd_desc}」（命令：${cmd}）${NC}"
+        echo -e "${YELLOW}  建议安装方式：${NC}"
+        case "${cmd}" in
+            python3) echo -e "    Ubuntu/Debian: sudo apt install python3; CentOS/RHEL: sudo yum install python3" ;;
+            bash)    echo -e "    Ubuntu/Debian: sudo apt install bash; CentOS/RHEL: sudo yum install bash" ;;
+            chmod)   echo -e "    该命令属于coreutils，通常已预装，若缺失请安装：sudo apt install coreutils 或 sudo yum install coreutils" ;;
+            *)       echo -e "    请通过系统包管理器安装「${cmd}」" ;;
+        esac
+        exit 1
+    fi
+}
+
+##############################################################################
+# @Function     check_file_exists
+# @Description  检查核心文件是否存在（确保脚本依赖的文件未丢失）
+# @Parameters   $1: 文件路径（绝对路径或相对路径）
+#               $2: 文件的用途描述（如 "Python测试执行脚本"）
+# @Exit         1：文件不存在；0：文件正常
+##############################################################################
+check_file_exists() {
+    local file_path="$1"
+    local file_desc="$2"
+    
+    if [[ ! -f "${file_path}" ]]; then
+        echo -e "\n${RED}[ERROR] 核心文件缺失（${file_desc}）：${file_path}${NC}"
+        echo -e "${YELLOW}  请确认文件路径正确，或重新获取该文件${NC}"
+        exit 1
+    fi
+}
+
+
+# ============================== 核心执行流程 ==============================
+# ------------------------------------------------------------------------------
+# 步骤1：初始化检查（必要环境变量 + 核心命令）
+# 目的：提前排除基础环境问题，避免后续步骤白执行
+# ------------------------------------------------------------------------------
+echo -e "${YELLOW}\n================================ 步骤1/3：初始化环境检查 ================================${NC}"
+# 检查必须的环境变量（模型路径 + 输出路径）
+check_required_env "MODEL_RESOURCE_PATH" "模型资源文件存放路径"
+check_required_env "OUTPUT_RESOURCE_PATH" "测试结果输出路径"
+
+# 检查必须的执行工具（确保Shell、Python、权限工具可用）
+echo -e "\n${YELLOW}▶ 检查核心执行工具...${NC}"
+check_command "bash" "Bash解释器（脚本运行基础）"
+check_command "python3" "Python 3解释器（执行测试脚本）"
+check_command "chmod" "权限设置工具（确保安装脚本可执行）"
+echo -e "${GREEN}\n[OK] 初始化环境检查通过${NC}"
+
+
+# ------------------------------------------------------------------------------
+# 步骤2：前置依赖安装
+# 目的：自动安装Python依赖、系统库等，避免测试执行时因依赖缺失失败
+# 逻辑：找到install.sh则执行，无则提示跳过（需手动处理依赖）
+# ------------------------------------------------------------------------------
+echo -e "${YELLOW}\n================================ 步骤2/3：前置依赖安装 ================================${NC}"
+# 检查安装脚本是否存在
+if [[ -f "${PRE_INSTALL_SCRIPT}" ]]; then
+    echo -e "${YELLOW}▶ 发现前置安装脚本：${PRE_INSTALL_SCRIPT}${NC}"
+    
+    # 保存当前工作目录（避免安装后路径混乱，执行完需切回）
+    local original_dir=$(pwd)
+    # 安装脚本所在目录（确保install.sh中相对路径生效）
+    local install_dir=$(dirname "${PRE_INSTALL_SCRIPT}")
+    
+    # 切换到安装目录（若失败则恢复原目录并退出）
+    echo -e "${YELLOW}▶ 切换到安装目录：${install_dir}${NC}"
+    cd "${install_dir}" || {
+        echo -e "${RED}[ERROR] 无法切换到安装目录：${install_dir}${NC}"
+        cd "${original_dir}" || exit 1
         exit 1
     }
-
-    # 给安装脚本加执行权限（避免权限不足）
-    if [ ! -x "install.sh" ]; then
-        echo -e "${YELLOW}  自动添加执行权限：chmod +x install.sh${NC}"
+    
+    # 给安装脚本添加执行权限（避免因权限不足无法运行）
+    if [[ ! -x "install.sh" ]]; then
+        echo -e "${YELLOW}▶ 自动添加执行权限：chmod +x install.sh${NC}"
         chmod +x "install.sh" || {
-            echo -e "${RED}[ERROR] 无法给install.sh加权限，请手动执行：bash ${DEFAULT_INSTALL_SCRIPT}${NC}"
-            cd "$CUR_DIR" || exit 1
+            echo -e "${RED}[ERROR] 无法给install.sh添加执行权限${NC}"
+            echo -e "${YELLOW}  请手动执行安装：bash ${PRE_INSTALL_SCRIPT}${NC}"
+            cd "${original_dir}" || exit 1
             exit 1
         }
-    fi
-
-    # 执行安装（核心依赖必须装）
-    echo -e "${YELLOW}  正在安装依赖...${NC}"
+    }
+    
+    # 执行安装脚本（若失败则恢复原目录并退出）
+    echo -e "${YELLOW}▶ 开始执行依赖安装...${NC}"
     bash "install.sh" || {
-        echo -e "${RED}[ERROR] 前置依赖安装失败，无法执行用例${NC}"
-        cd "$CUR_DIR" || exit 1
+        echo -e "${RED}[ERROR] 前置依赖安装失败，无法继续执行测试${NC}"
+        cd "${original_dir}" || exit 1
         exit 1
     }
-
-    # 切回原目录（不影响用户后续操作）
-    echo -e "${YELLOW}  切换回原目录：${CUR_DIR}${NC}"
-    cd "$CUR_DIR" || {
-        echo -e "${RED}[ERROR] 无法切换回原目录：${CUR_DIR}${NC}"
+    
+    # 切回原工作目录（不影响用户后续操作）
+    echo -e "${YELLOW}▶ 切换回原目录：${original_dir}${NC}"
+    cd "${original_dir}" || {
+        echo -e "${RED}[ERROR] 无法切换回原目录：${original_dir}${NC}"
         exit 1
     }
+    
     echo -e "${GREEN}[OK] 前置依赖安装完成${NC}"
 else
-    echo -e "${YELLOW}  未找到install.sh，跳过前置安装（若执行失败请手动安装依赖）${NC}"
+    echo -e "${YELLOW}▶ 未找到前置安装脚本（${PRE_INSTALL_SCRIPT}），跳过安装${NC}"
+    echo -e "${YELLOW}  提示：若后续测试执行失败，请手动安装Python依赖（如 pip install -r requirements.txt）${NC}"
 fi
 
 
-# -------------------------- 步骤3：执行测试用例（核心功能，取消所有日志处理） --------------------------
-echo -e "\n${YELLOW}[3/3] 开始执行测试用例...${NC}"
+# ------------------------------------------------------------------------------
+# 步骤3：执行测试用例（核心功能）
+# 目的：调用Python脚本执行测试，传递用户参数，保留执行结果码
+# ------------------------------------------------------------------------------
+echo -e "${YELLOW}\n================================ 步骤3/3：执行测试用例 ================================${NC}"
 # 检查Python核心脚本是否存在
-check_file_exists "$DEFAULT_PY_SCRIPT" "Python测试执行脚本"
-# 打印执行命令（方便用户排查参数问题）
-echo -e "${YELLOW}  执行命令：python3 ${DEFAULT_PY_SCRIPT} $*${NC}\n"
+check_file_exists "${CORE_PY_SCRIPT}" "Python测试执行脚本"
 
-# 直接调用Python脚本执行用例（不处理日志，仅传递参数+保留退出码）
-python3 "$DEFAULT_PY_SCRIPT" "$@"
-PY_EXIT_CODE=$?  # 保存Python执行结果（0=成功，1=失败）
+# 打印执行命令（方便用户排查参数传递问题）
+echo -e "${YELLOW}▶ 执行命令：python3 ${CORE_PY_SCRIPT} $@${NC}\n"
+
+# 调用Python脚本执行测试（$@ 保留用户输入的所有参数，支持含空格的参数）
+python3 "${CORE_PY_SCRIPT}" "$@"
+local test_exit_code=$?  # 保存Python脚本的退出码（0=成功，非0=失败）
 
 
-# -------------------------- 最终结果提示（仅保留核心状态） --------------------------
-echo -e "\n${YELLOW}================ 测试执行完成 ================${NC}"
-if [ "$PY_EXIT_CODE" -eq 0 ]; then
-    echo -e "${GREEN}[SUCCESS] 所有用例执行通过！${NC}"
+# ============================== 结果汇总 ==============================
+echo -e "\n${YELLOW}================================ 测试执行结果 ================================${NC}"
+if [[ "${test_exit_code}" -eq 0 ]]; then
+    echo -e "${GREEN}[SUCCESS] 所有测试用例执行通过！${NC}"
 else
-    echo -e "${RED}[FAIL] 部分用例执行失败（具体请查看Python脚本控制台输出）${NC}"
+    echo -e "${RED}[FAIL] 部分/全部测试用例执行失败（详情请查看Python脚本输出）${NC}"
 fi
-echo -e "${YELLOW}执行结果码：${PY_EXIT_CODE}（0=成功，1=失败）${NC}"
+echo -e "${YELLOW}执行结果码：${test_exit_code}（0=成功，非0=失败）${NC}"
 
-# 传递退出码（方便外部脚本判断结果）
-exit "$PY_EXIT_CODE"
+# 传递退出码给外部脚本（方便CI/CD等外部系统判断执行结果）
+exit "${test_exit_code}"
