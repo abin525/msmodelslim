@@ -14,8 +14,11 @@ from typing import List, Dict, Tuple
 
 
 # -------------------------- 核心：移除所有Shell/grep敏感符号 --------------------------
-def sanitize_all(s: str) -> str:
+def sanitize_all(s: str, enable: bool = False) -> str:
     """移除所有可能导致grep/Shell报错的特殊符号"""
+    # 暂时不对日志做处理，默认不过滤
+    if not enable:
+        return s
     if not isinstance(s, str):
         return s
     sensitive = r'()[]{}|*?+^$\\&<>!@#%~`"'';:='
