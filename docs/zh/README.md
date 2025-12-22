@@ -67,7 +67,7 @@ msModelSlim认为量化本质上是对模型局部结构的修改和替换，基
       <td rowspan="9">大模型量化算法</td>
       <td>异常值抑制算法<br>
       Flex Smooth Quant</td>
-      <td><a href="algorithms_instruction/Flex_Smooth_Quant.md">Flex Smooth Quant 算法说明</a></td>
+      <td><a href="algorithms_instruction/flex_smooth_quant.md">Flex Smooth Quant 算法说明</a></td>
       <td>
       -
       </td>
@@ -89,12 +89,12 @@ msModelSlim认为量化本质上是对模型局部结构的修改和替换，基
     </tr>
     <tr>
       <td>KVCache 量化算法</td>
-      <td><a href="algorithms_instruction/KVCache_quant.md">KVCache 量化算法说明</a></td>
+      <td><a href="algorithms_instruction/kvCache_quant.md">KVCache 量化算法说明</a></td>
       <td>-</td>
     </tr>
     <tr>
       <td>FA3 量化算法</td>
-      <td><a href="algorithms_instruction/FA3_quant.md">FA3 量化算法说明</a></td>
+      <td><a href="algorithms_instruction/fa3_quant.md">FA3 量化算法说明</a></td>
       <td>-</td>
     </tr>
     <tr>

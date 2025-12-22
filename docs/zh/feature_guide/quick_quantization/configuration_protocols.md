@@ -2,7 +2,7 @@
 
 ## 简介
 
-一键量化功提供了两种使用方式供用户选择，并根据用户选择的方式来判断使用的量化配置协议。
+一键量化功能提供了两种使用方式供用户选择，并根据用户选择的方式来判断使用的量化配置协议。
 - 方式1：适用于工具已经支持模型的一键量化且用户无特殊量化诉求场景，可通过指定 `quant_type` 参数，工具在最佳实践库中自动匹配最适合的量化配置进行量化。
 - 方式2：适用于工具尚未支持模型的一键量化或用户有特殊量化诉求场景，可通过指定 `config_path` 参数，工具直接使用用户指定的自定义量化配置进行量化。
 
@@ -48,7 +48,7 @@ spec:
 
 ### 功能说明
 
-modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成，其配置协议（YAML）基本与原有的Python-API接口保持一致，便于从旧版本平滑迁移。
+modelslim_v0量化服务主要由Calibrator（校准器）、AntiOutlier（异常值处理）等旧版接口组成，其配置协议（YAML）基本与原有的Python-API接口保持一致，便于从旧版本平滑迁移。
 
 **相关文档**:
 
@@ -61,7 +61,7 @@ modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成�
 
 modelslim_v1是量化工具推出的新一代量化处理框架，目前正在快速演进中。
 
-相较于v0版本，v1有以下优势：
+相较于modelslim_v0版本，modelslim_v1有以下优势：
 
 - 算法独立实现，配置自由组合。
 - 支持逐层量化，大幅降低资源消耗。
@@ -71,7 +71,7 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 
 V1量化服务的具体配置应当位于spec字段下。
 
-#### runner - 量化调度器类型
+#### runner（量化调度器类型）
 
 **作用**: 定义量化处理的调度器类型。
 **类型**: `string`。
@@ -84,7 +84,7 @@ V1量化服务的具体配置应当位于spec字段下。
 | dp_layer_wise | [分布式逐层量化](dp_layer_wise_quantization.md) | 大模型（≥7B）多卡场景 | 多设备并行，显著提升量化效率 |
 | model_wise | 非逐层量化 | 小模型（<7B） | 内存占用较高，兼容性好 |
 
-#### dataset - 校准数据集配置
+#### dataset（校准数据集配置）
 
 **作用**: 指定校准数据集文件名，将会从lab_calib目录下匹配使用的校准集。
 **类型**: `string`。
@@ -96,7 +96,7 @@ V1量化服务的具体配置应当位于spec字段下。
 | 文件格式 | JSONL格式 |
 | 用途 | 用于激活值量化的校准过程 |
 
-#### process - 处理器配置字段
+#### process（处理器配置字段）
 
 **作用**: 定义量化处理的处理器列表，按顺序执行每个处理器。
 
@@ -110,25 +110,25 @@ V1量化服务的具体配置应当位于spec字段下。
 
 ##### 支持处理器表
 
-| 处理器               | 配置示例       | 配置字段详解       |
-| ------------------ | ------------- | ------------- |
-| linear_quant       | [linear_quant 配置示例](linear_quant.md/#yaml配置示例) | [linear_quant 配置字段详解](linear_quant.md/#yaml配置字段详解)
-| group       | [group 配置示例](group.md/#yaml配置示例) | [group 配置字段详解](group.md/#yaml配置字段详解)
-| SmoothQuant | [SmoothQuant 配置示例](../../algorithms_instruction/Smooth_Quant.md#yaml配置示例) | [配置字段详解](../../algorithms_instruction/Smooth_Quant.md#yaml配置字段详解)
-| Iterative Smooth | [Iterative Smooth 配置示例](../../algorithms_instruction/Iterative_Smooth.md#yaml配置示例) | [ 配置字段详解](../../algorithms_instruction/Iterative_Smooth.md#yaml配置字段详解)
-| Flex Smooth Quant | [Flex Smooth Quant 配置示例](../../algorithms_instruction/Flex_Smooth_Quant.md#yaml配置示例) | [ 配置字段详解](../../algorithms_instruction/Flex_Smooth_Quant.md#yaml配置字段详解)
-| KV Smooth | [KV Smooth 配置示例](../../algorithms_instruction/kv_smooth.md#yaml配置示例) | [KV Smooth 配置字段详解](../../algorithms_instruction/kv_smooth.md#yaml配置字段详解)
-| KVCache Quant | [KVCache Quant 配置示例](../../algorithms_instruction/KVCache_quant.md#yaml配置示例) | [KVCache Quant 配置字段详解](../../algorithms_instruction/KVCache_quant.md#yaml配置字段详解)
-| FA3 Quant | [FA3 Quant 配置示例](../../algorithms_instruction/FA3_quant.md#yaml配置示例) | [FA3 Quant 配置字段详解](../../algorithms_instruction/FA3_quant.md#yaml配置字段详解)
-| Histogram     | [Histogram 配置示例](../../algorithms_instruction/histogram_activation_quantization.md#yaml配置示例) | [ 配置字段详解](../../algorithms_instruction/histogram_activation_quantization.md#yaml配置字段详解)
-| SSZ       | [SSZ 配置示例](../../algorithms_instruction/ssz.md#yaml配置示例) | [SSZ 配置字段详解](../../algorithms_instruction/ssz.md#yaml配置字段详解)
-| Float Sparse   | [Float Sparse 配置示例](../../algorithms_instruction/float_sparse.md#yaml配置示例) | [Float Sparse 配置字段详解](../../algorithms_instruction/float_sparse.md#yaml配置字段详解)
-| QuaRot       | [QuaRot 配置示例](../../algorithms_instruction/QuaRot.md#yaml配置示例) | [QuaRot 配置字段详解](../../algorithms_instruction/QuaRot.md#yaml配置字段详解)
-| AutoRound       | [AutoRound 配置示例](../../algorithms_instruction/AutoRound.md#作为processor使用) | [AutoRound 配置字段详解](../../algorithms_instruction/AutoRound.md#yaml配置字段详解)
-| LAOS       | [LAOS 配置示例](../../algorithms_instruction/LAOS.md#修改配置文件使用) | [LAOS 配置字段详解](../../algorithms_instruction/LAOS.md#yaml配置字段详解)
-| PDMIX       | [PDMIX 配置示例](../../algorithms_instruction/pdmix.md#使用方式) | [PDMIX 配置字段详解](../../algorithms_instruction/pdmix.md#使用方式)
+| 处理器               | 配置示例                                                                                         | 配置字段详解                                                                                           |
+|-------------------|----------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------|
+| linear_quant      | [linear_quant 配置示例](linear_quant.md/#yaml配置示例)                                               | [linear_quant 配置字段详解](linear_quant.md/#yaml配置字段详解)                                               |
+| group             | [group 配置示例](group.md/#yaml配置示例)                                                             | [group 配置字段详解](group.md/#yaml配置字段详解)                                                             |
+| smooth_quant      | [smooth_quant 配置示例](../../algorithms_instruction/smooth_quant#yaml配置示例)                      | [配置字段详解](../../algorithms_instruction/smooth_quant#yaml配置字段详解)                                   |
+| Iterative Smooth  | [Iterative Smooth 配置示例](../../algorithms_instruction/Iterative_Smooth.md#yaml配置示例)           | [ 配置字段详解](../../algorithms_instruction/Iterative_Smooth.md#yaml配置字段详解)                           |
+| flex_smooth_quant | [flex_smooth_quant 配置示例](../../algorithms_instruction/flex_smooth_quant#yaml配置示例)            | [ 配置字段详解](../../algorithms_instruction/flex_smooth_quant#yaml配置字段详解)                             |
+| kv_smooth         | [kv_smooth 配置示例](../../algorithms_instruction/kv_smooth.md#yaml配置示例)                         | [kv_smooth 配置字段详解](../../algorithms_instruction/kv_smooth.md#yaml配置字段详解)                         |
+| kvCache_quant     | [kvCache_quant 配置示例](../../algorithms_instruction/kvCache_quant#yaml配置示例)                    | [kvCache_quant 配置字段详解](../../algorithms_instruction/kvCache_quant#yaml配置字段详解)                    |
+| fa3_quant         | [fa3_quant 配置示例](../../algorithms_instruction/fa3_quant#yaml配置示例)                            | [fa3_quant 配置字段详解](../../algorithms_instruction/fa3_quant#yaml配置字段详解)                            |
+| histogram         | [histogram 配置示例](../../algorithms_instruction/histogram_activation_quantization.md#yaml配置示例) | [histogram 配置字段详解](../../algorithms_instruction/histogram_activation_quantization.md#yaml配置字段详解) |
+| ssz               | [ssz 配置示例](../../algorithms_instruction/ssz.md#yaml配置示例)                                     | [ssz 配置字段详解](../../algorithms_instruction/ssz.md#yaml配置字段详解)                                     |
+| float_sparse      | [float_sparse 配置示例](../../algorithms_instruction/float_sparse.md#yaml配置示例)                   | [float_sparse 配置字段详解](../../algorithms_instruction/float_sparse.md#yaml配置字段详解)                   |
+| QuaRot            | [QuaRot 配置示例](../../algorithms_instruction/QuaRot.md#yaml配置示例)                               | [QuaRot 配置字段详解](../../algorithms_instruction/QuaRot.md#yaml配置字段详解)                               |
+| AutoRound         | [AutoRound 配置示例](../../algorithms_instruction/AutoRound.md#作为processor使用)                    | [AutoRound 配置字段详解](../../algorithms_instruction/AutoRound.md#yaml配置字段详解)                         |
+| LAOS              | [LAOS 配置示例](../../algorithms_instruction/LAOS.md#修改配置文件使用)                                   | [LAOS 配置字段详解](../../algorithms_instruction/LAOS.md#yaml配置字段详解)                                   |
+| pdmix             | [PDMIX 配置示例](../../algorithms_instruction/pdmix.md#使用方式)                                     | [pdmix 配置字段详解](../../algorithms_instruction/pdmix.md#使用方式)                                       |
 
-#### save - 保存器配置字段
+#### save（保存器配置字段）
 
 **作用**: 定义量化结果的保存器列表。
 
@@ -188,17 +188,17 @@ multimodal_vlm_modelslim_v1是专门为多模态视觉语言模型（VLM）设�
 
 multimodal_sd_modelslim_v1量化服务的具体配置位于spec字段下。该服务基于modelslim_v1框架构建，处理器配置字段与modelslim_v1保持一致，以下仅说明有区别或特有的配置字段。
 
-#### runner - 量化调度器类型
+#### runner（量化调度器类型）
 
 当前多模态生成模型考虑到显存占用问题，默认且仅支持layer_wise逐层量化形式。runner默认无需配置，配置为非'layer_wise'字段时，会警告提示并自动转换为layer_wise逐层量化形式。
 
-#### dataset - 校准数据集配置
+#### dataset（校准数据集配置）
 
-不支持dataset字段配置校准数据集。由于多模态生成模型的量化校准数据处理方式与大语言模型存在明显差异，会通过识别指定dump_data_dir目录中是否存在名为"calib_data.pth"的校准数据，选择直接加载或自动获取并保存两种方式。详见[dump_config - 校准数据捕获配置](configuration_protocols.md#dump_config---校准数据捕获配置)
+不支持通过dataset字段配置校准数据。由于多模态生成模型的量化校准数据处理方式与大语言模型存在明显差异，将通过识别指定dump_data_dir目录中是否存在名为"calib_data.pth"的校准数据，选择直接加载或自动获取并保存两种方式。详见[dump_config - 校准数据捕获配置](configuration_protocols.md#dump_config校准数据捕获配置)
 
-#### process - 处理器配置字段
+#### process（处理器配置字段）
 
-此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 量化服务配置详解/详细配置字段说明/process - 处理器配置字段](configuration_protocols.md#process---处理器配置字段)
+此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 量化服务配置详解/详细配置字段说明/process（处理器配置字段）](configuration_protocols.md#process处理器配置字段)
 
 #### save - 保存器配置字段
 
@@ -226,11 +226,11 @@ spec:
 | type | 保存器类型标识 | 固定值"mindie_format_saver"，用于标识这是一个MindIE-SD格式保存器 |
 | part_file_size | 分片文件大小 | 分片文件的大小，单位为GB，0表示不分片 |
 
-#### multimodal_sd_config - 多模态生成特有配置字段
+#### multimodal_sd_config 量化服务配置详解
 
 **作用**: 多模态生成模型特有的配置参数，包含校准数据捕获和模型加载与推理配置。
 
-##### dump_config - 校准数据捕获配置
+##### dump_config（校准数据捕获配置）
 
 **作用**: 配置校准数据的捕获方式和存储路径。
 
@@ -255,7 +255,7 @@ spec:
 
 - **args**: 捕获位置参数，适用于大多数多模态生成模型
 
-##### model_config - 模型加载与推理配置
+##### model_config（模型加载与推理配置）
 
 **作用**: 配置模型加载与推理时的相关参数，用于自定义模型默认加载和推理参数。model_config中可配置的字段与类型限制以多模态生成模型原始推理工程仓为准。
 
@@ -319,11 +319,11 @@ multimodal_sd_modelslim_v1是专门为多模态生成模型（如Wan2.1等）设
 
 multimodal_vlm_modelslim_v1量化服务的具体配置位于spec字段下。该服务基于modelslim_v1框架构建，处理器配置字段与modelslim_v1保持一致，以下仅说明有区别或特有的配置字段。
 
-#### runner - 量化调度器类型
+#### runner（量化调度器类型）
 
 当前多模态VLM模型考虑到显存占用问题，默认且仅支持layer_wise逐层量化形式。runner默认无需配置，配置为非'layer_wise'字段时，会警告提示并自动转换为layer_wise逐层量化形式。
 
-#### dataset - 校准数据路径配置
+#### dataset（校准数据路径配置）
 
 **作用**: 指定校准数据集的路径。
 
@@ -376,16 +376,16 @@ spec:
   dataset: "/path/to/images_with_json"  # 使用绝对路径的图像目录（带JSON/JSONL文件描述自定义文本prompt）
 ```
 
-#### default_text - 默认文本prompt配置
+#### default_text（默认文本prompt配置）
 
 **作用**: 统一指定所有校准图像的默认文本prompt。
 **类型**: `string`
 **默认值**: `"Describe this image in detail."`
 **限制**：不能使用空字符串作为文本prompt，当dataset字段配置为带JSON/JSONL文件（用于描述每个图像的自定义文本prompt）的图像目录时，此字段失效。
 
-#### save - 保存器配置字段
+#### save（保存器配置字段）
 
-此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 量化服务配置详解/详细配置字段说明/save - 保存器配置字段](configuration_protocols.md#save---保存器配置字段)
+此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 量化服务配置详解/详细配置字段说明/save - 保存器配置字段](configuration_protocols.md#save保存器配置字段)
 
 **推荐配置**:
 
