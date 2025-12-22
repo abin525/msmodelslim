@@ -427,6 +427,16 @@ def main():
     # 1. 初始化信号处理（防止管道中断）
     handle_sigpipe()
 
+    # -------------------------- 动态计算默认st_pr路径 --------------------------
+    # 获取当前脚本（run_st.py）的绝对路径（不受执行目录影响）
+    script_abs_path = Path(__file__).resolve()
+    # 获取脚本所在目录（即 test 目录，因为 run_st.py 在 test 下）
+    test_dir = script_abs_path.parent
+    # 动态拼接 st_pr 目录的绝对路径（test/st_pr）
+    default_base_dir = test_dir / "st_pr"
+    # --------------------------------------------------------------------------------
+
+
     # 2. 解析命令行参数（适配 Shell 传参）
     parser = argparse.ArgumentParser(
         description="测试用例执行脚本（与 Shell 联动版）",
@@ -434,8 +444,8 @@ def main():
     )
     parser.add_argument(
         '--base-dir', '-d',
-        default='./st_pr',
-        help='用例基础目录（默认：./st_pr，相对路径会转为绝对路径）'
+        default=str(default_base_dir),
+        help='用例基础目录（默认：st_pr，相对路径会转为绝对路径）'
     )
     parser.add_argument(
         '--pattern', '-p',
