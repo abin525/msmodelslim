@@ -73,6 +73,7 @@ check_files_exist() {
 
   # 返回结果
   if [ "$all_exist" = true ]; then
+    echo "提示：所有文件均存在于目标路径"
     return 0
   else
     return 1
