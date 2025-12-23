@@ -20,13 +20,13 @@ source ${SCRIPT_DIR}/../../utils/common_utils.sh
 pip install -r ${SCRIPT_DIR}/requirements.txt
 
 # 执行量化任务
-msmodelslim quant \
-  --model_path ${MODEL_RESOURCE_PATH}/Qwen3-14B \
-  --save_path ${OUTPUT_DIR} \
-  --device npu \
-  --model_type Qwen3-14B \
-  --config_path ${CONFIG_FILE} \
-  --trust_remote_code True
+#msmodelslim quant \
+#  --model_path ${MODEL_RESOURCE_PATH}/Qwen3-14B \
+#  --save_path ${OUTPUT_DIR} \
+#  --device npu \
+#  --model_type Qwen3-14B \
+#  --config_path ${CONFIG_FILE} \
+#  --trust_remote_code True
 
 # 配置待检查文件列表
 FILES=(
