@@ -235,6 +235,9 @@ class TestCaseExecutor:
         try:
             # 先 glob 匹配，再过滤符号链接
             for file_path in self.base_dir.glob(pattern):
+                # 排除utils目录
+                if file_path.parent.resolve() == (self.base_dir / "utils").resolve():
+                    continue
                 # 筛选规则：
                 # 1. 是文件（非目录）
                 # 2. 不是符号链接
@@ -435,7 +438,6 @@ def main():
     # 动态拼接 st_pr 目录的绝对路径（test/st_pr）
     default_base_dir = test_dir / "st_pr"
     # --------------------------------------------------------------------------------
-
 
     # 2. 解析命令行参数（适配 Shell 传参）
     parser = argparse.ArgumentParser(
