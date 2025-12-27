@@ -53,7 +53,7 @@ MindStudio ModelSlim（昇腾模型压缩工具，msModelSlim），一个以加�
 
 msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件包下载以及每个版本的特性变更说明，具体参见[版本说明](./docs/zh/release_notes.md)。
 
-## 安装指南
+## 环境部署
 
 具体安装步骤请查看[安装指南](docs/zh/install_guide.md)。
 
@@ -63,30 +63,13 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 
 具体快速入门请查看[快速入门](docs/zh/quick_quantization_quick_start.md)。
 
-## 支持矩阵
-
-支持矩阵旨在以表格形式呈现不同功能和模型已适配场景的情况。
-
-具体支持矩阵请查看[支持矩阵](docs/zh/foundation_model_support_matrix.md)。
-
 ## 功能指南
 
 功能指南基于msModelSlim不同架构下的功能支持情况，提供功能使用说明和接口说明。
 
 具体功能指南请查看[功能指南](./docs/zh/README.md#功能指南)。
 
-## 自主量化
-面向需要将自有模型接入 msModelSlim 的开发者，提供自主将模型接入msModelSlim一键量化的指导。
-
-具体模型接入指南请查看[自主量化模型接入指南](docs/zh/custom_quantization/integrating_models.md)。
-
-## 案例集
-
-案例集通过具体的文字说明和代码示例，以实际应用场景为基础，旨在指导用户快速熟悉特定场景下msModelSlim工具的使用，包括一些精度调优方法等，msModelSlim将持续完善案例集。
-
-具体案例集请查看[案例集](./docs/zh/README.md#案例集)。
-
-## 常见问题
+## FAQ
 
 相关FAQ请参考链接：[FAQ](./docs/zh/FAQ.md)。
 
@@ -102,7 +85,7 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 2. 在您使用msModelSlim工具时，工具通常会从硬盘中读取您从互联网所下载的模型权重（通过您提供的命令行参数或配置文件）。使用非可信的模型权重可能会导致未知的安全风险，建议您在使用工具前通过SHA256校验等方法，确保模型权重可信后再传递给工具。
 3. 出于安全性及权限最小化角度考虑，您不应以root等高权限账户使用msModelSlim工具，建议您使用普通用户权限安装执行。
    - 用户须自行保证最小权限原则（如禁止 other 用户可写，常见如禁止 666、777）。
-   - 使用 msModelSlim 工具请确保执行用户的 umask 值大于等于 0027，否则会导致生成的量化模型数据所在目录和权限过大。
+   - 使用 msModelSlim 工具请确保执行用户的 umask 值大于等于 0027，否则会导致生成的量化模型数据所在目录和文件权限过大。
      - 若要查看 umask 的值，可执行命令：umask
      - 若要修改 umask 的值，可执行命令：umask 新的取值
    - 请确保原始模型数据存放和量化模型数据保存在不含软链接的当前用户目录下，否则可能会引起安全问题。 
