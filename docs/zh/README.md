@@ -452,13 +452,21 @@ msModelSlim认为量化本质上是对模型局部结构的修改和替换，基
   </thead>
   <tbody>
     <tr>
-      <td rowspan="2"><strong>量化精度调优</strong></td>
+      <td rowspan="4"><strong>量化精度调优</strong></td>
       <td>w8a8精度调优策略</td>
       <td><a href="case_studies/w8a8_accuracy_tuning_policy.md">w8a8精度调优策略指南</a></td>
     </tr>
     <tr>
       <td>w8a16精度调优策略</td>
       <td><a href="case_studies/w8a16_accuracy_tuning_policy.md">w8a16精度调优策略指南</a></td>
+    </tr>
+    <tr>
+      <td>v1框架量化精度调优</td>
+      <td><a href="case_studies/quantization_precision_tuning_guide.md">v1框架量化精度调优指南</a></td>
+    </tr>
+    <tr>
+      <td>v1框架Qwen3-32B w8a8a精度调优</td>
+      <td><a href="case_studies/qwen3-32B_w8a8_precision_tuning_case.md">v1框架Qwen3-32B w8a8a精度调优案例</a></td>
     </tr>
     <tr>
       <td><strong>稀疏量化调试</strong></td>
