@@ -94,7 +94,7 @@ AutoRound 在此基础之上引入了可学习的舍入偏移 V 和可选的缩�
 
 ### 使用说明
 
-作为Processor使用
+作为Processor使用，YAML配置示例如下：
 
 ```yaml
 # AutoRound支持混合量化，即对不同的层使用不同的量化配置，这里以 W8A8 和 W4A4 混合量化为例
