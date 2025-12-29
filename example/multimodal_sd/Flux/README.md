@@ -2,12 +2,13 @@
 
 FLUX的推理量化依赖于FLUX.1-dev推理工程仓：[MindIE/FLUX.1-dev](https://modelers.cn/models/MindIE/FLUX.1-dev)，根据该工程仓完成配置后，使用以下示例代码进行量化。
 
-**前提条件**
+## 使用前准备
 
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide.md)。
 - 硬件支持：Atlas 800I A2
 - 软件支持：FLUX.1-dev推理工程仓，commit ID `12e09174353b1bd57bf7fcb80386f59b09fbbefe`
 
-**操作流程**
+## 操作流程
 
 - 克隆工程仓代码；
 

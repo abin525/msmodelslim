@@ -1,13 +1,13 @@
-# GLM-4.1V 量化案例
+# GLM-4.1V 量化说明
 
 ## 模型介绍
 
 - [GLM-4.1V-9B-Thinking](https://github.com/zai-org/GLM-V) 是由智谱 AI 联合清华大学团队推出的多模态大模型，该模型引入思考范式，并通过课程采样强化学习 RLCS（Reinforcement Learning with Curriculum Sampling）全面提升模型能力。
 
 
-## 环境配置
+## 使用前准备
 
-- 基础环境配置请参考[安装指南](../../../docs/zh/install_guide.md)
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide.md)。
 - 针对GLM-4.1V，transformers版本需要安装为4.53.0：
     - pip install transformers==4.53.0
 
@@ -21,7 +21,7 @@
 
 - 量化权重统一使用[quant_glm41v.py](./quant_glm41v.py)脚本生成，以下提供GLM-4.1V-9B-Thinking模型量化权重生成快速启动命令。
 
-### 使用案例
+### 使用示例
 - 如果需要使用NPU多卡量化，请先配置多卡环境变量（Atlas 300I Duo 系列产品不支持多卡量化）：
   ```shell
   export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7

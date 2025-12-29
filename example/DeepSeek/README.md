@@ -1,4 +1,4 @@
-# DeepSeek 量化案例
+# DeepSeek 量化说明
 
 ## 模型介绍
 
@@ -17,9 +17,9 @@
 - [DeepSeek-R1](https://github.com/deepseek-ai/DeepSeek-R1) 通过纯强化学习、真实奖励机制和 GRPO
   算法，展示了在无需人类干预的情况下实现复杂任务的能力。具体来说，DeepSeek-R1 通过大规模强化学习技术，仅需少量标注数据即可显著提升模型性能。
 
-## 环境配置
+## 使用前准备
 
-- 环境配置请参考[安装指南](../../docs/zh/install_guide.md)
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide.md)。
 - 对于DeepSeek-V3系列/DeepSeek-R1系列模型，由于模型比较大，请先完成"
   运行前必检"（[DeepSeek-V3运行前必检](#运行前必检) / [DeepSeek-R1运行前必检](#运行前必检-1)）。
 - 由于模型量化对显存要求较高，请确保在单卡显存不低于64G的环境下执行。
@@ -124,7 +124,7 @@
 更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
 以及量化参数配置类 [Calibrator](../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)
 
-### 使用案例
+### 使用示例
 
 请将`${model_path}`和`${save_path}`替换为用户实际路径。
 

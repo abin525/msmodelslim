@@ -1,10 +1,11 @@
-# Hunyuan 量化案例
+# Hunyuan 量化说明
 
 ## 模型介绍
 - [Tencent-Hunyuan-Large](https://github.com/Tencent/Tencent-Hunyuan-Large) 目前业界开源的基于 Transformer 的最大 MoE 模型，拥有 3890 亿个参数、520 亿个活跃参数，且其具备高质量合成数据增强训练、KV 缓存压缩、专家特定学习率缩放、长上下文处理能力强（预训练模型支持 256K 文本序列，Instruct 模型支持 128K）。
 
-## 环境配置
-- 环境配置请参考[使用说明](../../docs/zh/install_guide.md)
+## 使用前准备
+
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide.md)。
 - transformers版本需要配置>=4.48.2
 
 ## 支持的模型版本与量化策略
@@ -63,7 +64,7 @@
   以及量化参数配置类 [Calibrator](../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)
 
 
-### 使用案例
+### 使用示例
 - 请将{浮点权重路径}和{量化权重路径}替换为用户实际路径。
 - 如果需要使用NPU多卡量化，请先配置环境变量，支持多卡量化：
   ```shell

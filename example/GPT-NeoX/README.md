@@ -1,11 +1,11 @@
-# GPT-NeoX 量化案例
+# GPT-NeoX 量化说明
 
 ## 模型介绍
 - [GPT-NeoX-20B](https://github.com/EleutherAI/gpt-neox)是一个 200 亿参数的自回归语言模型，在 Pile 数据集上训练。它的架构类似于 GPT-3，并且与 GPT-J-6B 的架构几乎相同。其训练数据集包含大量英语文本，反映了该模型的通用性质。
 
-## 环境配置
+## 使用前准备
 
-- 环境配置请参考[使用说明](../../docs/zh/install_guide.md)
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide.md)。
 
 ## 支持的模型版本与量化策略
 
@@ -66,7 +66,7 @@
   以及量化参数配置类 [Calibrator](../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)
 
 
-### 使用案例
+### 使用示例
 - 请将{浮点权重路径}和{量化权重路径}替换为用户实际路径。
 - 如果需要使用NPU多卡量化，请先配置环境变量，支持多卡量化：
   ```shell
