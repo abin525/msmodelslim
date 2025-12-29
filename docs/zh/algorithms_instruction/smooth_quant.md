@@ -8,45 +8,7 @@
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[安装指南](../install_guide.md)。
-
-## 功能介绍
-
-### 作为Processor使用
-
-```yaml
-- type: "smooth_quant"                    # 固定为 `smooth_quant`，用于指定 Processor。
-  alpha: 0.5                              # 浮点数, 0~1, 默认 0.5，平衡参数，控制激活和权重的相对重要性。
-  symmetric: True                         # 布尔型，默认为True，是否启用对称量化，True为对称，False为非对称。
-  include:                                # 字符串列表，参与平滑的层匹配模式（完整路径，支持 `*` 通配），默认全量。
-    - "*"
-  exclude:                                # 字符串列表，禁止平滑的层匹配模式（完整路径，支持 `*` 通配），默认为空。
-    - "*self_attn*"
-```
-
-**注意**：SmoothQuant 仅支持 `norm-linear` 子图类型，不支持其他子图类型（如 `ov`、`up-down`、`linear-linear`），因而不支持指定 `enable_subgraph_type` 字段。
-
-### YAML配置示例
-
-```yaml
-spec:
-  process:
-    - type: "smooth_quant"
-      alpha: 0.5                           # 平衡参数，控制激活和权重的相对重要性，默认0.5。
-      symmetric: True                      # 是否启用对称量化，默认True。
-      include: ["*"]                       # 包含的层模式，支持通配符。
-      exclude: ["*self_attn*"]             # 排除的层模式，支持通配符。
-```
-
-### YAML配置字段详解
-
-| 字段名 | 作用      | 说明 |
-|--------|---------|------|
-| type | 处理器类型标识 | 固定值"smooth_quant"，用于标识这是一个SmoothQuant处理器。|
-| alpha | 平衡参数    | 0~1之间的浮点数，控制激活和权重的相对重要性，默认0.5。 |
-| symmetric | 是否对称量化  | 布尔值，True为对称，False为非对称，默认True。 |
-| include | 包含的层模式  | 字符串列表，支持通配符匹配，默认为["*"]（全量）。 |
-| exclude | 排除的层模式  | 字符串列表，支持通配符匹配，默认为空。|
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
 
 ## 原理和实现
 
@@ -132,6 +94,45 @@ y = torch.cat([linear(x) for linear in linears], dim=-1)
 - 清理所有安装的统计钩子
 - 释放统计信息内存
 - 恢复模型原始状态
+
+## 功能介绍
+
+### 作为Processor使用
+
+```yaml
+- type: "smooth_quant"                    # 固定为 `smooth_quant`，用于指定 Processor。
+  alpha: 0.5                              # 浮点数, 0~1, 默认 0.5，平衡参数，控制激活和权重的相对重要性。
+  symmetric: True                         # 布尔型，默认为True，是否启用对称量化，True为对称，False为非对称。
+  include:                                # 字符串列表，参与平滑的层匹配模式（完整路径，支持 `*` 通配），默认全量。
+    - "*"
+  exclude:                                # 字符串列表，禁止平滑的层匹配模式（完整路径，支持 `*` 通配），默认为空。
+    - "*self_attn*"
+```
+
+**注意**：SmoothQuant 仅支持 `norm-linear` 子图类型，不支持其他子图类型（如 `ov`、`up-down`、`linear-linear`），因而不支持指定 `enable_subgraph_type` 字段。
+
+### YAML配置示例
+
+```yaml
+spec:
+  process:
+    - type: "smooth_quant"
+      alpha: 0.5                           # 平衡参数，控制激活和权重的相对重要性，默认0.5。
+      symmetric: True                      # 是否启用对称量化，默认True。
+      include: ["*"]                       # 包含的层模式，支持通配符。
+      exclude: ["*self_attn*"]             # 排除的层模式，支持通配符。
+```
+
+### YAML配置字段详解
+
+| 字段名 | 作用      | 说明 |
+|--------|---------|------|
+| type | 处理器类型标识 | 固定值"smooth_quant"，用于标识这是一个SmoothQuant处理器。|
+| alpha | 平衡参数    | 0~1之间的浮点数，控制激活和权重的相对重要性，默认0.5。 |
+| symmetric | 是否对称量化  | 布尔值，True为对称，False为非对称，默认True。 |
+| include | 包含的层模式  | 字符串列表，支持通配符匹配，默认为["*"]（全量）。 |
+| exclude | 排除的层模式  | 字符串列表，支持通配符匹配，默认为空。|
+
 
 ## 模型适配
 

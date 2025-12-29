@@ -8,7 +8,7 @@ W8A16量化精度调优策略是结合msModelSlim量化工具和精度测试工�
 注：
 Transformers 版本适配说明：ChatGLM2-6B 模型需依赖 4.40.2 版本的 Transformers 库，若运行时出现 Transformers 相关报错，可尝试将库版本降至 4.40.2 以解决兼容性问题。
 
-## 环境准备
+## 前期准备
 W8A16量化及伪量化测精度过程示例(npu)：  
 参考以下两篇文档完成工具使用前准备工作  
 [安装指南](../install_guide.md)  

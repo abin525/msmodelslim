@@ -6,7 +6,7 @@ LinearQuantProcess是modelslim_v1量化服务中的核心处理器，用于对�
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[安装指南](../../install_guide.md)。
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
 
 ## 功能介绍
 
@@ -98,8 +98,6 @@ LinearQuantProcess是modelslim_v1量化服务中的核心处理器，用于对�
 | symmetric | 是否对称量化 | `true`, `false` | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整 | `true` |
 | method | 量化方法 | `"minmax"`, `"ssz"` | minmax: 最小最大值量化<br/>ssz: ssz权重量化 | `"minmax"` |
 
-## 功能介绍
-
 ### 层过滤机制详解
 
 #### 过滤规则
@@ -126,7 +124,7 @@ LinearQuantProcess是modelslim_v1量化服务中的核心处理器，用于对�
     - 如果层名匹配任何exclude模式，该层被排除。
     - 即使该层在第一步中被include包含，也会被exclude排除。
 
-#### 示例说明
+### 使用示例
 
 ##### 示例1: 基础过滤
 

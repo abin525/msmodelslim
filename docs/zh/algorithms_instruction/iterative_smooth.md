@@ -7,57 +7,7 @@
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[安装指南](../install_guide.md)。
-
-## 功能介绍
-
-### 作为Processor使用
-
-```yaml
-- type: "iter_smooth"                    # 固定为 `iter_smooth`，用于指定 Processor。
-  alpha: 0.9                             # 浮点数, > 0, 默认 0.9，平衡参数，控制激活和权重的相对重要性。
-  scale_min: 1e-5                        # 浮点数, > 0, 默认 1e-5，缩放因子的下界，防止数值过小导致数值不稳定。
-  symmetric: True                        # 布尔型，默认为True，是否启用对称，True为对称，False为非对称。
-  enable_subgraph_type:                  # 字符串列表，代表开启的子图类型。
-    - 'norm-linear'
-    - 'linear-linear'
-    - 'ov'
-    - 'up-down'
-  include:                                # 包含的层模式，支持通配符。
-    - "*"
-  exclude:                                # 排除的层模式，支持通配符。
-    - "*self_attn*"
-```
-
-### YAML配置示例
-
-```yaml
-spec:
-  process:
-    - type: "iter_smooth"
-      alpha: 0.9                           # 平衡参数，控制激活和权重的相对重要性，默认0.9。
-      scale_min: 1e-5                      # 缩放因子的最小值，防止数值不稳定，默认1e-5。
-      symmetric: True                     # 是否启用对称量化，默认True。
-      enable_subgraph_type:                # 开启的子图类型。
-        - 'norm-linear'
-        - 'linear-linear'
-        - 'ov'
-        - 'up-down'
-      include: ["*"]                       # 包含的层模式，支持通配符。
-      exclude: ["*self_attn*"]             # 排除的层模式，支持通配符。
-```
-
-### YAML配置字段详解
-
-| 字段名 | 作用      | 说明 |
-|--------|---------|------|
-| type | 处理器类型标识 | 固定值"iter_smooth"，用于标识这是一个迭代平滑处理器。|
-| alpha | 平衡参数    | 大于0的浮点数，控制激活和权重的相对重要性，默认0.9。 |
-| scale_min | 缩放因子最小值 | 大于0的浮点数，防止数值不稳定，默认1e-5。 |
-| symmetric | 是否对称量化  | 布尔值，True为对称，False为非对称，默认True。 |
-| enable_subgraph_type | 开启的子图类型 | 支持的子图类型列表，包括"norm-linear"、"linear-linear"、"ov"、"up-down"。 |
-| include | 包含的层模式  | 支持通配符匹配。 |
-| exclude | 排除的层模式  | 支持通配符匹配。|
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
 
 ## 原理和实现
 
@@ -168,6 +118,56 @@ y = down_proj(ReLU(gate_proj(x)) * up_proj(x))
 - 清理所有安装的统计钩子
 - 释放统计信息内存
 - 恢复模型原始状态
+
+## 功能介绍
+
+### 作为Processor使用
+
+```yaml
+- type: "iter_smooth"                    # 固定为 `iter_smooth`，用于指定 Processor。
+  alpha: 0.9                             # 浮点数, > 0, 默认 0.9，平衡参数，控制激活和权重的相对重要性。
+  scale_min: 1e-5                        # 浮点数, > 0, 默认 1e-5，缩放因子的下界，防止数值过小导致数值不稳定。
+  symmetric: True                        # 布尔型，默认为True，是否启用对称，True为对称，False为非对称。
+  enable_subgraph_type:                  # 字符串列表，代表开启的子图类型。
+    - 'norm-linear'
+    - 'linear-linear'
+    - 'ov'
+    - 'up-down'
+  include:                                # 包含的层模式，支持通配符。
+    - "*"
+  exclude:                                # 排除的层模式，支持通配符。
+    - "*self_attn*"
+```
+
+### YAML配置示例
+
+```yaml
+spec:
+  process:
+    - type: "iter_smooth"
+      alpha: 0.9                           # 平衡参数，控制激活和权重的相对重要性，默认0.9。
+      scale_min: 1e-5                      # 缩放因子的最小值，防止数值不稳定，默认1e-5。
+      symmetric: True                     # 是否启用对称量化，默认True。
+      enable_subgraph_type:                # 开启的子图类型。
+        - 'norm-linear'
+        - 'linear-linear'
+        - 'ov'
+        - 'up-down'
+      include: ["*"]                       # 包含的层模式，支持通配符。
+      exclude: ["*self_attn*"]             # 排除的层模式，支持通配符。
+```
+
+### YAML配置字段详解
+
+| 字段名 | 作用      | 说明 |
+|--------|---------|------|
+| type | 处理器类型标识 | 固定值"iter_smooth"，用于标识这是一个迭代平滑处理器。|
+| alpha | 平衡参数    | 大于0的浮点数，控制激活和权重的相对重要性，默认0.9。 |
+| scale_min | 缩放因子最小值 | 大于0的浮点数，防止数值不稳定，默认1e-5。 |
+| symmetric | 是否对称量化  | 布尔值，True为对称，False为非对称，默认True。 |
+| enable_subgraph_type | 开启的子图类型 | 支持的子图类型列表，包括"norm-linear"、"linear-linear"、"ov"、"up-down"。 |
+| include | 包含的层模式  | 支持通配符匹配。 |
+| exclude | 排除的层模式  | 支持通配符匹配。|
 
 ## 模型适配
 

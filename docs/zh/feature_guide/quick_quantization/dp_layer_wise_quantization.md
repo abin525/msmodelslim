@@ -6,7 +6,7 @@ DP逐层量化（Distributed Data Parallel Layer-wise Quantization）是在逐�
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[安装指南](../../install_guide.md)。
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
 
 ## 功能介绍
 
@@ -47,8 +47,6 @@ spec:
 - 显式配置`runner: "dp_layer_wise"`时，需要确保`device`参数指定了多个设备
 - 如果设备数量≤1，系统会发出警告并回退到单卡逐层量化
 
-
-## 功能介绍
 
 ### 工作原理
 

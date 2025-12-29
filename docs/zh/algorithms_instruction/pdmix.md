@@ -12,7 +12,23 @@
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[安装指南](../install_guide.md)。
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
+
+## 原理与实现
+
+### 核心思想
+
+- 保持权重量化不变，激活值量化采用“阶段自适应”的混合量化：
+    - prefilling：per-token 动态量化，token 级颗粒度在线计算量化参数，减小量化误差；
+    - decoding：per-tensor 静态量化，离线计算激活量化参数，减少量化参数计算操作，降低推理时延，提高吞吐量。
+
+### 实现位置
+
+- 量化校准：[`msmodelslim/quant/quantizer/impl/minmax.py`](../../../msmodelslim/quant/quantizer/impl/minmax.py) 中的
+  `ActPDMixMinmax`
+- 量化模式 IR：[`msmodelslim/quant/ir/w8a8_pdmix.py`](../../../msmodelslim/quant/ir/w8a8_pdmix.py) 中的
+  `W8A8PDMixFakeQuantLinear`
+- 相关常量：[`msmodelslim/quant/ir/const.py`](../../../msmodelslim/quant/ir/const.py) 定义 `int8_pd_mix_asym`
 
 ## 功能介绍
 
@@ -36,22 +52,6 @@ spec:
 ```
 
 目前仅MindIE支持且只支持W8A8 PDMIX一种量化模式，因此量化配置除了`qconfig.weight.method`可调整外，其他配置组合均未有对应实现。
-
-## 原理与实现
-
-### 核心思想
-
-- 保持权重量化不变，激活值量化采用“阶段自适应”的混合量化：
-    - prefilling：per-token 动态量化，token 级颗粒度在线计算量化参数，减小量化误差；
-    - decoding：per-tensor 静态量化，离线计算激活量化参数，减少量化参数计算操作，降低推理时延，提高吞吐量。
-
-### 实现位置
-
-- 量化校准：[`msmodelslim/quant/quantizer/impl/minmax.py`](../../../msmodelslim/quant/quantizer/impl/minmax.py) 中的
-  `ActPDMixMinmax`
-- 量化模式 IR：[`msmodelslim/quant/ir/w8a8_pdmix.py`](../../../msmodelslim/quant/ir/w8a8_pdmix.py) 中的
-  `W8A8PDMixFakeQuantLinear`
-- 相关常量：[`msmodelslim/quant/ir/const.py`](../../../msmodelslim/quant/ir/const.py) 定义 `int8_pd_mix_asym`
 
 ## 适用范围与局限性
 

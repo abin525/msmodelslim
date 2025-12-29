@@ -7,37 +7,7 @@
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[安装指南](../install_guide.md)。
-
-## 功能介绍
-
-作为 Processor 使用
-
-```yaml
-- type: "fa3_quant" # 固定为 `fa3_quant`，用于指定 Processor。
-  include: # 字符串列表，参与量化的注意力层匹配模式（完整路径，支持 `*` 通配），默认全量。
-    - "*"
-  exclude: # 字符串列表，禁止量化的注意力层匹配模式（完整路径，支持 `*` 通配），默认为空。
-    - "model.layers.0.self_attn"
-```
-
-### YAML配置示例
-
-```yaml
-spec:
-  process:
-    - type: "fa3_quant"
-      include: [ "*" ]                           # 包含的注意力层模式
-      exclude: [ "model.layers.0.self_attn" ]   # 排除的注意力层模式
-```
-
-### YAML配置字段详解
-
-| 字段名  | 作用               | 数据类型      | 默认值 | 说明                                               |
-| ------- | ------------------ | ------------- | ------ | -------------------------------------------------- |
-| type    | 处理器类型标识     | string        | -      | 固定值"fa3_quant"，用于标识该对象为FA3量化处理器。 |
-| include | 包含的注意力层模式 | array[string] | ["*"]  | 支持通配符匹配，指定要执行FA3量化的注意力层。      |
-| exclude | 排除的注意力层模式 | array[string] | []     | 支持通配符匹配，优先级高于 include。               |
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
 
 ## 原理和实现
 
@@ -96,6 +66,36 @@ spec:
      - 从监听器提取每个 head 的 min/max 值。
      - 调用 `calculate_qparam()` 计算对称量化参数。
      - 创建 IR 替换监听器。
+
+## 功能介绍
+
+### 作为 Processor 使用
+
+```yaml
+- type: "fa3_quant" # 固定为 `fa3_quant`，用于指定 Processor。
+  include: # 字符串列表，参与量化的注意力层匹配模式（完整路径，支持 `*` 通配），默认全量。
+    - "*"
+  exclude: # 字符串列表，禁止量化的注意力层匹配模式（完整路径，支持 `*` 通配），默认为空。
+    - "model.layers.0.self_attn"
+```
+
+### YAML配置示例
+
+```yaml
+spec:
+  process:
+    - type: "fa3_quant"
+      include: [ "*" ]                           # 包含的注意力层模式
+      exclude: [ "model.layers.0.self_attn" ]   # 排除的注意力层模式
+```
+
+### YAML配置字段详解
+
+| 字段名  | 作用               | 数据类型      | 默认值 | 说明                                               |
+| ------- | ------------------ | ------------- | ------ | -------------------------------------------------- |
+| type    | 处理器类型标识     | string        | -      | 固定值"fa3_quant"，用于标识该对象为FA3量化处理器。 |
+| include | 包含的注意力层模式 | array[string] | ["*"]  | 支持通配符匹配，指定要执行FA3量化的注意力层。      |
+| exclude | 排除的注意力层模式 | array[string] | []     | 支持通配符匹配，优先级高于 include。               |
 
 ## 模型适配
 

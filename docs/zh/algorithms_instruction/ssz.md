@@ -7,7 +7,43 @@
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[安装指南](../install_guide.md)。
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
+
+## 原理和实现
+
+### 原理
+
+SSZ算法基于以下核心思想：
+
+1. **迭代优化**：通过多次迭代来逐步优化量化参数。
+2. **最小二乘法**：使用最小二乘法计算当前最优的 scale 和 offset。
+3. **贪心更新**：只保留能改善量化误差的参数。
+4. **收敛判断**：通过相对和绝对误差变化来判断收敛。
+
+算法流程：
+```
+1. 使用 MinMax 观察器初始量化参数 scale 和 offset。
+2. 通过最小二乘法计算当前最优的 scale 和 offset。
+3. 比较新旧参数的量化误差，保留更好的参数。
+4. 重复步骤 2-3 直到收敛或达到最大迭代次数，得到最终的量化参数。
+```
+
+### 实现
+
+- 算法在 `msmodelslim/quant/quantizer/impl/ssz.py` 中实现，核心函数为 `ssz_calculate_qparam`：
+    1. **初始化阶段**：
+        - 使用MinMax观察器计算权重的统计信息（min/max值）。
+        - 基于统计信息计算初始的量化参数（scale和offset）。
+    2. **迭代优化阶段**：
+        - 对称量化：offset固定为0，只优化scale。
+        - 非对称量化：同时优化scale和offset。
+        - 使用最小二乘法计算最优参数。
+        - 贪心更新策略：只保留能改善量化误差的参数。
+    3. **收敛判断**：
+        - 相对误差变化：`(best_mse - current_mse) / best_mse < threshold`。
+        - 绝对误差变化：`|best_mse - current_mse| < threshold`。
+        - 所有通道都满足收敛条件时提前退出。
+
 
 ## 功能介绍
 
@@ -52,40 +88,6 @@ spec:
 | symmetric | 是否对称量化 | `true`, `false` | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整 | `true` |
 | method | 量化方法 | `"ssz"` | ssz: ssz权重量化 | `"ssz"` |
 
-## 原理和实现
-
-### 原理
-
-SSZ算法基于以下核心思想：
-
-1. **迭代优化**：通过多次迭代来逐步优化量化参数。
-2. **最小二乘法**：使用最小二乘法计算当前最优的 scale 和 offset。
-3. **贪心更新**：只保留能改善量化误差的参数。
-4. **收敛判断**：通过相对和绝对误差变化来判断收敛。
-
-算法流程：
-```
-1. 使用 MinMax 观察器初始量化参数 scale 和 offset。
-2. 通过最小二乘法计算当前最优的 scale 和 offset。
-3. 比较新旧参数的量化误差，保留更好的参数。
-4. 重复步骤 2-3 直到收敛或达到最大迭代次数，得到最终的量化参数。
-```
-
-### 实现
-
-- 算法在 `msmodelslim/quant/quantizer/impl/ssz.py` 中实现，核心函数为 `ssz_calculate_qparam`：
-    1. **初始化阶段**：
-        - 使用MinMax观察器计算权重的统计信息（min/max值）。
-        - 基于统计信息计算初始的量化参数（scale和offset）。
-    2. **迭代优化阶段**：
-        - 对称量化：offset固定为0，只优化scale。
-        - 非对称量化：同时优化scale和offset。
-        - 使用最小二乘法计算最优参数。
-        - 贪心更新策略：只保留能改善量化误差的参数。
-    3. **收敛判断**：
-        - 相对误差变化：`(best_mse - current_mse) / best_mse < threshold`。
-        - 绝对误差变化：`|best_mse - current_mse| < threshold`。
-        - 所有通道都满足收敛条件时提前退出。
 
 ## 模型适配
 

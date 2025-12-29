@@ -6,7 +6,7 @@
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[安装指南](../../install_guide.md)。
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
 
 ## 功能介绍
 
@@ -30,8 +30,6 @@ spec:
           method: "minmax"
       include: ["*"]
 ```
-
-## 功能介绍
 
 ### 工作原理
 

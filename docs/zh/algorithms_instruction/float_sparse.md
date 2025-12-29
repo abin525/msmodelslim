@@ -7,38 +7,7 @@
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[安装指南](../install_guide.md)。
-
-## 功能介绍
-
-### 作为Processor使用
-
-```yaml
-- type: "float_sparse"
-      sparse_ratio: 0.3          # 稀疏比例，取值范围为 0.0~1.0，默认0.3。
-      include: [ "*" ]           # 包含的层模式，支持通配符。
-      exclude: ["*self_attn*"]   # 排除的层模式，支持通配符。
-```
-
-### YAML配置示例
-
-```yaml
-spec:
-  process:
-    - type: "float_sparse"
-      sparse_ratio: 0.3          # 稀疏比例，取值范围为 0.0~1.0，默认0.3。
-      include: [ "*" ]           # 包含的层模式，支持通配符。
-      exclude: ["*self_attn*"]   # 排除的层模式，支持通配符。
-```
-
-### YAML配置字段详解
-
-| 字段名 | 作用 | 数据类型 | 默认值 | 说明 |
-|--------|------|----------|--------|------|
-| type | 处理器类型标识 | string | - | 固定值"float_sparse"，用于标识该对象为浮点稀疏量化处理器。 |
-| sparse_ratio | 稀疏比例 | float | 0.3 | 稀疏比例，取值范围为 0.0~1.0，默认0.3。 |
-| include | 包含的层模式 | array[string] | ["*"] | 支持通配符匹配，指定要执行浮点稀疏量化的层。 |
-| exclude | 排除的层模式 | array[string] | [] | 支持通配符匹配，优先级高于include。 |
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
 
 ## 原理和实现
 
@@ -116,6 +85,38 @@ class FloatSparseProcessor(AutoSessionProcessor):
    - 使用量化误差和缩放因子的乘积作为重要性度量。
    - 选择top-k%的重要位置保持精度。
    - 应用L2量化：保持重要位置精度，其他位置进行量化。
+
+## 功能介绍
+
+### 作为Processor使用
+
+```yaml
+- type: "float_sparse"
+      sparse_ratio: 0.3          # 稀疏比例，取值范围为 0.0~1.0，默认0.3。
+      include: [ "*" ]           # 包含的层模式，支持通配符。
+      exclude: ["*self_attn*"]   # 排除的层模式，支持通配符。
+```
+
+### YAML配置示例
+
+```yaml
+spec:
+  process:
+    - type: "float_sparse"
+      sparse_ratio: 0.3          # 稀疏比例，取值范围为 0.0~1.0，默认0.3。
+      include: [ "*" ]           # 包含的层模式，支持通配符。
+      exclude: ["*self_attn*"]   # 排除的层模式，支持通配符。
+```
+
+### YAML配置字段详解
+
+| 字段名 | 作用 | 数据类型 | 默认值 | 说明 |
+|--------|------|----------|--------|------|
+| type | 处理器类型标识 | string | - | 固定值"float_sparse"，用于标识该对象为浮点稀疏量化处理器。 |
+| sparse_ratio | 稀疏比例 | float | 0.3 | 稀疏比例，取值范围为 0.0~1.0，默认0.3。 |
+| include | 包含的层模式 | array[string] | ["*"] | 支持通配符匹配，指定要执行浮点稀疏量化的层。 |
+| exclude | 排除的层模式 | array[string] | [] | 支持通配符匹配，优先级高于include。 |
+
 
 ## 模型适配
 请参考[自主量化/模型接入](../custom_quantization/integrating_models.md)完成模型接入，在 YAML 文件中完成对应配置即可实现浮点稀疏的适配。

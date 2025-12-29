@@ -7,54 +7,7 @@
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[安装指南](../install_guide.md)。
-
-## 功能介绍
-
-### 作为Processor使用
-
-```yaml
-- type: "flex_smooth_quant"           # 固定为 `flex_smooth_quant`，用于指定 Processor。
-  alpha: 0.8                          # 浮点数, 0-1之间，默认 None，通过算法自动搜索最佳alpha，也支持用户自行配置，激活缩放的系数。
-  beta: 0.7                           # 浮点数, 0-1之间，默认 None，通过算法自动搜索最佳beta，也支持用户自行配置，权重缩放的系数。
-  enable_subgraph_type:               # 字符串列表，指定启用的子图类型，默认启用所有四种类型。
-    - 'norm-linear'
-    - 'linear-linear'
-    - 'ov'
-    - 'up-down'
-  include:                            # 包含的层模式，支持通配符。
-    - "*"
-  exclude:                            # 排除的层模式，支持通配符。
-    - "*self_attn*"
-```
-
-### YAML配置示例
-
-```yaml
-spec:
-  process:
-    - type: "flex_smooth_quant"
-      alpha: 0.8                          # 激活缩放的权重系数，0-1之间，默认None（自动搜索）。
-      beta: 0.7                           # 权重缩放的权重系数，0-1之间，默认None（自动搜索）。
-      enable_subgraph_type:               # 开启的子图类型。
-        - 'norm-linear'
-        - 'linear-linear'
-        - 'ov'
-        - 'up-down'
-      include: ["*"]                      # 包含的层模式，支持通配符。
-      exclude: ["*self_attn*"]            # 排除的层模式，支持通配符。
-```
-
-### YAML配置字段详解
-
-| 字段名 | 作用 | 说明 |
-|--------|------|------|
-| type | 处理器类型标识 | 固定值"flex_smooth_quant"，用于标识这是一个灵活平滑量化处理器。 |
-| alpha | 激活缩放权重系数 | 0-1之间的浮点数，控制激活对缩放因子的影响程度，默认None（自动搜索）。 |
-| beta | 权重缩放权重系数 | 0-1之间的浮点数，控制权重对缩放因子的影响程度，默认None（自动搜索）。 |
-| enable_subgraph_type | 开启的子图类型 | 支持的子图类型列表，包括"norm-linear"、"linear-linear"、"ov"、"up-down" 。|
-| include | 包含的层模式 | 支持通配符匹配。 |
-| exclude | 排除的层模式 | 支持通配符匹配。 |
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
 
 ## 原理和实现
 
@@ -165,6 +118,54 @@ y = down_proj(ReLU(gate_proj(x)) * up_proj(x))
 - 清理所有安装的统计钩子。
 - 释放统计信息内存。
 - 恢复模型原始状态。
+
+
+## 功能介绍
+
+### 作为Processor使用
+
+```yaml
+- type: "flex_smooth_quant"           # 固定为 `flex_smooth_quant`，用于指定 Processor。
+  alpha: 0.8                          # 浮点数, 0-1之间，默认 None，通过算法自动搜索最佳alpha，也支持用户自行配置，激活缩放的系数。
+  beta: 0.7                           # 浮点数, 0-1之间，默认 None，通过算法自动搜索最佳beta，也支持用户自行配置，权重缩放的系数。
+  enable_subgraph_type:               # 字符串列表，指定启用的子图类型，默认启用所有四种类型。
+    - 'norm-linear'
+    - 'linear-linear'
+    - 'ov'
+    - 'up-down'
+  include:                            # 包含的层模式，支持通配符。
+    - "*"
+  exclude:                            # 排除的层模式，支持通配符。
+    - "*self_attn*"
+```
+
+### YAML配置示例
+
+```yaml
+spec:
+  process:
+    - type: "flex_smooth_quant"
+      alpha: 0.8                          # 激活缩放的权重系数，0-1之间，默认None（自动搜索）。
+      beta: 0.7                           # 权重缩放的权重系数，0-1之间，默认None（自动搜索）。
+      enable_subgraph_type:               # 开启的子图类型。
+        - 'norm-linear'
+        - 'linear-linear'
+        - 'ov'
+        - 'up-down'
+      include: ["*"]                      # 包含的层模式，支持通配符。
+      exclude: ["*self_attn*"]            # 排除的层模式，支持通配符。
+```
+
+### YAML配置字段详解
+
+| 字段名 | 作用 | 说明 |
+|--------|------|------|
+| type | 处理器类型标识 | 固定值"flex_smooth_quant"，用于标识这是一个灵活平滑量化处理器。 |
+| alpha | 激活缩放权重系数 | 0-1之间的浮点数，控制激活对缩放因子的影响程度，默认None（自动搜索）。 |
+| beta | 权重缩放权重系数 | 0-1之间的浮点数，控制权重对缩放因子的影响程度，默认None（自动搜索）。 |
+| enable_subgraph_type | 开启的子图类型 | 支持的子图类型列表，包括"norm-linear"、"linear-linear"、"ov"、"up-down" 。|
+| include | 包含的层模式 | 支持通配符匹配。 |
+| exclude | 排除的层模式 | 支持通配符匹配。 |
 
 ## 模型适配
 

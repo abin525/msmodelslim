@@ -19,7 +19,7 @@ KV Cache的管理需考虑batch, seq_len, num_heads和head_size这四个维度�
 |baichuan2-13b|PyTorch|
 
 ## 使用前准备
-已参考[安装指南](../../../install_guide.md)完成开发环境配置。
+已参考[《msModelSlim工具安装指南》](../../../install_guide.md)完成开发环境配置。
 执行命令安装如下依赖。
 以下命令若使用非root用户安装，需要在安装命令后加上--user，例如：pip3 install numpy==1.26.4 --user。
 ```
