@@ -60,9 +60,9 @@ Qwen3-VL-MoE 是阿里云 Qwen 团队推出的大规模多模态视觉语言 Mix
 
 ## 生成量化权重
 
-### 使用案例
+## 使用示例
 
-#### <span id="qwen3-vl-moe-w8a8-混合量化">Qwen3-VL-235B-A22B W8A8 混合量化</span>
+### <span id="qwen3-vl-moe-w8a8-混合量化">Qwen3-VL-235B-A22B W8A8 混合量化</span>
 
 该模型的量化已经集成至[一键量化](../../../docs/zh/feature_guide/quick_quantization/usage.md#参数说明)。
 
@@ -77,7 +77,7 @@ msmodelslim quant \
 ```
 
 
-## 常见问题
+## FAQ
 
 ### Q1: 为什么 MoE experts 使用动态量化？
 
@@ -97,7 +97,8 @@ msmodelslim quant \
 
 建议使用与实际应用场景相似的图像作为校准集，数量一般不超过30张。
 
-## 相关资源
+## 附录
+### 相关资源
 
 - [multimodal_vlm_modelslim_v1 量化服务配置详解](../../../docs/zh/feature_guide/quick_quantization/configuration_protocols.md#multimodal_vlm_modelslim_v1-量化服务配置详解)
 - [一键量化配置协议说明](../../../docs/zh/feature_guide/quick_quantization/configuration_protocols.md)
