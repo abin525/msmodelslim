@@ -24,7 +24,7 @@
 
 - 量化权重统一使用[quant_glm.py](./quant_glm.py)脚本生成，以下提供GLM模型量化权重生成快速启动命令。
 
-#### 量化参数说明
+### 量化参数说明
 | 参数名               | 含义                   | 默认值 | 使用方法                                                                                                                    | 
 |-------------------|----------------------| --- |-------------------------------------------------------------------------------------------------------------------------| 
 | model_path        | 浮点权重路径               | 无默认值 | 必选参数；<br>输入GLM权重目录路径。                                                                                              |
@@ -69,7 +69,7 @@
   以及量化参数配置类 [Calibrator](../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)
 
 
-### 使用示例
+## 使用示例
 - 请将{浮点权重路径}和{量化权重路径}替换为用户实际路径。
 - 如果需要使用NPU多卡量化，请先配置环境变量，支持多卡量化，但GLM-4-9B量化仅需要单卡：
   ```shell
@@ -78,8 +78,8 @@
   ```
 - 若加载自定义模型，调用`from_pretrained`函数时要指定`trust_remote_code=True`让修改后的自定义代码文件能够正确的被加载。(请确保加载的自定义代码文件的安全性)
 
-#### GLM-4-9B模型量化
-##### <span id="glm-4-9b-w8a8c8量化">GLM-4-9B W8A8C8量化</span>
+### GLM-4-9B模型量化
+#### <span id="glm-4-9b-w8a8c8量化">GLM-4-9B W8A8C8量化</span>
 - 生成GLM-4-9B模型w8a8c8量化权重，使用histogram量化方式，在NPU上进行运算
   ```shell
   python3 quant_glm.py --model_path {浮点权重路径} --save_directory {W8A8C8量化权重路径} --device_type npu --act_method 2 --disable_level L0 --w_bit 8 --a_bit 8 --use_kvcache_quant True --calib_file ../common/mix_dataset_glm.json --anti_file ../common/mix_dataset_glm.json --trust_remote_code True
