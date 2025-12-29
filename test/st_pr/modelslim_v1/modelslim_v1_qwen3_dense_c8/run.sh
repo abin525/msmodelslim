@@ -14,7 +14,7 @@ OUTPUT_DIR="${SCRIPT_DIR}/output_${CASE_NAME}"
 CONFIG_FILE="${SCRIPT_DIR}/dense-c8-v1.yaml"
 
 # 引入公共模块
-source $PROJECT_PATH/scripts/common_utils.sh
+source ${SCRIPT_DIR}/../../utils/common_utils.sh
 
 # 调用公共模块设置权限
 set_directory_permissions

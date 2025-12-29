@@ -33,33 +33,38 @@ calib_list = ["Where is the capital of China?",
 
 
 def get_calib_dataset(tokenizers, calib_lists):
-    calib_dataset = []
+    dataset_all = []
     for calib_data in calib_lists:
-        inputs = tokenizers([calib_data], return_tensors='pt')
-        print(inputs)
-        calib_dataset.append([inputs.data['input_ids'].npu(), inputs.data['attention_mask'].npu()])
-    return calib_dataset
+        inputs = tokenizers(
+            calib_data,
+            return_tensors='pt',
+            padding=False,
+            truncation=True,
+            max_length=512
+        )
+        # 移到NPU+生成position_ids
+        inputs = {k: v.npu() for k, v in inputs.items()}
+        seq_len = inputs["input_ids"].shape[1]
+        inputs["position_ids"] = torch.arange(seq_len, device=model.device).unsqueeze(0)
+        dataset_all.append(inputs)
+    return dataset_all
 
 
 dataset_calib = get_calib_dataset(tokenizer, calib_list)
 
-w_bit = 4
-fraction = 0.011
-powerquant = False
-mm_tensor = False
-
-quant_config = SparseQuantConfig(w_bit=w_bit,
+quant_config = SparseQuantConfig(w_bit=4,
                                  disable_names=['transformer.encoder.layers.0.self_attention.query_key_value',
                                                 'transformer.encoder.layers.0.self_attention.dense',
                                                 'transformer.encoder.layers.0.mlp.dense_h_to_4h',
                                                 'transformer.encoder.layers.0.mlp.dense_4h_to_h',
                                                 'transformer.output_layer'],
-                                 dev_type='cpu',
+                                 dev_type='npu',
+                                 dev_id=model.device.index,
                                  act_method=3,
                                  pr=2.0,
-                                 fraction=fraction,
-                                 nonuniform=powerquant,
-                                 mm_tensor=mm_tensor,
+                                 fraction=0.011,
+                                 nonuniform=False,
+                                 mm_tensor=False,
                                  co_sparse=True)
 
 calibrator = SparseQuantCalibrator(model, quant_config, calib_data=dataset_calib, disable_level='L0')

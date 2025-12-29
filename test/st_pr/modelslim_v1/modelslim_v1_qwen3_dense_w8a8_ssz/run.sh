@@ -13,6 +13,9 @@ OUTPUT_DIR="${SCRIPT_DIR}/output_${CASE_NAME}"
 # 直接拼接「脚本目录 + 配置文件名」，确保无论在哪执行都能找到配置文件
 CONFIG_FILE="${SCRIPT_DIR}/dense-w8a8-ssz-v1.yaml"
 
+# 引入公共模块
+source ${SCRIPT_DIR}/../../utils/common_utils.sh
+
 # 调用公共模块设置权限
 set_directory_permissions
 
