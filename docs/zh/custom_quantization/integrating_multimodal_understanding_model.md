@@ -618,7 +618,7 @@ msmodelslim quant --model_path ${MODEL_PATH} \
 **参数说明**：
 请注意`trust_remote_code`为`True`时可能执行浮点模型权重中代码文件，请确保浮点模型来源安全可靠。其中\${MODEL_PATH}为原始浮点权重路径，\${SAVE_PATH}为用户自定义的量化权重保存路径，\${MODEL_TYPE}为注册的模型名称，\${CONFIG_PATH}为YAML配置文件路径。
 
-## 常见问题与注意事项
+## FAQ
 
 ### 1. 量化过程报错 Out Of Memory (OOM) 问题
 
@@ -651,7 +651,7 @@ msmodelslim quant --model_path ${MODEL_PATH} \
 **原因**：校准数据格式不符合要求或模型不支持该类型
 
 **解决**：
-- 检查数据格式是否符合: [校准数据准备](#校准数据准备)
+- 检查数据格式是否符合: [校准数据准备](#5-校准数据准备)
 - 确保图片路径可访问、格式正确（.jpg/.png/.jpeg）
 
 ## 附录

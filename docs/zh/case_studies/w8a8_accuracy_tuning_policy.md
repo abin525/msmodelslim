@@ -3,9 +3,8 @@
 ## 概述
 W8A8量化精度调优策略是结合msModelSlim量化工具和精度测试工具precision tool进行精度验证和调优开展。大模型经过W8A8量化后精度损失大，可以参考本文的精度调优策略进行调优。
 
-注：
+注：  
 1、针对模型的特殊配置建议：若使用 ChatGLM 模型（如 ChatGLM2-6B），建议手动设置线程数，可提升运行效率；其他模型无需额外配置线程数。
-
 
 2、Transformers 版本适配说明：ChatGLM2-6B 模型需依赖 4.40.2 版本的 Transformers 库，若运行时出现 Transformers 相关报错，可尝试将库版本降至 4.40.2 以解决兼容性问题。
 ```python
@@ -15,12 +14,14 @@ export OMP_NUM_THREADS=48
 ```
 
 ## 前期准备
-W8A8量化及伪量化测精度过程示例(NPU)：  
+
 参考以下两篇文档完成工具使用前准备工作  
 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)  
 以及[大模型量化工具依赖安装](../feature_guide/scripts_based_quantization_and_other_features/pytorch/foundation_model_post_training_quantization.md)  。
 
-## 使用示例
+## 代码示例
+
+W8A8量化及伪量化测精度过程示例（NPU）：
 
 ```python
 """
@@ -176,11 +177,7 @@ for idx, item in enumerate(res):
 
 
 
-## W8A8量化模型的调参配置步骤：
-1.离群值抑制(AntiOutlier)   
-2.量化参数(QuantConfig)  
-3.校准数据(calib_set)  
-4.量化回退(disable_names)
+## W8A8量化模型的调参配置步骤
 
 ### 1 调整离群值抑制
 原因：通过抑制量化过程中的异常值，使能后续更好的量化。
