@@ -36,3 +36,4 @@ calibrator.run()  # 执行PTQ量化校准
 
 save_dir = os.path.join(script_dir, "output_llm_ptq_w4a16_pergroup_hqq")
 calibrator.save(save_dir, save_type=["numpy", "safe_tensor"])
+print('Save quant weight success!')
