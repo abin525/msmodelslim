@@ -1,12 +1,12 @@
-# Qwen-VL 量化案例
+# Qwen-VL 量化说明
 
 ## 模型介绍
 
 - [Qwen-VL](https://github.com/QwenLM/Qwen-VL)是阿里云研发的大规模视觉语言模型（Large Vision Language Model, LVLM）。能够以图像、文本和检测框作为输入，生成文本或检测框。该系列模型性能卓越，支持多语言对话、多图交错对话，具备中文开放域定位能力，以及细粒度的图像识别与理解能力。
 
-## 环境配置
+## 使用前准备
 
-- 基础环境配置请参考[安装指南](../../../docs/zh/install_guide.md)
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide.md)。
 - 为避免出现类似[读取不到模型目录下的 SimSun.ttf 文件](https://github.com/QwenLM/Qwen-VL/issues/319)的问题，建议手动下载[SimSun.ttf](https://qianwen-res.oss-cn-beijing.aliyuncs.com/Qwen-VL/assets/SimSun.ttf)并移动到原始浮点权重路径中，并修改tokenization_qwen.py中FONT_PATH，例如：
   ```python
   # 代码30行
@@ -43,7 +43,7 @@
 
 - 量化权重统一使用[quant_qwenvl.py](./quant_qwenvl.py)脚本生成，以下提供Qwen-VL模型量化权重生成快速启动命令。
 
-### 使用案例
+### 使用示例
 - 如果需要使用NPU多卡量化，请先配置环境变量，仅支持1~3卡量化（Atlas 300I Duo 系列产品不支持多卡量化）：
   ```shell
   # 根据实际情况选择多卡，以下3卡量化为例：

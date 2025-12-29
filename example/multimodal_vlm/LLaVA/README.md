@@ -1,12 +1,12 @@
-# LLaVA 量化案例
+# LLaVA 量化说明
 
 ## 模型介绍
 
 - [LLaVA（Large Language and Vision Assistant）](https://github.com/haotian-liu/LLaVA)是一个多模态大模型，由威斯康星大学麦迪逊分校、微软研究院和哥伦比亚大学研究者共同发布。能完成图像描述、视觉问答、图像查询、根据图片写代码等任务，还能用于多模态聊天、科学问答，帮助理解图像内容并生成相应的自然语言文本。
 
-## 环境配置
+## 使用前准备
 
-- 基础环境配置请参考[安装指南](../../../docs/zh/install_guide.md)
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide.md)。
 - transformers版本需要配置安装为4.37.2
   ```
   pip install transformers==4.37.2
@@ -26,7 +26,7 @@
 
 - 量化权重统一使用[quant_llava.py](./quant_llava.py)脚本生成，以下提供LLaVA模型量化权重生成快速启动命令。
 
-### 使用案例
+### 使用示例
 - 如果需要使用NPU多卡量化，请先配置环境变量以支持多卡量化（Atlas 300I Duo 系列产品不支持多卡量化）：
   ```shell
   # 根据实际情况选择多卡，以下2卡量化为例：
