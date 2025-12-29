@@ -1,7 +1,9 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
 
 import os
-import torch.utils.data
+import torch
+import torch_npu
+from torch_npu.contrib import transfer_to_npu
 from transformers import AutoTokenizer, AutoModel
 
 from modelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator as SparseQuantCalibrator
@@ -32,7 +34,7 @@ calib_list = ["Where is the capital of China?",
               "Please make a poem:"]
 
 
-def get_calib_dataset(tokenizers, calib_lists):
+def get_calib_dataset(tokenizers, calib_lists, device='cpu'):
     dataset_all = []
     for calib_data in calib_lists:
         inputs = tokenizers(
@@ -41,16 +43,16 @@ def get_calib_dataset(tokenizers, calib_lists):
             padding=False,
             truncation=True,
             max_length=512
-        )
-        # 移到NPU+生成position_ids
-        inputs = {k: v.npu() for k, v in inputs.items()}
-        seq_len = inputs["input_ids"].shape[1]
-        inputs["position_ids"] = torch.arange(seq_len, device=model.device).unsqueeze(0)
-        dataset_all.append(inputs)
+        ).to(device)
+        inputs.data['position_ids'] = torch.arange(inputs["input_ids"].shape[1], device=device).unsqueeze(0)
+        dataset_tmp = [inputs.data['input_ids'], inputs.data['position_ids'], inputs.data['attention_mask'], None, None,
+                       None, None, None,
+                       None, None, True]
+        dataset_all.append(dataset_tmp)
     return dataset_all
 
 
-dataset_calib = get_calib_dataset(tokenizer, calib_list)
+dataset_calib = get_calib_dataset(tokenizer, calib_list, device=model.device)
 
 quant_config = SparseQuantConfig(w_bit=4,
                                  disable_names=['transformer.encoder.layers.0.self_attention.query_key_value',
