@@ -17,9 +17,9 @@ Open-Sora-Plan V1.2的推理量化依赖于推理工程仓：[MindIE/open_sora_p
 - 空格表示该量化策略暂未通过msModelSlim官方验证，用户可根据实际需求进行配置尝试，但量化效果和功能稳定性无法得到官方保证。
 - 点击量化命令列中的链接可跳转到对应的具体量化命令
 
-## <span id="open-sora-plan-v12-w8a8静态量化">Open-Sora-Plan V1.2 W8A8静态量化</span>
+## 使用示例
 
-### 量化命令和示例代码
+### <span id="open-sora-plan-v12-w8a8静态量化">Open-Sora-Plan V1.2 W8A8静态量化</span>
 
 #### 量化启动命令
 
@@ -134,8 +134,9 @@ session_cfg.model_validate(session_cfg)
 quant_model(model, session_cfg)
 
 ```
+## 附录
 
-## 运行参数说明
+### 运行参数说明
 
 以下是使用[OpenSoraPlanV1_2/inference.py](./inference.py)进行Open-Sora-Plan V1.2模型推理量化时的参数说明。量化启动命令未涉及参数对应的说明请见Open-Sora-Plan V1.2推理工程仓[MindIE/open_sora_planv1_2](https://modelers.cn/models/MindIE/open_sora_planv1_2)
 

@@ -349,29 +349,29 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
 ```
 
 
-## 常见问题排查
+## FAQ
 
 ### 1. 模块名不匹配
-**现象**: `include/exclude` 未命中时，日志提示未匹配模式。
-**解决方案**: 核对完整模块名是否与 `named_modules()` 返回的路径一致。
+**现象**: `include/exclude` 未命中时，日志提示未匹配模式。  
+**解决方案**: 核对完整模块名是否与 `named_modules()` 返回的路径一致。  
 
 ### 2. 子图配置错误
-**现象**: `get_adapter_config_for_subgraph()` 返回的配置不正确。
-**解决方案**: 检查配置中的 `source` 和 `targets` 字段是否正确。
+**现象**: `get_adapter_config_for_subgraph()` 返回的配置不正确。  
+**解决方案**: 检查配置中的 `source` 和 `targets` 字段是否正确。   
 
 ### 3. 模块不存在
-**现象**: 配置中指定的模块名称在模型中不存在。
+**现象**: 配置中指定的模块名称在模型中不存在。  
 **解决方案**: 通过 `model.named_modules()` 验证模块是否确实存在。
 
 ### 4. 子图类型不支持
-**现象**: 配置的子图类型不被支持。
+**现象**: 配置的子图类型不被支持。  
 **解决方案**: 确保配置的子图类型在 `ENABLE_SUBGRAPH_TYPES` 列表中。
 
 ### 5. qconfig配置缺失
-**现象**: 报错提示qconfig为必填参数。
+**现象**: 报错提示qconfig为必填参数。  
 **解决方案**: 在YAML配置中添加qconfig字段，包含act和weight的量化配置。
 
 ### 6. 映射关系错误
-**现象**: `MappingConfig` 中的 `source` 和 `targets` 指向错误的模块。
+**现象**: `MappingConfig` 中的 `source` 和 `targets` 指向错误的模块。  
 **解决方案**: 检查 `MappingConfig` 中的 `source` 和 `targets` 是否指向正确的模块。
 

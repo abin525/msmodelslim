@@ -184,16 +184,16 @@ spec:
   | sample_steps | 采样步数 | 扩散模型的采样步数 | 大于0的整数 |
 
 
-## 常见问题
+## FAQ
 
-### Q1: 是否支持w8a8静态量化？
-**A**: 可以修改配置文件中的process部分，调整qconfig.act.scope为"per_tensor"启动静态量化，但精度损失严重，不推荐。
+问题：是否支持w8a8静态量化？  
+解决方案: 可以修改配置文件中的process部分，调整qconfig.act.scope为"per_tensor"启动静态量化，但精度损失严重，不推荐。
 
-### Q2: 如何自定义量化配置？
+现象：如何自定义量化配置？  
+解决方案：可以修改配置文件中的process部分，调整量化参数和层选择策略。
 
-**A**: 可以修改配置文件中的process部分，调整量化参数和层选择策略。
-
-## 相关资源
+## 附录
+### 相关资源
 
 - [Wan2.1模型仓库](https://modelers.cn/models/MindIE/Wan2.1)
 - [一键量化配置协议说明](../../../docs/zh/feature_guide/quick_quantization/configuration_protocols.md)
