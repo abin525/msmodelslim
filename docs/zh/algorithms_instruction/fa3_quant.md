@@ -81,6 +81,12 @@
 
 ## 功能介绍
 
+
+### 模型支持
+
+- DeepSeek-R1-0528
+- DeepSeek-V3.1
+
 ### 使用说明
 
 作为 Processor 使用
@@ -112,11 +118,6 @@ spec:
 | exclude | 排除的注意力层模式 | array[string] | []     | 支持通配符匹配，优先级高于 include。               |
 
 ## 模型适配
-
-### 模型支持
-
-- DeepSeek-R1-0528
-- DeepSeek-V3.1
 
 ### 接口与数据结构
 

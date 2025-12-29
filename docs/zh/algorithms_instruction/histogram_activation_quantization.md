@@ -245,7 +245,7 @@ class SearchMethod(str, Enum):
     KL_DIVERGENCE = "kl_divergence"  # KL散度搜索
 ```
 
-## 常见问题排查
+## FAQ
 
 ### 1. 配置错误
 
