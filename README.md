@@ -56,7 +56,7 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 
 ## 环境部署
 
-具体安装步骤请查看[安装指南](docs/zh/install_guide.md)。
+具体安装步骤请查看[《msModelSlim工具安装指南》](docs/zh/install_guide.md)。
 
 ## 快速入门
 

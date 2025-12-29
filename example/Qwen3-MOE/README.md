@@ -1,12 +1,11 @@
-# Qwen3-MOE 量化案例
+# Qwen3-MOE 量化说明
 
 ## 模型介绍
 
 - [Qwen3-235B-A22B](https://huggingface.co/Qwen/Qwen3-235B-A22B)、[Qwen3-30B-A3B](https://huggingface.co/Qwen/Qwen3-30B-A3B) Qwen3 是 Qwen 系列中最新一代大型语言模型，提供全面的密集模型和混合专家 (MoE) 模型。Qwen3 基于丰富的训练经验，在推理、指令遵循、代理能力和多语言支持方面取得了突破性进展。其中Qwen3-MoE结构模型典型代表模型有Qwen3-235B-A22B和Qwen3-30B-A3B。
 
-## 环境配置
-
-- 环境配置请参考[使用说明](../../docs/zh/install_guide.md)
+## 使用前准备
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide.md)。
 - transformers版本需要配置安装4.51.0版本
     - pip install transformers==4.51.0
 

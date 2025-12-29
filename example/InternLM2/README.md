@@ -3,9 +3,9 @@
 ## 模型介绍
 - InternLM开源了InternLM系列的多个基础模型和为实际场景量身定制的聊天模型。此代码仓中实现了一套基于NPU硬件的InternLM推理模型。配合加速库使用，旨在NPU上获得极致的推理性能。
 
-## 环境配置
+## 使用前准备
 
-- 环境配置请参考[使用说明](../../docs/zh/install_guide.md)
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide.md)。
 
 
 ## 支持的模型版本与量化策略
@@ -68,7 +68,7 @@
 - 更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
   以及量化参数配置类 [Calibrator](../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)
 
-### 使用案例
+### 使用示例
 - 请将{浮点权重路径}和{量化权重路径}替换为用户实际路径。
 - 如果需要使用NPU多卡量化，请先配置环境变量，支持多卡量化：
   ```shell

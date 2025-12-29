@@ -1,4 +1,4 @@
-# Qwen2.5-VL 量化案例
+# Qwen2.5-VL 量化说明
 
 ## 模型介绍
 
@@ -9,9 +9,9 @@
     - 视觉定位：Qwen2.5-VL 可以通过生成 bounding boxes 或者 points 来准确定位图像中的物体，并能够为坐标和属性提供稳定的 JSON 输出。
     - 结构化输出：对于发票、表单、表格等数据，Qwen2.5-VL 支持其内容的结构化输出，惠及金融、商业等领域的应用。
 
-## 环境配置
+## 使用前准备
 
-- 基础环境配置请参考[安装指南](../../../docs/zh/install_guide.md)
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide.md)。
 - 还需要执行以下命令安装qwen_vl_utils依赖
     - pip install qwen_vl_utils
 - 针对Qwen2.5-VL，transformers版本需要配置安装为4.49.0
@@ -34,7 +34,7 @@
 
 - 量化权重统一使用[quant_qwen2_5vl.py](./quant_qwen2_5vl.py)脚本生成，以下提供Qwen2.5-VL模型量化权重生成快速启动命令。
 
-### 使用案例
+### 使用示例
 - 如果需要使用NPU多卡量化(特别是Qwen2.5-VL-72B这种大模型)，请先配置多卡环境变量（Atlas 300I Duo 系列产品不支持多卡量化）：
   ```shell
   export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7

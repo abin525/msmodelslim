@@ -9,9 +9,10 @@ Qwen3-VL-MoE 是阿里云 Qwen 团队推出的大规模多模态视觉语言 Mix
 - **大规模参数**: 提供 30B-A3B 和 235B-A22B 两种规格，其中 "A" 代表激活参数量
 - **3D 融合专家权重**: 专家层权重以 3D 张量形式融合存储，需要特殊的量化处理
 
-## 环境配置
+## 使用前准备
 
-- 基础环境配置请参考[安装指南](../../../docs/zh/install_guide.md)，注意：由于高版本transformers的特殊性，PyTorch及torch_npu需要配置安装为2.7.1版本
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide.md)。
+- 注意：由于高版本transformers的特殊性，PyTorch及torch_npu需要配置安装为2.7.1版本
 - 针对 Qwen3-VL-MoE，transformers 版本需要 4.57.1：
   ```bash
   pip install transformers==4.57.1
