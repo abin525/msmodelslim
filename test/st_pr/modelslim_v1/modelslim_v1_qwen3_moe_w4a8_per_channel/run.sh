@@ -16,9 +16,6 @@ CONFIG_FILE="${SCRIPT_DIR}/moe-w4a8-v1.yaml"
 # 引入公共模块
 source ${SCRIPT_DIR}/../../utils/common_utils.sh
 
-# 调用公共模块设置权限
-set_directory_permissions
-
 # 安装依赖
 pip install -r ${SCRIPT_DIR}/requirements.txt
 
