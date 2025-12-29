@@ -126,7 +126,7 @@ LinearQuantProcess是modelslim_v1量化服务中的核心处理器，用于对�
 
 ### 使用示例
 
-##### 示例1: 基础过滤
+#### 示例1: 基础过滤
 
 ```yaml
 include: [ "*" ]
@@ -135,7 +135,7 @@ exclude: [ "*down_proj*" ]
 
 - **结果**: 包含所有层，但排除包含"down_proj"的层。
 
-##### 示例2: 选择性包含
+#### 示例2: 选择性包含
 
 ```yaml
 include: [ "*self_attn*", "*mlp*" ]
@@ -144,7 +144,7 @@ exclude: [ ]
 
 - **结果**: 只包含包含"self_attn"或"mlp"的层。
 
-##### 示例3: 复杂过滤
+#### 示例3: 复杂过滤
 
 ```yaml
 include: [ "*attention*", "*mlp*" ]
@@ -153,7 +153,7 @@ exclude: [ "*down_proj*", "*gate*" ]
 
 - **结果**: 包含包含"attention"或"mlp"的层，但排除包含"down_proj"或"gate"的层。
 
-##### 示例4: 精确匹配
+#### 示例4: 精确匹配
 
 ```yaml
 include: [ "model.layers.*.self_attn.*" ]
@@ -164,7 +164,7 @@ exclude: [ "model.layers.*.self_attn.down_proj" ]
 
 #### 常见层名模式
 
-#### Transformer架构常见层名
+##### Transformer架构常见层名
 
 | 模式 | 描述 | 典型用途 |
 |------|------|----------|
@@ -176,7 +176,7 @@ exclude: [ "model.layers.*.self_attn.down_proj" ]
 | `*down_proj*` | 下投影层 | 降维投影层 |
 | `*up_proj*` | 上投影层 | 升维投影层 |
 
-#### 量化策略建议
+##### 量化策略建议
 
 | 策略 | 配置 | 说明 |
 |------|------|------|
