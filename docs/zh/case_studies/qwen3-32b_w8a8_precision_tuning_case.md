@@ -8,7 +8,11 @@
 
 **初始状态**：使用全静态量化（per-channel/per-tensor）搭配Smooth Quant离群值抑制算法，量化后模型对话出现乱码，无法正常使用。
 
-### 调优过程
+## 前期准备
+
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
+
+## 调优过程
 
 ### 步骤1：确认精度问题可信
 

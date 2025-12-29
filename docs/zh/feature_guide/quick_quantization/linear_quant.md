@@ -6,7 +6,7 @@ LinearQuantProcess是modelslim_v1量化服务中的核心处理器，用于对�
 
 ## 使用前准备
 
-安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../install_guide.md)。
+安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../install_guide.md)。
 
 ## 功能介绍
 

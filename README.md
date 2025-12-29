@@ -119,11 +119,6 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
       <td><a href="docs/zh/case_studies/sparse_quantization_accuracy_tuning_cases.md">稀疏量化精度调试方法和案例</a></td>
     </tr>
     <tr>
-      <td><strong>代码集成</strong></td>
-      <td>量化及稀疏量化场景导入代码样例</td>
-      <td><a href="docs/zh/case_studies/quantization_and_sparse_quantization_scenario_import_code_examples.md">量化和稀疏量化代码集成示例</a></td>
-    </tr>
-    <tr>
       <td><strong>权重转换</strong></td>
       <td>msModelSlim量化权重转AutoAWQ&AutoGPTQ使用指南</td>
       <td><a href="docs/zh/case_studies/msmodelslim_quantized_weight_to_autoawq_autogptq.md">量化权重格式转换指南</a></td>
