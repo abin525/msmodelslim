@@ -31,7 +31,7 @@
 
 算法在 `msmodelslim/quant/processor/quarot/quarot.py` 中实现，处理流程如下：
 
-#### 处理流程时序图
+**处理流程时序图**
 
 以下时序图展示了QuaRot算法的完整处理流程，包括Runner、QuaRotProcessor、ModelAdapter和QuaRotOnlineProcessor之间的交互：
 
@@ -103,6 +103,12 @@ post_run阶段在Runner结束调度后执行，主要完成以下操作：
 - 清理状态，清空所有保存的映射和命令列表。
 - 如果启用了在线旋转，调用`online_processor.post_run()`，将HookIR转换为WrapperIR。
 
+## 适用要求
+
+- **模型结构限制**：当前的适配器已支持Qwen3 Dense模型系列、Qwen3 MOE模型系列、DeepSeek-V3/R1系列。
+- **张量并行限制**：若在配置中启用了在线旋转，在使用推理引擎以TP并行的方式进行部署时，需要保证`tp_size`为2的幂，并且`tp_size`需要小于等于QuaRot的配置参数`max_tp_size`，否则必然导致精度异常。
+- **在线旋转限制**：使用在线旋转通常可以获得更好的精度，但需要在部署时插入在线旋转的算子，这依赖于推理框架的支持，也会一定程度降低性能，在推理引擎都支持的背景下，用户需要自行权衡精度与性能。
+
 ## 功能介绍
 
 ### 昇腾AI处理器支持情况
@@ -132,7 +138,9 @@ QuaRot算法目前支持以下模型系列：
 - 对于未实现在线旋转接口的模型，配置`online: True`会导致错误。
 
 
-### 作为Processor使用
+### 使用说明
+
+作为 Processor 使用
 
 ```yaml
 - type: "quarot"                         # 固定为 `quarot`，用于指定 Processor 类型。
@@ -355,13 +363,7 @@ class QuaRotOnlineInterface:
         - 实现`get_layer_wise_ov_pair(decoder_module)`：返回o_proj和v_proj的映射对。
         - 实现`get_layer_wise_up_down_pair(decoder_module)`：返回up_proj和down_proj的映射对。
 
-### 适用范围与局限性
-
-- **模型结构限制**：当前的适配器已支持Qwen3 Dense模型系列、Qwen3 MOE模型系列、DeepSeek-V3/R1系列。
-- **张量并行限制**：若在配置中启用了在线旋转，在使用推理引擎以TP并行的方式进行部署时，需要保证`tp_size`为2的幂，并且`tp_size`需要小于等于QuaRot的配置参数`max_tp_size`，否则必然导致精度异常。
-- **在线旋转限制**：使用在线旋转通常可以获得更好的精度，但需要在部署时插入在线旋转的算子，这依赖于推理框架的支持，也会一定程度降低性能，在推理引擎都支持的背景下，用户需要自行权衡精度与性能。
-
-## 常见问题排查
+## FAQ
 
 ### 1. 旋转矩阵创建失败
 

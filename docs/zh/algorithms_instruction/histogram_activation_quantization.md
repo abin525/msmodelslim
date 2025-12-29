@@ -39,6 +39,8 @@
 
 ## 功能介绍
 
+### 使用说明
+
 作为量化器使用，支持per_tensor量化粒度的int8对称和非对称量化，通过配置一键量化yaml中的qconfig.act.method部分启用。下面以W8A8的linear为例，也可适配其他存在激活值量化的场景，具体请查看对应的quantizer配置中是否使用了AutoActQuantizer。
 
 ```yaml

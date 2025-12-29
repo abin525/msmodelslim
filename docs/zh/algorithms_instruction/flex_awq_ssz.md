@@ -31,7 +31,7 @@ scales = (A_scale**alpha / W_scale**beta).clamp(min=1e-5)
 3. **Beta固定为0**：算法固定beta为0，简化参数搜索空间，专注于alpha参数的优化。
 4. **自动参数搜索**：如果未提供alpha参数，算法会在[0.0, 1.0]范围内以0.05为步长搜索最优alpha，选择使量化误差（MSE）最小的参数。
 
-### Alpha参数搜索流程
+**Alpha参数搜索流程**
 
 1. **初始化**：创建FlexAWQSSZAlphaBetaSearcher，使用配置的qconfig。
 2. **网格搜索**：在[0.0, 1.0]范围内以0.05为步长遍历alpha值。
@@ -141,9 +141,19 @@ y = down_proj(ReLU(gate_proj(x)) * up_proj(x))
 - 恢复模型原始状态。
 
 
-## 功能介绍
+## 适用要求
 
-### 作为Processor使用
+- **模型架构要求**：模型必须支持 `FlexSmoothQuantInterface` 接口，并正确配置子图映射关系。
+- **模块命名要求**：模块名称必须与 `named_modules()` 返回的完整路径完全一致。
+- **子图类型支持**：目前支持四种标准子图类型：`norm-linear`、`linear-linear`、`ov`、`up-down`。
+- **模块属性要求**：目标模块必须存在且具备可写的 `weight`，其他自定义模块暂不支持。
+- **模型结构假设**：算法基于标准的Transformer架构设计，对于非标准结构需要谨慎评估适用性。
+- **量化配置要求**：必须提供qconfig配置，包括激活和权重的量化方式，通常权重使用SSZ方法。
+
+## 功能介绍
+### 使用说明
+
+作为 Processor 使用
 
 ```yaml
 - type: "flex_awq_ssz"              # 固定为 `flex_awq_ssz`，用于指定 Processor。
@@ -337,15 +347,6 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
 
     return adapter_config
 ```
-
-## 适用要求
-
-- **模型架构要求**：模型必须支持 `FlexSmoothQuantInterface` 接口，并正确配置子图映射关系。
-- **模块命名要求**：模块名称必须与 `named_modules()` 返回的完整路径完全一致。
-- **子图类型支持**：目前支持四种标准子图类型：`norm-linear`、`linear-linear`、`ov`、`up-down`。
-- **模块属性要求**：目标模块必须存在且具备可写的 `weight`，其他自定义模块暂不支持。
-- **模型结构假设**：算法基于标准的Transformer架构设计，对于非标准结构需要谨慎评估适用性。
-- **量化配置要求**：必须提供qconfig配置，包括激活和权重的量化方式，通常权重使用SSZ方法。
 
 
 ## 常见问题排查

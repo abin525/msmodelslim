@@ -68,9 +68,44 @@ class FakeQuantDynamicCache(AutoFakeQuantDynamicCache):
         return x_q_dq
 ```
 
-## 功能介绍
+## 适用要求
 
-作为Processor使用
+- **模型结构限制**：
+  - 注意力模块forward函数必须接受一个DynamicCache对象并调用 `cache.update()`。
+  - update接口需要正确传递 `layer_idx` 参数以区分不同层的量化器。
+  - 目前基于模块类名称模式匹配（`*self_attn*`），自定义命名需要适配。
+
+- **量化方式限制**：
+  - 当前仅支持 INT8 量化。
+  - 仅对 KVCache 状态量化，不影响 query_states 和注意力权重。
+
+- **内存管理限制**：
+  - 伪量化阶段仍需原精度内存，真实内存节省需要底层算子支持。
+  - 量化参数本身占用少量额外内存。
+
+- **缓存类型限制**：
+  - **DynamicCache**：Transformers 标准动态缓存，完全支持。
+  - **自定义Cache**：自定义模型内部需要实现 `update(key_states, value_states, layer_idx)` 接口，要求如下：
+  1. **接口要求**：
+   ```python
+   class CustomCache:
+       def update(self, key_states: torch.Tensor, value_states: torch.Tensor, 
+                  layer_idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
+           # 返回更新后的 key_states 和 value_states
+           pass
+   ```
+  2. **钩子注册**：
+     - 缓存对象必须作为参数传递给注意力模块的 `forward` 方法。
+     - 系统会自动检测 `cache.update` 调用并注册量化钩子。
+
+  3. **参数传递**：
+     - 注意力模块需要通过 `layer_idx` 参数指示当前层索引。
+     - 支持嵌套调用和递归量化。
+  
+## 功能介绍
+### 使用说明
+
+作为 Processor 使用
 
 ```yaml
 - type: "dynamic_cache" # 固定为 `dynamic_cache`，用于指定 Processor。
@@ -113,52 +148,11 @@ spec:
 | include | 包含的注意力层模式 | array[string] | ["*"] | 支持通配符匹配，指定要执行KVCache量化的注意力层。 |
 | exclude | 排除的注意力层模式 | array[string] | [] | 支持通配符匹配，优先级高于include。 |
 
-## 缓存兼容性
-
-### 支持的缓存类型
-
-- **DynamicCache**：Transformers 标准动态缓存，完全支持。
-- **自定义Cache**：需要实现 `update(key_states, value_states, layer_idx)` 接口。
-
 ## 已验证模型列表
 - Qwen2.5系列
 - Qwen3系列
 
-## 新缓存类接入步骤
-
-1. **接口要求**：
-   ```python
-   class CustomCache:
-       def update(self, key_states: torch.Tensor, value_states: torch.Tensor, 
-                  layer_idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
-           # 返回更新后的 key_states 和 value_states
-           pass
-   ```
-
-2. **钩子注册**：
-   - 缓存对象必须作为参数传递给注意力模块的 `forward` 方法。
-   - 系统会自动检测 `cache.update` 调用并注册量化钩子。
-
-3. **参数传递**：
-   - 注意力模块需要通过 `layer_idx` 参数指示当前层索引。
-   - 支持嵌套调用和递归量化。
-
-## 适用范围与局限性
-
-- **模型结构限制**：
-  - 注意力模块forward函数必须接受一个DynamicCache对象并调用 `cache.update()`。
-  - update接口需要正确传递 `layer_idx` 参数以区分不同层的量化器。
-  - 目前基于模块类名称模式匹配（`*self_attn*`），自定义命名需要适配。
-
-- **量化方式限制**：
-  - 当前仅支持 INT8 量化。
-  - 仅对 KVCache 状态量化，不影响 query_states 和注意力权重。
-
-- **内存管理限制**：
-  - 伪量化阶段仍需原精度内存，真实内存节省需要底层算子支持。
-  - 量化参数本身占用少量额外内存。
-
-## 常见问题排查
+## FAQ
 
 1. 缓存未被量化
 

@@ -31,19 +31,30 @@ SSZ算法基于以下核心思想：
 ### 实现
 
 - 算法在 `msmodelslim/quant/quantizer/impl/ssz.py` 中实现，核心函数为 `ssz_calculate_qparam`：
-    1. **初始化阶段**：
-        - 使用MinMax观察器计算权重的统计信息（min/max值）。
-        - 基于统计信息计算初始的量化参数（scale和offset）。
-    2. **迭代优化阶段**：
-        - 对称量化：offset固定为0，只优化scale。
-        - 非对称量化：同时优化scale和offset。
-        - 使用最小二乘法计算最优参数。
-        - 贪心更新策略：只保留能改善量化误差的参数。
-    3. **收敛判断**：
-        - 相对误差变化：`(best_mse - current_mse) / best_mse < threshold`。
-        - 绝对误差变化：`|best_mse - current_mse| < threshold`。
-        - 所有通道都满足收敛条件时提前退出。
+#### 1. 初始化阶段
+    - 使用MinMax观察器计算权重的统计信息（min/max值）。
+    - 基于统计信息计算初始的量化参数（scale和offset）。
+#### 2. 迭代优化阶段
+    - 对称量化：offset固定为0，只优化scale。
+    - 非对称量化：同时优化scale和offset。
+    - 使用最小二乘法计算最优参数。
+    - 贪心更新策略：只保留能改善量化误差的参数。
+#### 3. 收敛判断
+    - 相对误差变化：`(best_mse - current_mse) / best_mse < threshold`。
+    - 绝对误差变化：`|best_mse - current_mse| < threshold`。
+    - 所有通道都满足收敛条件时提前退出。
 
+## 适用要求
+
+- **高精度需求**：适用于对精度要求较高的模型量化场景。
+- **权重分布不均匀**：特别适合权重分布不均匀的线性层。
+- **计算成本**：SSZ算法需要多次迭代，某些场景下计算成本较大。
+- **初始化依赖**：需要先使用MinMax观察器计算初始量化参数。
+- **使用限制**：
+    - 目前支持int8和int4场景的per_channel对称量化。
+    - int4场景的per_channel非对称量化暂不支持（后续支持）。
+    - per_tensor和per_group量化粒度暂不支持（后续支持）。
+    - 权重必须是2D张量。
 
 ## 功能介绍
 
@@ -161,7 +172,7 @@ print(f"量化参数: {q_param}")
 
 ## 算法参数
 
-SSZ算法内部使用以下参数（可通过修改源码调整）：
+SSZ算法内部使用以下参数（可通过修改源码调整，`msmodelslim/quant/quantizer/impl/ssz.py`）：
 
 ```python
 SCALE_SEARCH_ITER_NUM = 20                    # 最大迭代次数
@@ -180,32 +191,20 @@ QConfig(
 )
 ```
 
-## 适用要求
-
-- **高精度需求**：适用于对精度要求较高的模型量化场景。
-- **权重分布不均匀**：特别适合权重分布不均匀的线性层。
-- **计算成本**：SSZ算法需要多次迭代，某些场景下计算成本较大。
-- **初始化依赖**：需要先使用MinMax观察器计算初始量化参数。
-- **使用限制**：
-    - 目前支持int8和int4场景的per_channel对称量化。
-    - int4场景的per_channel非对称量化暂不支持（后续支持）。
-    - per_tensor和per_group量化粒度暂不支持（后续支持）。
-    - 权重必须是2D张量。
-
-## 常见问题排查
+## FAQ
 ### 1. 权重维度错误
-**现象**：输入的权重维度错误，导致量化失败。
+**现象**：输入的权重维度错误，导致量化失败。  
 **解决方案**：检查权重维度是否正确，确保权重是2D张量。
 
 ### 2. 量化配置错误
-**现象**：量化配置错误，导致量化失败。
+**现象**：量化配置错误，导致量化失败。  
 **解决方案**：检查dtype、scope、method、symmetric参数设置是否正确。
 
 ### 3. 初始化顺序错误
-**现象**：初始化顺序错误，导致量化失败。
+**现象**：初始化顺序错误，导致量化失败。  
 **解决方案**：必须先调用init_weight，再调用forward。
 
 ### 4. 收敛问题
-**现象**：如果算法不收敛，可以调整SCALE_SEARCH_CONVERGE_THRESHOLD参数。
+**现象**：如果算法不收敛，可以调整SCALE_SEARCH_CONVERGE_THRESHOLD参数。  
 **解决方案**：调整SCALE_SEARCH_CONVERGE_THRESHOLD参数。
 

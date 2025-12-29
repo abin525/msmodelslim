@@ -95,9 +95,19 @@ y = torch.cat([linear(x) for linear in linears], dim=-1)
 - 释放统计信息内存
 - 恢复模型原始状态
 
+## 适用要求
+
+- **模型架构要求**：模型必须支持 `SmoothQuantInterface` 接口，并正确配置子图映射关系。
+- **模块命名要求**：模块名称必须与 `named_modules()` 返回的完整路径完全一致。
+- **子图类型支持**：SmoothQuant 仅支持 `norm-linear` 子图类型。
+- **模块属性要求**：目标模块必须存在且具备可写的 `weight`（以及可选 `bias`）。
+- **模型结构假设**：算法基于标准的Transformer架构设计，对于非标准结构需要谨慎评估适用性。
+
 ## 功能介绍
 
-### 作为Processor使用
+### 使用说明
+
+作为 Processor 使用
 
 ```yaml
 - type: "smooth_quant"                    # 固定为 `smooth_quant`，用于指定 Processor。
@@ -223,15 +233,7 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
     return adapter_config
 ```
 
-## 适用要求
-
-- **模型架构要求**：模型必须支持 `SmoothQuantInterface` 接口，并正确配置子图映射关系。
-- **模块命名要求**：模块名称必须与 `named_modules()` 返回的完整路径完全一致。
-- **子图类型支持**：SmoothQuant 仅支持 `norm-linear` 子图类型。
-- **模块属性要求**：目标模块必须存在且具备可写的 `weight`（以及可选 `bias`）。
-- **模型结构假设**：算法基于标准的Transformer架构设计，对于非标准结构需要谨慎评估适用性。
-
-## 常见问题排查
+## FAQ
 
 ### 1. 模块名称不匹配
 **现象**: `include/exclude` 未命中时，日志提示未匹配模式。

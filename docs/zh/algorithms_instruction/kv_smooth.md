@@ -33,6 +33,16 @@
             - `state-rope-linear`：沿 `Linear → RoPE → KVCache` 的通路，将缩放折叠进 `k_proj`/`q_proj`。
             - `state-rope-norm`：沿 `Norm → RoPE → KVCache` 的通路，将缩放折叠进 `k_norm`/`q_norm`。
 
+## 适用要求
+
+- **校准集数据依赖**：需要推理标定以观测抑制缩放尺度，若校准集数据分布偏离实际业务，将影响效果。
+- **模型实现限制**：注意力前向必须接受并使用 `past_key_values` 或  `past_key_value`，否则无法观测抑制缩放尺度。
+- **融合点限制**：目前支持 `Linear/Norm → RoPE → KVCache` 两类通路的融合。
+- **融合模块限制**：目标Linear或Norm子模块必须存在且具备可写的 `weight`（以及可选 `bias`），其他自定义模块暂不支持。
+- **RoPE假设**：默认按 RoPE 成对通道规约/还原，非 RoPE 结构需谨慎评估与验证。
+- **量化方式假设**：算法基于仅量化 KVCache 的 `key_states`/`value_states`，不量化 `query_states` 的假设，若对
+  `query_states` 做量化，请谨慎评估该方法的适用性。
+
 ## 功能介绍
 
 KVSmooth 算法通过 ModelSlimV1 的 YAML 配置文件使用。
@@ -114,17 +124,7 @@ class KVSmoothFusedInterface(ABC):
         - `fused_type`：融合方式枚举，StateViaRopeToNorm 或 StateViaRopeToLinear。
     3. 提供模型全局结构信息：`get_head_dim()`、`get_num_key_value_heads()`、`get_num_key_value_groups()`。
 
-## 适用范围与局限性
-
-- **校准集数据依赖**：需要推理标定以观测抑制缩放尺度，若校准集数据分布偏离实际业务，将影响效果。
-- **模型实现限制**：注意力前向必须接受并使用 `past_key_values` 或  `past_key_value`，否则无法观测抑制缩放尺度。
-- **融合点限制**：目前支持 `Linear/Norm → RoPE → KVCache` 两类通路的融合。
-- **融合模块限制**：目标Linear或Norm子模块必须存在且具备可写的 `weight`（以及可选 `bias`），其他自定义模块暂不支持。
-- **RoPE假设**：默认按 RoPE 成对通道规约/还原，非 RoPE 结构需谨慎评估与验证。
-- **量化方式假设**：算法基于仅量化 KVCache 的 `key_states`/`value_states`，不量化 `query_states` 的假设，若对
-  `query_states` 做量化，请谨慎评估该方法的适用性。
-
-## 常见问题排查
+## FAQ
 
 1. **回退未命中**
     - **现象**：日志告警 `are not matched any module`

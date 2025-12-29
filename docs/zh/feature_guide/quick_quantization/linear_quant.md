@@ -76,7 +76,7 @@ LinearQuantProcess是modelslim_v1量化服务中的核心处理器，用于对�
 | include | 包含的层模式 | `array[string]` | 支持通配符匹配，指定要量化的层 | `["*"]`, `["*self_attn*"]` |
 | exclude | 排除的层模式 | `array[string]` | 支持通配符匹配，优先级高于include | `["*down_proj*"]` |
 
-### qconfig.act (激活值量化配置)
+#### qconfig.act (激活值量化配置)
 
 **作用**: 配置激活值的量化参数。
 
@@ -87,7 +87,7 @@ LinearQuantProcess是modelslim_v1量化服务中的核心处理器，用于对�
 | symmetric | 是否对称量化 | `true`, `false`                           | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整                                                                           | `false` |
 | method | 量化方法 | `"minmax"`, `"histogram"`                 | minmax: 最小最大值量化<br/>histogram: 直方图量化                                                                             | `"minmax"` |
 
-### qconfig.weight (权重量化配置)
+#### qconfig.weight (权重量化配置)
 
 **作用**: 配置权重的量化参数。
 
@@ -189,13 +189,12 @@ exclude: [ "model.layers.*.self_attn.down_proj" ]
 
 ### 量化组合有效性
 
-**重要提醒**: 并非所有配置组合都是有效的量化组合，无效组合会抛出`UnsupportedError`异常。
+**重要提醒**：并非所有配置组合都是有效的量化组合，当检测到无效的量化配置组合时，无效组合会抛出`UnsupportedError`异常。
 
-#### 错误处理
 
-- 当检测到无效的量化配置组合时，工具会抛出`UnsupportedError`异常。
-- 异常信息会详细说明具体的配置冲突原因。
-- 请根据异常信息调整配置参数。
+#### 解决方案
+
+- 异常信息会详细说明具体的配置冲突原因，请根据异常信息调整配置参数。
 
 ### 层匹配告警
 

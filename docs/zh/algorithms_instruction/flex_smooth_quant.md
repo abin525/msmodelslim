@@ -119,10 +119,18 @@ y = down_proj(ReLU(gate_proj(x)) * up_proj(x))
 - 释放统计信息内存。
 - 恢复模型原始状态。
 
+## 适用要求
+
+- **模型架构要求**：模型必须支持 `FlexSmoothQuantInterface` 接口，并正确配置子图映射关系。
+- **模块命名要求**：模块名称必须与 `named_modules()` 返回的完整路径完全一致。
+- **子图类型支持**：目前支持四种标准子图类型：`norm-linear`、`linear-linear`、`ov`、`up-down`。
+- **模块属性要求**：目标模块必须存在且具备可写的 `weight`，其他自定义模块暂不支持。
+- **模型结构假设**：算法基于标准的Transformer架构设计，对于非标准结构需要谨慎评估适用性。
 
 ## 功能介绍
+### 使用说明
 
-### 作为Processor使用
+作为 Processor 使用
 
 ```yaml
 - type: "flex_smooth_quant"           # 固定为 `flex_smooth_quant`，用于指定 Processor。
@@ -288,14 +296,6 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
 
     return adapter_config
 ```
-
-## 适用要求
-
-- **模型架构要求**：模型必须支持 `FlexSmoothQuantInterface` 接口，并正确配置子图映射关系。
-- **模块命名要求**：模块名称必须与 `named_modules()` 返回的完整路径完全一致。
-- **子图类型支持**：目前支持四种标准子图类型：`norm-linear`、`linear-linear`、`ov`、`up-down`。
-- **模块属性要求**：目标模块必须存在且具备可写的 `weight`，其他自定义模块暂不支持。
-- **模型结构假设**：算法基于标准的Transformer架构设计，对于非标准结构需要谨慎评估适用性。
 
 ## 常见问题排查
 ### 1. 模块名不匹配
