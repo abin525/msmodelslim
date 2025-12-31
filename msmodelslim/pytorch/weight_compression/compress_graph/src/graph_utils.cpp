@@ -39,7 +39,7 @@ void GetDataSizeFromShape(vector<int64_t> shape, int64_t &size)
     }
 }
 
-bool GetDataFromBin(string input_path, vector<int64_t> shapes, uint8_t **data, int data_type_size)
+bool GetDataFromBin(string input_path, vector<int64_t> shapes, uint8_t *&data, int data_type_size)
 {
     ifstream inFile(input_path.c_str(), std::ios::in | std::ios::binary);
     if (!inFile.is_open()) {
@@ -58,26 +58,38 @@ bool GetDataFromBin(string input_path, vector<int64_t> shapes, uint8_t **data, i
         inFile.close();
         return false;
     }
-    char *pdata = new (std::nothrow) char[dataLen];
-    if (pdata == nullptr) {
-        std::cout << "Invalid pdata ptr.\n";
+
+    std::string buffer;
+    buffer.resize(dataLen);
+    inFile.read(&buffer[0], dataLen);
+
+    if (inFile.fail()) {
+        std(std::cout << "Read file failed.\n";
         inFile.close();
         return false;
     }
-    inFile.read(reinterpret_cast<char *>(pdata), dataLen);
-    *data = reinterpret_cast<uint8_t *>(pdata);
-    if (inFile.fail()) {
-        std::cout << "Read file failed.\n";
+
+    uint8_t* heapData = new (std::nothrow) uint8_t[dataLen];
+    if (!heapData) {
+        std::cout << "Failed to allocate memory for data.\n";
+        inFile.close();
         return false;
     }
 
-    // destroy pdata
-    pdata = nullptr;
+    inFile.close();
 
-    if (*data == nullptr) {
-        std::cout << "Invalid data ptr.\n";
+
+    uint8_t* heapData = new (std::nothrow) uint8_t[dataLen];
+    if (!heapData) {
+        std::cout << "Failed to allocate memory for data.\n";
         return false;
     }
+
+    for (uint64_t i = 0; i < dataLen; ++i) {
+        heapData[i] = static_cast<uint8_t>(buffer[i]);
+    }
+
+    *data = heapData;
     return true;
 }
 
