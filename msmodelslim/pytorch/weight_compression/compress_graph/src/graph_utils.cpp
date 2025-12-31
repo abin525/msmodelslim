@@ -39,45 +39,45 @@ void GetDataSizeFromShape(vector<int64_t> shape, int64_t &size)
     }
 }
 
-bool GetDataFromBin(string input_path, vector<int64_t> shapes, uint8_t **data, int data_type_size)
+bool GetDataFromBin(std::string input_path, std::vector<int64_t> shapes, uint8_t *&data, int data_type_size)
 {
-    ifstream inFile(input_path.c_str(), std::ios::in | std::ios::binary);
+    std::ifstream inFile(input_path, std::ios::binary);
     if (!inFile.is_open()) {
-        std::cout << "Failed to open" << input_path.c_str() << std::endl;
+        std::cout << "Failed to open: " << input_path << std::endl;
         return false;
     }
-    inFile.seekg(0, ios_base::end);
-    istream::pos_type fileSize = inFile.tellg();
-    inFile.seekg(0, ios_base::beg);
+
+    inFile.seekg(0, std::ios::end);
+    auto fileSize = inFile.tellg();
+    inFile.seekg(0, std::ios::beg);
 
     int64_t size = 1;
     GetDataSizeFromShape(shapes, size);
-    uint64_t dataLen = size * data_type_size;
+    uint64_t dataLen = static_cast<uint64_t>(size) * data_type_size;
+
     if (dataLen != static_cast<uint64_t>(fileSize)) {
-        std::cout << "Invalid Param.len:" << dataLen << " is not equal with binary size." << fileSize << ")\n";
-        inFile.close();
+        std::cout << "Invalid param: expected len=" << dataLen
+                  << ", but file size=" << fileSize << std::endl;
         return false;
     }
-    char *pdata = new (std::nothrow) char[dataLen];
-    if (pdata == nullptr) {
-        std::cout << "Invalid pdata ptr.\n";
-        inFile.close();
+
+    uint8_t* heapData = new (std::nothrow) uint8_t[dataLen];
+    if (!heapData) {
+        std::cout << "Failed to allocate memory." << std::endl;
         return false;
     }
-    inFile.read(reinterpret_cast<char *>(pdata), dataLen);
-    *data = reinterpret_cast<uint8_t *>(pdata);
+
+    inFile.read(reinterpret_cast<char*>(heapData), dataLen);
+    inFile.close();
+
     if (inFile.fail()) {
-        std::cout << "Read file failed.\n";
+        delete[] heapData;
+        heapData = nullptr;
+        std::cout << "Read file failed." << std::endl;
         return false;
     }
 
-    // destroy pdata
-    pdata = nullptr;
-
-    if (*data == nullptr) {
-        std::cout << "Invalid data ptr.\n";
-        return false;
-    }
+    data = heapData;
     return true;
 }
 

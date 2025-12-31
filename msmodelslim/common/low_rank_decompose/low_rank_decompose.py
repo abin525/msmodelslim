@@ -162,12 +162,24 @@ def decompose_weight_4d_tucker(source_input, hidden_out: int, hidden_in: int, in
     source_input = source_input.astype("float32")
     ranks = (hidden_out, hidden_in)
     if input_data is not None:
-        try:
-            core, [last, first] = data_aware_decompose_4d(source_input, input_data=input_data, ranks=ranks)
-        except Exception as e:
-            raise Exception("Error from decompose_weight_4d_tucker function.", e) from e
+        result = data_aware_decompose_4d(source_input, input_data=input_data, ranks=ranks)
+        if not isinstance(result, tuple) or len(result) != 2:
+            raise RuntimeError("data_aware_decompose_4d returned an unexpected result format.")
+
+        core, factors = result
+        if not isinstance(factors, (list, tuple)) or len(factors) != 2:
+            raise RuntimeError("Expected two factor matrices from data_aware_decompose_4d.")
+        last, first = factors
     else:
-        core, [last, first] = tucker(source_input, ranks=ranks, modes=[0, 1])
+        result = tucker(source_input, ranks=ranks, modes=[0, 1])
+        if not isinstance(result, tuple) or len(result) != 2:
+            raise RuntimeError("tucker decomposition returned an unexpected result format.")
+
+        core, factors = result
+        if not isinstance(factors, (list, tuple)) or len(factors) != 2:
+            raise RuntimeError("Expected two factor matrices from tucker decomposition.")
+        last, first = factors
+
     first = first.T[:, :, None, None]
     last = last[:, :, None, None]
     actual_hidden_out, actual_hidden_in = core.shape[0], core.shape[1]
