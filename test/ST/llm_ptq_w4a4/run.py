@@ -28,8 +28,8 @@ import torch
 import torch_npu
 from torch_npu.contrib import transfer_to_npu
 from transformers import AutoTokenizer, AutoModelForCausalLM, AutoConfig
-from modelslim.pytorch.llm_ptq.anti_outlier import AntiOutlierConfig, AntiOutlier
-from modelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
+from msmodelslim.pytorch.llm_ptq.anti_outlier import AntiOutlierConfig, AntiOutlier
+from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
 
 
 torch.npu.set_compile_mode(jit_compile=False)

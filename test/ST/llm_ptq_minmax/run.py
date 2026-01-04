@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 import os
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
-from modelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
+from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
 
 # for local path
 LOAD_PATH = f"{os.environ['PROJECT_PATH']}/resource/llm_ptq/llama2_7b/"

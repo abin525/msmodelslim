@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import os
 import torch
-from modelslim.onnx.squant_ptq import OnnxCalibrator, QuantConfig
+from msmodelslim.onnx.squant_ptq import OnnxCalibrator, QuantConfig
 
 input_model = f"{os.environ['PROJECT_PATH']}/resource/onnx_squant/unet/unet.onnx"
 disable_names = []

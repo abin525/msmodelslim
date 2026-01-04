@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import torch
 import torchvision
-from modelslim.pytorch.prune.prune_torch import PruneTorch
+from msmodelslim.pytorch.prune.prune_torch import PruneTorch
 
 model = torchvision.models.vgg16(pretrained=False)
 model.eval()

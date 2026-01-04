@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import os
 
-from modelslim.pytorch.ra_compression import RACompressConfig, RACompressor
+from msmodelslim.pytorch.ra_compression import RACompressConfig, RACompressor
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
 config = RACompressConfig(theta=0.00001, alpha=100)

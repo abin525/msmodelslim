@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 import cv2
 import numpy as np
 import os
-from modelslim.onnx.squant_ptq import OnnxCalibrator, QuantConfig
+from msmodelslim.onnx.squant_ptq import OnnxCalibrator, QuantConfig
 
 def get_calib_data():
     img = cv2.imread(f"{os.environ['PROJECT_PATH']}/resource/onnx_squant/000000000139.jpg")

@@ -19,8 +19,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 import os
-from modelslim.onnx.post_training_quant import QuantConfig, run_quantize # 导入post_training_quant量化
-from modelslim.onnx.post_training_quant.label_free.preprocess_func import preprocess_func_imagenet
+from msmodelslim.onnx.post_training_quant import QuantConfig, run_quantize # 导入post_training_quant量化
+from msmodelslim.onnx.post_training_quant.label_free.preprocess_func import preprocess_func_imagenet
 
 def custom_read_data():
     calib_data = preprocess_func_imagenet(f"{os.environ['PROJECT_PATH']}/resource/onnx_squant/")

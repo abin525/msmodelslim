@@ -77,8 +77,8 @@ def get_calib_dataset(tokenizer, calib_list):
 
 dataset_calib = get_calib_dataset(tokenizer, calib_list)
 
-from modelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
-from modelslim.pytorch.llm_ptq.anti_outlier import AntiOutlier, AntiOutlierConfig
+from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
+from msmodelslim.pytorch.llm_ptq.anti_outlier import AntiOutlier, AntiOutlierConfig
 
 anti_config = AntiOutlierConfig(anti_method="m1", dev_type='npu', dev_id=model.device.index)
 anti_outlier = AntiOutlier(model, calib_data=dataset_calib, cfg=anti_config)

@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import os
 from transformers import AutoTokenizer, AutoModelForCausalLM
-from modelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
+from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
 
 fp16_path = f"{os.environ['PROJECT_PATH']}/resource/llm_ptq/MOE_tiny/"
 tokenizer = AutoTokenizer.from_pretrained(pretrained_model_name_or_path=fp16_path, 

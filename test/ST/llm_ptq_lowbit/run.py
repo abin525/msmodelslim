@@ -87,7 +87,7 @@ def get_calib_dataset(tokenizer, calib_list):
 
 
 dataset_calib = get_calib_dataset(tokenizer, calib_list)
-from modelslim.pytorch.llm_ptq.llm_ptq_tools import QuantConfig, Calibrator
+from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import QuantConfig, Calibrator
 
 quant_config = QuantConfig(disable_names=['lm_head',
                                             'model.layers.0.self_attn.q_proj',

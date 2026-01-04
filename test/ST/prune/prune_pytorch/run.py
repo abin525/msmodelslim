@@ -20,9 +20,9 @@ See the Mulan PSL v2 for more details.
 """
 import os
 import torch
-from modelslim.common.prune.transformer_prune.prune_model import PruneConfig
-from modelslim.common.prune.transformer_prune.prune_model import prune_model_weight
-from modelslim import set_logger_level
+from msmodelslim.common.prune.transformer_prune.prune_model import PruneConfig
+from msmodelslim.common.prune.transformer_prune.prune_model import prune_model_weight
+from msmodelslim import set_logger_level
 
 
 class TorchOriModel(torch.nn.Module):

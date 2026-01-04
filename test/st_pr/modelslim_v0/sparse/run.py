@@ -25,8 +25,8 @@ import torch_npu
 from torch_npu.contrib import transfer_to_npu
 from transformers import AutoTokenizer, AutoModel
 
-from modelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator as SparseQuantCalibrator
-from modelslim.pytorch.llm_ptq.llm_ptq_tools import QuantConfig as SparseQuantConfig
+from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator as SparseQuantCalibrator
+from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import QuantConfig as SparseQuantConfig
 
 # -------------------------- 获取脚本自身所在目录（不受执行目录影响） --------------------------
 script_dir = os.path.dirname(os.path.abspath(__file__))

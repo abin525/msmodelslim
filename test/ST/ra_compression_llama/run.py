@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import os
 import torch
-from modelslim.pytorch.ra_compression import RARopeCompressConfig, RARopeCompressor
+from msmodelslim.pytorch.ra_compression import RARopeCompressConfig, RARopeCompressor
 from transformers import AutoTokenizer, AutoModelForCausalLM
 import torch_npu
 

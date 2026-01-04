@@ -25,8 +25,8 @@ import stat
 import torch
 import torch.utils.data
 from transformers import AutoTokenizer, AutoModelForCausalLM
-from modelslim.pytorch.llm_ptq.anti_outlier import AntiOutlier, AntiOutlierConfig
-from modelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
+from msmodelslim.pytorch.llm_ptq.anti_outlier import AntiOutlier, AntiOutlierConfig
+from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
 
 IN_MODEL_PATH = f"{os.environ['PROJECT_PATH']}/resource/llm_ptq/llama2_7b/"
 OUT_MODEL_PATH = f"{os.environ['PROJECT_PATH']}/output/llm_ptq_bf16"

@@ -25,8 +25,8 @@ import torch
 import torch.utils.data
 
 from transformers import AutoTokenizer, AutoModelForCausalLM, AutoConfig
-from modelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
-from modelslim.pytorch.llm_ptq.anti_outlier import AntiOutlier, AntiOutlierConfig
+from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
+from msmodelslim.pytorch.llm_ptq.anti_outlier import AntiOutlier, AntiOutlierConfig
 
 # 定义输出序列的最大长度
 SEQ_LEN_OUT = 32

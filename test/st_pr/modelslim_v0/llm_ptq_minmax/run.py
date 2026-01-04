@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 
 import os
 from transformers import AutoTokenizer, AutoModelForCausalLM
-from modelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
+from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
 
 # -------------------------- 获取脚本自身所在目录（不受执行目录影响） --------------------------
 script_dir = os.path.dirname(os.path.abspath(__file__))

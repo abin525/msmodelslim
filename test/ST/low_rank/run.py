@@ -24,10 +24,10 @@ from copy import deepcopy
 import torchvision.models as models
 
 from ascend_utils.common.utils import count_parameters
-from modelslim import logger as msmodelslim_logger
+from msmodelslim import logger as msmodelslim_logger
 
-from modelslim.mindspore import low_rank_decompose as lrd_ms
-from modelslim.pytorch import low_rank_decompose as lrd_pt
+from msmodelslim.mindspore import low_rank_decompose as lrd_ms
+from msmodelslim.pytorch import low_rank_decompose as lrd_pt
 from sample_net_mindspore import LrdSampleNetwork
 
 

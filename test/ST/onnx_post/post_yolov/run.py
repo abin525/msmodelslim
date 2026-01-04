@@ -19,8 +19,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 import os
-from modelslim.onnx.post_training_quant import QuantConfig, run_quantize
-from modelslim import set_logger_level 
+from msmodelslim.onnx.post_training_quant import QuantConfig, run_quantize
+from msmodelslim import set_logger_level
 set_logger_level("info")
 
 

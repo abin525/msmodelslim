@@ -26,7 +26,7 @@ from apex import amp
 from torch import nn
 
 from ascend_utils.common.utils import count_parameters
-from modelslim.pytorch import sparse
+from msmodelslim.pytorch import sparse
 
 device = torch.device("npu:{}".format(os.getenv('DEVICE_ID', 0)))
 torch.npu.set_device(device)

@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import os
 import torchvision
-from modelslim.pytorch.quant.ptq_tools import QuantConfig, Calibrator
+from msmodelslim.pytorch.quant.ptq_tools import QuantConfig, Calibrator
 
 import torch
 import torch.nn as nn

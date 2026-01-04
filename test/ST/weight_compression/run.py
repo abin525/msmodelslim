@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import os
 import numpy as np
-from modelslim.pytorch.weight_compression import CompressConfig, Compressor
+from msmodelslim.pytorch.weight_compression import CompressConfig, Compressor
 from msmodelslim import logger as msmodelslim_logger
 
 def make_dir(path):

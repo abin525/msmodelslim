@@ -28,7 +28,7 @@ import torch_npu
 import torch.utils.data
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
-from modelslim.pytorch.llm_ptq.anti_outlier import AntiOutlier, AntiOutlierConfig
+from msmodelslim.pytorch.llm_ptq.anti_outlier import AntiOutlier, AntiOutlierConfig
  
 SEQ_LEN_OUT = 32
  

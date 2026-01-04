@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 import json
 import os
 from safetensors.torch import load_file
-from modelslim.pytorch.weight_compression import CompressConfig, Compressor
+from msmodelslim.pytorch.weight_compression import CompressConfig, Compressor
 
 # 准备待压缩权重文件和相关压缩配置，请根据实际情况进行修改
 LOAD_PATH = f"{os.environ['PROJECT_PATH']}/resource/weight_compression_safetensor"

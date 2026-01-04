@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 import os
-from modelslim.onnx.squant_ptq import OnnxCalibrator, QuantConfig
+from msmodelslim.onnx.squant_ptq import OnnxCalibrator, QuantConfig
 
 input_model = f"{os.environ['PROJECT_PATH']}/resource/onnx_squant/swin_tiny_patch4_window7_224_dynamic.onnx"
 output_path = f"{os.environ['PROJECT_PATH']}/output/onnx_squant/swin_tiny_patch4_window7_224_dynamic_quant.onnx"
