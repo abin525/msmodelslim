@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Any, Generator
+from typing import List, Any, Generator, Dict
 
 from torch import nn
 
@@ -39,7 +39,14 @@ from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV0, Mo
     AnalyzePipelineInterface, KVSmoothFusedInterface, SmoothQuantInterface, IterSmoothInterface, \
     FlexSmoothQuantInterface
 
+from msmodelslim.processor.flat_quant import FlatQuantInterface
+from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import(
+    AttnNormLinearPair, 
+    AttnLinearLinearPair, 
+    MLPNormLinearPair, 
+    MLPLinearLinearPair)
 
+    
 @logger_setter()
 class Qwen3ModelAdapter(TransformersModel,
                         ModelInfoInterface,
@@ -53,6 +60,37 @@ class Qwen3ModelAdapter(TransformersModel,
                         QuaRotInterface,
                         QuaRotOnlineInterface
                         ):
+    def get_structure(self) ->  List[Dict[str, object]]:
+        """分析Qwen模型结构并注册所有相关的结构对。"""
+        attn_norm_linear_names = ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj"]
+        attn_linear_linear_names = ["self_attn.o_proj"]
+        mlp_norm_linear_names = ["mlp.gate_proj", "mlp.up_proj"]
+        mlp_linear_linear_names = ["mlp.down_proj"]
+        
+        structure_configs = [
+            {
+                "pattern": "input_layernorm",
+                "linear_names": attn_norm_linear_names,
+                "pair_class": AttnNormLinearPair
+            },
+            {
+                "pattern": "self_attn.v_proj",
+                "linear_names": attn_linear_linear_names,
+                "pair_class": AttnLinearLinearPair
+            },
+            {
+                "pattern": "post_attention_layernorm",
+                "linear_names": mlp_norm_linear_names,
+                "pair_class": MLPNormLinearPair
+            },
+            {
+                "pattern": "mlp.up_proj",
+                "linear_names": mlp_linear_linear_names,
+                "pair_class": MLPLinearLinearPair
+            }
+        ]
+        return structure_configs
+
     def get_model_type(self) -> str:
         return self.model_type
 
