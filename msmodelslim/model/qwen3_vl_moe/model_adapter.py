@@ -89,6 +89,18 @@ class Qwen3VLMoeModelAdapter(
         
         # Initialize attention heads config (required for OV smoothing)
         self.num_attention_heads, self.num_key_value_heads = self._init_num_attention_heads()
+
+    def _create_model_instance(self, model_cls) -> nn.Module:
+        """创建模型实例的基础方法，子类可重写以修改参数（如torch_dtype）"""
+        return model_cls.from_pretrained(
+            self.model_path,
+            config=self.config,
+            trust_remote_code=self.trust_remote_code,
+            torch_dtype="auto",
+            local_files_only=True,
+            device_map="cpu",  # All on CPU for now
+            attn_implementation='eager'  # Required: prevents KeyError when accessing ALL_ATTENTION_FUNCTIONS
+        ).eval()
     
     def get_model_pedigree(self) -> str:
         """Return model pedigree for best practice matching"""
@@ -243,15 +255,7 @@ class Qwen3VLMoeModelAdapter(
         # Load model with only 1 text decoder layer
         # Vision encoder is fully loaded, text decoder has only 1 layer
         get_logger().info("Loading vision encoder and first text decoder layer...")
-        model = Qwen3VLMoeForConditionalGeneration.from_pretrained(
-            self.model_path,
-            config=self.config,
-            trust_remote_code=self.trust_remote_code,
-            torch_dtype="auto",
-            local_files_only=True,
-            device_map="cpu",  # All on CPU for now
-            attn_implementation='eager'  # Required: prevents KeyError when accessing ALL_ATTENTION_FUNCTIONS
-        ).eval()
+        model = self._create_model_instance(Qwen3VLMoeForConditionalGeneration)
         
         # Restore original layer count
         self.config.text_config.num_hidden_layers = origin_layers
