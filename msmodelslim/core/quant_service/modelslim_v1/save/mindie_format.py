@@ -173,6 +173,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
         self.safetensors_writer = self.get_safetensors_writer(config)
         self.dist_helper: Optional[DistHelper] = None
         self.shared_modules_slice: Optional[List[str]] = None
+        self._saved_fa3_quant_types = set()  # 用于记录已保存的FA3 quant_type，避免重复保存
 
     def support_distributed(self) -> bool:
         return True
@@ -311,3 +312,38 @@ class MindIEFormatSaver(AutoSaverProcessor):
     def on_float_module(self, prefix: str, module: nn.Module):
         for name, param in module.named_parameters(recurse=False, prefix=prefix):
             self.write_tensor(name, "FLOAT", param)
+
+    def on_online_rotation_wrapper(self, prefix: str, module: qir.OnlineRotationWrapper):
+        """
+        处理OnlineRotationWrapper类型的模块。
+
+        保存旋转矩阵为FLOAT类型。
+
+        Args:
+            prefix: 模块名称前缀
+            module: OnlineRotationWrapper模块实例
+        """
+        rotation_matrix = module.rotation_info.rotation_matrix
+        # 保存旋转矩阵，标签为 FLOAT
+        self.write_tensor(f"{prefix}", "FLOAT", rotation_matrix.clone())
+
+    def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
+        # 对于FP8 per-token动态量化，保存quant_type标签
+        from msmodelslim.ir.qal import QDType, QScope
+        if (module.x_q_scheme.dtype == QDType.FP8_E4M3 and 
+            module.x_q_scheme.scope == QScope.PER_TOKEN):
+            # 如果prefix是fa3_q/fa3_k/fa3_v，提取父路径（self_attn）
+            # 保存格式为 self_attn.quant_type，而不是 fa3_q.quant_type
+            if prefix.endswith('.fa3_q') or prefix.endswith('.fa3_k') or prefix.endswith('.fa3_v'):
+                # 提取父路径，例如 model.layers.0.self_attn.fa3_q -> model.layers.0.self_attn
+                parent_prefix = prefix.rsplit('.', 1)[0]
+                quant_type_key = parent_prefix + ".quant_type"
+            else:
+                quant_type_key = prefix + ".quant_type"
+            
+            # 检查是否已经保存过（避免重复保存）
+            if quant_type_key not in self._saved_fa3_quant_types:
+                # 保存quant_type标签，格式为 {parent_prefix}.quant_type，值为 FP8_DYNAMIC
+                # 直接写入JSON，不需要tensor
+                self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
+                self._saved_fa3_quant_types.add(quant_type_key)

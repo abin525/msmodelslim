@@ -28,8 +28,14 @@ __all__ = [
     'RotatePair',
     'create_rot',
     'QuaRotMode',
+    'OnlineQuaRotProcessor',
+    'OnlineQuaRotProcessorConfig',
+    'OnlineQuaRotInterface',
+    'RotationConfig',
 ]
 
 from .quarot import QuaRotProcessor, QuaRotProcessorConfig
 from .quarot_interface import QuaRotInterface, QuaRotOnlineInterface, RotatePair
 from .quarot_utils import create_rot, QuaRotMode
+from .online_quarot import OnlineQuaRotProcessor, OnlineQuaRotProcessorConfig
+from .online_quarot_interface import OnlineQuaRotInterface, RotationConfig
