@@ -1,10 +1,9 @@
-#!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -19,7 +18,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-import gc
 import os
 from collections import defaultdict
 from functools import lru_cache
@@ -77,11 +75,6 @@ class Qwen3VLModelAdapter(
         self._tokenizer = None
         super().__init__(model_type, model_path, trust_remote_code)
 
-        # Initialize attention heads config (required for OV smoothing)
-        self.num_attention_heads, self.num_key_value_heads = (
-            self._init_num_attention_heads()
-        )
-
     def get_model_pedigree(self) -> str:
         """Return model pedigree for best practice matching"""
         return "qwen3_vl"
@@ -98,8 +91,6 @@ class Qwen3VLModelAdapter(
 
         Supported sample structure (preferred):
             VlmCalibSample(text: str, image: Optional[str])
-        Legacy dict format is also accepted:
-            {'text': '...', 'image': '/path/to/img.jpg' or None}
 
         For text-only samples, messages contain only text:
             [{"role": "user", "content": [{"type": "text", "text": text}]}]
@@ -119,9 +110,8 @@ class Qwen3VLModelAdapter(
 
         # Validate dataset modality: Qwen3-VL adapter expects image+text only (no pure-text or mixed-without-image)
         for item in dataset:
-            is_dataclass = isinstance(item, VlmCalibSample)
-            image_path = item.image if is_dataclass else item.get("image")
-            text = item.text if is_dataclass else item.get("text")
+            image_path = item.image
+            text = item.text
             if image_path is None or text is None:
                 raise UnsupportedError(
                     (
@@ -138,25 +128,15 @@ class Qwen3VLModelAdapter(
         processed_data = []
         for item in tqdm(dataset, desc="Processing calibration dataset"):
             # Support both dataclass and legacy dict
-            if isinstance(item, VlmCalibSample):
-                image_path = item.image
-                text = item.text
-            else:
-                image_path = item.get("image")
-                text = item.get("text")
+            image_path = item.image
+            text = item.text
 
-            # Build messages based on presence of image
-            if image_path:
-                # Validate image path only when present
-                image_path = get_valid_read_path(image_path)
-                content = [
-                    {"type": "image", "image": str(image_path)},
-                    {"type": "text", "text": text},
-                ]
-            else:
-                content = [
-                    {"type": "text", "text": text},
-                ]
+            # Validate image path only when present
+            image_path = get_valid_read_path(image_path)
+            content = [
+                {"type": "image", "image": str(image_path)},
+                {"type": "text", "text": text},
+            ]
 
             messages = [{"role": "user", "content": content}]
 
@@ -262,24 +242,6 @@ class Qwen3VLModelAdapter(
         state_dict = self._get_state_dict(model)
         model.load_state_dict(state_dict)
 
-        # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
-        # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
-        # This must be done AFTER model is loaded
-        if hasattr(model.config.text_config, "num_attention_heads"):
-            model.config.num_attention_heads = (
-                model.config.text_config.num_attention_heads
-            )
-            get_logger().info(
-                f"Set model.config.num_attention_heads = {model.config.num_attention_heads}"
-            )
-        if hasattr(model.config.text_config, "num_key_value_heads"):
-            model.config.num_key_value_heads = (
-                model.config.text_config.num_key_value_heads
-            )
-            get_logger().info(
-                f"Set model.config.num_key_value_heads = {model.config.num_key_value_heads}"
-            )
-
         get_logger().info(
             f"Model initialized with {origin_layers} layers (1 loaded, others will be loaded on-demand)"
         )
@@ -344,14 +306,8 @@ class Qwen3VLModelAdapter(
         pixel_values = sample["pixel_values"]
         image_grid_thw = sample["image_grid_thw"]
 
-        with torch.no_grad():
-            # Run vision encoder
-            image_embeds, deepstack_image_embeds = model.model.visual(
-                pixel_values, grid_thw=image_grid_thw
-            )
-
         # Yield vision encoder result
-        yield ProcessRequest(
+        image_embeds, deepstack_image_embeds = yield ProcessRequest(
             name="model.visual",
             module=model.model.visual,
             args=(pixel_values, image_grid_thw),
@@ -428,33 +384,8 @@ class Qwen3VLModelAdapter(
         # 4. Process each decoder layer
         hidden_states = inputs_embeds
         for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
-            with torch.no_grad():
-                # Forward through current layer
-                hidden_states = layer(
-                    hidden_states,
-                    attention_mask=attention_mask,  # Now 4D: [batch, 1, seq_len, seq_len]
-                    position_ids=text_position_ids,
-                    cache_position=cache_position,
-                    position_embeddings=position_embeddings,
-                    past_key_values=None,
-                    use_cache=False,
-                )
 
-                # CRITICAL: Inject deepstack visual features after specific layers
-                # This mimics Qwen3VLTextModel.forward (lines 996-1001)
-                if deepstack_image_embeds is not None and layer_idx < len(
-                    deepstack_image_embeds
-                ):
-                    # _deepstack_process: hidden_states[visual_pos_masks, :] += visual_embeds
-                    visual_embeds = deepstack_image_embeds[layer_idx].to(
-                        hidden_states.device, hidden_states.dtype
-                    )
-                    hidden_states = hidden_states.clone()
-                    hidden_states[visual_pos_masks, :] = (
-                        hidden_states[visual_pos_masks, :] + visual_embeds
-                    )
-
-            yield ProcessRequest(
+            hidden_states = yield ProcessRequest(
                 name=name,
                 module=layer,
                 args=(hidden_states,),
@@ -467,6 +398,20 @@ class Qwen3VLModelAdapter(
                     "use_cache": False,
                 },
             )
+
+            # CRITICAL: Inject deepstack visual features after specific layers
+            # This mimics Qwen3VLTextModel.forward (lines 996-1001)
+            if deepstack_image_embeds is not None and layer_idx < len(
+                deepstack_image_embeds
+            ):
+                # _deepstack_process: hidden_states[visual_pos_masks, :] += visual_embeds
+                visual_embeds = deepstack_image_embeds[layer_idx].to(
+                    hidden_states.device, hidden_states.dtype
+                )
+                hidden_states = hidden_states.clone()
+                hidden_states[visual_pos_masks, :] = (
+                    hidden_states[visual_pos_masks, :] + visual_embeds
+                )
 
     def generate_decoder_layer(
         self, model: nn.Module
@@ -513,7 +458,7 @@ class Qwen3VLModelAdapter(
         # Text decoder layers
         for layer_idx in range(self.config.text_config.num_hidden_layers):
             # Norm-Linear: input_layernorm -> QKV
-            norm_linear_mapping_config = MappingConfig(
+            input_layernorm_mapping_config = MappingConfig(
                 source=f"model.language_model.layers.{layer_idx}.input_layernorm",
                 targets=[
                     f"model.language_model.layers.{layer_idx}.self_attn.q_proj",
@@ -522,7 +467,7 @@ class Qwen3VLModelAdapter(
                 ],
             )
 
-            norm_linear_mapping_config2 = MappingConfig(
+            post_atten_layernorm_mapping_config = MappingConfig(
                 source=f"model.language_model.layers.{layer_idx}.post_attention_layernorm",  # 第二个LayerNorm
                 targets=[
                     f"model.language_model.layers.{layer_idx}.mlp.gate_proj",
@@ -546,10 +491,12 @@ class Qwen3VLModelAdapter(
             adapter_config.extend(
                 [
                     AdapterConfig(
-                        subgraph_type="norm-linear", mapping=norm_linear_mapping_config
+                        subgraph_type="norm-linear",
+                        mapping=input_layernorm_mapping_config,
                     ),
                     AdapterConfig(
-                        subgraph_type="norm-linear", mapping=norm_linear_mapping_config2
+                        subgraph_type="norm-linear",
+                        mapping=post_atten_layernorm_mapping_config,
                     ),
                     AdapterConfig(
                         subgraph_type="ov",
@@ -752,41 +699,6 @@ class Qwen3VLModelAdapter(
         # Perform architecture adaptation if needed
         # Similar to DeepSeek-V3's MTP layer wrapping in load_mtp_if_not_load
         return decoder
-
-    def _init_num_attention_heads(self):
-        """
-        Initialize attention heads configuration.
-
-        Required for OV smoothing and other attention-related processing.
-        Based on qwen3vl.py implementation.
-
-        Returns:
-            Tuple of (num_attention_heads, num_key_value_heads)
-        """
-        num_attention_heads = None
-        num_key_value_heads = None
-
-        attention_heads_keys = ["num_attention_heads", "n_head", "num_heads"]
-        key_value_heads_keys = ["num_key_value_heads"]
-
-        # Check in text_config (Qwen3VL has separate text and vision configs)
-        for key in attention_heads_keys:
-            if hasattr(self.config.text_config, key):
-                num_attention_heads = getattr(self.config.text_config, key)
-                break
-
-        for key in key_value_heads_keys:
-            if hasattr(self.config.text_config, key):
-                num_key_value_heads = getattr(self.config.text_config, key)
-                break
-
-        if not num_attention_heads:
-            raise ValueError(
-                "the config of model must have num_attention_heads, n_head or num_heads, "
-                "please check or modify the config file"
-            )
-
-        return num_attention_heads, num_key_value_heads
 
 
 def _qwen3_vl_get_ln_fuse_map(config):
