@@ -1,27 +1,8 @@
-#!/usr/bin/env python
-# -*- coding: UTF-8 -*-
-
-"""
--------------------------------------------------------------------------
-This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
-
-MindStudio is licensed under Mulan PSL v2.
-You can use this software according to the terms and conditions of the Mulan PSL v2.
-You may obtain a copy of Mulan PSL v2 at:
-
-         http://license.coscl.org.cn/MulanPSL2
-
-THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-See the Mulan PSL v2 for more details.
--------------------------------------------------------------------------
-"""
-
+# Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
 from typing import List, Any, Optional, Tuple, Dict
 from enum import Enum
 import math
+import random
 import torch
 from torch import nn
 from msmodelslim.utils.exception import UnsupportedError
@@ -62,7 +43,29 @@ def create_rot(mode: QuaRotMode,
                size: int, 
                block_size: int = -1, 
                rot_step: int = 1,
-               eye_step: tuple = (-1,)) -> torch.Tensor:
+               eye_step: tuple = (-1,),
+               seed: int = 1234) -> torch.Tensor:
+    """
+    创建旋转矩阵。
+    
+    Args:
+        mode: 旋转模式
+        size: 旋转矩阵尺寸
+        block_size: 块大小，默认为-1
+        rot_step: 旋转步数，默认为1
+        eye_step: eye步数，默认为(-1,)
+        seed: 随机数种子，默认为1234
+    
+    Returns:
+        旋转矩阵
+    """
+    # 设置随机数种子
+    random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
+    
     shift = 16
     device = torch.device("cpu")
     dtype = torch.float32
