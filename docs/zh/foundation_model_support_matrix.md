@@ -654,6 +654,44 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
       <td>-</td>
       <td>-</td>
     </tr> 
+    <tr>
+      <td rowspan="5"><strong><a href="../../example/Kimi/README.md">Kimi系列</a></strong></td>
+      <td>Kimi-K2-Instruct</td>
+      <td>transformers==4.48.2</td>
+      <td>-</td>
+      <td>√(一键量化)</td>
+      <td>√(一键量化)</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+        <tr>
+      <td>Kimi-K2-Instruct-0905</td>
+      <td>transformers==4.48.2</td>
+      <td>-</td>
+      <td>√(一键量化)</td>
+      <td>√(一键量化)</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+        </tr>
+        <tr>
+      <td>Kimi-K2-Thinking</td>
+      <td>transformers==4.48.2</td>
+      <td>-</td>
+      <td>√</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
   </tbody>
 </table>
 
