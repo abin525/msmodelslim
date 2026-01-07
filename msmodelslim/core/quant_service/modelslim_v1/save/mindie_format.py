@@ -341,4 +341,4 @@ class MindIEFormatSaver(AutoSaverProcessor):
                 quant_type_key = prefix + ".quant_type"
             
             self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
-            self.json_append[ValidJsonExt.JSON_APPEND]['fa3_quant_type'] = "FP8_DYNAMIC"
+            self.json_append[ValidJsonExt.JSON_APPEND]['fa_quant_type'] = "FP8_DYNAMIC"
