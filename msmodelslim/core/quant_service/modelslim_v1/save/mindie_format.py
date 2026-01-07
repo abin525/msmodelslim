@@ -173,7 +173,6 @@ class MindIEFormatSaver(AutoSaverProcessor):
         self.safetensors_writer = self.get_safetensors_writer(config)
         self.dist_helper: Optional[DistHelper] = None
         self.shared_modules_slice: Optional[List[str]] = None
-        self._saved_fa3_quant_types = set()  # 用于记录已保存的FA3 quant_type，避免重复保存
 
     def support_distributed(self) -> bool:
         return True
@@ -341,9 +340,5 @@ class MindIEFormatSaver(AutoSaverProcessor):
             else:
                 quant_type_key = prefix + ".quant_type"
             
-            # 检查是否已经保存过（避免重复保存）
-            if quant_type_key not in self._saved_fa3_quant_types:
-                # 保存quant_type标签，格式为 {parent_prefix}.quant_type，值为 FP8_DYNAMIC
-                # 直接写入JSON，不需要tensor
-                self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
-                self._saved_fa3_quant_types.add(quant_type_key)
+            self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
+            self.json_append[ValidJsonExt.JSON_APPEND]['fa3_quant_type'] = "FP8_DYNAMIC"
