@@ -29,8 +29,9 @@ from torch import nn
 from msmodelslim.ir.api import calculate_qparam
 from msmodelslim.ir.qal import QScope, QDType, QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
-from msmodelslim.ir import FakeQuantActivationPerHead
+from msmodelslim.ir import FakeQuantActivationPerHead, FakeQuantActivationPerToken
 from msmodelslim.core.observer.recall_window import RecallWindowObserver, RecallWindowObserverConfig
+from msmodelslim.core.quantizer.base import QConfig
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import UnsupportedError
@@ -40,10 +41,22 @@ from .interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 
 class FA3QuantProcessorConfig(AutoProcessorConfig):
     type: Literal["fa3_quant"] = "fa3_quant"
+    qconfig: Optional[QConfig] = Field(default=None, description="量化配置，默认使用INT8 per-head symmetric")
     include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
     exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
 
     model_config = ConfigDict(extra="forbid")
+    
+    def __init__(self, **data):
+        super().__init__(**data)
+        # 如果没有提供qconfig，使用默认的INT8 per-head symmetric配置
+        if self.qconfig is None:
+            self.qconfig = QConfig(
+                dtype=QDType.INT8,
+                scope=QScope.PER_HEAD,
+                symmetric=True,
+                method="minmax"
+            )
 
 
 class _FA3PerHeadObserver(nn.Module):
@@ -94,7 +107,7 @@ class FA3QuantProcessor(AutoSessionProcessor):
         self.exclude = ConfigSet(config.exclude)
 
     def is_data_free(self) -> bool:
-        return False
+        return self.config.qconfig.scope == QScope.PER_TOKEN
 
     def support_distributed(self) -> bool:
         return False
@@ -102,26 +115,31 @@ class FA3QuantProcessor(AutoSessionProcessor):
     def preprocess(self, request: BatchProcessRequest) -> None:
         # 1) 调用适配器接口注入占位模块（如果提供）
         # 期望适配器实现方法：install_fa3_placeholders(module, should_inject) -> None
-        try:
-            self.adapter.inject_fa3_placeholders(
-                request.name,
-                request.module,
-                lambda module_name: (module_name in self.include and module_name not in self.exclude)
-            )
-        except Exception as e:
-            get_logger().warning(f"install fa3 placeholders at {request.name} failed: {e}")
 
-        # 2) 将占位模块替换为监测器
+        self.adapter.inject_fa3_placeholders(
+            request.name,
+            request.module,
+            lambda module_name: (module_name in self.include and module_name not in self.exclude)
+        )
+
+
+        # 2) 将占位模块替换为监听器（仅per-head需要observer，per-token是动态的）
         for name, submodule in request.module.named_modules(prefix=request.name):
             if isinstance(submodule, FA3QuantPlaceHolder):
                 # 适配器已据 should_inject 做过滤，这里不再重复 include/exclude 判定
-                observer = _FA3PerHeadObserver(ratio=submodule.get_ratio())
-                self.model.set_submodule(name, observer)
+                # 只有per-head需要observer，per-token是动态量化不需要observer
+                if self.config.qconfig.scope == QScope.PER_HEAD:
+                    observer = _FA3PerHeadObserver(ratio=submodule.get_ratio())
+                    self.model.set_submodule(name, observer)
+                # per-token不需要observer，直接跳过，在postprocess中创建IR
 
     def postprocess(self, request: BatchProcessRequest) -> None:
-        # 汇总监测器数据，计算 per-head 对称 scale，并替换为 IR
+        # 根据qconfig的scope创建对应的IR
+        qconfig = self.config.qconfig
+        
         for name, submodule in request.module.named_modules(prefix=request.name):
             if isinstance(submodule, _FA3PerHeadObserver):
+                # per-head需要从observer获取统计数据
                 if submodule.min_val is None:
                     raise UnsupportedError(
                         f"FA3 quantization at {name} collected no calibration data",
@@ -131,13 +149,28 @@ class FA3QuantProcessor(AutoSessionProcessor):
                 min_v = submodule.min_val.squeeze()
                 max_v = submodule.max_val.squeeze()
 
-                # 固定 per-head 对称 INT8 方案
+                # 根据qconfig计算量化参数
                 q_param = calculate_qparam(
                     min_val=min_v,
                     max_val=max_v,
-                    q_dtype=QDType.INT8,
-                    q_scope=QScope.PER_HEAD,
-                    symmetric=True,
+                    q_dtype=qconfig.dtype,
+                    q_scope=qconfig.scope,
+                    symmetric=qconfig.symmetric,
                 )
                 ir = FakeQuantActivationPerHead(q_param)
                 self.model.set_submodule(name, ir)
+            elif isinstance(submodule, FA3QuantPlaceHolder):
+                # per-token不需要observer，直接创建IR
+                if qconfig.scope == QScope.PER_TOKEN:
+                    # 创建空的QParam，per-token在forward中动态计算
+                    from msmodelslim.ir.qal import QParam, QScheme
+                    q_param = QParam(
+                        scheme=QScheme(
+                            scope=qconfig.scope,
+                            dtype=qconfig.dtype,
+                            symmetric=qconfig.symmetric
+                        ),
+                        ext={}
+                    )
+                    ir = FakeQuantActivationPerToken(q_param)
+                    self.model.set_submodule(name, ir)
