@@ -311,3 +311,11 @@ class MindIEFormatSaver(AutoSaverProcessor):
     def on_float_module(self, prefix: str, module: nn.Module):
         for name, param in module.named_parameters(recurse=False, prefix=prefix):
             self.write_tensor(name, "FLOAT", param)
+
+    def on_online_rotation_wrapper(self, prefix: str, module: qir.OnlineRotationWrapper):
+        """
+        处理OnlineRotationWrapper类型的模块。
+        """
+        rotation_matrix = module.rotation_info.rotation_matrix
+        # 保存旋转矩阵，标签为 FLOAT
+        self.write_tensor(f"{prefix}", "FLOAT", rotation_matrix.clone())
