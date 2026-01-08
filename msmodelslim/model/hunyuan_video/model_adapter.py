@@ -26,8 +26,9 @@ import re
 import random
 import sys
 import time
+from importlib import import_module
 from pathlib import Path
-from typing import Optional, Dict, Any, Tuple, Generator, List
+from typing import Optional, Dict, Any, Tuple, Generator, List, Callable
 
 import torch
 from torch import nn, distributed as dist
@@ -81,11 +82,22 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
     def generate_model_forward(self, model: torch.nn.Module,
                                inputs: Any,
                                ) -> Generator[ProcessRequest, Any, None]:
-        transformer_blocks = [
+        # 获取所有 double_blocks 和 single_blocks
+        double_blocks = [
             (name, module)
             for name, module in model.named_modules()
-            if "streamblock" in module.__class__.__name__.lower()
+            if "mmdoublestreamblock" in module.__class__.__name__.lower()
         ]
+        single_blocks = [
+            (name, module)
+            for name, module in model.named_modules()
+            if "mmsinglestreamblock" in module.__class__.__name__.lower()
+        ]
+        
+        if len(double_blocks) == 0:
+            raise InvalidModelError("No double_blocks found in model", action="Please check the model structure")
+        
+        # 获取第一个 double_block 的输入
         first_block_input = None
 
         def break_hook(module: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
@@ -93,7 +105,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
             first_block_input = (hook_args, hook_kwargs,)
             raise TransformersForwardBreak()
 
-        hooks = [transformer_blocks[0][1].register_forward_pre_hook(break_hook, with_kwargs=True)]
+        hooks = [double_blocks[0][1].register_forward_pre_hook(break_hook, with_kwargs=True)]
 
         try:
             if isinstance(inputs, list) or isinstance(inputs, tuple):
@@ -119,11 +131,78 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         if dist.is_initialized():
             dist.barrier()
 
-        for name, block in transformer_blocks:
+        # 第一阶段：顺序执行所有 double_blocks
+        # double_blocks 的 forward 签名: forward(img, txt, vec, cu_seqlens_q, cu_seqlens_kv, max_seqlen_q, max_seqlen_kv, freqs_cis)
+        # 返回: (img, txt)
+        img, txt = None, None
+        for name, block in double_blocks:
             args, kwargs = current_inputs
             outputs = yield ProcessRequest(name, block, args, kwargs)
-            hidden_states = outputs
-            current_inputs = ((hidden_states,), current_inputs[1])
+            
+            # double_blocks 返回 (img, txt) 元组
+            if isinstance(outputs, tuple) and len(outputs) == 2:
+                img, txt = outputs
+            else:
+                # 如果 outputs 不是元组，尝试解包
+                img, txt = outputs[0], outputs[1] if len(outputs) > 1 else outputs[0]
+            
+            # 从原始 args 中提取 vec 和其他参数（除了 img 和 txt）
+            # args 格式: (img, txt, vec, cu_seqlens_q, cu_seqlens_kv, max_seqlen_q, max_seqlen_kv, freqs_cis)
+            if len(args) >= 3:
+                vec = args[2]
+                rest_args = args[3:] if len(args) > 3 else ()
+                # 更新 args 为新的 (img, txt, vec, ...)
+                new_args = (img, txt, vec) + rest_args
+            else:
+                # 如果 args 格式不对，尝试从 kwargs 获取
+                vec = kwargs.get('vec', args[2] if len(args) > 2 else None)
+                cu_seqlens_q = kwargs.get('cu_seqlens_q', args[3] if len(args) > 3 else None)
+                cu_seqlens_kv = kwargs.get('cu_seqlens_kv', args[4] if len(args) > 4 else None)
+                max_seqlen_q = kwargs.get('max_seqlen_q', args[5] if len(args) > 5 else None)
+                max_seqlen_kv = kwargs.get('max_seqlen_kv', args[6] if len(args) > 6 else None)
+                freqs_cis = kwargs.get('freqs_cis', args[7] if len(args) > 7 else None)
+                new_args = (img, txt, vec, cu_seqlens_q, cu_seqlens_kv, max_seqlen_q, max_seqlen_kv, freqs_cis)
+            
+            current_inputs = (new_args, kwargs)
+
+        # 合并 img 和 txt 为 x，准备进入 single_blocks
+        # 参考原始实现: x = torch.cat((img, txt), 1)
+        if img is not None and txt is not None:
+            import torch
+            x = torch.cat((img, txt), dim=1)
+        else:
+            raise InvalidModelError("img or txt is None after double_blocks", action="Please check double_blocks output")
+        
+        # 从最后一个 double_block 的输入中提取参数，用于 single_blocks
+        # single_blocks 的 forward 签名: forward(x, vec, txt_len, cu_seqlens_q, cu_seqlens_kv, max_seqlen_q, max_seqlen_kv, freqs_cis)
+        # 返回: x
+        last_args, last_kwargs = current_inputs
+        if len(last_args) >= 3:
+            vec = last_args[2]
+            # 获取 txt_seq_len（从 txt 的形状中获取）
+            txt_seq_len = txt.shape[1] if txt is not None else 0
+            cu_seqlens_q = last_args[3] if len(last_args) > 3 else last_kwargs.get('cu_seqlens_q', None)
+            cu_seqlens_kv = last_args[4] if len(last_args) > 4 else last_kwargs.get('cu_seqlens_kv', None)
+            max_seqlen_q = last_args[5] if len(last_args) > 5 else last_kwargs.get('max_seqlen_q', None)
+            max_seqlen_kv = last_args[6] if len(last_args) > 6 else last_kwargs.get('max_seqlen_kv', None)
+            freqs_cis = last_args[7] if len(last_args) > 7 else last_kwargs.get('freqs_cis', None)
+        else:
+            vec = last_kwargs.get('vec', None)
+            txt_seq_len = txt.shape[1] if txt is not None else 0
+            cu_seqlens_q = last_kwargs.get('cu_seqlens_q', None)
+            cu_seqlens_kv = last_kwargs.get('cu_seqlens_kv', None)
+            max_seqlen_q = last_kwargs.get('max_seqlen_q', None)
+            max_seqlen_kv = last_kwargs.get('max_seqlen_kv', None)
+            freqs_cis = last_kwargs.get('freqs_cis', None)
+        
+        # 第二阶段：顺序执行所有 single_blocks
+        for name, block in single_blocks:
+            # single_blocks 的输入格式: (x, vec, txt_len, cu_seqlens_q, cu_seqlens_kv, max_seqlen_q, max_seqlen_kv, freqs_cis)
+            single_block_args = (x, vec, txt_seq_len, cu_seqlens_q, cu_seqlens_kv, max_seqlen_q, max_seqlen_kv, freqs_cis)
+            outputs = yield ProcessRequest(name, block, single_block_args, {})
+            
+            # single_blocks 返回单个 x 张量
+            x = outputs if not isinstance(outputs, tuple) else outputs[0]
 
     def generate_model_visit(self, model: torch.nn.Module,
                              transformer_blocks: Optional[List[Tuple[str, torch.nn.Module]]] = None,
@@ -169,9 +248,13 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
 
         no_sync = getattr(self, 'no_sync', noop_no_sync)
 
+        # 遍历所有子模块，将非blocks部分移至npu
         for name, module in self.transformer.named_modules():
-            if 'blocks' not in name:
+            # 处理非blocks模块：确保在npu上
+            # hunyuan_video 的 blocks 名称是 double_blocks 和 single_blocks
+            if not (name.startswith('double_blocks') or name.startswith('single_blocks')):
                 module.to('npu')
+            # 处理blocks模块：确保在cpu上
             else:
                 module.to('cpu')
         with amp.autocast(dtype=torch.bfloat16), torch.no_grad(), no_sync():
