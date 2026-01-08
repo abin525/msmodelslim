@@ -15,7 +15,7 @@
 
 from abc import abstractmethod
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, Optional, Literal
 
 import torch
 from torch import nn
@@ -30,7 +30,7 @@ class RotationConfig:
     
     用于配置模块的旋转方式，支持用户提供旋转矩阵或自动生成。
     """
-    rotation_type: str  # "input", "output", "replace"
+    rotation_type: str  # "input", "output", "replace", "offline"
     rotation_matrix: Optional[torch.Tensor] = None  # 用户提供的旋转矩阵
     rotation_size: Optional[int] = None  # 自动生成时使用的尺寸
     rotation_mode: Optional[QuaRotMode] = None  # 自动生成时使用的模式
@@ -38,14 +38,25 @@ class RotationConfig:
     rot_step: int = 1  # 旋转步数，用于自动生成
     eye_step: tuple = (-1,)  # eye步数，用于自动生成
     seed: int = 1234  # 随机数种子，用于自动生成，默认为1234
+    rotation_side: Optional[Literal["left", "right"]] = None  # 旋转方向，仅用于 offline 类型，默认为 "right"
 
     def __post_init__(self):
         """验证配置的有效性"""
-        if self.rotation_type not in ["input", "output", "replace"]:
+        if self.rotation_type not in ["input", "output", "replace", "offline"]:
             raise ValueError(
-                f"rotation_type must be one of ['input', 'output', 'replace'], "
+                f"rotation_type must be one of ['input', 'output', 'replace', 'offline'], "
                 f"got {self.rotation_type}"
             )
+        
+        # 对于 offline 类型，必须指定 rotation_side
+        if self.rotation_type == "offline":
+            if self.rotation_side is None:
+                self.rotation_side = "right"  # 默认为右旋
+            if self.rotation_side not in ["left", "right"]:
+                raise ValueError(
+                    f"rotation_side must be 'left' or 'right' for offline rotation, "
+                    f"got {self.rotation_side}"
+                )
         
         # 如果用户提供了旋转矩阵，则不需要其他参数
         if self.rotation_matrix is not None:
@@ -80,7 +91,7 @@ class OnlineQuaRotInterface:
         
         Returns:
             Dict[str, RotationConfig]: 模块名到旋转配置的映射
-                - rotation_type: "input" | "output" | "replace"
+                - rotation_type: "input" | "output" | "replace" | "offline"
                 - rotation_matrix: Optional[torch.Tensor] (用户提供)
                 - rotation_size: Optional[int] (自动生成时使用)
                 - rotation_mode: Optional[QuaRotMode] (自动生成时使用)
@@ -88,6 +99,7 @@ class OnlineQuaRotInterface:
                 - rot_step: int (自动生成时使用，默认1)
                 - eye_step: tuple (自动生成时使用，默认(-1,))
                 - seed: int (随机数种子，用于自动生成，默认1234)
+                - rotation_side: Optional["left" | "right"] (仅用于 offline 类型，默认 "right")
         
         Example:
             ```python

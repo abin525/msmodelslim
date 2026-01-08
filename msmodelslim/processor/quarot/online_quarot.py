@@ -13,7 +13,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 
-from typing import List, Literal, Optional, Dict
+from typing import List, Literal, Optional, Dict, Callable
 
 import torch
 import torch.nn as nn
@@ -27,7 +27,8 @@ from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from .online_quarot_interface import OnlineQuaRotInterface, RotationConfig
-from .quarot_utils import QuaRotMode, create_rot, is_power_of_two
+from .quarot_utils import QuaRotMode, create_rot, is_power_of_two, rotate_linear
+from msmodelslim.ir.quarot import RotationType
 
 
 class OnlineQuaRotProcessorConfig(AutoProcessorConfig):
@@ -111,10 +112,11 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
     """
     简化的在线旋转处理器。
     
-    支持三种旋转模式：
+    支持四种旋转模式：
     - input: 在模块输入处旋转（使用 forward_pre_hook）
     - output: 在模块输出处旋转（使用 forward_hook）
     - replace: 替换模块，只执行旋转（使用 WrapperIR）
+    - offline: 离线旋转，直接作用在模型参数上（使用 rotate_linear）
     """
 
     def __init__(
@@ -145,6 +147,9 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         
         # 存储旋转信息
         self.rotation_infos: Dict[str, qir.OnlineRotationInfo] = {}
+        
+        # 初始化旋转策略映射
+        self._rotation_strategies = self._get_rotation_strategies()
 
     def support_distributed(self) -> bool:
         return True
@@ -183,11 +188,15 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
                     seed=rot_config.seed
                 )
             
+            # 将字符串类型的 rotation_type 转换为 RotationType 枚举
+            rotation_type_enum = RotationType(rot_config.rotation_type)
+            
             # 创建旋转信息对象
             rotation_info = qir.OnlineRotationInfo(
                 rotation_matrix=rotation_matrix,
-                rotation_type=rot_config.rotation_type,
-                layer_name=module_name
+                rotation_type=rotation_type_enum,
+                layer_name=module_name,
+                rotation_side=rot_config.rotation_side
             )
             self.rotation_infos[module_name] = rotation_info
         
@@ -253,6 +262,148 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         
         return True
 
+    def _get_rotation_strategies(self) -> Dict[RotationType, Callable]:
+        """
+        返回旋转类型到处理方法的映射
+        
+        Returns:
+            字典，键为 RotationType，值为对应的处理方法
+        """
+        return {
+            RotationType.INPUT: self._apply_input_rotation,
+            RotationType.OUTPUT: self._apply_output_rotation,
+            RotationType.REPLACE: self._apply_replace_rotation,
+            RotationType.OFFLINE: self._apply_offline_rotation,
+        }
+
+    def _apply_input_rotation(
+            self,
+            module: nn.Module,
+            full_module_name: str,
+            rotation_info: qir.OnlineRotationInfo,
+            request: BatchProcessRequest
+    ) -> None:
+        """
+        处理 INPUT 类型旋转：在模块输入处旋转（使用 forward_pre_hook）。
+        
+        Args:
+            module: 要应用旋转的模块
+            full_module_name: 完整的模块名称
+            rotation_info: 旋转信息
+            request: 处理请求
+        """
+        hook_ir = qir.OnlineRotationInputHookIR(full_module_name, rotation_info)
+        hook_handle = module.register_forward_pre_hook(hook_ir)
+        hook_ir.set_hook_handle(hook_handle)
+        get_logger().debug(f"Applied input rotation to {full_module_name}")
+
+    def _apply_output_rotation(
+            self,
+            module: nn.Module,
+            full_module_name: str,
+            rotation_info: qir.OnlineRotationInfo,
+            request: BatchProcessRequest
+    ) -> None:
+        """
+        处理 OUTPUT 类型旋转：在模块输出处旋转（使用 forward_hook）。
+        
+        Args:
+            module: 要应用旋转的模块
+            full_module_name: 完整的模块名称
+            rotation_info: 旋转信息
+            request: 处理请求
+        """
+        hook_ir = qir.OnlineRotationOutputHookIR(full_module_name, rotation_info)
+        hook_handle = module.register_forward_hook(hook_ir)
+        hook_ir.set_hook_handle(hook_handle)
+        get_logger().debug(f"Applied output rotation to {full_module_name}")
+
+    def _apply_replace_rotation(
+            self,
+            module: nn.Module,
+            full_module_name: str,
+            rotation_info: qir.OnlineRotationInfo,
+            request: BatchProcessRequest
+    ) -> None:
+        """
+        处理 REPLACE 类型旋转：替换模块，只执行旋转（使用 WrapperIR）。
+        
+        Args:
+            module: 要应用旋转的模块
+            full_module_name: 完整的模块名称
+            rotation_info: 旋转信息
+            request: 处理请求
+        """
+        wrapper = qir.OnlineRotationWrapper(module, full_module_name, rotation_info)
+        # 获取相对名称以替换模块
+        relative_name = full_module_name[len(request.name) + 1:] if request.name and full_module_name.startswith(request.name + ".") else full_module_name
+        # 使用 request.module 的 set_submodule 方法
+        request.module.set_submodule(relative_name, wrapper)
+        get_logger().debug(f"Applied replace rotation to {full_module_name}")
+
+    def _apply_offline_rotation(
+            self,
+            module: nn.Module,
+            full_module_name: str,
+            rotation_info: qir.OnlineRotationInfo,
+            request: BatchProcessRequest
+    ) -> None:
+        """
+        处理 OFFLINE 类型旋转：直接作用在模型参数上（使用 rotate_linear）。
+        
+        Args:
+            module: 要应用旋转的模块
+            full_module_name: 完整的模块名称
+            rotation_info: 旋转信息
+            request: 处理请求
+            
+        Raises:
+            UnsupportedError: 如果模块不是 nn.Linear 类型或旋转失败
+        """
+        if not isinstance(module, nn.Linear):
+            raise UnsupportedError(
+                f"Offline rotation only supports nn.Linear modules, "
+                f"got {type(module)} for {full_module_name}",
+                action=f"Please use offline rotation only on Linear layers"
+            )
+        
+        # 获取旋转方向和矩阵
+        rotation_side = rotation_info.rotation_side or "right"
+        right_rotate = (rotation_side == "right")
+        rotation_matrix = rotation_info.rotation_matrix
+        
+        # 应用旋转到线性层权重
+        try:
+            rotate_linear(module, rotation_matrix, right_rotate=right_rotate)
+            get_logger().debug(
+                f"Applied offline {rotation_side} rotation to {full_module_name}"
+            )
+        except UnsupportedError as e:
+            raise UnsupportedError(
+                f"Failed to apply offline rotation to {full_module_name}: {e}",
+                action=f"Please check the rotation matrix size matches the weight dimensions"
+            ) from e
+
+    def _handle_unknown_rotation_type(
+            self,
+            rotation_type: RotationType,
+            full_module_name: str
+    ) -> None:
+        """
+        处理未知旋转类型，子类可重写以支持新类型。
+        
+        Args:
+            rotation_type: 未知的旋转类型
+            full_module_name: 完整的模块名称
+            
+        Raises:
+            UnsupportedError: 默认情况下抛出错误
+        """
+        raise UnsupportedError(
+            f"Unknown rotation type: {rotation_type}",
+            action=f"Please use one of ['input', 'output', 'replace', 'offline'] for {full_module_name}"
+        )
+
     def _apply_rotation(
             self,
             module: nn.Module,
@@ -263,6 +414,10 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         """
         应用旋转到模块。
         
+        根据 rotation_type 分发到对应的策略方法。子类可以通过重写
+        `_get_rotation_strategies()` 来扩展新的旋转类型，或重写特定的
+        策略方法来修改处理逻辑。
+        
         Args:
             module: 要应用旋转的模块
             full_module_name: 完整的模块名称
@@ -270,33 +425,10 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
             request: 处理请求
         """
         rotation_type = rotation_info.rotation_type
+        strategy = self._rotation_strategies.get(rotation_type)
         
-        if rotation_type == "input":
-            # 输入旋转：使用 forward_pre_hook
-            hook_ir = qir.OnlineRotationInputHookIR(full_module_name, rotation_info)
-            hook_handle = module.register_forward_pre_hook(hook_ir)
-            hook_ir.set_hook_handle(hook_handle)
-            get_logger().debug(f"Applied input rotation to {full_module_name}")
-        
-        elif rotation_type == "output":
-            # 输出旋转：使用 forward_hook
-            hook_ir = qir.OnlineRotationOutputHookIR(full_module_name, rotation_info)
-            hook_handle = module.register_forward_hook(hook_ir)
-            hook_ir.set_hook_handle(hook_handle)
-            get_logger().debug(f"Applied output rotation to {full_module_name}")
-        
-        elif rotation_type == "replace":
-            # 模块替换：使用 WrapperIR
-            wrapper = qir.OnlineRotationWrapper(module, full_module_name, rotation_info)
-            # 获取相对名称以替换模块
-            relative_name = full_module_name[len(request.name) + 1:] if request.name and full_module_name.startswith(request.name + ".") else full_module_name
-            # 使用 request.module 的 set_submodule 方法
-            request.module.set_submodule(relative_name, wrapper)
-            get_logger().debug(f"Applied replace rotation to {full_module_name}")
-        
+        if strategy:
+            strategy(module, full_module_name, rotation_info, request)
         else:
-            raise UnsupportedError(
-                f"Unknown rotation type: {rotation_type}",
-                action=f"Please use one of ['input', 'output', 'replace'] for {full_module_name}"
-            )
+            self._handle_unknown_rotation_type(rotation_type, full_module_name)
 
