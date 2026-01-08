@@ -26,7 +26,7 @@ import random
 import torch
 from torch import nn
 from msmodelslim.utils.exception import UnsupportedError
-
+from msmodelslim.utils.seed import seed_all
 from .hadamard import random_hadamard_matrix
 
 
@@ -80,11 +80,7 @@ def create_rot(mode: QuaRotMode,
         旋转矩阵
     """
     # 设置随机数种子
-    random.seed(seed)
-    torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed(seed)
-        torch.cuda.manual_seed_all(seed)
+    seed_all(seed)
     
     shift = 16
     device = torch.device("cpu")
