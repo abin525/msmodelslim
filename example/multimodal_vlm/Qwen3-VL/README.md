@@ -4,7 +4,7 @@
 
 - [Qwen3-VL](https://github.com/QwenLM/Qwen3-VL) 是Qwen推出的视觉-语言模型，这一代在各个方面都进行了全面升级：更优秀的文本理解和生成、更深入的视觉感知和推理、扩展的上下文长度、增强的空间和视频动态理解能力，以及更强的代理交互能力。
 
-
+·
 ## 环境配置
 
 - 基础环境配置请参考[安装指南](../../../docs/安装指南.md)，注意：由于高版本transformers的特殊性，PyTorch及torch_npu需要配置安装为≥2.2版本
@@ -18,10 +18,10 @@
 | 模型       | 原始浮点权重 | 量化方式 | 推理框架支持情况| 量化命令 |
 |------------|-------------|---------|----------------|---------|
 | Qwen3-VL-8B-Instruct | [Qwen3-VL-8B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct) | W8A8SC量化 | MindIE 预计3.0.RC1版本支持<br>vLLM Ascend 当前不支持 | [W8A8SC量化](#qwen3-vl-w8a8sc) |
+| Qwen3-VL-32B-Instruct | [Qwen3-VL-32B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-32B-Instruct) | W8A8量化 | MindIE 预计3.0.RC1版本支持<br>vLLM Ascend 当前不支持 | [W8A8量化](#qwen3-vl-w8a8) |
 
-## 生成量化权重
-
-- 量化权重统一使用[quant_qwen3vl.py](./quant_qwen3vl.py)脚本生成，以下提供Qwen3-VL-8B-Instruct模型量化权重生成快速启动命令。
+**说明：**
+- 点击量化命令列中的链接可跳转到对应的具体量化命令
 
 ### 使用案例
 - 如果需要使用NPU多卡量化，请先配置多卡环境变量（Atlas 300I Duo 系列产品不支持多卡量化）：
@@ -89,3 +89,17 @@ Atlas 300I DUO 使用以下方法稀疏量化
 
 - 更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../../docs/接口说明/Python-API接口说明/大模型压缩接口/大模型量化接口/PyTorch/QuantConfig.md)
   以及量化参数配置类 [Calibrator](../../../docs/接口说明/Python-API接口说明/大模型压缩接口/大模型量化接口/PyTorch/Calibrator.md)
+
+##### <span id="qwen3-vl-w8a8">1.2 Qwen3-VL-32B-Instruct W8A8量化</span>
+
+该模型的量化已经集成至[一键量化](../../../docs/功能指南/一键量化/使用说明.md#接口说明)。
+
+```shell
+msmodelslim quant \
+    --model_path /path/to/qwen3_vl_float_weights \
+    --save_path /path/to/qwen3_vl_quantized_weights \
+    --device npu \
+    --model_type Qwen3-VL-32B-Instruct \
+    --quant_type w8a8 \
+    --trust_remote_code True
+```
