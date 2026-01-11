@@ -14,9 +14,9 @@ from msmodelslim.core.quantizer.linear import LinearQuantizer, LinearQConfig
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.processor.flat_quant.trainer import LayerTrainer
 from msmodelslim.processor.flat_quant.flat_quant_interface import FlatQuantInterface
-
+from msmodelslim.utils.config_map import ConfigSet
 import msmodelslim.processor.flat_quant.flat_quant_utils.utils as utils
-from msmodelslim.processor.flat_quant.flat_quant_utils.flat_quant_manager import FlatQuantManager
+from msmodelslim.processor.flat_quant.flat_quant_utils.flat_quant_manager import FlatQuantLayerManager
 from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear import ForwardMode, FlatFakeQuantLinear
 
 npu_available = False
@@ -38,8 +38,9 @@ class QuantStrategyConfig(BaseModel):
 class FlatQuantProcessorConfig(AutoProcessorConfig):
     """FlatQuant处理器配置：定义量化训练参数、策略、混合精度等"""
     type: Literal["flatquant"] = Field(default="flatquant", description="处理器类型标识，固定为 'flatquant'")
-    rollback_trans: List[str] = Field(default_factory=lambda: ["*"], description="需要回滚仿射变换的模块名称（支持通配符 *）")
-    strategies: List[QuantStrategyConfig] = Field(default_factory=list, description="量化策略配置列表")
+    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
+    exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
+    strategies: List[QuantStrategyConfig] = Field(default_factory=list, init=False, description="量化策略配置列表")
 
     seed: int = Field(default=0, init=False, description="随机种子，用于复现结果")
     diag_relu: bool = Field(default=True, init=False, description="是否启用 diag_relu 激活函数实现变换矩阵")
@@ -54,14 +55,14 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     w_groupsize: int = Field(default=-1, init=False, description="校准训练时权重量化的组大小（-1 表示按张量分组）")
     w_asym: bool = Field(default=False, init=False, description="校准训练时权重量化是否为非对称量化")
 
-    epochs: int = Field(default=5, init=False, description="校准训练的总轮数")
+    epochs: int = Field(default=10, init=False, description="校准训练的总轮数")
     nsamples: Optional[int] = Field(default=None, init=False, description="用于校准的样本数量")
-    cali_bsz: int = Field(default=1, init=False, description="校准阶段的批次大小")
-    flat_lr: float = Field(default=8e-4, init=False, description="FlatQuant 量化训练的学习率")
+    cali_bsz: int = Field(default=4, init=False, description="校准阶段的批次大小")
+    flat_lr: float = Field(default=1e-3, init=False, description="FlatQuant 量化训练的学习率")
     add_diag: bool = Field(default=True, init=False, description="是否启用对角缩放矩阵，用于全局缩放")
     lwc: bool = Field(default=True, init=False, description="是否启用权重校准（训练权重量化参数）")
     lac: bool = Field(default=True, init=False, description="是否启用激活校准（训练激活量化参数）")
-    diag_init: str = Field(default="sq_style", init=False, description="对角缩放矩阵的初始化方式")
+    diag_init: str = Field(default="one_style", init=False, description="对角缩放矩阵的初始化方式,支持sq_style以及one_style")
     diag_alpha: float = Field(default=0.3, init=False, description="对角线缩放参数，控制缩放强度")
     warmup: bool = Field(default=True, init=False, description="是否启用训练预热机制，提升稳定性")
     deactive_amp: bool = Field(default=True, init=False, description="是否禁用混合精度训练（用于调试）")
@@ -72,6 +73,7 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     def dtype(self) -> torch.dtype:
         """获取当前配置的精度类型（float32 / bfloat16 / float16）"""
         if self.deactive_amp:
+            breakpoint()
             return torch.float32
         else:
             if self.amp_dtype == "bfloat16":
@@ -79,7 +81,10 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
             elif self.amp_dtype == "float16":
                 return torch.float16
             else:
-                raise ValueError(f"不支持的混合精度类型：{self.amp_dtype}")
+                raise ValueError(
+                    f"Unsupported mixed-precision dtype: {self.amp_dtype}. "
+                    "Only 'float16', 'bfloat16' are supported."
+                )
 
     @computed_field
     @property
@@ -110,32 +115,32 @@ class FlatQuantProcessor(AutoSessionProcessor):
         self.model = model
         self.config = config
         self.strategies = config.strategies
-        self.rollback_trans = config.rollback_trans
+        self.trans_include = ConfigSet(config.include)
+        self.trans_exclude = ConfigSet(config.exclude)
         self.adapter = adapter
-        self.structure_config = adapter.get_structure()
-        self.quantizer = FlatQuantManager(self.model, self.config)
+        self.structure_config = adapter.get_flatquant_subgraph()
         self.float_output = None
         self.layer_trainer = LayerTrainer(self.config)
 
     def pre_run(self) -> None:
         """模型预处理阶段：设置为评估模式，冻结参数，执行全局量化插入并清空缓存"""
         self.model.eval()
-        for param in self.model.parameters():
-            param.requires_grad = False
-        self.quantizer.register_pairs(self.structure_config)
-
+    
     def preprocess(self, request: BatchProcessRequest) -> None:
         """为当前层准备训练：记录原始输出、拷贝层、应用FlatQuant结构并切换至原始模式"""
-        layer_name = request.name
+        for param in request.module.parameters():
+            param.requires_grad = False
+
+        self.layer_quantizer = FlatQuantLayerManager(request.module, self.config)
+        self.layer_quantizer.register_layer_pairs(self.structure_config, request.name)
         self.device = next(request.module.parameters()).device.type
 
-        self.quantizer.wrap_linear(layer_name, self.device)
-        self.quantizer.change_mode(ForwardMode.ORG, layer_name)
-
+        self.layer_quantizer.wrap_linear(self.device)
+        self.layer_quantizer.change_mode(ForwardMode.ORG)
         self._run_forward_if_need(request)
         self.float_output = [output[0] for output in request.outputs]
+        self.layer_quantizer.change_mode(ForwardMode.CALIB)
 
-        self.quantizer.change_mode(ForwardMode.CALIB, layer_name)
         self.dtype_dict = {name: param.dtype for name, param in request.module.named_parameters()}
         self.dtype_dict.update({name: buf.dtype for name, buf in request.module.named_buffers()})
 
@@ -154,20 +159,26 @@ class FlatQuantProcessor(AutoSessionProcessor):
             if name in self.dtype_dict:
                 buf.data = buf.to(self.dtype_dict[name])
 
-        layer_name = request.name
-        pattern = re.compile(r'\*(.*)')
-        rollback_list = [pattern.match(s).group(1) for s in self.rollback_trans if pattern.match(s)]
-
-        for proj_name in rollback_list:
-            self.quantizer.rollback_trans(prefix=layer_name, pair_name=proj_name)
-
-        self.quantizer.change_mode(ForwardMode.EVAL, layer_name)
+        self._rollback_trans(request.name, request.module)
+        self.layer_quantizer.change_mode(ForwardMode.EVAL)
         self.set_hook_ir(request.module)
 
     def post_run(self) -> None:
         """模型最终处理：绑定权重以确保共享参数一致性，并清空缓存"""
         utils.convert_hookir_to_wrapper(self.model)
         self.model.tie_weights()
+
+    def _rollback_trans(self, prefix: str, module: nn.Module) -> None:
+        for name, submodule in module.named_modules(prefix=prefix):
+            if not isinstance(submodule, FlatFakeQuantLinear):
+                continue
+
+            if name not in self.trans_include:
+                continue
+
+            if name not in self.trans_exclude:
+                continue
+            self.layer_quantizer.rollback_trans(pair_name=name)
 
     @torch.no_grad()
     def set_hook_ir(self, block: torch.nn.Module) -> None:

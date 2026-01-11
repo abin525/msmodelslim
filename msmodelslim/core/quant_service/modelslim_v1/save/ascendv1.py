@@ -26,6 +26,7 @@ import torch
 import torch.distributed as dist
 from pydantic import Field
 from torch import nn
+from unittest.mock import patch
 
 from ascend_utils.common.security.path import json_safe_load, json_safe_dump
 from msmodelslim import logger, ir as qir
@@ -467,10 +468,11 @@ class AscendV1Saver(AutoSaverProcessor):
         wrapped_module = module.wrapped_module
         original_write_tensor = self.write_tensor
         self.desc_quant = ''
-        
+
         def flat_write_tensor(prefix: str, desc: str, tensor: torch.Tensor):
+            # FlatQuant INT 量化命名格式为：WXAX_FLATQUANT_DYNAMIC; MXFP 量化命名格式为：WXAX_MXFP_FLATQUANT
             if desc.endswith("_DYNAMIC"):
-                desc = desc[:-8] + "_FLATQUANT" + desc[-8:] # -8是为了兼容v0框架FlatQuant INT量化的命名方式WXAX_FLATQUANT_DYNAMIC
+                desc = desc.replace("_DYNAMIC", "_FLATQUANT_DYNAMIC")
             else:
                 desc += '_FLATQUANT'
             self.desc_quant = desc
@@ -484,6 +486,7 @@ class AscendV1Saver(AutoSaverProcessor):
             save_trans = module.save_trans
             for key, trans in save_trans.items():
                 self.write_tensor(f"{prefix}.{key}", self.desc_quant, trans)
+            self.write_tensor(f"{prefix}.clip_ratio", self.desc_quant, module.clip_factor)
                 
     def update_quant_type(self, quant_type: str):
         if quant_type not in self.QUANT_TYPE_PRIORITY:

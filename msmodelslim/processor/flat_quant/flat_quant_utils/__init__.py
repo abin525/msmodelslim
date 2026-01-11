@@ -47,7 +47,7 @@ from .flat_fake_quant_linear import (
     FlatFakeQuantLinearConfig,
     ForwardMode,
 )
-from .flat_quant_manager import FlatQuantManager
+from .flat_quant_manager import FlatQuantLayerManager
 
 from .structure_pair import (
     StructurePair,

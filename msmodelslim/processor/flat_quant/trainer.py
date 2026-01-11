@@ -24,7 +24,8 @@ from msmodelslim.utils.logging import get_logger
 from msmodelslim.processor.flat_quant.flat_quant_utils.utils import (
     get_trainable_parameters, 
     move_tensors_to_device, 
-    convert_outputs_to_inputs
+    convert_outputs_to_inputs,
+    check_loss_for_nan_inf
 )
 
 
@@ -41,7 +42,7 @@ class LayerTrainer:
         scheduler_main = torch.optim.lr_scheduler.CosineAnnealingLR(
             optimizer, 
             T_max=self.config.epochs * nsamples, 
-            eta_min=self.config.flat_lr * 1e-2
+            eta_min=self.config.flat_lr * 1e-3
         )
         if self.config.warmup:
             scheduler_warmup = torch.optim.lr_scheduler.LinearLR(
@@ -66,19 +67,51 @@ class LayerTrainer:
         for epoch in range(self.config.epochs):
             mse = 0
             epoch_outputs = []
-            for j in range(nsamples):
-                device_args = move_tensors_to_device(request.datas[j][0], device)
-                device_kwargs = move_tensors_to_device(request.datas[j][1], device)   
-                with self.config.traincast():
-                    quant_output = request.module(*device_args, **device_kwargs)[0]
-                    loss = self.loss_fn(quant_output.to(device), float_output[j].to(device))
-                    mse += loss.detach().cpu().item()
-                    loss = loss / loss.clone().detach()
-                    optimizer.zero_grad()
-                    loss.backward()
-                    optimizer.step()
-                    scheduler.step()
-                    epoch_outputs.append(quant_output.detach().cpu())
+            for j in range(nsamples // self.config.cali_bsz):
+                index = j * self.config.cali_bsz
+                try:
+                    device_args = []
+                    device_kwargs = {}
+                    float_out = []
+                    for i in range(index, index + self.config.cali_bsz):
+                        device_args.append(request.datas[i][0][0])
+                        float_out.append(float_output[i])
+                    
+                    float_out = torch.cat(float_out, dim=0)  
+                    device_args = move_tensors_to_device(torch.cat(device_args, dim=0)  , device)
+                    device_kwargs = move_tensors_to_device(request.datas[index][1], device)   
+                    
+                    with self.config.traincast():
+                        quant_output = request.module(device_args, **device_kwargs)[0]
+                        loss = self.loss_fn(quant_output.to(device), float_out.to(device))
+                        check_loss_for_nan_inf(loss)
+                        mse += loss.detach().cpu().item()
+                        loss = loss / loss.clone().detach()
+                        optimizer.zero_grad()
+                        loss.backward()
+                        optimizer.step()
+                        scheduler.step()
+                        epoch_outputs.append(quant_output.detach().cpu())
+
+                except RuntimeError as e:
+                    if "CUDA out of memory" in str(e):
+                        raise RuntimeError(
+                            f"CUDA out of memory occurred during epoch {epoch}, sample {j}. "
+                            "Please try one or more of the following:\n"
+                            "  1. Reduce `nsamples` or batch size.\n"
+                            "  2. Call `torch.cuda.empty_cache()` to free unused memory.\n"
+                            "  3. Check for unintended tensor retention (e.g., `retain_graph=True` or dangling references)."
+                        ) from e
+                    else:
+                        raise RuntimeError(
+                            f"Runtime error occurred during epoch {epoch}, sample {j}: {str(e)}"
+                        ) from e
+
+                except Exception as e:
+                    raise RuntimeError(
+                        f"Unexpected error occurred during epoch {epoch}, sample {j}: {str(e)}"
+                    ) from e
+
             cur_lr = optimizer.state_dict()['param_groups'][0]['lr']
             get_logger().info(f"{request.name} epoch {epoch}, lr {cur_lr:.8f}, MSE loss: {mse:.8f}")
             quant_outputs = epoch_outputs
