@@ -60,7 +60,7 @@ class Qwen3ModelAdapter(TransformersModel,
                         QuaRotInterface,
                         QuaRotOnlineInterface
                         ):
-    # get_flatquant_subgraph
+
     def get_flatquant_subgraph(self) ->  List[Dict[str, object]]:
         """分析Qwen模型结构并注册所有相关的结构对。"""
         attn_norm_linear_names = ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj"]
