@@ -41,7 +41,6 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     type: Literal["flatquant"] = Field(default="flatquant", description="处理器类型标识，固定为 'flatquant'")
     include: List[str] = Field(default_factory=lambda: ["*"], init=True, description="包含的模块名称")
     exclude: List[str] = Field(default_factory=lambda: [], init=True, description="排除的模块名称")
-
     strategies: List[QuantStrategyConfig] = Field(default=[], init=False, description="量化策略配置列表")
 
     seed: int = Field(default=0, init=False, description="随机种子，用于复现结果")
