@@ -30,7 +30,7 @@ from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from .quarot_interface import LAOSOnlineRotationInterface
-from .quarot_utils import get_decompose_dim, online_rotate_o_proj_input, online_rotate_down_proj, QuaRotMode, create_rot
+from ..common.quarot_utils import get_decompose_dim, online_rotate_o_proj_input, online_rotate_down_proj, QuaRotMode, create_rot
 
 
 def _get_available_device(index: int = 0) -> torch.device:

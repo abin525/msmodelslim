@@ -27,7 +27,7 @@ from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from .online_quarot_interface import OnlineQuaRotInterface, RotationConfig
-from .quarot_utils import QuaRotMode, create_rot, is_power_of_two, rotate_linear
+from ..common.quarot_utils import QuaRotMode, create_rot, is_power_of_two, rotate_linear
 from msmodelslim.ir.quarot import RotationType
 
 
@@ -175,7 +175,8 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
                     block_size=rot_config.block_size if rot_config.block_size != -1 else self.config.block_size,
                     rot_step=rot_config.rot_step,
                     eye_step=rot_config.eye_step,
-                    seed=rot_config.seed
+                    seed=rot_config.seed,
+                    dtype=rot_config.dtype,
                 )
             
             # 将字符串类型的 rotation_type 转换为 RotationType 枚举

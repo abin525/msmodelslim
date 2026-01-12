@@ -14,17 +14,16 @@
 #  limitations under the License.
 
 from abc import abstractmethod
-from dataclasses import dataclass
 from typing import Dict, Optional, Literal
 
 import torch
 from torch import nn
+from pydantic import BaseModel, field_validator, model_validator
 
-from .quarot_utils import QuaRotMode
+from ..common.quarot_utils import QuaRotMode
 
 
-@dataclass
-class RotationConfig:
+class RotationConfig(BaseModel):
     """
     旋转配置数据类。
     
@@ -38,16 +37,23 @@ class RotationConfig:
     rot_step: int = 1  # 旋转步数，用于自动生成
     eye_step: tuple = (-1,)  # eye步数，用于自动生成
     seed: int = 1234  # 随机数种子，用于自动生成，默认为1234
+    dtype: torch.dtype = torch.float32  # 数据类型，用于自动生成，默认为 torch.float32
     rotation_side: Optional[Literal["left", "right"]] = None  # 旋转方向，仅用于 offline 类型，默认为 "right"
 
-    def __post_init__(self):
-        """验证配置的有效性"""
-        if self.rotation_type not in ["input", "output", "replace", "offline"]:
+    @field_validator('rotation_type')
+    @classmethod
+    def validate_rotation_type(cls, v):
+        """验证 rotation_type 的有效性"""
+        if v not in ["input", "output", "replace", "offline"]:
             raise ValueError(
                 f"rotation_type must be one of ['input', 'output', 'replace', 'offline'], "
-                f"got {self.rotation_type}"
+                f"got {v}"
             )
-        
+        return v
+
+    @model_validator(mode='after')
+    def validate_rotation_config(self):
+        """验证配置的有效性"""
         # 对于 offline 类型，必须指定 rotation_side
         if self.rotation_type == "offline":
             if self.rotation_side is None:
@@ -60,13 +66,15 @@ class RotationConfig:
         
         # 如果用户提供了旋转矩阵，则不需要其他参数
         if self.rotation_matrix is not None:
-            return
+            return self
         
         # 如果自动生成，需要提供 rotation_size
         if self.rotation_size is None:
             raise ValueError(
                 "Either rotation_matrix or rotation_size must be provided"
             )
+        
+        return self
 
 
 class OnlineQuaRotInterface:

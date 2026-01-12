@@ -64,7 +64,8 @@ def create_rot(mode: QuaRotMode,
                block_size: int = -1, 
                rot_step: int = 1,
                eye_step: tuple = (-1,),
-               seed: int = 1234) -> torch.Tensor:
+               seed: int = 1234,
+               dtype: torch.dtype = torch.float32) -> torch.Tensor:
     """
     创建旋转矩阵。
     
@@ -83,8 +84,6 @@ def create_rot(mode: QuaRotMode,
     seed_all(seed)
     
     shift = 16
-    device = torch.device("cpu")
-    dtype = torch.float32
 
     if mode == QuaRotMode.HADAMARD:
         if block_size == -1:
