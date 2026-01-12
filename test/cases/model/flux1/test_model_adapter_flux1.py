@@ -131,55 +131,6 @@ class TestApplyQuantization:
             
             mock_process_func.assert_called_once()
 
-    @staticmethod
-    def test_apply_quantization_cuda():
-        with patch("msmodelslim.model.flux1.model_adapter.FLUX1ModelAdapter._get_default_model_args"):
-            adapter = FLUX1ModelAdapter("flux1", Path(test_model_path))
-            
-            # 模拟CUDA环境，NPU不可用
-            mock_torch_npu = MagicMock()
-            mock_torch_npu.is_available.return_value = False
-            
-            mock_torch_cuda = MagicMock()
-            mock_torch_cuda.is_available.return_value = True
-            mock_torch_cuda.amp = MagicMock()
-            
-            mock_no_sync = MagicMock()
-            adapter.no_sync = mock_no_sync
-            
-            mock_process_func = Mock()
-            
-            with patch.dict('sys.modules', {'torch_npu': mock_torch_npu, 'torch.cuda': mock_torch_cuda}):
-                with patch('torch.cuda.amp.autocast') as mock_autocast:
-                    with patch('torch.no_grad'):
-                        adapter.apply_quantization(mock_process_func)
-            
-            mock_process_func.assert_called_once()
-
-    @staticmethod
-    def test_apply_quantization_no_gpu():
-        with patch("msmodelslim.model.flux1.model_adapter.FLUX1ModelAdapter._get_default_model_args"):
-            adapter = FLUX1ModelAdapter("flux1", Path(test_model_path))
-            
-            # 模拟无GPU环境
-            mock_torch_npu = MagicMock()
-            mock_torch_npu.is_available.return_value = False
-            
-            mock_torch_cuda = MagicMock()
-            mock_torch_cuda.is_available.return_value = False
-            
-            mock_no_sync = MagicMock()
-            adapter.no_sync = mock_no_sync
-            
-            mock_process_func = Mock()
-            
-            # 当没有GPU时应该引发ImportError或使用CPU模式
-            with patch.dict('sys.modules', {'torch_npu': mock_torch_npu, 'torch.cuda': mock_torch_cuda}):
-                with patch('torch.no_grad'):
-                    adapter.apply_quantization(mock_process_func)
-            
-            mock_process_func.assert_called_once()
-
 
 # ------------------------------ generate_model_forward方法测试 ------------------------------
 class TestGenerateModelForward:

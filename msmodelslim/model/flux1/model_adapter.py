@@ -187,9 +187,7 @@ class FLUX1ModelAdapter(BaseModelAdapter,
 
         if hasattr(torch, 'npu') and torch.npu.is_available():
             import torch.npu.amp as amp
-        elif hasattr(torch, 'cuda') and torch.cuda.is_available():
-            import torch.cuda.amp as amp
-
+            
         @contextmanager
         def noop_no_sync():
             yield
