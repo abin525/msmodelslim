@@ -24,6 +24,7 @@ import numpy as np
 from scipy.linalg import qr
 from torch.nn import Module
 from typing import Union, List, Dict, Any, Pattern
+from msmodelslim.utils.exception import UnexpectedError
 
 npu_available = False
 try:
@@ -153,7 +154,13 @@ def match_pattern(pair_name: str, pattern: Union[str, Pattern]):
 def move_tensors_to_device(data, device):
     """递归遍历嵌套数据结构，将所有Tensor移动到指定设备"""
     if isinstance(data, torch.Tensor):
-        return data.to(device)
+        try:
+            return data.to(device)
+        except RuntimeError as e:
+            if "CUDA out of memory" in str(e):
+                raise UnexpectedError(
+                    f"CUDA out of memory occurred during the data transfer phase."
+                ) from e
 
     elif isinstance(data, dict):
         return {key: move_tensors_to_device(value, device) for key, value in data.items()}
