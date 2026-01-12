@@ -3,7 +3,7 @@ import torch
 import functools
 import torch.nn as nn
 from contextlib import nullcontext, AbstractContextManager
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, model_validator
 from typing import List, Optional, Literal, Callable, Any, Union
 import msmodelslim.ir as qir
 from msmodelslim.ir.qal.qregistry import QABCRegistry
@@ -18,6 +18,7 @@ from msmodelslim.utils.config_map import ConfigSet
 import msmodelslim.processor.flat_quant.flat_quant_utils.utils as utils
 from msmodelslim.processor.flat_quant.flat_quant_utils.flat_quant_manager import FlatQuantLayerManager
 from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear import ForwardMode, FlatFakeQuantLinear
+from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 
 npu_available = False
 try:
@@ -38,9 +39,10 @@ class QuantStrategyConfig(BaseModel):
 class FlatQuantProcessorConfig(AutoProcessorConfig):
     """FlatQuant处理器配置：定义量化训练参数、策略、混合精度等"""
     type: Literal["flatquant"] = Field(default="flatquant", description="处理器类型标识，固定为 'flatquant'")
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
-    strategies: List[QuantStrategyConfig] = Field(default_factory=list, init=False, description="量化策略配置列表")
+    include: List[str] = Field(default_factory=lambda: ["*"], init=True, description="包含的模块名称")
+    exclude: List[str] = Field(default_factory=lambda: [], init=True, description="排除的模块名称")
+
+    strategies: List[QuantStrategyConfig] = Field(default=[], init=False, description="量化策略配置列表")
 
     seed: int = Field(default=0, init=False, description="随机种子，用于复现结果")
     diag_relu: bool = Field(default=True, init=False, description="是否启用 diag_relu 激活函数实现变换矩阵")
@@ -62,18 +64,39 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     add_diag: bool = Field(default=True, init=False, description="是否启用对角缩放矩阵，用于全局缩放")
     lwc: bool = Field(default=True, init=False, description="是否启用权重校准（训练权重量化参数）")
     lac: bool = Field(default=True, init=False, description="是否启用激活校准（训练激活量化参数）")
-    diag_init: str = Field(default="one_style", init=False, description="对角缩放矩阵的初始化方式,支持sq_style以及one_style")
+    diag_init: str = Field(default="sq_style", init=False, description="对角缩放矩阵的初始化方式,支持sq_style以及one_style")
     diag_alpha: float = Field(default=0.3, init=False, description="对角线缩放参数，控制缩放强度")
     warmup: bool = Field(default=True, init=False, description="是否启用训练预热机制，提升稳定性")
     deactive_amp: bool = Field(default=True, init=False, description="是否禁用混合精度训练（用于调试）")
     tran_type: str = Field(default="svd", init=False, description="变换矩阵实现方式：svd 表示基于 SVD 分解")
+
+
+    @model_validator(mode='after')
+    def validate_init_fields(self):
+        """
+        校验逻辑：如果字段 init=False，但 YAML 中为其赋值，则直接抛出错误
+        """
+        errors = []
+        for field_name, field_info in self.model_fields.items():
+            field_value = getattr(self, field_name)
+            default_value = field_info.default
+
+            if not field_info.init:
+                if field_value != default_value:
+                    errors.append(
+                        f"{field_name}"
+                    )
+              
+        if errors:
+            raise SchemaValidateError("Configuration validation failed: YAML configuration contains unsupported parameters: ".join(errors)
+            )
+        return self
 
     @computed_field(return_type=torch.dtype)
     @property
     def dtype(self) -> torch.dtype:
         """获取当前配置的精度类型（float32 / bfloat16 / float16）"""
         if self.deactive_amp:
-            breakpoint()
             return torch.float32
         else:
             if self.amp_dtype == "bfloat16":
@@ -81,10 +104,10 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
             elif self.amp_dtype == "float16":
                 return torch.float16
             else:
-                raise ValueError(
-                    f"Unsupported mixed-precision dtype: {self.amp_dtype}. "
-                    "Only 'float16', 'bfloat16' are supported."
-                )
+                raise UnsupportedError(
+                f"Unsupported mixed-precision dtype: {self.amp_dtype}. "
+                "Only 'float16', 'bfloat16' are supported."
+            )
 
     @computed_field
     @property
@@ -121,7 +144,7 @@ class FlatQuantProcessor(AutoSessionProcessor):
         self.structure_config = adapter.get_flatquant_subgraph()
         self.float_output = None
         self.layer_trainer = LayerTrainer(self.config)
-
+        
     def pre_run(self) -> None:
         """模型预处理阶段：设置为评估模式，冻结参数，执行全局量化插入并清空缓存"""
         self.model.eval()

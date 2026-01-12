@@ -24,6 +24,7 @@ import functools
 from torch import nn
 from typing import Union, Callable, List, Dict, Any
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError, UnsupportedError
 
 from msmodelslim.processor.flat_quant.flat_quant_utils.utils import (
     get_module_by_name,
@@ -78,9 +79,9 @@ class StructurePair(nn.Module):
             model: 整体模型实例。
         """
         if not isinstance(sources, str):
-            raise ValueError(f"sources must be a string, but got {type(sources).__name__}")
+            raise SchemaValidateError(f"sources must be a string, but got {type(sources).__name__}")
         if not isinstance(targets, list):
-            raise ValueError(f"targets must be a list of strings, but got {type(targets).__name__}")
+            raise SchemaValidateError(f"targets must be a list of strings, but got {type(targets).__name__}")
 
         super().__init__()
         self.model = model
@@ -143,12 +144,12 @@ class StructurePair(nn.Module):
         if isinstance(module_names, str):
             module_names = [module_names]
         elif not isinstance(module_names, list):
-            raise ValueError(f"module_names must be a str or a list of str, but got {type(module_names).__name__}")
+            raise SchemaValidateError(f"module_names must be a str or a list of str, but got {type(module_names).__name__}")
 
         for module_name in module_names:
             module = get_module_by_name(self.model, module_name, prefix=self.prefix_name)
             if not hasattr(module, method):
-                raise AttributeError(
+                raise UnsupportedError(
                     f"Module '{module_name}' does not have a method named '{method}'"
                 )
 
@@ -223,7 +224,7 @@ class StructurePair(nn.Module):
             elif weight.dim() == 1:
                 weight = weight.to(torch.float32) * self.linear_trans.diag_trans.diag_scale.data.to(torch.float32)
             else:
-                raise ValueError(f"Unsupported weight dimension: {weight.dim()}")
+                raise UnexpectedError(f"Unsupported weight dimension: {weight.dim()}")
             pre_linear_module.weight.data = weight.to(ori_dtype)
 
     def _init_diag_scale(self, diag_alpha: float = 0.5) -> None:
@@ -391,7 +392,7 @@ class AttnLinearLinearPair(StructurePair):
         根据注意力头维度创建变换矩阵，支持分头处理。
         """
         if self.head_dim is None or self.num_attention_heads is None:
-            raise ValueError("head_dim and num_attention_heads must not be empty. Please check that they are correctly assigned in the model adapter.")
+            raise SchemaValidateError("head_dim and num_attention_heads must not be empty. Please check that they are correctly assigned in the model adapter.")
         
         self.linear_trans = GeneralMatrixTrans(
             self.num_attention_heads,

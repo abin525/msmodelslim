@@ -27,7 +27,7 @@ from msmodelslim.processor.flat_quant.flat_quant_utils.utils import (
     convert_outputs_to_inputs,
     check_loss_for_nan_inf
 )
-
+from msmodelslim.utils.exception import UnexpectedError
 
 class LayerTrainer:
     """单层训练器, 允许单层量化校准训练."""
@@ -95,7 +95,7 @@ class LayerTrainer:
 
                 except RuntimeError as e:
                     if "CUDA out of memory" in str(e):
-                        raise RuntimeError(
+                        raise UnexpectedError(
                             f"CUDA out of memory occurred during epoch {epoch}, sample {j}. "
                             "Please try one or more of the following:\n"
                             "  1. Reduce `nsamples` or batch size.\n"
@@ -103,12 +103,12 @@ class LayerTrainer:
                             "  3. Check for unintended tensor retention (e.g., `retain_graph=True` or dangling references)."
                         ) from e
                     else:
-                        raise RuntimeError(
+                        raise UnexpectedError(
                             f"Runtime error occurred during epoch {epoch}, sample {j}: {str(e)}"
                         ) from e
 
                 except Exception as e:
-                    raise RuntimeError(
+                    raise UnexpectedError(
                         f"Unexpected error occurred during epoch {epoch}, sample {j}: {str(e)}"
                     ) from e
 

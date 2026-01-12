@@ -108,16 +108,14 @@ class LinearQuantProcessor(AutoSessionProcessor):
 
     def _install_quantizer(self, prefix: str, module: nn.Module) -> None:
         for name, submodule in module.named_modules(prefix=prefix):
-
             if not isinstance(submodule, nn.Linear):
                 continue
 
             if name not in self.include:
                 continue
-
+    
             if name in self.exclude:
                 continue
-
             self._process_linear(name, submodule)
 
     def _deploy(self, prefix: str, module: nn.Module) -> None:

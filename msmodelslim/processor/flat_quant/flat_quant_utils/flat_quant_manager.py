@@ -27,7 +27,7 @@ from typing import Dict, List, Union, Type, Pattern, Tuple, Any, Callable
 from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import StructurePair
 from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear import ForwardMode
 from msmodelslim.processor.flat_quant.flat_quant_utils.utils import remove_after_substring
-
+from msmodelslim.utils.exception import SchemaValidateError
 
 class FlatQuantLayerManager:
     """逐层管理 FlatQuant 算法的全流程操作：结构对注册、变换应用、模式切换与回退。"""
@@ -42,7 +42,7 @@ class FlatQuantLayerManager:
     def register_structure_pair(self, pair: StructurePair) -> None:
         """注册一个结构对实例（如 MLP 与 Linear 的配对），避免重复注册。"""
         if not isinstance(pair, StructurePair):
-            raise TypeError(f"pair must be an instance of StructurePair, but got {type(pair)}")
+            raise SchemaValidateError(f"pair must be an instance of StructurePair, but got {type(pair)}")
 
         class_name = pair.__class__.__name__
         if class_name not in self._structure_pair_map:
