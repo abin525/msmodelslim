@@ -34,7 +34,7 @@ from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from .quarot_interface import QuaRotInterface, RotSide, get_rotate_command
 from .laos_online import LAOSOnlineRotationProcessor
-from .quarot_utils import fuse_ln_linear, rotate_linear, is_power_of_two, bake_mean_into_linear
+from ..common.quarot_utils import fuse_ln_linear, rotate_linear, is_power_of_two, bake_mean_into_linear
 
 
 class QuaRotProcessorConfig(AutoProcessorConfig):

@@ -29,7 +29,7 @@
 
 ### 实现
 
-算法在 `msmodelslim/processor/quarot/quarot.py` 中实现，处理流程如下：
+算法在 `msmodelslim/processor/quarot/offline_quarot/quarot.py` 中实现，处理流程如下：
 
 **处理流程时序图**
 
