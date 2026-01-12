@@ -26,7 +26,7 @@ from msmodelslim.model.flux1.model_adapter import (
     SchemaValidateError
 )
 
-test_model_path = "/home/wsh/FLUX"
+test_model_path = "."
 
 @pytest.fixture(autouse=True)
 def mock_diffusers_modules(monkeypatch):
