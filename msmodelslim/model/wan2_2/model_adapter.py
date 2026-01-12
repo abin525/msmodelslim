@@ -42,10 +42,8 @@ from msmodelslim.model.common.layer_wise_forward import TransformersForwardBreak
 from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
-from msmodelslim.processor.quarot.online_quarot_interface import OnlineQuaRotInterface, RotationConfig
-from msmodelslim.processor.quarot.quarot_utils import QuaRotMode
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
-from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface
+from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface
 
 MAX_RECURSION_DEPTH = 20
 
@@ -870,7 +868,7 @@ class Wan2Point2Adapter(BaseModelAdapter,
             self.high_noise_model = self.wan_i2v.high_noise_model
 
     # ===== OnlineQuaRotInterface =====
-    def get_online_rotation_configs(self, model: Optional[nn.Module] = None) -> Dict[str, RotationConfig]:
+    def get_online_rotation_configs(self, model: Optional[nn.Module] = None):
         """
         返回在线旋转配置，配置 q_rot 和 k_rot 为旋转矩阵替换。
         
@@ -945,20 +943,20 @@ class Wan2Point2Adapter(BaseModelAdapter,
             
             # 配置 q_rot
             q_rot_path = f"{name}.q_rot" if name else "q_rot"
-            configs[q_rot_path] = RotationConfig(
+            configs[q_rot_path] = OnlineQuaRotInterface.RotationConfig(
                 rotation_type="replace",
                 rotation_size=head_dim,
-                rotation_mode=QuaRotMode.HADAMARD,
+                rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
                 block_size=-1,
                 seed=shared_seed
             )
             
             # 配置 k_rot（使用相同的种子，确保与 q_rot 使用相同的旋转矩阵）
             k_rot_path = f"{name}.k_rot" if name else "k_rot"
-            configs[k_rot_path] = RotationConfig(
+            configs[k_rot_path] = OnlineQuaRotInterface.RotationConfig(
                 rotation_type="replace",
                 rotation_size=head_dim,
-                rotation_mode=QuaRotMode.HADAMARD,
+                rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
                 block_size=-1,
                 seed=shared_seed
             )
