@@ -121,7 +121,7 @@ class QuaRotInterface:
         return [], []
 
 
-class QuaRotOnlineInterface:
+class LAOSOnlineRotationInterface:
     @abstractmethod
     def get_head_dim(self):
         pass
