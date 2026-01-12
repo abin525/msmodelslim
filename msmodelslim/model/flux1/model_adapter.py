@@ -4,7 +4,7 @@ import argparse
 import os
 import time
 from pathlib import Path
-from typing import Dict, Any, Generator, Tuple
+from typing import Dict, Any, Generator, Tuple, Optional
 
 from tqdm import tqdm
 import torch
@@ -19,13 +19,17 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path
 from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError
-from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface,FA3QuantAdapterInterface
+from msmodelslim.processor.quarot.online_quarot_interface import OnlineQuaRotInterface, RotationConfig
+from msmodelslim.processor.quarot.quarot_utils import QuaRotMode
+from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
+from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface
 
 @logger_setter()
 class FLUX1ModelAdapter(BaseModelAdapter,
                             ModelInfoInterface,
                             MultimodalSDPipelineInterface,
-                            FA3QuantAdapterInterface
+                            FA3QuantAdapterInterface,
+                            OnlineQuaRotInterface,
                             ):
     def __init__(self,
                 model_type:str,
@@ -206,8 +210,67 @@ class FLUX1ModelAdapter(BaseModelAdapter,
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
 
+    def get_online_rotation_configs(self, model: Optional[nn.Module] = None) -> Dict[str, RotationConfig]:
+        configs = {}
+        if model is not None:
+            for name, module in model.named_modules():
+                
+                # 只处理目标模块类型
+                if module.__class__.__name__ not in "FluxAttention":
+                    continue
+                
+                try:
+                    # 创建并挂载 q_rot 和 k_rot Identity 模块
+                    if not hasattr(module, 'q_rot'):
+                        module.register_module('q_rot', nn.Identity())
+                    if not hasattr(module, 'k_rot'):
+                        module.register_module('k_rot', nn.Identity())
+                    get_logger().debug(f"Registered q_rot and k_rot Identity modules for {name}")
+                except Exception as e:
+                    get_logger().warning(f"Failed to register rotation modules for {name}: {str(e)}")
+        # 配置旋转，q_rot 和 k_rot 使用相同的随机数种子，确保生成相同的旋转矩阵
+        shared_seed = 1234  # q_rot 和 k_rot 共享的随机数种子
+        target_model = model if model is not None else getattr(self, 'transformer', None)
+        head_dim = model.attention_head_dim
+        for name, module in target_model.named_modules():
+            module_type = module.__class__.__name__
+            
+            # 只处理目标模块类型
+            if module_type not in "FluxAttention":
+                continue
+            
+            # 配置 q_rot
+            q_rot_path = f"{name}.q_rot" if name else "q_rot"
+            configs[q_rot_path] = RotationConfig(
+                rotation_type="replace",
+                rotation_size=head_dim,
+                rotation_mode=QuaRotMode.HADAMARD,
+                block_size=-1,
+                seed=shared_seed
+            )
+            
+            # 配置 k_rot（使用相同的种子，确保与 q_rot 使用相同的旋转矩阵）
+            k_rot_path = f"{name}.k_rot" if name else "k_rot"
+            configs[k_rot_path] = RotationConfig(
+                rotation_type="replace",
+                rotation_size=head_dim,
+                rotation_mode=QuaRotMode.HADAMARD,
+                block_size=-1,
+                seed=shared_seed
+            )
+        return configs
+
     def inject_fa3_placeholders(self, root_name: str, root_module: nn.Module, should_inject) -> None:
-        pass
+        """目前仅支持fa动态量化"""
+        for name, module in root_module.named_modules():
+            if 'Attention' in module.__class__.__name__ and should_inject(f"{root_name}.{name}" if root_name else name):
+                if name == "":
+                    prefix = ""
+                else:
+                    prefix = f"{name}."
+                root_module.set_submodule(f"{prefix}fa3_q", FA3QuantPlaceHolder(ratio=0.9999))
+                root_module.set_submodule(f"{prefix}fa3_k", FA3QuantPlaceHolder(ratio=0.9999))
+                root_module.set_submodule(f"{prefix}fa3_v", FA3QuantPlaceHolder(ratio=1.0))
 
     def _load_pipeline(self):
         try:
