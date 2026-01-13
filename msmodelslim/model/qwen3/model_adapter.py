@@ -58,7 +58,7 @@ class Qwen3ModelAdapter(TransformersModel,
                         IterSmoothInterface,
                         FlexSmoothQuantInterface,
                         QuaRotInterface,
-                        QuaRotOnlineInterface,
+                        LAOSOnlineRotationInterface,
                         FlatQuantInterface
                         ):
     def get_flatquant_subgraph(self) ->  List[Dict[str, object]]:
