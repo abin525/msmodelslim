@@ -36,6 +36,7 @@ default_w4a8_dynamic: &default_w4a8_dynamic
 
 spec:
   process:
+    - type : "quarot"
     - type: "flex_smooth_quant"
       enable_subgraph_type:
         - 'norm-linear'
@@ -49,7 +50,7 @@ spec:
         - type: "linear_quant"
           qconfig: *default_w4a8_dynamic
           include: ["*mlp.experts*"]
-          exclude: ["model.layers.0.*", "model.layers.1.*", "model.layers.2.*", "model.layers.4.*", "model.layers.5.*", "model.layers.57.*", "model.layers.58.*", "model.layers.59.*", "model.layers.60.*", "model.layers.61.*"]
+          exclude: ["model.layers.0.*", "model.layers.1.*", "model.layers.2.*", "model.layers.3.*", "model.layers.4.*", "model.layers.57.*", "model.layers.58.*", "model.layers.59.*", "model.layers.60.*", "model.layers.61.*"]
 
   save:
     - type: "ascendv1_saver"
