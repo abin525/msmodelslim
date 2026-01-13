@@ -18,7 +18,7 @@ from typing import Dict, Optional, Literal
 
 import torch
 from torch import nn
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, field_validator, model_validator, ConfigDict
 
 from ..common.quarot_utils import QuaRotMode
 
@@ -39,6 +39,8 @@ class RotationConfig(BaseModel):
     seed: int = 1234  # 随机数种子，用于自动生成，默认为1234
     dtype: torch.dtype = torch.float32  # 数据类型，用于自动生成，默认为 torch.float32
     rotation_side: Optional[Literal["left", "right"]] = None  # 旋转方向，仅用于 offline 类型，默认为 "right"
+    
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
     @field_validator('rotation_type')
     @classmethod
@@ -83,7 +85,8 @@ class OnlineQuaRotInterface:
     
     模型适配器需要实现此接口以支持在线旋转功能。
     """
-
+    RotationConfig = RotationConfig
+    
     @abstractmethod
     def get_online_rotation_configs(self, model: Optional[nn.Module] = None) -> Dict[str, RotationConfig]:
         """
