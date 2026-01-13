@@ -110,9 +110,11 @@ class AutoSaverProcessor(AutoSessionProcessor):
             nn.Module: self.on_float_module,
             qir.FakeQuantDynamicCache: self.on_dynamic_cache,
             qir.FakeQuantActivationPerHead: self.on_activation_per_head,
+            qir.FakeQuantActivationPerToken: self.on_activation_per_token,
             qir.W16A16sLinear: self.on_w16a16s,
             qir.QuarotOnlineHeadRotationWrapper: self.on_rotation_wrapper,
             qir.QuarotOnlineKroneckerRotationWrapper: self.on_kronecker_rotation_wrapper,
+            qir.OnlineRotationWrapper: self.on_online_rotation_wrapper,
             qir.WFP8AFP8DynamicPerChannelFakeQuantLinear: self.on_wfp8afp8_dynamic_per_channel,
             qir.FlatQuantOnlineWrapper: self.on_flat_clip_wrapper,
         }
@@ -224,6 +226,11 @@ class AutoSaverProcessor(AutoSessionProcessor):
         raise NotImplementedError(
             f"You should implement the on_activation_per_head method for {self.__class__.__name__}"
             )
+    
+    def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
+        raise NotImplementedError(
+            f"You should implement the on_activation_per_token method for {self.__class__.__name__}"
+            )
 
     def on_rotation_wrapper(self, prefix: str, module: qir.QuarotOnlineHeadRotationWrapper):
         """
@@ -295,6 +302,20 @@ class AutoSaverProcessor(AutoSessionProcessor):
 
     def on_w16a16s(self, prefix: str, module: qir.W16A16sLinear):
         raise NotImplementedError(f"You should implement the on_w16a16s method for {self.__class__.__name__}")
+
+    def on_online_rotation_wrapper(self, prefix: str, module: qir.OnlineRotationWrapper):
+        """
+        处理OnlineRotationWrapper类型的模块。
+        
+        OnlineRotationWrapper使用旋转矩阵替换模块，在保存时需要保存旋转矩阵。
+        
+        Args:
+            prefix: 模块名称前缀
+            module: OnlineRotationWrapper模块实例
+        """
+        raise NotImplementedError(
+            f"You should implement the on_online_rotation_wrapper method for {self.__class__.__name__}"
+        )
 
     def _process_module(self, prefix: str, module: nn.Module):
         """
