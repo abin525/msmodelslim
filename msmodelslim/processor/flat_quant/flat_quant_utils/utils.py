@@ -235,7 +235,7 @@ def convert_hookir_to_wrapper(module: Module) -> None:
                 if isinstance(hook, qir.HookIR):
                     wrapper = hook.wrapper_module(sub_module)
                     module.set_submodule(name, wrapper)
-                    get_logger().info(f"已将 {type(hook)} 转换为 wrapper，模块名：{name}")
+                    get_logger().info(f"Successfully converted {type(hook)} to wrapper, module name: {name}")
 
 
 def convert_outputs_to_inputs(outputs):
