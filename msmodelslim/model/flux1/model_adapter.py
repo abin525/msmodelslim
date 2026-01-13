@@ -37,7 +37,6 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path
 from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError
-from msmodelslim.processor.quarot.common.quarot_utils import QuaRotMode
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface
 
@@ -260,7 +259,8 @@ class FLUX1ModelAdapter(BaseModelAdapter,
                 rotation_size=head_dim,
                 rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
                 block_size=-1,
-                seed=shared_seed
+                seed=shared_seed,
+                dtype=model.dtype
             )
             
             # 配置 k_rot（使用相同的种子，确保与 q_rot 使用相同的旋转矩阵）
@@ -270,7 +270,8 @@ class FLUX1ModelAdapter(BaseModelAdapter,
                 rotation_size=head_dim,
                 rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
                 block_size=-1,
-                seed=shared_seed
+                seed=shared_seed,
+                dtype=model.dtype
             )
         return configs
 
