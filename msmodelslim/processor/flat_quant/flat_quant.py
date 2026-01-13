@@ -168,8 +168,7 @@ class FlatQuantProcessor(AutoSessionProcessor):
 
     def process(self, request: BatchProcessRequest) -> None:
         """对当前层执行量化训练：切换到校准模式，使用训练器优化量化参数"""
-        # self.layer_trainer.train_layer(request=request, float_output=self.float_output)
-        pass
+        self.layer_trainer.train_layer(request=request, float_output=self.float_output)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         """恢复层数据类型，回滚仿射变换，切换至评估模式，并将层转换为IR结构"""
