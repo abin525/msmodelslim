@@ -21,72 +21,39 @@ See the Mulan PSL v2 for more details.
 import torch
 import torch.nn as nn
 from enum import Enum
-from typing import Any
+from typing import Any, ClassVar, Optional
 import torch.nn.functional as F
 from msmodelslim.processor.flat_quant.flat_quant_utils.fake_clip_quantizer import WeightQuantizer, ActivationQuantizer
+from pydantic import BaseModel, Field, model_validator
 
 
-class ForwardMode(Enum):
-    """计算模式枚举：ORG（原始）、CALIB（校准）、EVAL（评估）"""
-    ORG = "org"
-    CALIB = "calib"
-    EVAL = "eval"
+class ForwardMode(BaseModel):
+    ORG: ClassVar[str] = "org"
+    CALIB: ClassVar[str] = "calib"
+    EVAL: ClassVar[str] = "eval"
+
+    @classmethod
+    def get_description(cls, mode: str) -> str:
+        descriptions = {
+            "org": "原生模式",
+            "calib": "校准模式",
+            "eval": "推理模式"
+        }
+        return descriptions.get(mode, "未知模式")
 
 
-class FlatFakeQuantLinearConfig:
-    """伪量化线性层的配置类，用于控制权重与激活的量化行为"""
-    def __init__(
-        self,
-        w_bits: int = 16,
-        a_bits: int = 16,
-        w_asym: bool = False,
-        a_asym: bool = False,
-        lwc: bool = False,
-        lac: bool = False,
-        a_groupsize: int = -1,
-        a_per_tensor: bool = False,
-    ):
-        self.w_bits = w_bits
-        self.a_bits = a_bits
-        self.w_asym = w_asym
-        self.a_asym = a_asym
-        self.lwc = lwc
-        self.lac = lac
-        self.a_groupsize = a_groupsize
-        self.a_per_tensor = a_per_tensor
-
-
-class FlatFakeQuantLinear(nn.Module):
-    """支持变换矩阵的伪量化线性层，具备模式切换与量化前向能力"""
-    def __init__(
-        self,
-        config: FlatFakeQuantLinearConfig,
-        linear: nn.Linear,
-    ):
-        super().__init__()
-        self.config = config
-        self.linear = linear
-        self.weight_quantizer = WeightQuantizer(
-            bits=config.w_bits,
-            in_size=linear.weight.shape[1],
-            out_size=linear.weight.shape[0],
-            perchannel=True,
-            sym=not config.w_asym,
-            lwc=config.lwc
-        )
-        self.act_quantizer = ActivationQuantizer(
-            bits=config.a_bits,
-            sym=not config.a_asym,
-            lac=config.lac,
-            groupsize=config.a_groupsize,
-            per_tensor=config.a_per_tensor
-        )
-
-        self._mode = ForwardMode.ORG
-        self.weight_in_trans = None
-        self.weight_out_trans = None
-        self.act_in_trans = None
-        self.save_trans = None
+class FlatFakeQuantLinearConfig(BaseModel):
+    """
+    伪量化线性层的配置类，用于控制权重与激活的量化行为。
+    """
+    w_bits: int = Field(default=16, description="权重位宽")
+    a_bits: int = Field(default=16, description="激活位宽")
+    w_asym: bool = Field(default=False, description="权重是否使用非对称量化")
+    a_asym: bool = Field(default=False, description="激活是否使用非对称量化")
+    lwc: bool = Field(default=False, description="是否启用权重的逐层量化（Layer-wise Weight Quantization）")
+    lac: bool = Field(default=False, description="是否启用激活的逐层量化（Layer-wise Activation Quantization）")
+    a_groupsize: int = Field(default=-1, description="激活分组大小（-1 表示按张量整体量化）")
+    a_per_tensor: bool = Field(default=False, description="激活是否按张量整体量化（True 表示 per-tensor，False 表示 per-channel）")
 
     def unwrapper(self) -> nn.Linear:
         """返回原始线性层，用于恢复或调试"""

@@ -56,9 +56,9 @@ class Qwen3ModelAdapter(TransformersModel,
                         SmoothQuantInterface,
                         IterSmoothInterface,
                         FlexSmoothQuantInterface,
+                        FlatQuantInterface,
                         QuaRotInterface,
-                        QuaRotOnlineInterface,
-                        FlatQuantInterface
+                        QuaRotOnlineInterface
                         ):
     def get_flatquant_subgraph(self) ->  List[Dict[str, object]]:
         """分析Qwen模型结构并注册所有相关的结构对。"""
