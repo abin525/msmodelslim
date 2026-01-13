@@ -21,10 +21,11 @@ See the Mulan PSL v2 for more details.
 import torch
 import torch.nn as nn
 from enum import Enum
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Optional
 import torch.nn.functional as F
 from msmodelslim.processor.flat_quant.flat_quant_utils.fake_clip_quantizer import WeightQuantizer, ActivationQuantizer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
 
 class ForwardMode(BaseModel):
     ORG: ClassVar[str] = "org"
@@ -41,27 +42,18 @@ class ForwardMode(BaseModel):
         return descriptions.get(mode, "未知模式")
 
 
-class FlatFakeQuantLinearConfig:
-    """伪量化线性层的配置类，用于控制权重与激活的量化行为"""
-    def __init__(
-        self,
-        w_bits: int = 16,
-        a_bits: int = 16,
-        w_asym: bool = False,
-        a_asym: bool = False,
-        lwc: bool = False,
-        lac: bool = False,
-        a_groupsize: int = -1,
-        a_per_tensor: bool = False,
-    ):
-        self.w_bits = w_bits
-        self.a_bits = a_bits
-        self.w_asym = w_asym
-        self.a_asym = a_asym
-        self.lwc = lwc
-        self.lac = lac
-        self.a_groupsize = a_groupsize
-        self.a_per_tensor = a_per_tensor
+class FlatFakeQuantLinearConfig(BaseModel):
+    """
+    伪量化线性层的配置类，用于控制权重与激活的量化行为。
+    """
+    w_bits: int = Field(default=16, description="权重位宽")
+    a_bits: int = Field(default=16, description="激活位宽")
+    w_asym: bool = Field(default=False, description="权重是否使用非对称量化")
+    a_asym: bool = Field(default=False, description="激活是否使用非对称量化")
+    lwc: bool = Field(default=False, description="是否启用权重的逐层量化（Layer-wise Weight Quantization）")
+    lac: bool = Field(default=False, description="是否启用激活的逐层量化（Layer-wise Activation Quantization）")
+    a_groupsize: int = Field(default=-1, description="激活分组大小（-1 表示按张量整体量化）")
+    a_per_tensor: bool = Field(default=False, description="激活是否按张量整体量化（True 表示 per-tensor，False 表示 per-channel）")
 
 
 class FlatFakeQuantLinear(nn.Module):
