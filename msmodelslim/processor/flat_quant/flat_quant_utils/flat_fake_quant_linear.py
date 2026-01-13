@@ -21,16 +21,24 @@ See the Mulan PSL v2 for more details.
 import torch
 import torch.nn as nn
 from enum import Enum
-from typing import Any
+from typing import Any, ClassVar
 import torch.nn.functional as F
 from msmodelslim.processor.flat_quant.flat_quant_utils.fake_clip_quantizer import WeightQuantizer, ActivationQuantizer
+from pydantic import BaseModel, Field
 
+class ForwardMode(BaseModel):
+    ORG: ClassVar[str] = "org"
+    CALIB: ClassVar[str] = "calib"
+    EVAL: ClassVar[str] = "eval"
 
-class ForwardMode(Enum):
-    """计算模式枚举：ORG（原始）、CALIB（校准）、EVAL（评估）"""
-    ORG = "org"
-    CALIB = "calib"
-    EVAL = "eval"
+    @classmethod
+    def get_description(cls, mode: str) -> str:
+        descriptions = {
+            "org": "原生模式",
+            "calib": "校准模式",
+            "eval": "推理模式"
+        }
+        return descriptions.get(mode, "未知模式")
 
 
 class FlatFakeQuantLinearConfig:
