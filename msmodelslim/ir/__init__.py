@@ -44,7 +44,9 @@ __all__ = [
     "QuarotKroneckerRotationHookIR",
     "W16A16sLinear",
     "FakeQuantActivationPerHead",
-
+    "FlatQuantOnlineWrapper",
+    "FlatQuantOnlineHookIR",
+    
     "int8_per_tensor_sym",
     "int8_per_channel_sym",
     "int8_per_channel_asym",
