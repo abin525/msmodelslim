@@ -36,6 +36,8 @@ class VlmCalibSample:
     """Calibration sample for multimodal VLM."""
     text: str
     image: Optional[str] = None  # None for text-only
+    audio: Optional[str] = None  # None for text-only
+    video: Optional[str] = None  # None for text-only
 
 
 @logger_setter('msmodelslim.infra.vlm_dataset_loader')
@@ -43,7 +45,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
     """
     Dataset loader for multimodal vision-language models.
     
-    Supports 4 types of calibration data:
+    Currently supports 6 types of calibration data:
     
     1. Pure text: Single json/jsonl file with text strings
        - Format: "Who are you?" or {"text": "Who are you?"}
@@ -63,10 +65,20 @@ class VLMDatasetLoader(DatasetLoaderInfra):
        - Image+text: {"image": "img.jpg", "text": "Describe this."}
        - Returns: mixed list of text-only and image+text samples
     
+    5. Pure audio: Audio directory without json/jsonl
+       - Uses default_text from config
+       - Returns: [{"text": default_text, "audio": "/path/to/audio.wav"}, ...]
+    
+    6. Pure video: Video directory without json/jsonl
+       - Uses default_text from config
+       - Returns: [{"text": default_text, "video": "/path/to/video.mp4"}, ...]
+    
     Data structure:
         {
             'text': str,           # Text prompt/question (required)
             'image': Optional[str] # Image path (optional, None for text-only)
+            'audio': Optional[str] # Audio path (optional, None for text-only)
+            'video': Optional[str] # Video path (optional, None for text-only)
         }
     
     Like FileDatasetLoader, supports lab_calib short names:
@@ -86,6 +98,8 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         """
         super().__init__()
         self.supported_image_extensions = {'.jpg', '.jpeg', '.png'}
+        self.supported_audio_extensions = {'.wav'}
+        self.supported_video_extensions = {'.mp4'}
         self.supported_description_file_extensions = {'.json', '.jsonl'}
         self.dataset_dir = dataset_dir
         self.default_text = default_text
@@ -94,11 +108,13 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         """
         Load dataset by name or path.
         
-        Supports 4 types:
+        Supports 6 types:
         1. Pure text: json/jsonl file -> [{"text": "...", "image": None}, ...]
         2. Pure images (default text): image directory without json/jsonl
         3. Pure images (custom text): image directory + json/jsonl inside
         4. Mixed: directory with images + json/jsonl containing mixed entries
+        5. Pure audio: audio directory without json/jsonl
+        6. Pure video: video directory without json/jsonl
         
         Args:
             dataset_name: Can be:
@@ -109,8 +125,10 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         
         Returns:
             List of VlmCalibSample:
-            - VlmCalibSample(text="Who are you?", image=None)               # text-only
-            - VlmCalibSample(text="Describe this.", image="/path/img.jpg")  # image+text
+            - VlmCalibSample(text="Who are you?", image=None, audio=None, video=None)  # text-only
+            - VlmCalibSample(text="Describe this.", image="/path/img.jpg", audio=None, video=None)  # image+text
+            - VlmCalibSample(text="Describe this.", audio="/path/audio.wav", image=None, video=None)  # audio+text
+            - VlmCalibSample(text="Describe this.", video="/path/video.mp4", image=None, audio=None)  # video+text
         """
         dataset_path = Path(dataset_name)
         
@@ -152,7 +170,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
 
         # Dispatch based on type
         if resolved_path.is_dir():
-            # Type 2, 3, or 4: Directory (images only, images+json/jsonl, or mixed)
+            # Type 2, 3, 4, 5, or 6: Directory (images only, images+json/jsonl, mixed, audio, or video)
             resolved_path = get_valid_read_path(str(resolved_path), is_dir=True, check_user_stat=True)
             get_logger().info(f"Loading from directory: {resolved_path}")
             return self._load_from_directory(resolved_path)
@@ -223,10 +241,10 @@ class VLMDatasetLoader(DatasetLoaderInfra):
 
         def _push_item(item, line_num_hint: str):
             if isinstance(item, str):
-                dataset.append(VlmCalibSample(text=item, image=None))
+                dataset.append(VlmCalibSample(text=item, image=None, audio=None, video=None))
                 return True
             if isinstance(item, dict) and 'text' in item:
-                dataset.append(VlmCalibSample(text=item['text'], image=None))
+                dataset.append(VlmCalibSample(text=item['text'], image=None, audio=None, video=None))
                 return True
             get_logger().warning(
                 f"{line_num_hint}: Invalid format (expected string or dict with 'text'), skipping"
@@ -288,17 +306,19 @@ class VLMDatasetLoader(DatasetLoaderInfra):
     
     def _load_from_directory(self, directory: Union[Path, str]) -> List[VlmCalibSample]:
         """
-        Load dataset from directory (Type 2, 3, or 4).
+        Load dataset from directory (Type 2, 3, 4, 5, 6).
         
         Logic:
         - If no json/jsonl: Type 2 (pure images with default text)
         - If has json/jsonl: Type 3 or 4 (images with custom text, or mixed)
+        - If no json/jsonl: Type 5 (pure audio with default text)
+        - If no json/jsonl: Type 6 (pure video with default text)
         
         Args:
             directory: Path to directory
         
         Returns:
-            List of VlmCalibSample: [VlmCalibSample(text="...", image="..." or None), ...]
+            List of VlmCalibSample: [VlmCalibSample(text="...", image="...", audio="..." or None, video="..." or None), ...]
         """
         directory = Path(get_valid_read_path(str(directory), is_dir=True, check_user_stat=True))
         
@@ -308,11 +328,20 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             for f in directory.iterdir()
             if f.is_file() and f.suffix.lower() in self.supported_image_extensions
         ]
-        if not image_files:
-            raise InvalidDatasetError(
-                f"No images files found in directory: {directory}",
-                action="Ensure directory contains images (.jpg/.jpeg/.png)"
-            )
+        
+        # Find audio in directory
+        audio_files = [
+            f
+            for f in directory.iterdir()
+            if f.is_file() and f.suffix.lower() in self.supported_audio_extensions
+        ]
+
+        # Find videos in directory
+        video_files = [
+            f
+            for f in directory.iterdir()
+            if f.is_file() and f.suffix.lower() in self.supported_video_extensions
+        ]
 
         # Find json/jsonl files in directory
         json_jsonl_files = [
@@ -336,10 +365,18 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             # Type 2: Pure images, no json/jsonl
             get_logger().info(f"No json/jsonl file found, using default text for {len(image_files)} images")
             return self._load_images_with_default_text(image_files)
+        elif audio_files:
+            # Type 5: Pure audios, no json/jsonl
+            get_logger().info(f"No data file found, using default text for {len(audio_files)} audio")
+            return self._load_audio_with_default_text(audio_files)
+        elif video_files:
+            # Type 6: Pure videos, no json/jsonl
+            get_logger().info(f"No data file found, using default text for {len(video_files)} video")
+            return self._load_video_with_default_text(video_files)
         else:
             raise InvalidDatasetError(
-                f"No images or data files found in directory: {directory}",
-                action="Ensure directory contains images (.jpg/.jpeg/.png) or a json/jsonl file"
+                f"No images or audios or videos files found in directory: {directory}",
+                action="Ensure directory contains images (.jpg/.jpeg/.png) or audios (.wav) or videos (.mp4)"
             )
     
     def _load_images_with_default_text(self, image_files: List[Path]) -> List[VlmCalibSample]:
@@ -359,6 +396,40 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             for img_path in sorted(image_files)
         ]
     
+    def _load_audio_with_default_text(self, audio_files: List[Path]) -> List[VlmCalibSample]:
+        """
+        Load audio with default text prompt (Type 5).
+        
+        Args:
+            audio_files: List of audio file paths
+        
+        Returns:
+            List of VlmCalibSample: [VlmCalibSample(text=default_text, audio="/path/to/audio.wav"), ...]
+        """
+        get_logger().info(f"Loading {len(audio_files)} audio: '{self.default_text}'")
+        
+        return [
+            VlmCalibSample(text=self.default_text, audio=str(audio_path))
+            for audio_path in sorted(audio_files)
+        ]
+    
+    def _load_video_with_default_text(self, video_files: List[Path]) -> List[VlmCalibSample]:
+        """
+        Load video with default text prompt (Type 5).
+        
+        Args:
+            video_files: List of video file paths
+        
+        Returns:
+            List of VlmCalibSample: [VlmCalibSample(text=default_text, video="/path/to/video.mp4"), ...]
+        """
+        get_logger().info(f"Loading {len(video_files)} video: '{self.default_text}'")
+        
+        return [
+            VlmCalibSample(text=self.default_text, video=str(video_path))
+            for video_path in sorted(video_files)
+        ]
+
     def _load_mixed_from_jsonl(
         self, 
         jsonl_path: Union[Path, str], 
