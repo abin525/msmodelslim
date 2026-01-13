@@ -86,7 +86,8 @@ class OnlineQuaRotInterface:
     模型适配器需要实现此接口以支持在线旋转功能。
     """
     RotationConfig = RotationConfig
-    
+    QuaRotMode = QuaRotMode
+
     @abstractmethod
     def get_online_rotation_configs(self, model: Optional[nn.Module] = None) -> Dict[str, RotationConfig]:
         """
