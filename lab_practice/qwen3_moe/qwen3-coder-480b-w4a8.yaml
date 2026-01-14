@@ -3,7 +3,7 @@ metadata:
   config_id: qwen3-coder-480b-w4a8-v1
   score: 90
   verified_model_types:
-    - Qwen3-Coder-480B
+    - Qwen3-Coder-480B-A35B
   label:
     w_bit: 4
     a_bit: 8
