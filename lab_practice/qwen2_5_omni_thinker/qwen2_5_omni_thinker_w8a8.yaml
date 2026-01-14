@@ -62,6 +62,4 @@ spec:
     - type: "ascendv1_saver"
       part_file_size: 4
   dataset: "/home/xiaoheng/Datasets"  # Short name: auto-searches in lab_calib/
-  default_text: "What are the elements can you see and hear in these medias?"
-  # default_text: "You are Qwen, a virtual human developed by the Qwen Team, Alibaba Group, capable of perceiving auditory and visual inputs, as well as generating text and speech."
-  # default_text: "You are a helpful voice chat bot, and please respond to me in a casual conversation manner using random voice."
+  default_text: "What are the elements can you see and hear in these medias."
