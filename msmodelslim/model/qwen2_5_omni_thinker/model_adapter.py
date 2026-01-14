@@ -172,7 +172,7 @@ class Qwen25OmniThinkerModelAdapter(
                 conversation, add_generation_prompt=True, tokenize=False
             )
             audios, images, videos = process_mm_info(
-                conversations, use_audio_in_video=USE_AUDIO_IN_VIDEO
+                conversation, use_audio_in_video=USE_AUDIO_IN_VIDEO
             )
             inputs = self._processor(
                 text=text,
