@@ -54,7 +54,7 @@ from transformers.utils import (
     replace_return_docstrings,
 )
 from transformers.utils.import_utils import is_torch_fx_available
-from .configuration_deepseek import DeepseekV3Config
+from transformers import DeepseekV3Config
 import torch.distributed as dist
 import numpy as np
 
@@ -483,10 +483,17 @@ class DeepseekV3MoE(nn.Module):
         self.num_experts_per_tok = config.num_experts_per_tok
 
         if hasattr(config, "ep_size") and config.ep_size > 1:
-            assert config.ep_size == dist.get_world_size()
+            if dist.is_initialized():
+                assert config.ep_size <= dist.get_world_size() and dist.get_world_size() % config.ep_size == 0
             self.ep_size = config.ep_size
             self.experts_per_rank = config.n_routed_experts // config.ep_size
-            self.ep_rank = dist.get_rank()
+            if dist.is_initialized():
+                dp_size = dist.get_world_size() // self.ep_size
+                self.ep_rank = dist.get_rank() // dp_size  # Rank within EP group
+                self.dp_size = dp_size
+            else:
+                self.ep_rank = 0
+                self.dp_size = 1
             self.experts = nn.ModuleList(
                 [
                     (
@@ -504,6 +511,7 @@ class DeepseekV3MoE(nn.Module):
             self.ep_size = 1
             self.experts_per_rank = config.n_routed_experts
             self.ep_rank = 0
+            self.dp_size = dist.get_world_size() if dist.is_initialized() else 1
             self.experts = nn.ModuleList(
                 [
                     DeepseekV3MLP(
@@ -522,7 +530,24 @@ class DeepseekV3MoE(nn.Module):
     def forward(self, hidden_states):
         identity = hidden_states
         orig_shape = hidden_states.shape
-        topk_idx, topk_weight = self.gate(hidden_states)
+        
+        # When DP is enabled (ep_size < world_size), gather activations before routing
+        # Use default process group for communication
+        if dist.is_initialized() and self.ep_size < dist.get_world_size():
+            gathered_hidden_states = [torch.zeros_like(hidden_states) for _ in range(self.ep_size)]
+            dist.all_gather(gathered_hidden_states, hidden_states)  # Use default group
+            hidden_states_for_routing = torch.cat(gathered_hidden_states, dim=0)
+            topk_idx, topk_weight = self.gate(hidden_states_for_routing)
+            # Split back to original batch
+            batch_size_per_rank = orig_shape[0]
+            start_idx = self.ep_rank * batch_size_per_rank
+            end_idx = start_idx + batch_size_per_rank
+            topk_idx = topk_idx[start_idx:end_idx]
+            topk_weight = topk_weight[start_idx:end_idx]
+            hidden_states = hidden_states_for_routing[start_idx:end_idx]
+        else:
+            topk_idx, topk_weight = self.gate(hidden_states)
+        
         hidden_states = hidden_states.view(-1, hidden_states.shape[-1])
         flat_topk_idx = topk_idx.view(-1)
         if not self.training:
