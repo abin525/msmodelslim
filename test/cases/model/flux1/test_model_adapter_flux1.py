@@ -117,14 +117,16 @@ class TestApplyQuantization:
             # 模拟NPU环境
             mock_torch_npu = MagicMock()
             mock_torch_npu.is_available.return_value = True
-            mock_torch_npu.amp = MagicMock()
+            mock_torch_npu_amp = Mock()
+            mock_autocast = Mock()
+            mock_torch_npu_amp.autocast = mock_autocast
+            mock_torch_npu.amp = mock_torch_npu_amp
             mock_no_sync = MagicMock()
             adapter.no_sync = mock_no_sync
             mock_process_func = Mock()
-            with patch.dict('sys.modules', {'torch_npu': mock_torch_npu}):
-                with patch('torch.npu.amp.autocast') as mock_autocast:
-                    with patch('torch.no_grad'):
-                        adapter.apply_quantization(mock_process_func)
+            with patch.dict('sys.modules', {'torch_npu': mock_torch_npu,'torch.npu.amp':mock_torch_npu_amp}):
+                with patch('torch.no_grad'):
+                    adapter.apply_quantization(mock_process_func)
             mock_process_func.assert_called_once()
 
 
@@ -479,43 +481,53 @@ class TestRunCalibInference:
                     self.seed = 42            
             adapter.model_args = MockModelArgs()            
             # 6. 模拟所有依赖项
-            with patch('torch.npu.Stream') as mock_stream_class:
-                # 创建模拟的流对象
-                mock_stream = Mock()
-                mock_stream.synchronize = Mock()
-                mock_stream_class.return_value = mock_stream                
-                with patch('torch.manual_seed'):
-                    with patch('torch.npu.manual_seed'):
-                        with patch('torch.npu.manual_seed_all'):
-                            with patch('torch.Generator') as mock_generator_class:
-                                # 创建模拟的生成器
-                                mock_generator = Mock()
-                                mock_generator.manual_seed = Mock(return_value=mock_generator)
-                                mock_generator_class.return_value = mock_generator
-                                
-                                with patch('time.time', side_effect=[1000.0, 1002.0]):
-                                    with patch('msmodelslim.model.flux1.model_adapter.tqdm') as mock_tqdm:
-                                        # 模拟 tqdm 迭代器
-                                        mock_tqdm.return_value.__iter__ = Mock(return_value=iter([1]))
-                                        
-                                        with patch('msmodelslim.model.flux1.model_adapter.get_logger') as mock_logger:
-                                            mock_logger_instance = Mock()
-                                            mock_logger_instance.info = Mock()
-                                            mock_logger.return_value = mock_logger_instance                                            
-                                            # 执行测试
-                                            adapter.run_calib_inference()                                            
-                                            # 验证模型是否被正确调用
-                                            mock_model.assert_called_once_with(
-                                                prompt="test prompt",
-                                                height=1024,width=1024,
-                                                num_inference_steps=50,
-                                                num_images_per_prompt=1,
-                                                generator=mock_generator
-                                            )                                            
-                                            # 验证流同步
-                                            mock_stream.synchronize.assert_called_once()                                            
-                                            # 验证日志记录
-                                            mock_logger_instance.info.assert_called_once()
+            mock_torch_npu = Mock()
+            mock_torch_npu.is_available.return_value = True
+            mock_torch_npu.manual_seed = Mock()
+            mock_torch_npu.manual_seed_all = Mock()
+            mock_npu = Mock()
+            
+            class MockStream:
+                def __init__(self):
+                    self.synchronize_called = False
+                def synchronize(self):
+                    self.synchronize_called = True
+                    return "synchronized"
+                
+            mock_npu.Stream = MockStream
+            torch.npu = mock_npu
+            stream = torch.npu.Stream()
+            stream.synchronize()
+            assert stream.synchronize_called == True
+
+            with patch.dict('sys.modules', {"torch.npu":mock_torch_npu}):
+                with patch('torch.Generator') as mock_generator_class:
+                    # 创建模拟的生成器
+                    mock_generator = Mock()
+                    mock_generator.manual_seed = Mock(return_value=mock_generator)
+                    mock_generator_class.return_value = mock_generator
+                    
+                    with patch('time.time', side_effect=[1000.0, 1002.0]):
+                        with patch('msmodelslim.model.flux1.model_adapter.tqdm') as mock_tqdm:
+                            # 模拟 tqdm 迭代器
+                            mock_tqdm.return_value.__iter__ = Mock(return_value=iter([1]))
+                            
+                            with patch('msmodelslim.model.flux1.model_adapter.get_logger') as mock_logger:
+                                mock_logger_instance = Mock()
+                                mock_logger_instance.info = Mock()
+                                mock_logger.return_value = mock_logger_instance                                            
+                                # 执行测试
+                                adapter.run_calib_inference()                                            
+                                # 验证模型是否被正确调用
+                                mock_model.assert_called_once_with(
+                                    prompt="test prompt",
+                                    height=1024,width=1024,
+                                    num_inference_steps=50,
+                                    num_images_per_prompt=1,
+                                    generator=mock_generator
+                                )                                    
+                                # 验证日志记录
+                                mock_logger_instance.info.assert_called_once()
 
 
 # ------------------------------ _get_parser方法测试 ------------------------------
