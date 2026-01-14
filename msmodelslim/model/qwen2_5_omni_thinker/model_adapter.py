@@ -44,9 +44,9 @@ from msmodelslim.model.common.layer_wise_forward import generated_decoder_layer_
 from msmodelslim.model.interface_hub import (
     IterSmoothInterface,
     FlexSmoothQuantInterface,
-    ModelSlimPipelineInterfaceV1
+    ModelSlimPipelineInterfaceV1,
+    QuaRotInterface
 )
-from msmodelslim.quant.processor.quarot import QuaRotInterface
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
 from msmodelslim.infra.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.utils.exception import UnsupportedError, InvalidDatasetError
@@ -167,13 +167,13 @@ class Qwen25OmniThinkerModelAdapter(
             USE_AUDIO_IN_VIDEO = True
 
             # Preparation for batch inference
-            text = processor.apply_chat_template(
+            text = self._processor.apply_chat_template(
                 conversation, add_generation_prompt=True, tokenize=False
             )
             audios, images, videos = process_mm_info(
                 conversations, use_audio_in_video=USE_AUDIO_IN_VIDEO
             )
-            inputs = processor(
+            inputs = self._processor(
                 text=text,
                 audio=audios,
                 images=images,
