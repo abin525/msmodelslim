@@ -111,23 +111,36 @@ class TestFLUX1ModelAdapter:
 # ------------------------------ apply_quantization方法测试 ------------------------------
 class TestApplyQuantization:
     @staticmethod
-    def test_apply_quantization_npu():
-        with patch("msmodelslim.model.flux1.model_adapter.FLUX1ModelAdapter._get_default_model_args"):
-            adapter = FLUX1ModelAdapter("flux1", Path(test_model_path))
-            # 模拟NPU环境
-            mock_torch_npu = MagicMock()
-            mock_torch_npu.is_available.return_value = True
-            mock_torch_npu_amp = Mock()
-            mock_autocast = Mock()
-            mock_torch_npu_amp.autocast = mock_autocast
-            mock_torch_npu.amp = mock_torch_npu_amp
-            mock_no_sync = MagicMock()
-            adapter.no_sync = mock_no_sync
-            mock_process_func = Mock()
-            with patch.dict('sys.modules', {'torch_npu': mock_torch_npu,'torch.npu.amp':mock_torch_npu_amp}):
-                with patch('torch.no_grad'):
-                    adapter.apply_quantization(mock_process_func)
-            mock_process_func.assert_called_once()
+    def test_apply_quantization_with_no_sync(mock_self, process_func):
+        mock_self.no_sync = MagicMock()
+        mock_context = MagicMock()
+        mock_self.no_sync.return_value = mock_context
+
+        mock_self.model_args.param_dtype = torch.float16
+        with patch('torch.cuda.amp.autocast') as mock_autocast:
+            FLUX1ModelAdapter.apply_quantization(mock_self, process_func)
+
+        mock_self.no_sync.assert_called_once()
+        process_func.assert_called_once()
+
+    @pytest.fixture
+    def mock_self(self):
+        mock = Mock()
+        transformer = Mock()
+        module_embedding = Mock()
+        module_block = Mock()
+        module_norm = Mock()
+        transformer.named_modules.return_value = [
+            ('embedding', module_embedding),
+            ('blocks.0', module_block),
+            ('norm', module_norm)
+        ]
+        mock.transformers = transformer
+        return mock
+
+    @pytest.fixture
+    def process_func(self):
+        return Mock()
 
 
 # ------------------------------ generate_model_forward方法测试 ------------------------------
