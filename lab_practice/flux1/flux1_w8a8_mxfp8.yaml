@@ -24,16 +24,6 @@ default_w8a8_dynamic: &default_w8a8_dynamic
 
 spec:
   process:
-    - type: "online_quarot"
-      include: ["*"]
-    - type: "fa3_quant"
-      qconfig:
-        dtype: "fp8_e4m3"
-        scope: "per_token"
-        symmetric: True
-        method: "minmax"
-      include:
-        - "*"
     - type: "linear_quant"
       qconfig: *default_w8a8_dynamic
 
