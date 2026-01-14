@@ -98,7 +98,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         """
         super().__init__()
         self.supported_image_extensions = {'.jpg', '.jpeg', '.png'}
-        self.supported_audio_extensions = {'.wav'}
+        self.supported_audio_extensions = {'.wav', '.mp3'}
         self.supported_video_extensions = {'.mp4'}
         self.supported_data_extensions = {'.json', '.jsonl'}
         self.dataset_dir = dataset_dir
