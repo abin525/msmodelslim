@@ -30,6 +30,7 @@ from torch import nn
 from tqdm import tqdm
 import librosa
 from qwen_vl_utils import process_vision_info
+from qwen_omni_utils import process_mm_info
 from transformers import Qwen2_5OmniProcessor
 from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import (
     Qwen2_5OmniDecoderLayer
