@@ -51,6 +51,7 @@ from msmodelslim.utils.security.model import SafeGenerator
 from .convert_fp8_to_bf16 import auto_convert_module_fp8_to_bf16
 from .mtp_quant_module import remove_zero_and_shift, get_mtp_layer, wrap_mtp_decoder
 from .quarot import get_ln_fuse_map, get_rotate_map
+from .modeling_deepseek import DeepseekV3ForCausalLM
 from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV1, IterSmoothInterface, \
     FlexSmoothQuantInterface, FA3QuantAdapterInterface, FA3QuantPlaceHolder, QuaRotInterface, AscendV1SaveInterface
 
@@ -89,16 +90,16 @@ class DeepSeekV3ModelAdapter(TransformersModel,
             origin_layers = self.config.num_hidden_layers
             get_logger().info(f"Model with {origin_layers} layers totally")
 
+            # 如果感知到分布式环境，启动EP+DP模式
+            if dist.is_initialized():
+                self.config.ep_size = dist.get_world_size()
+
             # 临时设置为1层进行初始化
             self.config.num_hidden_layers = 1
 
-            # 加载只有一层的模型
-            model = SafeGenerator.get_model_from_pretrained(model_path=str(self.model_path),
-                                                            config=self.config,
-                                                            trust_remote_code=self.trust_remote_code,
-                                                            device_map="cpu",
-                                                            torch_dtype="auto",
-                                                            attn_implementation='eager')
+            # 直接使用modeling_deepseek.py中的类初始化模型
+            with torch.device("cpu"):
+                model: nn.Module = DeepseekV3ForCausalLM(self.config)
 
             # 恢复原始层数
             self.config.num_hidden_layers = origin_layers
@@ -152,9 +153,6 @@ class DeepSeekV3ModelAdapter(TransformersModel,
         # 循环处理每个transformer block
         current_inputs = first_block_input
 
-        if dist.is_initialized():
-            dist.barrier()
-
         for name, block in self.generate_decoder_layer(model):
             args, kwargs = current_inputs
             if name == f'model.layers.{self.config.num_hidden_layers - 1}':
@@ -169,10 +167,18 @@ class DeepSeekV3ModelAdapter(TransformersModel,
                        inputs: Union[List[Any], Dict[str, Any]],
                        args: Tuple[Any, Any],
                        kwargs: Dict[str, Any]) -> Tuple[Tuple[Any, Any], Dict[str, Any]]:
+        # Get current device for multi-card DP quantization
+        if args and hasattr(args[0], 'device'):
+            device = str(args[0].device)
+        elif hasattr(torch, 'npu') and torch.npu.is_available():
+            device = f"npu:{torch.npu.current_device()}"
+        else:
+            device = "cpu"
+        
         def wrap_device(module: nn.Module):
             def auto_module(arg):
-                module.to('npu')
-                result = module(arg.to('npu'))
+                module.to(device)
+                result = module(arg.to(device))
                 module.to('cpu')
                 return result
 
