@@ -23,7 +23,7 @@ import os
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Union, Optional, Tuple, Dict, Set
+from typing import List, Union, Optional, Tuple, Dict
 
 from msmodelslim.core.quant_service import DatasetLoaderInfra
 from msmodelslim.utils.exception import InvalidDatasetError
@@ -298,7 +298,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             directory: Path to directory
         
         Returns:
-            List of VlmCalibSample: [VlmCalibSample(text="...", image="..."), ...]
+            List of VlmCalibSample: [VlmCalibSample(text="...", image="..." or None), ...]
         """
         directory = Path(get_valid_read_path(str(directory), is_dir=True, check_user_stat=True))
         
@@ -331,46 +331,17 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             data_file = data_files[0]
             file_suffix = data_file.suffix.lower()
             get_logger().info(f"Found data file: {data_file.name}, loading mixed/image-text dataset")
-
-            image_text_map = self._load_mixed_from_jsonl(
-                jsonl_path=data_file,
-                base_directory=directory,
-                available_images=image_files,
-                file_suffix=file_suffix
-            )
-
-            # 3.2 遍历所有目录图片，生成图片样本（需求1-3）
-            image_samples = []
-            for img_path in sorted(image_files):
-                img_name = img_path.name
-                if img_name in image_text_map:
-                    # 需求2：JSON有该图片 → 检查text是否为空
-                    json_text = image_text_map[img_name]
-                    if json_text:
-                        sample = VlmCalibSample(text=json_text, image=str(img_path))
-                    else:
-                        get_logger().warning(f"The image '{img_name}' exists in JSON but the text is empty, "
-                                             f"using the default text: {self.default_text}")
-                        sample = VlmCalibSample(text=self.default_text, image=str(img_path))
-                else:
-                    # 需求3：JSON无该图片 → 用默认文本+警告
-                    get_logger().warning(f"The image '{img_name}' does not exist in JSON, "
-                                         f"using the default text: {self.default_text}")
-                    sample = VlmCalibSample(text=self.default_text, image=str(img_path))
-                image_samples.append(sample)
-
-            # 3.3 仅返回图片样本（无文本-only）
-            get_logger().info(
-                f"Completed loading from directory: a total of {len(image_samples)} image samples."
-            )
-            return image_samples
-
-        else:
-            # 3.4 无JSON：所有图片用default_text（无警告，因无JSON可匹配）
-            get_logger().info(f"There are no JSON/JSONL files in the directory. "
-                              f"All {len(image_files)} images use the default text: {self. default_text}")
+            return self._load_mixed_from_jsonl(data_file, directory, image_files, file_suffix=file_suffix)
+        elif image_files:
+            # Type 2: Pure images, no json/jsonl
+            get_logger().info(f"No data file found, using default text for {len(image_files)} images")
             return self._load_images_with_default_text(image_files)
-
+        else:
+            raise InvalidDatasetError(
+                f"No images or data files found in directory: {directory}",
+                action="Ensure directory contains images (.jpg/.jpeg/.png) or a json/jsonl file"
+            )
+    
     def _load_images_with_default_text(self, image_files: List[Path]) -> List[VlmCalibSample]:
         """
         Load images with default text prompt (Type 2).
@@ -394,7 +365,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         base_directory: Path,
         available_images: List[Path],
         file_suffix: str = ".jsonl"
-    ) -> Dict[str, str]:
+    ) -> List[VlmCalibSample]:
         """
         Load mixed dataset from JSONL file (Type 3 or 4).
         
@@ -419,66 +390,247 @@ class VLMDatasetLoader(DatasetLoaderInfra):
                             Empty string if the entry has no "text" field or "text" is empty.
         """
         jsonl_path = get_valid_read_path(str(jsonl_path))
+        
+        # Build image filename lookup for validation
+        image_filenames = {img.name: img for img in available_images}
 
-        image_abs_to_name = {img.absolute(): img.name for img in available_images}
-        image_abs_paths: Set[Path] = set(image_abs_to_name.keys())
-        image_text_map: Dict[str, str] = {}
-        base_dir_abs = base_directory.absolute()
+        # 构建从绝对路径到图片路径的映射
+        available_images_map = {}
+        for img_path in available_images:
+            abs_img_path = img_path.absolute()
+            available_images_map[str(abs_img_path)] = img_path
+
+        # 存储JSON中的映射关系：绝对路径 -> 文本
+        json_image_texts = {}
+        # 存储已匹配的JSON路径
+        matched_json_paths = set()
+
+        # 统计信息
+        image_entries_count = 0
+        text_only_count = 0
+
+        def _process_json_entry(entry_tuple):
+            """处理JSON条目，收集图像到文本的映射"""
+            nonlocal image_entries_count, text_only_count, matched_json_paths
+            entry, is_image, is_text = entry_tuple
+
+            if entry is None:
+                return
+
+            resolved_path = entry.image
+            # 如果是图像条目，记录映射关系
+            if is_image and resolved_path:
+                abs_path_str = str(resolved_path)
+                json_image_texts[abs_path_str] = entry.text
+                matched_json_paths.add(abs_path_str)
+                image_entries_count += 1
+            elif is_text:
+                # 文本条目直接添加到数据集（如果需要）
+                text_only_count += 1
+
+        if file_suffix == ".jsonl":
+            with open(jsonl_path, 'r', encoding='utf-8') as f:
+                for line_num, line in enumerate(f, 1):
+                    entry_tuple = self._parse_jsonl_line(
+                        line=line,
+                        line_num=line_num,
+                        base_directory=base_directory,
+                        image_filenames=image_filenames
+                    )
+                    _process_json_entry(entry_tuple)
+        else:
+            # .json: whole-file JSON; support single item or list of items
+            try:
+                with open(jsonl_path, 'r', encoding='utf-8') as f:
+                    content = json.load(f)
+            except json.JSONDecodeError as e:
+                raise InvalidDatasetError(
+                    f"Failed to parse JSON file: {jsonl_path}",
+                    action=f"Ensure the file is a valid JSON value (list/dict/string): {e}"
+                ) from e
+            except Exception as e:
+                raise InvalidDatasetError(
+                    f"Failed to read JSON file: {jsonl_path}",
+                    action="Ensure the file is accessible and valid JSON"
+                ) from e
+
+            def _parse_json_item(item, hint: str):
+                """解析JSON项目，返回 (entry, is_image, is_text, resolved_path)"""
+                # Plain string -> text-only
+                if isinstance(item, str):
+                    # 文本条目（不支持）
+                    return None, 0, 1
+
+                # Dict cases
+                if isinstance(item, dict):
+                    # 检查是否有图像字段
+                    if 'image' not in item:
+                        # 纯文本条目
+                        text_val = item.get('text')
+                        if not text_val:
+                            get_logger().warning(f"{hint}: Text-only entry with empty text, skipping")
+                            return None, 0, 0
+
+                        get_logger().warning(f"{hint}: Text-only entry without 'image' field, skipping")
+                        return None, 0, 1
+
+                    # 图像+文本条目
+                    image_ref = item['image']
+                    text_val = item.get('text', self.default_text)
+
+                    # 解析图像路径
+                    resolved_path = self._resolve_image_path(
+                        image_ref, base_directory, image_filenames, hint
+                    )
+
+                    if not resolved_path:
+                        return None, 0, 0
+
+                    # 检查文件扩展名
+                    resolved_path_obj = Path(resolved_path)
+                    if resolved_path_obj.suffix.lower() not in self.supported_image_extensions:
+                        get_logger().warning(
+                            f"{hint}: Image link '{resolved_path}' has unsupported suffix "
+                            f"(only {self.supported_image_extensions} are allowed); entry discarded"
+                        )
+                        return None, 0, 0
+
+                    # 检查图像是否在目录中
+                    if resolved_path not in available_images_map:
+                        get_logger().warning(
+                            f"{hint}: Image link '{resolved_path}' is not in the current directory; entry discarded"
+                        )
+                        return None, 0, 0
+
+                    entry = VlmCalibSample(text=text_val, image=resolved_path)
+                    return entry, 1, 0
+
+                # 无效格式
+                get_logger().warning(f"{hint}: Invalid format (expected string or dict), skipping")
+                return None, 0, 0
+
+            # 处理JSON内容
+            if isinstance(content, list):
+                for idx, item in enumerate(content, 1):
+                    _process_json_entry(_parse_json_item(item, f"Index {idx}"))
+            else:
+                _process_json_entry(_parse_json_item(content, "Root"))
+
+        # 现在以目录中的图片为标准构建最终数据集
+        dataset = []
+
+        # 1. 首先处理目录中的所有图片
+        for img_path in sorted(available_images):
+            abs_img_path = str(img_path.absolute())
+
+            # 检查该图片是否在JSON中有自定义文本
+            if abs_img_path in json_image_texts:
+                json_text = json_image_texts[abs_img_path]
+                if json_text and json_text.strip():  # 文本非空
+                    dataset.append(VlmCalibSample(text=json_text, image=abs_img_path))
+                    get_logger().debug(f"Image {abs_img_path} uses custom text from JSON")
+                else:  # 文本为空
+                    get_logger().warning(
+                        f"Image {abs_img_path} found in JSON but text field is empty, using default text"
+                    )
+                    dataset.append(VlmCalibSample(text=self.default_text, image=abs_img_path))
+            else:
+                # 图片不在JSON中，使用默认文本
+                get_logger().debug(f"Image {abs_img_path} not found in JSON, using default text")
+                dataset.append(VlmCalibSample(text=self.default_text, image=abs_img_path))
+
+        # 2. 报告JSON中引用但目录中不存在的图片
+        unmatched_in_json = set(json_image_texts.keys()) - matched_json_paths
+        if unmatched_in_json:
+            get_logger().warning(
+                f"JSON references {len(unmatched_in_json)} images not found in directory:"
+            )
+            for json_img_path in sorted(unmatched_in_json):
+                get_logger().warning(f"  - {json_img_path}")
+
+        # 3. 添加纯文本条目（如果有的话）
+        # 注意：纯文本条目没有对应的图像，根据需求决定是否包含
+
+        if not dataset:
+            raise InvalidDatasetError(
+                f"No valid entries found in JSON file: {jsonl_path}",
+                action="Check each line: allow plain string, {\"text\": ...}, or {\"image\": ..., \"text\": ...}"
+            )
+        
+        # Validate Type 3 vs Type 4
+        if text_only_count == 0:
+            # Type 3: Pure images with custom text
+            get_logger().info(
+                f"Loaded Type 3 dataset: {len(dataset)} images "
+                f"({image_entries_count} with custom text from JSON)"
+            )
+            
+            # Check if image count matches
+            if image_entries_count != len(available_images):
+                get_logger().warning(
+                    f"Image count mismatch: JSONL has {image_entries_count} entries, "
+                    f"directory has {len(available_images)} images"
+                )
+        else:
+            # Type 4: Mixed dataset
+            get_logger().info(
+                f"Loaded Type 4 dataset: {len(dataset)} image+text samples, "
+                f"{text_only_count} text-only samples (not included in dataset)"
+            )
+        
+        return dataset
+
+    def _parse_jsonl_line(
+        self,
+        line: str,
+        line_num: int,
+        base_directory: Path,
+        image_filenames: Dict[str, Path],
+    ) -> Tuple[Optional[VlmCalibSample], int, int]:
+        """
+        Parse a single jsonl line and return (entry, is_image_entry, is_text_entry).
+        Returns (None, 0, 0) if the line is invalid or should be skipped.
+        """
+        line = line.strip()
+        if not line:
+            return None, 0, 0
 
         try:
-            # 处理JSONL（逐行解析）
-            if file_suffix == ".jsonl":
-                with open(jsonl_path, 'r', encoding='utf-8') as f:
-                    for line_num, line in enumerate(f, 1):
-                        line = line.strip()
-                        if not line:
-                            continue
-                        try:
-                            item = json.loads(line)
-                        except json.JSONDecodeError as e:
-                            get_logger().warning(f"Line {line_num}: JSON格式错误 - {e}，跳过")
-                            continue
-                        # 处理单个条目（仅图片条目）
-                        self._process_json_item(
-                            item=item,
-                            hint=f"Line {line_num}",
-                            image_abs_paths=image_abs_paths,
-                            image_abs_to_name=image_abs_to_name,
-                            image_text_map=image_text_map,
-                            base_dir_abs=base_dir_abs
-                        )
-
-            # 处理JSON（整体解析）
-            else:
-                with open(jsonl_path, 'r', encoding='utf-8') as f:
-                    try:
-                        content = json.load(f)
-                    except json.JSONDecodeError as e:
-                        raise InvalidDatasetError(
-                            f"Failed to parse JSON file: {jsonl_path}",
-                            action=f"Ensure the file is valid JSON: {str(e)}"
-                        ) from e
-                # 统一转为列表处理（单个条目/列表条目）
-                items = content if isinstance(content, list) else [content]
-                for idx, item in enumerate(items, 1):
-                    self._process_json_item(
-                        item=item,
-                        hint=f"Index {idx}" if isinstance(content, list) else "Root",
-                        image_abs_paths=image_abs_paths,
-                        image_abs_to_name=image_abs_to_name,
-                        image_text_map=image_text_map,
-                        base_dir_abs=base_dir_abs
-                    )
+            item = json.loads(line)
+        except json.JSONDecodeError as e:
+            get_logger().warning(f"Line {line_num}: Invalid JSON - {e}, skipping")
+            return None, 0, 0
         except Exception as e:
-            raise InvalidDatasetError(
-                f"Failed to parse JSON/JSONL file: {jsonl_path}",
-                action=f"Check file accessibility and validity: {str(e)}"
-            ) from e
+            get_logger().warning(f"Line {line_num}: Error - {e}, skipping")
+            return None, 0, 0
 
-        get_logger().info(
-            f"JSON/JSONL parsing completed: {len(image_text_map)} valid image-text mappings (matched with directory images), all text-only entries ignored"
+        # Case 1: plain string -> text-only
+        if isinstance(item, str):
+            get_logger().warning(f"Line {line_num}: Text-only entry without 'image' field, skipping")
+            return None, 0, 0
+
+        # Case 2: dict
+        if isinstance(item, dict):
+            if 'image' not in item:
+                # Entry has no image field, skip it
+                get_logger().warning(f"Line {line_num}: Record has no 'image' field, skipping")
+                return None, 0, 0
+
+            resolved = self._resolve_image_path(
+                item['image'],
+                base_directory,
+                image_filenames,
+                hint=f"Line {line_num}"
+            )
+            if resolved is None:
+                return None, 0, 0
+            text = item.get('text', self.default_text)
+            return VlmCalibSample(text=text, image=resolved), 1, 0
+
+        get_logger().warning(
+            f"Line {line_num}: Invalid format (expected string or dict), skipping"
         )
-        return image_text_map
+        return None, 0, 0
 
     def _resolve_image_path(
         self,
@@ -491,7 +643,16 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         Resolve and validate image path for mixed json/jsonl entries.
         Returns validated path (str) or None if invalid.
         """
-        image_path = Path(image_ref)
+        if not image_ref:
+            get_logger().warning(f"{hint}: Image reference is empty, skipping")
+            return None
+
+        try:
+            image_path = Path(image_ref)
+        except Exception as e:
+            get_logger().warning(f"{hint}: Invalid image reference '{image_ref}': {e}, skipping")
+            return None
+
         if not image_path.is_absolute():
             if image_path.name in image_filenames:
                 resolved_image = image_filenames[image_path.name]
@@ -511,98 +672,3 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         except Exception as e:
             get_logger().warning(f"{hint}: Failed to validate image path '{resolved_image}': {e}, skipping")
             return None
-
-    def _process_json_item(
-        self,
-        item: Union[str, dict],
-        hint: str,  # 用于日志定位（如 "Line 5"、"Index 3"、"Root"）
-        image_abs_paths: Set[Path],  # 目录中所有图片文件的绝对路径集合（用于校验图片是否存在）
-        image_abs_to_name: Dict[Path, str],  # 图片绝对路径到文件名的映射（用于生成输出的文件名键）
-        image_text_map: Dict[str, str],    # 输出参数：存储有效图片名到对应文本的映射（仅保留目录中存在的图片）
-        base_dir_abs: Path  # 基础目录的绝对路径（用于将JSON条目中的相对图片路径解析为绝对路径）
-    ) -> None:
-        """
-        功能描述：处理JSON/JSONL文件中的单个条目，验证并提取有效的图片-文本映射关系，忽略无效条目并记录警告日志。
-        核心逻辑：
-        1. 过滤纯字符串条目（文本-only，因流程以图片为核心，直接忽略）；
-        2. 仅处理字典类型条目，且必须包含非空的"image"字段；
-        3. 解析"image"字段中的路径（支持绝对/相对路径），校验路径是否存在、后缀是否为支持的图片格式；
-        4. 仅保留目录中实际存在的图片，将其文件名与对应文本（无文本则存空字符串）写入输出映射；
-        5. 对无效条目（如缺失image字段、路径不存在、后缀不支持等）累计计数并记录警告日志。
-
-        Args:
-            item: 单个JSON条目，类型仅支持字符串（str）或字典（dict）；
-            hint: 日志定位标识，用于明确无效条目的位置（如JSONL的行号、JSON列表的索引）；
-            image_abs_paths: 提前收集的目录内所有图片的绝对路径集合，用于快速校验图片是否存在；
-            image_abs_to_name: 图片绝对路径与文件名的映射表，避免重复解析文件名；
-            image_text_map: 输出用的字典，函数内部会直接修改该字典，添加有效图片的文本映射；
-            base_dir_abs: 基础目录绝对路径，当JSON条目中的图片路径为相对路径时，基于此目录解析为绝对路径。
-
-        Returns:
-            None: 函数无返回值，通过修改输入参数`image_text_map`传递结果。
-
-        Notes:
-            - 函数会修改输入的`image_text_map`字典，无需额外返回；
-            - 支持的图片后缀由类属性`self.supported_image_extensions`定义（默认：{'.jpg', '.jpeg', '.png'}）。
-        """
-        # 1. 处理纯字符串类型条目：属于文本-only，因当前流程以图片为核心，直接忽略并记录警告
-        if isinstance(item, str):
-            get_logger().warning(f"{hint}: Detected text-only entry (not image-related); skipped as the process is image-based")
-            return
-
-        # 2. 处理字典类型条目：仅保留包含有效"image"字段的条目
-        if isinstance(item, dict):
-            # 检查是否包含"image"字段，以及字段值是否非空（过滤空字符串/全空格）
-            has_image_field = 'image' in item
-            image_ref = item.get('image', '').strip()  # 提取"image"字段值并去除首尾空格
-
-            # 2.1 无"image"字段或字段值为空：忽略该条目并记录警告
-            if not has_image_field or not image_ref:
-                get_logger().warning(f"{hint}: JSON entry has empty or missing 'image' field; skipped")
-                return
-
-            # 2.2 有有效"image"字段：执行路径解析、格式校验、存在性校验
-            try:
-                # 步骤1：将"image"字段值解析为Path对象（避免空字符串解析异常）
-                json_img_path = Path(image_ref)
-
-                # 步骤2：将路径转换为绝对路径（处理相对路径场景）
-                if json_img_path.is_absolute():
-                    json_img_abs = json_img_path.absolute()  # 已为绝对路径，直接转绝对路径对象
-                else:
-                    json_img_abs = (base_dir_abs / json_img_path).absolute()  # 相对路径：基于基础目录解析
-
-                # 步骤3：校验图片后缀是否支持（过滤非图片文件，如.txt、.json等）
-                if json_img_abs.suffix.lower() not in self.supported_image_extensions:
-                    get_logger().warning(
-                        f"{hint}: Image link '{image_ref}' (absolute path: {json_img_abs}) has unsupported suffix "
-                        f"(only {self.supported_image_extensions} are allowed); entry discarded"
-                    )
-                    return
-
-                # 步骤4：校验图片是否存在于当前目录的图片集合中
-                if json_img_abs in image_abs_paths:
-                    # 路径匹配：提取图片文件名，获取对应文本（无文本则存空字符串），写入输出映射
-                    img_name = image_abs_to_name[json_img_abs]
-                    json_text = item.get('text', '').strip()  # 提取"text"字段值，无则为空字符串
-                    image_text_map[img_name] = json_text
-                else:
-                    # 路径不匹配/不存在
-                    get_logger().warning(
-                        f"{hint}: Image link '{image_ref}' (absolute path: {json_img_abs}) is not in the current directory; entry discarded"
-                    )
-                    return
-
-            # 捕获路径解析过程中的异常（如非法路径字符、权限问题等）
-            except Exception as e:
-                get_logger().warning(
-                    f"{hint}: Failed to parse image link '{image_ref}' - {str(e)}; entry discarded"
-                )
-                return
-
-            # 字典条目处理完成，直接返回（避免进入后续无效类型分支）
-            return
-
-        # 3. 处理无效类型条目（既非字符串也非字典）：忽略并记录警告
-        get_logger().warning(f"{hint}: Invalid entry type (requires dict with 'image' field); skipped")
-        return
