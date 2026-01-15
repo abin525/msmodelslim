@@ -332,7 +332,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             file_suffix = data_file.suffix.lower()
             get_logger().info(f"Found data file: {data_file.name}, loading mixed/image-text dataset")
             
-            image_text_map, text_only_samples = self._load_mixed_from_jsonl(
+            image_text_map = self._load_mixed_from_jsonl(
                 jsonl_path=data_file,
                 base_directory=directory,
                 available_images=image_files,
@@ -357,13 +357,11 @@ class VLMDatasetLoader(DatasetLoaderInfra):
                     sample = VlmCalibSample(text=self.default_text, image=str(img_path))
                 image_samples.append(sample)
 
-            # 3.3 合并图片样本和文本-only样本
-            combined_samples = image_samples + text_only_samples
+            # 3.3 仅返回图片样本（无文本-only）
             get_logger().info(
-                f"从目录加载完成：{len(image_samples)}个图片样本（全部目录图片），"
-                f"{len(text_only_samples)}个文本-only样本"
+                f"从目录加载完成：共{len(image_samples)}个图片样本（全部目录图片已保留）"
             )
-            return combined_samples
+            return image_samples
 
         else:
             # 3.4 无JSON：所有图片用default_text（无警告，因无JSON可匹配）
@@ -393,7 +391,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         base_directory: Path,
         available_images: List[Path],
         file_suffix: str = ".jsonl"
-    ) -> Tuple[Dict[str, str], List[VlmCalibSample]]:
+    ) -> Dict[str, str]:
         """
         Load mixed dataset from JSONL file (Type 3 or 4).
         
@@ -420,7 +418,6 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         jsonl_path = get_valid_read_path(str(jsonl_path))
         image_filenames = {img.name: img for img in available_images}  # 目录图片映射
         image_text_map: Dict[str, str] = {}  # 输出：图片→文本映射
-        text_only_samples: List[VlmCalibSample] = []  # 输出：文本-only样本
         self._json_discarded_count = 0  # 重置计数器
 
         try:
@@ -436,13 +433,12 @@ class VLMDatasetLoader(DatasetLoaderInfra):
                         except json.JSONDecodeError as e:
                             get_logger().warning(f"Line {line_num}: JSON格式错误 - {e}，跳过")
                             continue
-                        # 处理单个条目
+                        # 处理单个条目（仅图片条目）
                         self._process_json_item(
                             item=item,
                             hint=f"Line {line_num}",
                             image_filenames=image_filenames,
-                            image_text_map=image_text_map,
-                            text_only_samples=text_only_samples
+                            image_text_map=image_text_map
                         )
 
             # 处理JSON（整体解析）
@@ -456,8 +452,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
                         item=item,
                         hint=f"Index {idx}" if isinstance(content, list) else "Root",
                         image_filenames=image_filenames,
-                        image_text_map=image_text_map,
-                        text_only_samples=text_only_samples
+                        image_text_map=image_text_map
                     )
 
         except Exception as e:
@@ -466,12 +461,12 @@ class VLMDatasetLoader(DatasetLoaderInfra):
                 action=f"检查文件可访问性和格式：{str(e)}"
             ) from e
 
-        # 日志：JSON处理结果
+        # 日志：JSON处理结果（仅图片相关）
         get_logger().info(
             f"解析JSON/JSONL完成：{len(image_text_map)}个图片文本映射（匹配目录图片），"
-            f"{len(text_only_samples)}个文本-only样本，{self._json_discarded_count}个图片条目（目录不存在，已舍弃）"
+            f"{self._json_discarded_count}个图片条目（目录不存在，已舍弃），所有纯文本条目已忽略"
         )
-        return image_text_map, text_only_samples
+        return image_text_map
 
     def _resolve_image_path(
         self,
@@ -511,57 +506,40 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         hint: str,  # 用于日志定位（如Line 5、Index 3）
         image_filenames: Dict[str, Path],  # 目录图片：{文件名: 路径}
         image_text_map: Dict[str, str],    # 输出：图片名→文本映射
-        text_only_samples: List[VlmCalibSample]  # 输出：文本-only样本
     ) -> None:
         """
         处理单个JSON条目：
-        - 文本-only条目：加入text_only_samples
         - 图片-文本条目：仅保留目录存在的图片，加入image_text_map
         - 无效条目：跳过并告警
         """
-        # 1. 纯字符串 → 文本-only
+        # 1. 纯字符串 → 文本-only，直接忽略（日志提示）
         if isinstance(item, str):
-            text = item.strip()
-            if text:
-                text_only_samples.append(VlmCalibSample(text=text, image=None))
-            else:
-                get_logger().warning(f"{hint}: 文本-only条目为空字符串，跳过")
+            get_logger().warning(f"{hint}: 检测到纯文本条目（非图片相关），因以图片为基准，忽略该条目")
             return
 
         # 2. 字典 → 区分文本-only/图片-文本
         if isinstance(item, dict):
             has_image = 'image' in item
-            has_text = 'text' in item
 
-            # 2.1 文本-only（无image，有text）
-            if not has_image and has_text:
-                text = item['text'].strip()
-                if text:
-                    text_only_samples.append(VlmCalibSample(text=text, image=None))
-                else:
-                    get_logger().warning(f"{hint}: 文本-only条目text字段为空，跳过")
+            # 2.1 无image字段（纯文本/无效）→ 忽略
+            if not has_image:
+                get_logger().warning(f"{hint}: 字典条目无'image'字段（非图片相关），忽略该条目")
                 return
 
-            # 2.2 图片-文本（有image，需求4：目录不存在则舍弃）
-            if has_image:
-                image_ref = item['image']  # JSON中的图片引用（可能是路径或文件名）
-                img_name = Path(image_ref).name  # 提取文件名，统一匹配目录图片
-
-                # 目录无此图片 → 舍弃并告警
-                if img_name not in image_filenames:
-                    self._json_discarded_count += 1
-                    get_logger().warning(f"{hint}: JSON中图片'{image_ref}'（文件名：{img_name}）在目录中不存在，舍弃该条目")
-                    return
-
-                # 目录有此图片 → 记录文本（可能为空，后续处理）
-                json_text = item.get('text', '').strip()
-                image_text_map[img_name] = json_text
+            # 2.2 有image字段 → 处理图片条目（需求4：目录不存在则舍弃）
+            image_ref = item['image']  # JSON中的图片引用（可能是路径或文件名）
+            img_name = Path(image_ref).name  # 提取文件名，统一匹配目录图片
+            # 目录无此图片 → 舍弃并告警
+            if img_name not in image_filenames:
+                self._json_discarded_count += 1
+                get_logger().warning(f"{hint}: JSON中图片'{image_ref}'（文件名：{img_name}）在目录中不存在，舍弃该条目")
                 return
 
-            # 2.3 既无image也无text → 跳过
-            get_logger().warning(f"{hint}: 字典条目缺少'image'和'text'字段，跳过")
+            # 目录有此图片 → 记录文本（可能为空，后续处理）
+            json_text = item.get('text', '').strip()
+            image_text_map[img_name] = json_text
             return
 
-        # 3. 无效类型（非字符串/字典）→ 跳过
-        get_logger().warning(f"{hint}: 条目类型无效（需字符串或字典），跳过")
+        # 3. 无效类型 → 跳过
+        get_logger().warning(f"{hint}: 条目类型无效（需字典且含image字段），跳过")
         return
