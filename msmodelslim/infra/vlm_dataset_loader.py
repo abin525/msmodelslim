@@ -73,7 +73,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         - "calibImages" -> searches in lab_calib/calibImages
         - "calib_data.jsonl" -> searches in lab_calib/calib_data.jsonl
     """
-
+    
     def __init__(self, dataset_dir: Optional[Path] = None, default_text: str = "Describe this image in detail."):
         """
         Initialize dataset loader.
@@ -89,7 +89,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         self.supported_data_extensions = {'.json', '.jsonl'}
         self.dataset_dir = dataset_dir
         self.default_text = default_text
-
+    
     def get_dataset_by_name(self, dataset_name: str) -> List[VlmCalibSample]:
         """
         Load dataset by name or path.
@@ -113,12 +113,12 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             - VlmCalibSample(text="Describe this.", image="/path/img.jpg")  # image+text
         """
         dataset_path = Path(dataset_name)
-
+        
         # Strategy (similar to FileDatasetLoader):
         # 1. If absolute path, use it directly
         # 2. If relative path exists, use it
         # 3. Otherwise, try to combine with dataset_dir (lab_calib)
-
+        
         if dataset_path.is_absolute():
             # Case 1: Absolute path
             resolved_path = dataset_path
@@ -285,7 +285,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
 
         get_logger().info(f"Loaded {len(dataset)} pure text samples from {file_path}")
         return dataset
-
+    
     def _load_from_directory(self, directory: Union[Path, str]) -> List[VlmCalibSample]:
         """
         Load dataset from directory (Type 2, 3, or 4).
@@ -301,7 +301,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             List of VlmCalibSample: [VlmCalibSample(text="...", image="..."), ...]
         """
         directory = Path(get_valid_read_path(str(directory), is_dir=True, check_user_stat=True))
-
+        
         # Find images in directory
         image_files = [
             f
@@ -320,12 +320,12 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             for f in directory.iterdir()
             if f.is_file() and f.suffix.lower() in self.supported_data_extensions
         ]
-
+        
         if len(data_files) > 1:
             get_logger().warning(
                 f"Found multiple json/jsonl files in {directory}, using first one: {data_files[0].name}"
             )
-
+        
         if data_files:
             # Type 3 or 4: Has json/jsonl file
             data_file = data_files[0]
@@ -387,7 +387,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             VlmCalibSample(text=self.default_text, image=str(img_path))
             for img_path in sorted(image_files)
         ]
-
+    
     def _load_mixed_from_jsonl(
         self, 
         jsonl_path: Union[Path, str], 
