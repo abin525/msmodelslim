@@ -19,11 +19,13 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 import datetime
+import hashlib
+import json
 from pathlib import Path
-from typing import Optional, Union, List
+from typing import Optional, Union, List, Tuple, Generator, Any
 
 from msmodelslim.core.quant_service import IQuantService
-from msmodelslim.core.tune_strategy import ITuningStrategyFactory
+from msmodelslim.core.tune_strategy import ITuningStrategyFactory, ITuningStrategy
 from msmodelslim.core.const import DeviceType
 from msmodelslim.model import IModelFactory, IModel
 from msmodelslim.utils.logging import logger_setter, get_logger
@@ -67,7 +69,8 @@ class AutoTuningApplication:
              device: DeviceType = DeviceType.NPU,
              device_indices: Optional[List[int]] = None,
              timeout: Optional[Union[datetime.timedelta, str]] = None,
-             trust_remote_code: bool = False) -> None:
+             trust_remote_code: bool = False,
+             resume: bool = False) -> None:
         """
         Run the auto tuning application.
         Args:
@@ -79,6 +82,7 @@ class AutoTuningApplication:
             device_indices: Optional[List[int]], the indices of the devices to run the model
             timeout: Optional[Union[datetime.timedelta, str]], the timeout of the tuning
             trust_remote_code: bool, whether to trust the remote code
+            resume: bool, whether to resume from previous history in save_path/history
         """
         check_type(model_type, str, param_name="model_type")
         model_path = convert_to_readable_dir(model_path, param_name="model_path")
@@ -90,6 +94,7 @@ class AutoTuningApplication:
         if timeout is not None:
             timeout = convert_to_timedelta(timeout, param_name="timeout")
         trust_remote_code = convert_to_bool(trust_remote_code, param_name="trust_remote_code")
+        resume = convert_to_bool(resume, param_name="resume")
 
         get_logger().info('Auto tuning with following parameters:')
         get_logger().info("model_type: %r", model_type)
@@ -102,9 +107,10 @@ class AutoTuningApplication:
         if timeout:
             get_logger().info("timeout: %r", timeout)
         get_logger().info("trust_remote_code: %r", trust_remote_code)
+        get_logger().info("resume: %r", resume)
 
         self._tune(model_type, model_path, save_path, plan_id, device, device_indices, timeout,
-                   trust_remote_code)
+                   trust_remote_code, resume)
 
     def _tune(self,
               model_type: str,
@@ -114,7 +120,8 @@ class AutoTuningApplication:
               device: DeviceType,
               device_indices: Optional[List[int]],
               timeout: datetime.timedelta,
-              trust_remote_code: bool) -> None:
+              trust_remote_code: bool,
+              resume: bool = False) -> None:
         # analyse model
         get_logger().info("===========ANALYSE MODEL===========")
         model_adapter = self.model_factory.create(model_type, model_path, trust_remote_code)
@@ -129,7 +136,7 @@ class AutoTuningApplication:
         get_logger().info("===========CREATE TUNING STRATEGY===========")
         strategy = self.strategy_factory.create_strategy(strategy_config=plan.strategy)
         get_logger().info("Using strategy %r.", plan.strategy.type)
-
+ 
         # start tuning
         get_logger().info("===========START TUNING===========")
         datetime_start = datetime.datetime.now()
@@ -140,6 +147,7 @@ class AutoTuningApplication:
         practice_generator = strategy.generate_practice(model=model_adapter)
         evaluate_result = None
         practice = None
+        
         # start tuning
         for count in range(MAX_ITERATION):
             # check timeout
@@ -158,41 +166,29 @@ class AutoTuningApplication:
                 get_logger().debug("Practice: %r", practice)
                 get_logger().info("Generate practice success")
 
-                quant_model_path = save_path / f"quant_model"
+                # Try to resume from history if specified
+                if resume:
+                    evaluate_result = self._try_resume_from_history(
+                        save_path=save_path,
+                        practice=practice,
+                        count=count
+                    )
+                    if evaluate_result is not None:
+                        # Successfully resumed from history, use the evaluation result
+                        get_logger().info("Resumed from history for iteration %d", count)
+                        continue
+                    # If resume failed, continue with normal flow
 
-                # quantize model
-                self.quantization_service.quantize(
-                    practice.model_copy(deep=True),
-                    model_adapter=model_adapter,
-                    save_path=quant_model_path,
-                    device=device,
-                    device_indices=device_indices
-                )
-                get_logger().info("Quantize model success")
-
-                # evaluate model
-                evaluate_result = self.evaluation_service.evaluate(
-                    context=EvaluateContext(
-                        evaluate_id=str(count),
-                        device=device,
-                        device_indices=device_indices,
-                        working_dir=save_path,
-                    ),
-                    evaluate_config=plan.evaluation,
-                    model_path=quant_model_path,
-                )
-                get_logger().info("Evaluate model success")
-                for accuracy_unit in evaluate_result.accuracies:
-                    get_logger().info("Evaluate Accuracy of %r: %r",
-                                      accuracy_unit.dataset, accuracy_unit.accuracy)
-
-                # save history
-                history = TuningHistory(
+                # Quantize, evaluate and save history
+                evaluate_result = self._quantize_evaluate_and_save(
                     practice=practice,
-                    evaluation=evaluate_result,
+                    model_adapter=model_adapter,
+                    save_path=save_path,
+                    count=count,
+                    device=device,
+                    device_indices=device_indices,
+                    evaluation_config=plan.evaluation
                 )
-                self.tuning_history_manager.append_history(str(save_path / "history"), history)
-                get_logger().info("Save history success")
             except StopIteration:
                 get_logger().info("Strategy stop iterating")
                 self._save_practice_to_custom_repo(model_adapter, practice)
@@ -200,6 +196,122 @@ class AutoTuningApplication:
                 break
         else:
             get_logger().warning("===========EXCEED MAX TUNING ITERATION: %r===========", MAX_ITERATION)
+
+    def _quantize_evaluate_and_save(self,
+                                     practice,
+                                     model_adapter: IModel,
+                                     save_path: Path,
+                                     count: int,
+                                     device: DeviceType,
+                                     device_indices: Optional[List[int]],
+                                     evaluation_config) -> Any:
+        """
+        Quantize model, evaluate it, and save the history.
+        
+        Args:
+            practice: PracticeConfig object
+            model_adapter: Model adapter instance
+            save_path: Path to save the quantized model
+            count: Current iteration count
+            device: Device type
+            device_indices: Optional list of device indices
+            evaluation_config: Evaluation configuration
+            
+        Returns:
+            EvaluateResult: The evaluation result
+        """
+        quant_model_path = save_path / f"quant_model"
+
+        # quantize model
+        self.quantization_service.quantize(
+            practice.model_copy(deep=True),
+            model_adapter=model_adapter,
+            save_path=quant_model_path,
+            device=device,
+            device_indices=device_indices
+        )
+        get_logger().info("Quantize model success")
+
+        # evaluate model
+        evaluate_result = self.evaluation_service.evaluate(
+            context=EvaluateContext(
+                evaluate_id=str(count),
+                device=device,
+                device_indices=device_indices,
+                working_dir=save_path,
+            ),
+            evaluate_config=evaluation_config,
+            model_path=quant_model_path,
+        )
+        get_logger().info("Evaluate model success")
+        for accuracy_unit in evaluate_result.accuracies:
+            get_logger().info("Evaluate Accuracy of %r: %r",
+                              accuracy_unit.dataset, accuracy_unit.accuracy)
+
+        # save history
+        history = TuningHistory(
+            practice=practice,
+            evaluation=evaluate_result,
+        )
+        self.tuning_history_manager.append_history(str(save_path / "history"), history)
+        get_logger().info("Save history success")
+        
+        return evaluate_result
+
+    def _try_resume_from_history(self,
+                                 save_path: Path,
+                                 practice,
+                                 count: int) -> Optional[Any]:
+        """
+        Try to resume from history for the current practice.
+        
+        Args:
+            save_path: Path to the directory containing history
+            practice: Current practice config
+            count: Current iteration count
+            
+        Returns:
+            Optional[EvaluateResult]: The evaluation result if history matches, None otherwise
+        """
+        history_path = save_path / "history"
+        
+        # Load history record by index (count is the iteration count, which corresponds to the index)
+        history = self.tuning_history_manager.load_history_by_index(str(history_path), count)
+        if history is None:
+            # No history found for this index, continue with normal flow
+            return None
+        
+        # Verify practice matches history
+        current_practice_md5 = self._calculate_practice_md5(practice)
+        history_practice_md5 = self._calculate_practice_md5(history.practice)
+        
+        if current_practice_md5 != history_practice_md5:
+            get_logger().warning("Practice configuration mismatch at iteration %d. "
+                                "Clearing history from this point onwards.", count)
+            
+            # Clear history from current index onwards
+            self.tuning_history_manager.clear_history_from_index(str(history_path), count)
+            get_logger().warning("Cleared history from index %d onwards.", count)
+            
+            return None
+        
+        # Practice matches, use the history evaluation result
+        get_logger().info("Practice configuration verified at iteration %d. Using history evaluation result.", count)
+        return history.evaluation
+
+    def _calculate_practice_md5(self, practice) -> str:
+        """
+        Calculate MD5 hash of a practice object.
+        
+        Args:
+            practice: PracticeConfig object
+            
+        Returns:
+            str: MD5 hash string
+        """
+        practice_dict = practice.model_dump()
+        practice_json = json.dumps(practice_dict, sort_keys=True)
+        return hashlib.md5(practice_json.encode('utf-8')).hexdigest()
 
     def _save_practice_to_custom_repo(self, model_adapter: IModel, practice):
         if not self.practice_manager.is_saving_supported():

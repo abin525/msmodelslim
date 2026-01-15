@@ -89,5 +89,6 @@ def main(args):
         device=device_type,
         device_indices=device_indices,
         timeout=args.timeout,
-        trust_remote_code=args.trust_remote_code
+        trust_remote_code=args.trust_remote_code,
+        resume=args.resume
     )

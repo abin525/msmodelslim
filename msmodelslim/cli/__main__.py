@@ -111,6 +111,9 @@ def main():
     tuning_parser.add_argument('--trust_remote_code', type=convert_to_bool, default=False,
                                  help="Trust custom code (bool type, must be True or False). "
                                       "Please ensure the security of the loaded custom code file.")
+    tuning_parser.add_argument('--resume', type=convert_to_bool, default=False,
+                               help="Resume tuning from previous history (bool type, must be True or False). "
+                                    "If True, will load tuning history from save_path/history and continue from where it left off.")
 
     args = parser.parse_args()
     if args.command == 'quant':

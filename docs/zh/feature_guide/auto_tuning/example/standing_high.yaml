@@ -44,6 +44,11 @@ evaluation:
       - dataset: gsm8k # replace with your own dataset, equal to datasets in evaluation.aisbench.datasets
         target: 83 # replace with your own target, according to your model's performance on the dataset
         tolerance: 2 # replace with your own tolerance
+  precheck: # optional, pre-validation configuration before formal evaluation
+    enabled: true # whether to enable pre-validation, default: true
+    test_message: "What is 7+8?" # test message sent to model for validation
+    expected_answer: ["15", "fifteen"] # expected answer(s) to check in response, can be string or list of strings, default: null (only check garbled text)
+    max_tokens: 1024 # max tokens to check in response, default: 200
   evaluation:
     type: aisbench
     aisbench:
