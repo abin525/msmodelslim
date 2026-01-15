@@ -206,7 +206,6 @@ class FlatQuantProcessor(AutoSessionProcessor):
 
     def post_run(self) -> None:
         """模型最终处理：绑定权重以确保共享参数一致性，并清空缓存"""
-        utils.convert_hookir_to_wrapper(self.model)
         self.model.tie_weights()
 
     def _rollback_trans(self, prefix: str, module: nn.Module) -> None:
