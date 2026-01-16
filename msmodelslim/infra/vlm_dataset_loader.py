@@ -36,6 +36,8 @@ class VlmCalibSample:
     """Calibration sample for multimodal VLM."""
     text: str
     image: Optional[str] = None  # None for text-only
+    audio: Optional[str] = None  # None for text-only
+    video: Optional[str] = None  # None for text-only
 
 
 @logger_setter('msmodelslim.infra.vlm_dataset_loader')
@@ -43,7 +45,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
     """
     Dataset loader for multimodal vision-language models.
     
-    Supports 4 types of calibration data:
+    Currently supports 7 types of calibration data:
     
     1. Pure text: Single json/jsonl file with text strings
        - Format: "Who are you?" or {"text": "Who are you?"}
@@ -63,10 +65,26 @@ class VLMDatasetLoader(DatasetLoaderInfra):
        - Image+text: {"image": "img.jpg", "text": "Describe this."}
        - Returns: mixed list of text-only and image+text samples
     
+    5. Pure audio: Audio directory without json/jsonl
+       - Uses default_text from config
+       - Returns: [{"text": default_text, "audio": "/path/to/audio.wav"}, ...]
+    
+    6. Pure video: Video directory without json/jsonl
+       - Uses default_text from config
+       - Returns: [{"text": default_text, "video": "/path/to/video.mp4"}, ...]
+    
+    7. Multimodal mixed (text/image/audio/video): Directory with images/audios/videos + json/jsonl
+       - JSONL can contain any combination of text, image, audio, video
+       - Text-only: {"text": "Who are you?"} or just "Who are you?"
+       - All modalities: {"image": "img.jpg", "audio": "audio.wav", "video": "video.mp4", "text": "..."}
+       - Returns: [{"text": default_text, "video": "/path/to/video.mp4", "audio": "/path/to/audio.wav", "image": "/path/to/img.jpg"}, ...]
+    
     Data structure:
         {
             'text': str,           # Text prompt/question (required)
             'image': Optional[str] # Image path (optional, None for text-only)
+            'audio': Optional[str] # Audio path (optional, None for text-only)
+            'video': Optional[str] # Video path (optional, None for text-only)
         }
     
     Like FileDatasetLoader, supports lab_calib short names:
@@ -86,6 +104,8 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         """
         super().__init__()
         self.supported_image_extensions = {'.jpg', '.jpeg', '.png'}
+        self.supported_audio_extensions = {'.wav', '.mp3'}
+        self.supported_video_extensions = {'.mp4'}
         self.supported_data_extensions = {'.json', '.jsonl'}
         self.dataset_dir = dataset_dir
         self.default_text = default_text
@@ -94,11 +114,14 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         """
         Load dataset by name or path.
         
-        Supports 4 types:
+        Supports 7 types:
         1. Pure text: json/jsonl file -> [{"text": "...", "image": None}, ...]
         2. Pure images (default text): image directory without json/jsonl
         3. Pure images (custom text): image directory + json/jsonl inside
         4. Mixed: directory with images + json/jsonl containing mixed entries
+        5. Pure audio: audio directory without json/jsonl
+        6. Pure video: video directory without json/jsonl
+        7. Multimodal mixed: directory with images/audios/videos + json/jsonl containing any combination
         
         Args:
             dataset_name: Can be:
@@ -109,8 +132,11 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         
         Returns:
             List of VlmCalibSample:
-            - VlmCalibSample(text="Who are you?", image=None)               # text-only
-            - VlmCalibSample(text="Describe this.", image="/path/img.jpg")  # image+text
+            - VlmCalibSample(text="Who are you?", image=None, audio=None, video=None)  # text-only
+            - VlmCalibSample(text="Describe this.", image="/path/img.jpg", audio=None, video=None)  # image+text
+            - VlmCalibSample(text="Describe this.", audio="/path/audio.wav", image=None, video=None)  # audio+text
+            - VlmCalibSample(text="Describe this.", video="/path/video.mp4", image=None, audio=None)  # video+text
+            - VlmCalibSample(text="Describe this.", image="/path/img.jpg", audio="/path/audio.wav", video="/path/video.mp4")  # all modalities
         """
         dataset_path = Path(dataset_name)
         
@@ -152,7 +178,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
 
         # Dispatch based on type
         if resolved_path.is_dir():
-            # Type 2, 3, or 4: Directory (images only, images+json/jsonl, or mixed)
+            # Type 2, 3, 4, 5, or 6: Directory (images only, images+json/jsonl, mixed, audio, or video)
             resolved_path = get_valid_read_path(str(resolved_path), is_dir=True, check_user_stat=True)
             get_logger().info(f"Loading from directory: {resolved_path}")
             return self._load_from_directory(resolved_path)
@@ -223,10 +249,10 @@ class VLMDatasetLoader(DatasetLoaderInfra):
 
         def _push_item(item, line_num_hint: str):
             if isinstance(item, str):
-                dataset.append(VlmCalibSample(text=item, image=None))
+                dataset.append(VlmCalibSample(text=item, image=None, audio=None, video=None))
                 return True
             if isinstance(item, dict) and 'text' in item:
-                dataset.append(VlmCalibSample(text=item['text'], image=None))
+                dataset.append(VlmCalibSample(text=item['text'], image=None, audio=None, video=None))
                 return True
             get_logger().warning(
                 f"{line_num_hint}: Invalid format (expected string or dict with 'text'), skipping"
@@ -288,17 +314,21 @@ class VLMDatasetLoader(DatasetLoaderInfra):
     
     def _load_from_directory(self, directory: Union[Path, str]) -> List[VlmCalibSample]:
         """
-        Load dataset from directory (Type 2, 3, or 4).
+        Load dataset from directory (Type 2, 3, 4, 5, 6, 7).
         
         Logic:
-        - If no json/jsonl: Type 2 (pure images with default text)
-        - If has json/jsonl: Type 3 or 4 (images with custom text, or mixed)
+        - If has json/jsonl and (images+audios+videos):
+          Type 7 (multimodal mixed with any combination of modalities)
+        - If has json/jsonl and only images: Type 3 or 4 (images with custom text, or mixed)
+        - If no json/jsonl and only images: Type 2 (pure images with default text)
+        - If no json/jsonl and only audios: Type 5 (pure audio with default text)
+        - If no json/jsonl and only videos: Type 6 (pure video with default text)
         
         Args:
             directory: Path to directory
         
         Returns:
-            List of VlmCalibSample: [VlmCalibSample(text="...", image="..." or None), ...]
+            List of VlmCalibSample: [VlmCalibSample(text="...", image="..." or None, audio="..." or None, video="..." or None), ...]
         """
         directory = Path(get_valid_read_path(str(directory), is_dir=True, check_user_stat=True))
         
@@ -309,6 +339,20 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             if f.is_file() and f.suffix.lower() in self.supported_image_extensions
         ]
         
+        # Find audio in directory
+        audio_files = [
+            f
+            for f in directory.iterdir()
+            if f.is_file() and f.suffix.lower() in self.supported_audio_extensions
+        ]
+
+        # Find videos in directory
+        video_files = [
+            f
+            for f in directory.iterdir()
+            if f.is_file() and f.suffix.lower() in self.supported_video_extensions
+        ]
+
         # Find json/jsonl files in directory
         data_files = [
             f
@@ -322,19 +366,58 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             )
         
         if data_files:
-            # Type 3 or 4: Has json/jsonl file
-            data_file = data_files[0]
-            file_suffix = data_file.suffix.lower()
-            get_logger().info(f"Found data file: {data_file.name}, loading mixed/image-text dataset")
-            return self._load_mixed_from_jsonl(data_file, directory, image_files, file_suffix=file_suffix)
+            # Check if this is Type 7: multimodal mixed (has json/jsonl and multiple modality types)
+            has_multiple_modalities = (
+                (len(image_files) > 0 and len(audio_files) > 0) or
+                (len(image_files) > 0 and len(video_files) > 0) or
+                (len(audio_files) > 0 and len(video_files) > 0) or
+                (len(image_files) > 0 and len(audio_files) > 0 and len(video_files) > 0)
+            )
+            
+            if has_multiple_modalities:
+                # Type 7: Multimodal mixed dataset
+                data_file = data_files[0]
+                file_suffix = data_file.suffix.lower()
+                get_logger().info(
+                    f"Found data file: {data_file.name}, loading multimodal mixed dataset "
+                    f"(images: {len(image_files)}, audios: {len(audio_files)}, videos: {len(video_files)})"
+                )
+                return self._load_multimodal_mixed_from_jsonl(
+                    data_file, directory, image_files, audio_files, video_files, file_suffix=file_suffix
+                )
+            elif image_files:
+                # Type 3 or 4: Has json/jsonl file and only images
+                data_file = data_files[0]
+                file_suffix = data_file.suffix.lower()
+                get_logger().info(f"Found data file: {data_file.name}, loading mixed/image-text dataset")
+                return self._load_mixed_from_jsonl(data_file, directory, image_files, file_suffix=file_suffix)
+            else:
+                # Has json/jsonl but no images - treat as Type 7 anyway (may have audio/video only)
+                data_file = data_files[0]
+                file_suffix = data_file.suffix.lower()
+                get_logger().info(
+                    f"Found data file: {data_file.name}, loading multimodal mixed dataset "
+                    f"(images: {len(image_files)}, audios: {len(audio_files)}, videos: {len(video_files)})"
+                )
+                return self._load_multimodal_mixed_from_jsonl(
+                    data_file, directory, image_files, audio_files, video_files, file_suffix=file_suffix
+                )
         elif image_files:
             # Type 2: Pure images, no json/jsonl
             get_logger().info(f"No data file found, using default text for {len(image_files)} images")
             return self._load_images_with_default_text(image_files)
+        elif audio_files:
+            # Type 5: Pure audios, no json/jsonl
+            get_logger().info(f"No data file found, using default text for {len(audio_files)} audio")
+            return self._load_audio_with_default_text(audio_files)
+        elif video_files:
+            # Type 6: Pure videos, no json/jsonl
+            get_logger().info(f"No data file found, using default text for {len(video_files)} video")
+            return self._load_video_with_default_text(video_files)
         else:
             raise InvalidDatasetError(
-                f"No images or data files found in directory: {directory}",
-                action="Ensure directory contains images (.jpg/.jpeg/.png) or a json/jsonl file"
+                f"No images or audios or videos files found in directory: {directory}",
+                action="Ensure directory contains images (.jpg/.jpeg/.png) or audios (.wav/.mp3) or videos (.mp4)"
             )
     
     def _load_images_with_default_text(self, image_files: List[Path]) -> List[VlmCalibSample]:
@@ -354,6 +437,40 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             for img_path in sorted(image_files)
         ]
     
+    def _load_audio_with_default_text(self, audio_files: List[Path]) -> List[VlmCalibSample]:
+        """
+        Load audio with default text prompt (Type 5).
+        
+        Args:
+            audio_files: List of audio file paths
+        
+        Returns:
+            List of VlmCalibSample: [VlmCalibSample(text=default_text, audio="/path/to/audio.wav"), ...]
+        """
+        get_logger().info(f"Loading {len(audio_files)} audio: '{self.default_text}'")
+        
+        return [
+            VlmCalibSample(text=self.default_text, audio=str(audio_path))
+            for audio_path in sorted(audio_files)
+        ]
+    
+    def _load_video_with_default_text(self, video_files: List[Path]) -> List[VlmCalibSample]:
+        """
+        Load video with default text prompt (Type 5).
+        
+        Args:
+            video_files: List of video file paths
+        
+        Returns:
+            List of VlmCalibSample: [VlmCalibSample(text=default_text, video="/path/to/video.mp4"), ...]
+        """
+        get_logger().info(f"Loading {len(video_files)} video: '{self.default_text}'")
+        
+        return [
+            VlmCalibSample(text=self.default_text, video=str(video_path))
+            for video_path in sorted(video_files)
+        ]
+
     def _load_mixed_from_jsonl(
         self, 
         jsonl_path: Union[Path, str], 
@@ -578,4 +695,309 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             return get_valid_read_path(str(resolved_image))
         except Exception as e:
             get_logger().warning(f"{hint}: Failed to validate image path '{resolved_image}': {e}, skipping")
+            return None
+
+    def _load_multimodal_mixed_from_jsonl(
+        self,
+        jsonl_path: Union[Path, str],
+        base_directory: Path,
+        available_images: List[Path],
+        available_audios: List[Path],
+        available_videos: List[Path],
+        file_suffix: str = ".jsonl"
+    ) -> List[VlmCalibSample]:
+        """
+        Load multimodal mixed dataset from JSONL/JSON file (Type 7).
+        
+        Supports any combination of text, image, audio, and video modalities.
+        
+        JSONL/JSON format examples:
+        - Text-only: "Who are you?" or {"text": "Who are you?"}
+        - Image+text: {"image": "img.jpg", "text": "What is this?"}
+        - Audio+text: {"audio": "audio.wav", "text": "Describe this audio."}
+        - Video+text: {"video": "video.mp4", "text": "Describe this video."}
+        - Image+audio+text: {"image": "img.jpg", "audio": "audio.wav", "text": "..."}
+        - Image+video+text: {"image": "img.jpg", "video": "video.mp4", "text": "..."}
+        - Audio+video+text: {"audio": "audio.wav", "video": "video.mp4", "text": "..."}
+        - All modalities: {"image": "img.jpg", "audio": "audio.wav", "video": "video.mp4", "text": "..."}
+        
+        Notes:
+        - If 'text' field is missing, uses default_text from config
+        - At least 'text' or one modality (image/audio/video) must be present
+        - Invalid file paths are skipped with warnings
+        - Supports both relative and absolute paths for media files
+        
+        Args:
+            jsonl_path: Path to JSONL/JSON file
+            base_directory: Base directory for resolving relative file paths
+            available_images: List of available image files in directory (for validation)
+            available_audios: List of available audio files in directory (for validation)
+            available_videos: List of available video files in directory (for validation)
+            file_suffix: File suffix (".jsonl" or ".json")
+        
+        Returns:
+            List of VlmCalibSample with any combination of modalities:
+            [
+                VlmCalibSample(text="...", image="/path/to/img.jpg", audio="/path/to/audio.wav", video="/path/to/video.mp4"),
+                VlmCalibSample(text="...", image="/path/to/img.jpg", audio=None, video=None),
+                VlmCalibSample(text="...", image=None, audio="/path/to/audio.wav", video=None),
+                ...
+            ]
+            
+            Format: [{"text": default_text, "video": "/path/to/video.mp4", "audio": "/path/to/audio.wav", "image": "/path/to/img.jpg"}, ...]
+        """
+        jsonl_path = get_valid_read_path(str(jsonl_path))
+        
+        # Build filename lookups for validation
+        image_filenames = {img.name: img for img in available_images}
+        audio_filenames = {audio.name: audio for audio in available_audios}
+        video_filenames = {video.name: video for video in available_videos}
+        
+        dataset: List[VlmCalibSample] = []
+        multimodal_count = 0
+        text_only_count = 0
+        
+        def _accumulate(entry):
+            nonlocal multimodal_count, text_only_count
+            if entry is None:
+                return
+            dataset.append(entry)
+            if entry.image is None and entry.audio is None and entry.video is None:
+                text_only_count += 1
+            else:
+                multimodal_count += 1
+        
+        if file_suffix == ".jsonl":
+            with open(jsonl_path, 'r', encoding='utf-8') as f:
+                for line_num, line in enumerate(f, 1):
+                    entry = self._parse_multimodal_jsonl_line(
+                        line=line,
+                        line_num=line_num,
+                        base_directory=base_directory,
+                        image_filenames=image_filenames,
+                        audio_filenames=audio_filenames,
+                        video_filenames=video_filenames
+                    )
+                    _accumulate(entry)
+        else:
+            # .json: whole-file JSON; support single item or list of items
+            try:
+                with open(jsonl_path, 'r', encoding='utf-8') as f:
+                    content = json.load(f)
+            except json.JSONDecodeError as e:
+                raise InvalidDatasetError(
+                    f"Failed to parse JSON file: {jsonl_path}",
+                    action=f"Ensure the file is a valid JSON value (list/dict/string): {e}"
+                ) from e
+            except Exception as e:
+                raise InvalidDatasetError(
+                    f"Failed to read JSON file: {jsonl_path}",
+                    action="Ensure the file is accessible and valid JSON"
+                ) from e
+
+            def _parse_item(item, hint: str):
+                # Plain string -> text-only
+                if isinstance(item, str):
+                    return VlmCalibSample(text=item, image=None, audio=None, video=None)
+
+                # Dict cases
+                if isinstance(item, dict):
+                    has_text = 'text' in item
+                    text_val = item.get('text', self.default_text) if has_text else self.default_text
+                    
+                    # Resolve image path if present
+                    image_path = None
+                    if 'image' in item:
+                        image_ref = item['image']
+                        image_path = self._resolve_image_path(
+                            image_ref, base_directory, image_filenames, hint
+                        )
+                    
+                    # Resolve audio path if present
+                    audio_path = None
+                    if 'audio' in item:
+                        audio_ref = item['audio']
+                        audio_path = self._resolve_audio_path(
+                            audio_ref, base_directory, audio_filenames, hint
+                        )
+                    
+                    # Resolve video path if present
+                    video_path = None
+                    if 'video' in item:
+                        video_ref = item['video']
+                        video_path = self._resolve_video_path(
+                            video_ref, base_directory, video_filenames, hint
+                        )
+                    
+                    return VlmCalibSample(
+                        text=text_val,
+                        image=image_path,
+                        audio=audio_path,
+                        video=video_path
+                    )
+
+                get_logger().warning(f"{hint}: Invalid format (expected string or dict), skipping")
+                return None
+
+            if isinstance(content, list):
+                for idx, item in enumerate(content, 1):
+                    _accumulate(_parse_item(item, f"Index {idx}"))
+            else:
+                _accumulate(_parse_item(content, "Root"))
+        
+        if not dataset:
+            raise InvalidDatasetError(
+                f"No valid entries found in JSONL/JSON file: {jsonl_path}",
+                action="Check each entry: allow plain string, {\"text\": ...}, or any combination of "
+                       "{\"image\": ..., \"audio\": ..., \"video\": ..., \"text\": ...}"
+            )
+        
+        get_logger().info(
+            f"Loaded multimodal mixed dataset: {multimodal_count} multimodal samples, "
+            f"{text_only_count} text-only samples"
+        )
+        
+        return dataset
+
+    def _parse_multimodal_jsonl_line(
+        self,
+        line: str,
+        line_num: int,
+        base_directory: Path,
+        image_filenames: Dict[str, Path],
+        audio_filenames: Dict[str, Path],
+        video_filenames: Dict[str, Path],
+    ) -> Optional[VlmCalibSample]:
+        """
+        Parse a single jsonl line for multimodal entries and return VlmCalibSample.
+        Returns None if the line is invalid or should be skipped.
+        
+        Supports any combination of text, image, audio, video fields.
+        """
+        line = line.strip()
+        if not line:
+            return None
+
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError as e:
+            get_logger().warning(f"Line {line_num}: Invalid JSON - {e}, skipping")
+            return None
+        except Exception as e:
+            get_logger().warning(f"Line {line_num}: Error - {e}, skipping")
+            return None
+
+        # Case 1: plain string -> text-only
+        if isinstance(item, str):
+            return VlmCalibSample(text=item, image=None, audio=None, video=None)
+
+        # Case 2: dict with any combination of modalities
+        if isinstance(item, dict):
+            has_text = 'text' in item
+            text_val = item.get('text', self.default_text) if has_text else self.default_text
+            
+            # Resolve image path if present
+            image_path = None
+            if 'image' in item:
+                image_path = self._resolve_image_path(
+                    item['image'],
+                    base_directory,
+                    image_filenames,
+                    hint=f"Line {line_num}"
+                )
+            
+            # Resolve audio path if present
+            audio_path = None
+            if 'audio' in item:
+                audio_path = self._resolve_audio_path(
+                    item['audio'],
+                    base_directory,
+                    audio_filenames,
+                    hint=f"Line {line_num}"
+                )
+            
+            # Resolve video path if present
+            video_path = None
+            if 'video' in item:
+                video_path = self._resolve_video_path(
+                    item['video'],
+                    base_directory,
+                    video_filenames,
+                    hint=f"Line {line_num}"
+                )
+            
+            return VlmCalibSample(
+                text=text_val,
+                image=image_path,
+                audio=audio_path,
+                video=video_path
+            )
+
+        get_logger().warning(
+            f"Line {line_num}: Invalid format (expected string or dict), skipping"
+        )
+        return None
+
+    def _resolve_audio_path(
+        self,
+        audio_ref: str,
+        base_directory: Path,
+        audio_filenames: Dict[str, Path],
+        hint: str
+    ) -> Optional[str]:
+        """
+        Resolve and validate audio path for multimodal json/jsonl entries.
+        Returns validated path (str) or None if invalid.
+        """
+        audio_path = Path(audio_ref)
+        if not audio_path.is_absolute():
+            if audio_path.name in audio_filenames:
+                resolved_audio = audio_filenames[audio_path.name]
+            else:
+                resolved_audio = base_directory / audio_ref
+                if not resolved_audio.exists():
+                    get_logger().warning(f"{hint}: Audio '{audio_ref}' not found in directory, skipping")
+                    return None
+        else:
+            resolved_audio = audio_path
+            if not resolved_audio.exists():
+                get_logger().warning(f"{hint}: Audio path '{audio_ref}' does not exist, skipping")
+                return None
+
+        try:
+            return get_valid_read_path(str(resolved_audio))
+        except Exception as e:
+            get_logger().warning(f"{hint}: Failed to validate audio path '{resolved_audio}': {e}, skipping")
+            return None
+
+    def _resolve_video_path(
+        self,
+        video_ref: str,
+        base_directory: Path,
+        video_filenames: Dict[str, Path],
+        hint: str
+    ) -> Optional[str]:
+        """
+        Resolve and validate video path for multimodal json/jsonl entries.
+        Returns validated path (str) or None if invalid.
+        """
+        video_path = Path(video_ref)
+        if not video_path.is_absolute():
+            if video_path.name in video_filenames:
+                resolved_video = video_filenames[video_path.name]
+            else:
+                resolved_video = base_directory / video_ref
+                if not resolved_video.exists():
+                    get_logger().warning(f"{hint}: Video '{video_ref}' not found in directory, skipping")
+                    return None
+        else:
+            resolved_video = video_path
+            if not resolved_video.exists():
+                get_logger().warning(f"{hint}: Video path '{video_ref}' does not exist, skipping")
+                return None
+
+        try:
+            return get_valid_read_path(str(resolved_video))
+        except Exception as e:
+            get_logger().warning(f"{hint}: Failed to validate video path '{resolved_video}': {e}, skipping")
             return None
