@@ -562,12 +562,12 @@ class VLMDatasetLoader(DatasetLoaderInfra):
                 )
                 if resolved is None:
                     return None, 0, 0
-                text = self._get_text_with_warning(item, hint)
-                return VlmCalibSample(text=text, image=resolved), 1, 0
+                text_val = self._get_text_with_warning(item, hint)
+                return VlmCalibSample(text=text_val, image=resolved), 1, 0
 
             if 'text' in item:
-                text = self._get_text_with_warning(item, hint)
-                return VlmCalibSample(text=text, image=None), 0, 1
+                text_val = self._get_text_with_warning(item, hint)
+                return VlmCalibSample(text=text_val, image=None), 0, 1
 
             get_logger().warning(
                 f"Line {line_num}: Missing both 'image' and 'text' fields, skipping"
