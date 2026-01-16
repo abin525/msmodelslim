@@ -44,6 +44,12 @@ evaluation:
       - dataset: gsm8k # replace with your own dataset, equal to datasets in evaluation.aisbench.datasets
         target: 83 # replace with your own target, according to your model's performance on the dataset
         tolerance: 2 # replace with your own tolerance
+  precheck: # optional, pre-validation configuration before formal evaluation
+    enabled: true # whether to enable pre-validation, default: false
+    test_cases: # test cases in dict format (key: question, value: expected answer), only support English
+      - "What is 2+2?": ["4", "four"]
+      - "What is the capital of China?": "Beijing"
+    max_tokens: 1024 # max tokens to check in response
   evaluation:
     type: aisbench
     aisbench:
