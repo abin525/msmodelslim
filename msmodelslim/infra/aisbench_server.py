@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field, AfterValidator
 
 from msmodelslim.app.auto_tuning.evaluation_service_infra import EvaluateContext
 from msmodelslim.core.tune_strategy import EvaluateAccuracy
+from msmodelslim.infra.model_output_prechecker import PrecheckConfig, garbled_text_precheck_decorator
 from msmodelslim.utils.exception import SpecError
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.plugin import TypedConfig
@@ -106,6 +107,7 @@ class AisbenchServerConfig(BaseModel):
     host: Annotated[str, AfterValidator(is_safe_host)] = "localhost"
     port: Annotated[int, AfterValidator(is_port)] = 1234
     served_model_name: str = Field(default='served_model_name', description="已部署的模型名称")
+    precheck: PrecheckConfig = Field(default_factory=PrecheckConfig, description="模型预检配置")
 
 
 class AisBenchServer:
@@ -139,6 +141,7 @@ class AisBenchServer:
         self.model_config_name: str = ""
         self.model_config_path: Path = Path()
 
+    @garbled_text_precheck_decorator()
     def run(self) -> List[EvaluateAccuracy]:
         results: List[EvaluateAccuracy] = []
         if not self.datasets:
