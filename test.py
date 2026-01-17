@@ -17,7 +17,7 @@ def write_jsonl(output_file, data, append=True):
 
 
 def process_single_prompt(mes):
-    if type(mes) is str:
+    if isinstance(mes, str):
         system_prompt = """You are an expert programmer. Your task is to provide a code solution within a single Markdown code block for the given programming problem. Do not include any direct execution commands, test cases, or usage examples within the code block."""
         mes = mes.split("<question>")[-1].split("</question>")[0].strip()
         messages = [
