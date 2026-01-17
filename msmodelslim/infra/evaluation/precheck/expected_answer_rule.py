@@ -1,0 +1,185 @@
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+from typing import List, Optional, Union, Any
+
+from pydantic import BaseModel, Field, field_validator
+
+from msmodelslim.core.tune_strategy import EvaluateAccuracy
+from msmodelslim.utils.logging import get_logger
+
+from .base import BasePrecheckRule, BasePrecheckConfig
+
+
+class TestCase(BaseModel):
+    """预检查测试用例"""
+    message: str = Field(description="Test message")
+    expected_answer: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description="Expected content that should be included in the response. Can be a string or a list of strings."
+    )
+
+
+def parse_test_case(value: Any) -> TestCase:
+    """解析测试用例，支持字典格式（键值对）或字符串格式"""
+    if isinstance(value, dict):
+        if len(value) == 1:
+            message, expected_answer = next(iter(value.items()))
+            if expected_answer == "" or expected_answer == []:
+                expected_answer = None
+            return TestCase(message=message, expected_answer=expected_answer)
+        else:
+            raise ValueError(f"Invalid test case format: {value}. Dictionary format must contain exactly one key-value pair, where key is the question and value is the answer")
+    elif isinstance(value, str):
+        return TestCase(message=value, expected_answer=None)
+    else:
+        raise ValueError(f"Invalid test case type: {type(value)}. Supported formats: dictionary (key-value pair) or string")
+
+
+class ExpectedAnswerPrecheckConfig(BasePrecheckConfig):
+    """期望答案验证预检查配置"""
+    type: str = Field(default="expected_answer", description="Precheck type identifier")
+    test_cases: List[TestCase] = Field(
+        description="List of test cases in dictionary format (key-value pairs), English only"
+    )
+    
+    @field_validator('test_cases', mode='before')
+    @classmethod
+    def parse_test_cases(cls, v: Any) -> List[TestCase]:
+        """解析测试用例列表"""
+        if v is None:
+            return []
+        if isinstance(v, list):
+            return [parse_test_case(item) for item in v]
+        else:
+            return [parse_test_case(v)]
+
+
+class ExpectedAnswerRule(BasePrecheckRule):
+    """
+    期望答案验证预检查规则。
+    
+    验证模型输出是否包含期望的答案内容。
+    """
+    
+    def __init__(self, config: ExpectedAnswerPrecheckConfig):
+        """
+        初始化期望答案验证预检查规则。
+        
+        Args:
+            config: 期望答案验证预检查配置
+        """
+        super().__init__(config)
+        self.config: ExpectedAnswerPrecheckConfig = config
+    
+    def contains_expected_answer(
+        self,
+        response: str,
+        expected_answer: Union[str, List[str]]
+    ) -> bool:
+        """
+        检查回答中是否包含期待的内容。
+        
+        Args:
+            response: 模型的回答文本
+            expected_answer: 期待回答中需要包含的内容
+            
+        Returns:
+            True 如果回答中包含期待的内容，False 否则
+        """
+        if expected_answer is None:
+            return True
+        
+        expected_list = [expected_answer] if isinstance(expected_answer, str) else expected_answer
+        response_lower = response.lower()
+        return any(
+            exp.lower() in response_lower
+            for exp in expected_list
+        )
+    
+    def check(
+        self,
+        host: str,
+        port: int,
+        served_model_name: str,
+        datasets: List[str]
+    ) -> Optional[List[EvaluateAccuracy]]:
+        """
+        执行期望答案验证预检查。
+        
+        对配置中的所有测试用例进行验证，如果任何一个测试用例失败，则预检查失败。
+        
+        Args:
+            host: 服务器主机地址
+            port: 服务器端口
+            served_model_name: 模型名称
+            datasets: 数据集列表
+            
+        Returns:
+            如果检查失败，返回不达标的结果列表；如果检查通过，返回 None
+        """
+        if not self.config.test_cases:
+            get_logger().warning("No test cases configured for expected answer precheck. Skipping.")
+            return None
+        
+        get_logger().info(f"Testing model with {len(self.config.test_cases)} test case(s) for expected answer validation...")
+        
+        # 遍历所有测试用例
+        for idx, test_case in enumerate(self.config.test_cases, 1):
+            try:
+                get_logger().debug(f"Running expected answer test case {idx}/{len(self.config.test_cases)}: {test_case.message}")
+                test_response = self.test_chat_via_api(
+                    host=host,
+                    port=port,
+                    served_model_name=served_model_name,
+                    test_message=test_case.message,
+                    max_tokens=self.config.max_tokens
+                )
+                get_logger().debug(f"test_response: {test_response}")
+                
+                # 检查期望答案
+                if test_case.expected_answer is None:
+                    get_logger().debug(
+                        f"Expected answer test case {idx} has no expected_answer set. Skipping this test case."
+                    )
+                    continue
+                
+                has_expected_answer = self.contains_expected_answer(
+                    test_response,
+                    test_case.expected_answer
+                )
+                if not has_expected_answer:
+                    get_logger().warning(
+                        f"Expected answer test case {idx} failed: Expected answer not found in response for message '{test_case.message}'. "
+                        f"Expected: {test_case.expected_answer}. Skipping evaluation stage."
+                    )
+                    return [
+                        EvaluateAccuracy(dataset=dataset, accuracy=0.0)
+                        for dataset in datasets
+                    ]
+                get_logger().debug(f"Expected answer test case {idx} passed: Expected answer found in response")
+                
+            except Exception as e:
+                get_logger().warning(
+                    f"Failed to execute expected answer test case {idx} (message: '{test_case.message}', error: {e}). "
+                    "Proceeding with evaluation."
+                )
+                # 如果测试用例执行失败，继续执行下一个测试用例
+                continue
+        
+        get_logger().info("All expected answer test cases passed. Proceeding with evaluation.")
+        return None

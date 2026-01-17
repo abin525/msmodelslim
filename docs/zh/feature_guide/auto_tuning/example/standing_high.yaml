@@ -45,11 +45,11 @@ evaluation:
         target: 83 # replace with your own target, according to your model's performance on the dataset
         tolerance: 2 # replace with your own tolerance
   precheck: # optional, pre-validation configuration before formal evaluation
-    enabled: true # whether to enable pre-validation, default: false
-    test_cases: # test cases in dict format (key: question, value: expected answer), only support English
-      - "What is 2+2?": ["4", "four"]
-      - "What is the capital of China?": "Beijing"
-    max_tokens: 1024 # max tokens to check in response
+    - type: expected_answer # rule type identifier
+      test_cases:
+        - "What is 2+2?": ["4", "four"] # check if response contains "4" or "four"
+        - "What is the capital of China?": "Beijing" # check if response contains "Beijing"
+      max_tokens: 1024
   evaluation:
     type: aisbench
     aisbench:
