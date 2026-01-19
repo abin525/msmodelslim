@@ -86,7 +86,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         """
         super().__init__()
         self.supported_image_extensions = {'.jpg', '.jpeg', '.png'}
-        self.supported_data_extensions = {'.json', '.jsonl'}
+        self.supported_description_file_extensions = {'.json', '.jsonl'}
         self.dataset_dir = dataset_dir
         self.default_text = default_text
     
@@ -156,7 +156,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             resolved_path = get_valid_read_path(str(resolved_path), is_dir=True, check_user_stat=True)
             get_logger().info(f"Loading from directory: {resolved_path}")
             return self._load_from_directory(resolved_path)
-        elif resolved_path.is_file() and resolved_path.suffix.lower() in self.supported_data_extensions:
+        elif resolved_path.is_file() and resolved_path.suffix.lower() in self.supported_description_file_extensions:
             # Type 1: Pure text json/jsonl file
             file_suffix = resolved_path.suffix.lower()
             resolved_path = get_valid_read_path(str(resolved_path), is_dir=False, check_user_stat=True)
@@ -310,31 +310,31 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         ]
         if not image_files:
             raise InvalidDatasetError(
-                f"No images or data files found in directory: {directory}",
-                action="Ensure directory contains images (.jpg/.jpeg/.png) or a json/jsonl file"
+                f"No images files found in directory: {directory}",
+                action="Ensure directory contains images (.jpg/.jpeg/.png)"
             )
 
         # Find json/jsonl files in directory
-        data_files = [
+        json_jsonl_files = [
             f
             for f in directory.iterdir()
-            if f.is_file() and f.suffix.lower() in self.supported_data_extensions
+            if f.is_file() and f.suffix.lower() in self.supported_description_file_extensions
         ]
         
-        if len(data_files) > 1:
+        if len(json_jsonl_files) > 1:
             get_logger().warning(
-                f"Found multiple json/jsonl files in {directory}, using first one: {data_files[0].name}"
+                f"Found multiple json/jsonl files in {directory}, using first one: {json_jsonl_files[0].name}"
             )
         
-        if data_files:
+        if json_jsonl_files:
             # Type 3 or 4: Has json/jsonl file
-            data_file = data_files[0]
-            file_suffix = data_file.suffix.lower()
-            get_logger().info(f"Found data file: {data_file.name}, loading mixed/image-text dataset")
-            return self._load_mixed_from_jsonl(data_file, directory, image_files, file_suffix=file_suffix)
+            json_jsonl_file = json_jsonl_files[0]
+            file_suffix = json_jsonl_file.suffix.lower()
+            get_logger().info(f"Found json/jsonl file: {json_jsonl_file.name}, loading mixed/image-text dataset")
+            return self._load_mixed_from_jsonl(json_jsonl_file, directory, image_files, file_suffix=file_suffix)
         elif image_files:
             # Type 2: Pure images, no json/jsonl
-            get_logger().info(f"No data file found, using default text for {len(image_files)} images")
+            get_logger().info(f"No json/jsonl file found, using default text for {len(image_files)} images")
             return self._load_images_with_default_text(image_files)
         else:
             raise InvalidDatasetError(

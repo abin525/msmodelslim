@@ -320,7 +320,7 @@ def test_load_from_directory_no_images_or_data_raises_invalid_dataset_error(tmp_
     with pytest.raises(InvalidDatasetError) as exc_info:
         loader._load_from_directory(tmp_path)
 
-    assert "No images or data files found in directory" in str(exc_info.value)
+    assert "No images files found in directory" in str(exc_info.value)
 
 
 def test_load_mixed_from_jsonl_json_mode_type3_and_type4_and_no_valid(tmp_path: Path):
