@@ -137,6 +137,8 @@ class Qwen3OmniMoeThinkerModelAdapter(
                 }
             ]
 
+            print(f"conversation: {conversation}")
+
             # set use audio in video
             USE_AUDIO_IN_VIDEO = True
 
@@ -156,6 +158,8 @@ class Qwen3OmniMoeThinkerModelAdapter(
                 padding=True,
                 use_audio_in_video=USE_AUDIO_IN_VIDEO
             )
+
+            print("33333333333333333333333333", device)
             
             processed_item = self._collect_inputs_to_device(
                 inputs,
@@ -243,19 +247,25 @@ class Qwen3OmniMoeThinkerModelAdapter(
         Yields:
             ProcessRequest(name, module, args, kwargs)
         """
+        # 2. Audio Tower
+        get_logger().info("Processing audio encoder...")
+        yield ProcessRequest(
+            name="audio_tower",
+            module=model.audio_tower,
+            args=(), kwargs={}
+        )
         # 1. Visual Encoder (Includes Merger inside)
-        get_logger().info("Processing vision encoder...")
+        get_logger().info("Processing image vision encoder...")
         yield ProcessRequest(
             name="visual",
             module=model.visual,
             args=(), kwargs={}
         )
 
-        # 2. Audio Tower
-        get_logger().info("Processing audio encoder...")
+        get_logger().info("Processing video vision encoder...")
         yield ProcessRequest(
-            name="audio_tower",
-            module=model.audio_tower,
+            name="visual",
+            module=model.visual,
             args=(), kwargs={}
         )
 
@@ -306,25 +316,86 @@ class Qwen3OmniMoeThinkerModelAdapter(
         use_audio_in_video = sample.get('use_audio_in_video', False)
         video_second_per_grid = sample.get('video_second_per_grid')
         
-        # Debug: Log all extracted inputs
+        # Debug: Log model device information
         logger = get_logger()
+        logger.debug("=" * 80)
+        logger.debug("Model Device Information:")
+        try:
+            # Check model root device
+            if hasattr(model, 'parameters'):
+                try:
+                    model_device = next(model.parameters()).device
+                    logger.debug(f"  model root device: {model_device}")
+                except StopIteration:
+                    logger.debug(f"  model root device: No parameters found")
+            
+            # Check audio_tower device
+            if hasattr(model, 'audio_tower'):
+                try:
+                    if hasattr(model.audio_tower, 'parameters'):
+                        try:
+                            audio_tower_device = next(model.audio_tower.parameters()).device
+                            logger.debug(f"  audio_tower device: {audio_tower_device}")
+                        except StopIteration:
+                            logger.debug(f"  audio_tower device: No parameters found")
+                    # Check conv2d1 specifically
+                    if hasattr(model.audio_tower, 'conv2d1'):
+                        if hasattr(model.audio_tower.conv2d1, 'weight'):
+                            conv2d1_device = model.audio_tower.conv2d1.weight.device
+                            conv2d1_dtype = model.audio_tower.conv2d1.weight.dtype
+                            logger.debug(f"  audio_tower.conv2d1.weight device: {conv2d1_device}, dtype: {conv2d1_dtype}")
+                            if hasattr(model.audio_tower.conv2d1, 'bias') and model.audio_tower.conv2d1.bias is not None:
+                                conv2d1_bias_device = model.audio_tower.conv2d1.bias.device
+                                conv2d1_bias_dtype = model.audio_tower.conv2d1.bias.dtype
+                                logger.debug(f"  audio_tower.conv2d1.bias device: {conv2d1_bias_device}, dtype: {conv2d1_bias_dtype}")
+                except Exception as e:
+                    logger.debug(f"  audio_tower device check failed: {e}")
+            
+            # Check visual device
+            if hasattr(model, 'visual'):
+                try:
+                    if hasattr(model.visual, 'parameters'):
+                        try:
+                            visual_device = next(model.visual.parameters()).device
+                            logger.debug(f"  visual device: {visual_device}")
+                        except StopIteration:
+                            logger.debug(f"  visual device: No parameters found")
+                except Exception as e:
+                    logger.debug(f"  visual device check failed: {e}")
+            
+            # Check input embeddings device
+            if hasattr(model, 'get_input_embeddings'):
+                try:
+                    input_embeddings = model.get_input_embeddings()
+                    if hasattr(input_embeddings, 'weight'):
+                        emb_weight_device = input_embeddings.weight.device
+                        emb_weight_dtype = input_embeddings.weight.dtype
+                        logger.debug(f"  input_embeddings.weight device: {emb_weight_device}, dtype: {emb_weight_dtype}")
+                except Exception as e:
+                    logger.debug(f"  input_embeddings device check failed: {e}")
+            
+            logger.debug("=" * 80)
+        except Exception as e:
+            logger.warning(f"Failed to check model device information: {e}")
+        
+        # Debug: Log all extracted inputs
         logger.debug("=" * 80)
         logger.debug("Extracted inputs for calibration:")
         logger.debug(f"  input_ids: {input_ids}, type: {type(input_ids)}")
         if input_ids is not None and hasattr(input_ids, 'shape'):
-            logger.debug(f"    shape: {input_ids.shape}, dtype: {input_ids.dtype}")
+            logger.debug(f"    shape: {input_ids.shape}, dtype: {input_ids.dtype}, device: {input_ids.device}")
         
         logger.debug(f"  input_features: {input_features}, type: {type(input_features)}")
         if input_features is not None and hasattr(input_features, 'shape'):
-            logger.debug(f"    shape: {input_features.shape}, dtype: {input_features.dtype}")
+            logger.debug(f"    shape: {input_features.shape}, dtype: {input_features.dtype}, device: {input_features.device}")
         
         logger.debug(f"  pixel_values: {pixel_values}, type: {type(pixel_values)}")
         if pixel_values is not None and hasattr(pixel_values, 'shape'):
-            logger.debug(f"    shape: {pixel_values.shape}, dtype: {pixel_values.dtype}")
+            logger.debug(f"    shape: {pixel_values.shape}, dtype: {pixel_values.dtype}, device: {pixel_values.device}")
         
         logger.debug(f"  pixel_values_videos: {pixel_values_videos}, type: {type(pixel_values_videos)}")
         if pixel_values_videos is not None and hasattr(pixel_values_videos, 'shape'):
-            logger.debug(f"    shape: {pixel_values_videos.shape}, dtype: {pixel_values_videos.dtype}")
+            logger.debug(f"    shape: {pixel_values_videos.shape}, dtype: {pixel_values_videos.dtype}, device: {pixel_values_videos.device}")
         
         logger.debug(f"  image_grid_thw: {image_grid_thw}, type: {type(image_grid_thw)}")
         if image_grid_thw is not None and hasattr(image_grid_thw, 'shape'):
@@ -380,6 +451,70 @@ class Qwen3OmniMoeThinkerModelAdapter(
             if feature_lens is None:
                 raise ValueError("Either audio_feature_lengths or feature_attention_mask must be provided for audio processing")
             
+            # Debug: Log device and dtype alignment before passing to audio_tower
+            logger.debug("=" * 80)
+            logger.debug("Before passing input_features to audio_tower:")
+            logger.debug(f"  input_features.device: {input_features.device}")
+            logger.debug(f"  input_features.dtype: {input_features.dtype}")
+            logger.debug(f"  input_features.shape: {input_features.shape}")
+            
+            # Check audio_tower device and dtype
+            if hasattr(model, 'audio_tower'):
+                try:
+                    # Get audio_tower device
+                    if hasattr(model.audio_tower, 'parameters'):
+                        try:
+                            audio_tower_device = next(model.audio_tower.parameters()).device
+                            logger.debug(f"  audio_tower device: {audio_tower_device}")
+                            logger.debug(f"  Device match: {input_features.device == audio_tower_device}")
+                        except StopIteration:
+                            logger.debug(f"  audio_tower device: No parameters found")
+                    
+                    # Get conv2d1 device and dtype
+                    if hasattr(model.audio_tower, 'conv2d1'):
+                        if hasattr(model.audio_tower.conv2d1, 'weight'):
+                            conv2d1_device = model.audio_tower.conv2d1.weight.device
+                            conv2d1_dtype = model.audio_tower.conv2d1.weight.dtype
+                            logger.debug(f"  audio_tower.conv2d1.weight.device: {conv2d1_device}")
+                            logger.debug(f"  audio_tower.conv2d1.weight.dtype: {conv2d1_dtype}")
+                            logger.debug(f"  Device match (conv2d1): {input_features.device == conv2d1_device}")
+                            logger.debug(f"  Dtype match (conv2d1): {input_features.dtype == conv2d1_dtype}")
+                            
+                            if hasattr(model.audio_tower.conv2d1, 'bias') and model.audio_tower.conv2d1.bias is not None:
+                                conv2d1_bias_device = model.audio_tower.conv2d1.bias.device
+                                conv2d1_bias_dtype = model.audio_tower.conv2d1.bias.dtype
+                                logger.debug(f"  audio_tower.conv2d1.bias.device: {conv2d1_bias_device}")
+                                logger.debug(f"  audio_tower.conv2d1.bias.dtype: {conv2d1_bias_dtype}")
+                                logger.debug(f"  Device match (conv2d1.bias): {input_features.device == conv2d1_bias_device}")
+                                logger.debug(f"  Dtype match (conv2d1.bias): {input_features.dtype == conv2d1_bias_dtype}")
+                except Exception as e:
+                    logger.debug(f"  Device/dtype check failed: {e}")
+            
+            logger.debug("=" * 80)
+            
+            # Note: 在 LayerWiseRunner 中，模型初始在 CPU 上，通过 LoadProcessor 逐层移动到 NPU
+            # 当前 model.audio_tower 可能还在 CPU 上，这是正常的：
+            # 1. LoadProcessor.preprocess() 会在处理 ProcessRequest 之前被调用，将模块移动到 NPU
+            # 2. LoadProcessor 会注册 device_alignment_hook，在 forward 前自动将输入数据对齐到模块设备
+            # 3. 这种设计可以节省 NPU 内存，因为只有正在使用的模块在 NPU 上
+            # 
+            # 因此，在 yield ProcessRequest 时，模块可能在 CPU 上，但实际执行时会在 NPU 上
+            # LoadProcessor 会自动处理设备转换，device_alignment_hook 会确保输入数据在正确的设备上
+            # 但是，device_alignment_hook 只对齐 device，不对齐 dtype，所以需要显式转换 dtype
+            # 这不会影响精度，因为模型参数本身就是 bfloat16，输入转换为 bfloat16 是标准做法
+            if hasattr(model.audio_tower, 'conv2d1') and hasattr(model.audio_tower.conv2d1, 'weight'):
+                conv2d1_dtype = model.audio_tower.conv2d1.weight.dtype
+                if input_features.dtype != conv2d1_dtype:
+                    logger.debug(f"Converting input_features dtype from {input_features.dtype} to {conv2d1_dtype}")
+                    input_features = input_features.to(conv2d1_dtype)  # float32 -> bfloat16
+            elif hasattr(model.audio_tower, 'parameters'):
+                try:
+                    audio_tower_param_dtype = next(model.audio_tower.parameters()).dtype
+                    if input_features.dtype != audio_tower_param_dtype:
+                        logger.debug(f"Converting input_features dtype from {input_features.dtype} to {audio_tower_param_dtype}")
+                        input_features = input_features.to(audio_tower_param_dtype)
+                except StopIteration:
+                    pass  # If audio_tower has no parameters, just proceed
             # Run audio encoder
             audio_features = yield ProcessRequest(
                 name="audio_tower",
@@ -390,8 +525,15 @@ class Qwen3OmniMoeThinkerModelAdapter(
                     'feature_lens': feature_lens
                 }
             )
+            
             # Extract last_hidden_state from audio encoder output
-            audio_features = audio_features.last_hidden_state if hasattr(audio_features, 'last_hidden_state') else audio_features
+            # Note: audio_features 可能是字典或对象，需要兼容两种格式
+            if isinstance(audio_features, dict):
+                # 如果是字典，直接获取 'last_hidden_state' 键
+                audio_features = audio_features.get('last_hidden_state', audio_features)
+            elif hasattr(audio_features, 'last_hidden_state'):
+                # 如果是对象，使用属性访问
+                audio_features = audio_features.last_hidden_state
             
             # Convert to proper device/dtype
             audio_features = audio_features.to(inputs_embeds.device, inputs_embeds.dtype)
@@ -444,14 +586,45 @@ class Qwen3OmniMoeThinkerModelAdapter(
                 visual_embeds_multiscale = video_embeds_multiscale
                 visual_pos_masks = video_mask
             else:
-                visual_pos_masks = video_mask | image_mask
+                # Extract 1D masks if they are 3D (batch, seq_len, hidden_dim)
+                image_mask_1d = image_mask[..., 0] if image_mask.ndim == 3 else image_mask
+                video_mask_1d = video_mask[..., 0] if video_mask.ndim == 3 else video_mask
+                
+                # Merge masks: positions that have either image or video tokens
+                visual_pos_masks_1d = video_mask_1d | image_mask_1d
+                visual_pos_masks = video_mask | image_mask  # Keep 3D mask for compatibility
+                
+                # Get joint masks: which positions in visual_pos_masks are image/video tokens
+                image_mask_joint = image_mask_1d[visual_pos_masks_1d]  # Boolean array of length visual_pos_masks_1d.sum()
+                video_mask_joint = video_mask_1d[visual_pos_masks_1d]  # Boolean array of length visual_pos_masks_1d.sum()
+                
+                # Get indices for selecting from img_embed and vid_embed
+                # img_embed shape is [image_mask_1d.sum(), hidden_dim]
+                # We need to map positions in visual_pos_masks_1d to indices in img_embed
+                # Create cumulative index: for each position, if it's an image position, assign its index in img_embed
+                image_pos_indices = torch.zeros_like(image_mask_1d, dtype=torch.long)
+                image_pos_indices[image_mask_1d] = torch.arange(image_mask_1d.sum(), device=image_mask_1d.device, dtype=torch.long)
+                image_indices_joint = image_pos_indices[visual_pos_masks_1d]  # Shape: [visual_pos_masks_1d.sum()]
+                image_indices_joint = image_indices_joint[image_mask_joint]  # Only indices where image_mask_joint is True
+                
+                video_pos_indices = torch.zeros_like(video_mask_1d, dtype=torch.long)
+                video_pos_indices[video_mask_1d] = torch.arange(video_mask_1d.sum(), device=video_mask_1d.device, dtype=torch.long)
+                video_indices_joint = video_pos_indices[visual_pos_masks_1d]  # Shape: [visual_pos_masks_1d.sum()]
+                video_indices_joint = video_indices_joint[video_mask_joint]  # Only indices where video_mask_joint is True
+                
                 visual_embeds_multiscale_joint = ()
-                image_mask_joint = image_mask[visual_pos_masks]
-                video_mask_joint = video_mask[visual_pos_masks]
                 for img_embed, vid_embed in zip(visual_embeds_multiscale, video_embeds_multiscale):
-                    embed_joint = img_embed.new_zeros(visual_pos_masks.sum(), img_embed.shape[-1])
-                    embed_joint[image_mask_joint, :] = img_embed
-                    embed_joint[video_mask_joint, :] = vid_embed
+                    # Create joint embedding tensor with size matching visual_pos_masks_1d.sum()
+                    embed_joint = img_embed.new_zeros(visual_pos_masks_1d.sum(), img_embed.shape[-1])
+                    
+                    # Fill image positions: select from img_embed using correct indices
+                    if image_mask_joint.any() and len(image_indices_joint) > 0:
+                        embed_joint[image_mask_joint, :] = img_embed[image_indices_joint, :]
+                    
+                    # Fill video positions: select from vid_embed using correct indices
+                    if video_mask_joint.any() and len(video_indices_joint) > 0:
+                        embed_joint[video_mask_joint, :] = vid_embed[video_indices_joint, :]
+                    
                     visual_embeds_multiscale_joint = visual_embeds_multiscale_joint + (embed_joint,)
                 visual_embeds_multiscale = visual_embeds_multiscale_joint
         
@@ -506,28 +679,71 @@ class Qwen3OmniMoeThinkerModelAdapter(
             position_ids=text_position_ids,
         )
         
-        # 11. Create position embeddings (shared across all layers)
-        position_embeddings = model.model.rotary_emb(inputs_embeds, position_ids)
-        
         # 12. Process each decoder layer
         hidden_states = inputs_embeds
+
+         # 11. Create position embeddings (shared across all layers)
+        position_embeddings = model.model.rotary_emb(hidden_states, position_ids)
+        
+        # Ensure position_embeddings is a tuple (required by forward signature)
+        if not isinstance(position_embeddings, tuple):
+            # If rotary_emb returns a single tensor, wrap it in a tuple
+            # This should not happen for Qwen3OmniMoe, but handle it just in case
+            get_logger().warning(
+                f"position_embeddings is not a tuple (type: {type(position_embeddings)}), "
+                "this may cause issues with Qwen3OmniMoeThinkerTextDecoderLayer.forward"
+            )
+        # CRITICAL: Ensure position_embeddings are on the correct device
+        # rotary_emb may return tensors on meta device if the module is on meta,
+        # so we need to explicitly move them to the same device as inputs_embeds
+        target_device = inputs_embeds.device
+        target_dtype = inputs_embeds.dtype
+        
+        if isinstance(position_embeddings, tuple):
+            # Move each tensor in the tuple to the correct device and dtype
+            position_embeddings = tuple(
+                pe.to(device=target_device, dtype=target_dtype) if hasattr(pe, 'to') else pe
+                for pe in position_embeddings
+            )
+        elif hasattr(position_embeddings, 'to'):
+            # Single tensor, move to correct device and dtype
+            position_embeddings = position_embeddings.to(device=target_device, dtype=target_dtype)
+        
+        # Debug: Log position_embeddings info
+        logger = get_logger()
+        logger.debug(f"position_embeddings type: {type(position_embeddings)}")
+        if isinstance(position_embeddings, tuple):
+            logger.debug(f"position_embeddings is tuple with {len(position_embeddings)} elements")
+            for i, pe in enumerate(position_embeddings):
+                if hasattr(pe, 'shape'):
+                    logger.debug(f"  position_embeddings[{i}] shape: {pe.shape}, dtype: {pe.dtype}, device: {pe.device}")
+        elif hasattr(position_embeddings, 'shape'):
+            logger.debug(f"position_embeddings shape: {position_embeddings.shape}, dtype: {position_embeddings.dtype}, device: {position_embeddings.device}")
+        
+        # Validate position_embeddings before passing to layers
+        if position_embeddings is None:
+            raise ValueError("position_embeddings cannot be None for Qwen3OmniMoeThinkerTextDecoderLayer")
+
         for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
             # Yield layer result
+            # CRITICAL: position_embeddings must be the second positional argument
+            # According to Qwen3OmniMoeThinkerTextDecoderLayer.forward signature:
+            # forward(self, hidden_states, position_embeddings, attention_mask=..., ...)
+            # Ensure we pass it as a tuple element in args
             hidden_states = yield ProcessRequest(
                 name=name,
                 module=layer,
-                args=(hidden_states,),
+                args=(hidden_states, ),
                 kwargs={
+                    'position_embeddings': position_embeddings,
                     'attention_mask': attention_mask,
                     'position_ids': text_position_ids,
-                    'position_embeddings': position_embeddings,
                     'past_key_values': None,
-                    'cache_position': cache_position,
+                    'cache_position': cache_position
                 }
             )
-
             if visual_embeds_multiscale is not None and layer_idx in range(len(visual_embeds_multiscale)):
-                hidden_states = self.model._deepstack_process(
+                hidden_states = model.model._deepstack_process(
                     hidden_states,
                     visual_pos_masks,
                     visual_embeds_multiscale[layer_idx],
@@ -593,23 +809,11 @@ class Qwen3OmniMoeThinkerModelAdapter(
                 ]
             )
 
-            # audio_attn_ov_mapping_config = MappingConfig(
-            #     source=f"audio_tower.layers.{layer_idx}.self_attn.v_proj",
-            #     targets=[f"audio_tower.layers.{layer_idx}.self_attn.out_proj"]
-            # )
-
             adapter_config.extend([
                 AdapterConfig(
                     subgraph_type="norm-linear",
                     mapping=audio_attn_norm_linear_mapping_config
-                ),
-                # AdapterConfig(
-                #     subgraph_type="ov",
-                #     mapping=audio_attn_ov_mapping_config,
-                #     extra_config={
-                #         'group_method': 'max'
-                #     }
-                # ),
+                )
             ])
 
         for layer_idx in range(vision_config.depth):
@@ -628,16 +832,9 @@ class Qwen3OmniMoeThinkerModelAdapter(
             visual_mlp_norm_linear_mapping_config = MappingConfig(
                 source=f"visual.blocks.{layer_idx}.norm2",
                 targets=[
-                    f"visual.blocks.{layer_idx}.mlp.gate_proj",
-                    f"visual.blocks.{layer_idx}.mlp.up_proj"
+                    f"visual.blocks.{layer_idx}.mlp.linear_fc1"
                 ]
             )
-
-            visual_mlp_up_down_mapping_config = MappingConfig(
-                source=f"visual.blocks.{layer_idx}.mlp.up_proj",
-                targets=[f"visual.blocks.{layer_idx}.mlp.down_proj"]
-            )
-
             adapter_config.extend([
                 AdapterConfig(
                     subgraph_type="norm-linear",
@@ -647,14 +844,11 @@ class Qwen3OmniMoeThinkerModelAdapter(
                 AdapterConfig(
                     subgraph_type="norm-linear",
                     mapping=visual_mlp_norm_linear_mapping_config
-                ),
-                AdapterConfig(
-                    subgraph_type="up-down",
-                    mapping=visual_mlp_up_down_mapping_config
-                ),
+                )
             ])
-
+        # Text decoder layers
         for layer_idx in range(text_config.num_hidden_layers):
+            # Norm-Linear: input_layernorm -> QKV
             text_attn_norm_linear_mapping_config = MappingConfig(
                 source=f"model.layers.{layer_idx}.input_layernorm",
                 targets=[
@@ -663,24 +857,12 @@ class Qwen3OmniMoeThinkerModelAdapter(
                     f"model.layers.{layer_idx}.self_attn.v_proj"
                 ]
             )
-            
+             # OV fusion: V -> O
             text_attn_ov_mapping_config = MappingConfig(
                 source=f"model.layers.{layer_idx}.self_attn.v_proj",
                 targets=[f"model.layers.{layer_idx}.self_attn.o_proj"]
             )
 
-            text_mlp_norm_linear_mapping_config = MappingConfig(
-                source=f"model.layers.{layer_idx}.post_attention_layernorm",
-                targets=[
-                    f"model.layers.{layer_idx}.mlp.gate_proj",
-                    f"model.layers.{layer_idx}.mlp.up_proj"
-                ]
-            )
-
-            text_mlp_up_down_mapping_config = MappingConfig(
-                source=f"model.layers.{layer_idx}.mlp.up_proj",
-                targets=[f"model.layers.{layer_idx}.mlp.down_proj"]
-            )
 
             adapter_config.extend([
                 AdapterConfig(
@@ -693,16 +875,45 @@ class Qwen3OmniMoeThinkerModelAdapter(
                     extra_config={
                         'group_method': 'max'
                     }
-                ),
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=text_mlp_norm_linear_mapping_config
-                ),
-                AdapterConfig(
-                    subgraph_type="up-down",
-                    mapping=text_mlp_up_down_mapping_config
-                ),
+                )
             ])
+
+            if layer_idx not in text_config.mlp_only_layers:
+                if (layer_idx + 1) % text_config.decoder_sparse_step != 0:
+                    # Regular MLP layer
+                    mlp_post_attention_layernorm_mapping_config = MappingConfig(
+                        source=f"model.layers.{layer_idx}.post_attention_layernorm",
+                        targets=[
+                            f"model.layers.{layer_idx}.mlp.gate_proj",
+                            f"model.layers.{layer_idx}.mlp.up_proj"
+                        ]
+                    )
+                    mlp_up_down_mapping_config = MappingConfig(
+                        source=f"model.layers.{layer_idx}.mlp.up_proj",
+                        targets=[f"model.layers.{layer_idx}.mlp.down_proj"]
+                    )
+                    adapter_config.extend([
+                        AdapterConfig(
+                            subgraph_type="norm-linear",
+                            mapping=mlp_post_attention_layernorm_mapping_config
+                        ),
+                        AdapterConfig(
+                            subgraph_type="up-down",
+                            mapping=mlp_up_down_mapping_config
+                        )
+                    ])
+                elif text_config.num_experts:
+                    for expert_idx in range(text_config.num_experts):
+                        moe_up_down_mapping_config = MappingConfig(
+                            source=f"model.layers.{layer_idx}.mlp.experts.{expert_idx}.up_proj",
+                            targets=[f"model.layers.{layer_idx}.mlp.experts.{expert_idx}.down_proj"]
+                        )
+                        adapter_config.extend([
+                            AdapterConfig(
+                                subgraph_type="up-down",
+                                mapping=moe_up_down_mapping_config
+                            )
+                        ])
         
         return adapter_config
     

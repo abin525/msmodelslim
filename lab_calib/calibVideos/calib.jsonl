@@ -1,5 +1,1 @@
-{"text": "This is a text-only sample."}
-{"image": "calibImage1.jpg", "text": "Describe this image."}
-{"video": "calibVideo.mp4", "text": "Describe this video."}
-{"audio": "calibAudio1.wav", "video": "calibVideo.mp4", "text": "Describe the audio and video."}
-{"image": "calibImage1.jpg", "audio": "calibAudio1.wav", "video": "calibVideo.mp4", "text": "Describe all modalities together."}
+{"image": "calibImage1.jpg", "audio": "calibAudio1.wav", "video": "test1.mp4", "text": "What can you see and hear? Answer in one sentence."}
