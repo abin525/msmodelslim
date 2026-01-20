@@ -210,49 +210,27 @@ class Qwen25OmniThinkerModelAdapter(
             
             # Select attention implementation
             attention_interface = eager_attention_forward
-            if attn_module.config._attn_implementation != "eager":
-                attention_interface = ALL_ATTENTION_FUNCTIONS[attn_module.config._attn_implementation]
+
+            lengths = cu_seqlens[1:] - cu_seqlens[:-1]
+            splits = [
+                torch.split(tensor, lengths.tolist(), dim=2) for tensor in (query_states, key_states, value_states)
+            ]
             
-            if attn_module.config._attn_implementation == "flash_attention_2":
-                # Flash Attention 2
-                max_seqlen = (cu_seqlens[1:] - cu_seqlens[:-1]).max()
-                attn_output, _ = attention_interface(
+            attn_outputs = [
+                attention_interface(
                     attn_module,
-                    query_states,
-                    key_states,
-                    value_states,
+                    q,
+                    k,
+                    v,
                     attention_mask=None,
                     scaling=attn_module.scaling,
                     dropout=0.0 if not attn_module.training else attn_module.attention_dropout,
-                    cu_seq_lens_q=cu_seqlens,
-                    cu_seq_lens_k=cu_seqlens,
-                    max_length_q=max_seqlen,
-                    max_length_k=max_seqlen,
                     is_causal=False,
                     **kwargs,
-                )
-            else:
-                # Other implementations
-                lengths = cu_seqlens[1:] - cu_seqlens[:-1]
-                splits = [
-                    torch.split(tensor, lengths.tolist(), dim=2) for tensor in (query_states, key_states, value_states)
-                ]
-                
-                attn_outputs = [
-                    attention_interface(
-                        attn_module,
-                        q,
-                        k,
-                        v,
-                        attention_mask=None,
-                        scaling=attn_module.scaling,
-                        dropout=0.0 if not attn_module.training else attn_module.attention_dropout,
-                        is_causal=False,
-                        **kwargs,
-                    )[0]
-                    for q, k, v in zip(*splits)
-                ]
-                attn_output = torch.cat(attn_outputs, dim=1)
+                )[0]
+                for q, k, v in zip(*splits)
+            ]
+            attn_output = torch.cat(attn_outputs, dim=1)
             
             attn_output = attn_output.reshape(seq_length, -1).contiguous()
             attn_output = attn_module.proj(attn_output)
@@ -428,7 +406,6 @@ class Qwen25OmniThinkerModelAdapter(
         ).eval()
 
         thinker_config.text_config.num_hidden_layers = origin_layers
-        # model..config._attn_implementation = "eager"
 
         state_dict = self._get_state_dict(model, prefix='thinker')
         model.load_state_dict(state_dict)
@@ -458,19 +435,19 @@ class Qwen25OmniThinkerModelAdapter(
         Yields:
             ProcessRequest(name, module, args, kwargs)
         """
-        # 1. Visual Encoder (Includes Merger inside)
-        get_logger().info("Processing vision encoder...")
-        yield ProcessRequest(
-            name="visual",
-            module=model.visual,
-            args=(), kwargs={}
-        )
-
-        # 2. Audio Tower
+        # 1. Audio Tower
         get_logger().info("Processing audio encoder...")
         yield ProcessRequest(
             name="audio_tower",
             module=model.audio_tower,
+            args=(), kwargs={}
+        )
+
+        # 2. Visual Encoder (Includes Merger inside)
+        get_logger().info("Processing vision encoder...")
+        yield ProcessRequest(
+            name="visual",
+            module=model.visual,
             args=(), kwargs={}
         )
 
@@ -735,76 +712,76 @@ class Qwen25OmniThinkerModelAdapter(
         vision_config = self.config.thinker_config.vision_config
         text_config = self.config.thinker_config.text_config
 
-        for layer_idx in range(audio_config.num_hidden_layers):
-            audio_attn_norm_linear_mapping_config = MappingConfig(
-                source=f"audio_tower.layers.{layer_idx}.self_attn_layer_norm",
-                targets=[
-                    f"audio_tower.layers.{layer_idx}.self_attn.q_proj",
-                    f"audio_tower.layers.{layer_idx}.self_attn.k_proj",
-                    f"audio_tower.layers.{layer_idx}.self_attn.v_proj"
-                ]
-            )
+        # for layer_idx in range(audio_config.num_hidden_layers):
+        #     audio_attn_norm_linear_mapping_config = MappingConfig(
+        #         source=f"audio_tower.layers.{layer_idx}.self_attn_layer_norm",
+        #         targets=[
+        #             f"audio_tower.layers.{layer_idx}.self_attn.q_proj",
+        #             f"audio_tower.layers.{layer_idx}.self_attn.k_proj",
+        #             f"audio_tower.layers.{layer_idx}.self_attn.v_proj"
+        #         ]
+        #     )
 
-            # audio_attn_ov_mapping_config = MappingConfig(
-            #     source=f"audio_tower.layers.{layer_idx}.self_attn.v_proj",
-            #     targets=[f"audio_tower.layers.{layer_idx}.self_attn.out_proj"]
-            # )
+        #     # audio_attn_ov_mapping_config = MappingConfig(
+        #     #     source=f"audio_tower.layers.{layer_idx}.self_attn.v_proj",
+        #     #     targets=[f"audio_tower.layers.{layer_idx}.self_attn.out_proj"]
+        #     # )
 
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=audio_attn_norm_linear_mapping_config
-                ),
-                # AdapterConfig(
-                #     subgraph_type="ov",
-                #     mapping=audio_attn_ov_mapping_config,
-                #     extra_config={
-                #         'group_method': 'max'
-                #     }
-                # ),
-            ])
+        #     adapter_config.extend([
+        #         AdapterConfig(
+        #             subgraph_type="norm-linear",
+        #             mapping=audio_attn_norm_linear_mapping_config
+        #         ),
+        #         # AdapterConfig(
+        #         #     subgraph_type="ov",
+        #         #     mapping=audio_attn_ov_mapping_config,
+        #         #     extra_config={
+        #         #         'group_method': 'max'
+        #         #     }
+        #         # ),
+        #     ])
 
-        for layer_idx in range(vision_config.depth):
-            # Norm-Linear: input_layernorm -> fused QKV
-            visual_attn_norm_linear_mapping_config = MappingConfig(
-                source=f"visual.blocks.{layer_idx}.norm1",
-                targets=[
-                    f"visual.blocks.{layer_idx}.attn.qkv"
-                ]
-            )
+        # for layer_idx in range(vision_config.depth):
+        #     # Norm-Linear: input_layernorm -> fused QKV
+        #     visual_attn_norm_linear_mapping_config = MappingConfig(
+        #         source=f"visual.blocks.{layer_idx}.norm1",
+        #         targets=[
+        #             f"visual.blocks.{layer_idx}.attn.qkv"
+        #         ]
+        #     )
 
-            # Note: OV mapping is not applicable with fused QKV
-            # The qkv -> proj mapping would need special handling
-            # For now, we skip the OV subgraph for visual attention
+        #     # Note: OV mapping is not applicable with fused QKV
+        #     # The qkv -> proj mapping would need special handling
+        #     # For now, we skip the OV subgraph for visual attention
 
-            visual_mlp_norm_linear_mapping_config = MappingConfig(
-                source=f"visual.blocks.{layer_idx}.norm2",
-                targets=[
-                    f"visual.blocks.{layer_idx}.mlp.gate_proj",
-                    f"visual.blocks.{layer_idx}.mlp.up_proj"
-                ]
-            )
+        #     visual_mlp_norm_linear_mapping_config = MappingConfig(
+        #         source=f"visual.blocks.{layer_idx}.norm2",
+        #         targets=[
+        #             f"visual.blocks.{layer_idx}.mlp.gate_proj",
+        #             f"visual.blocks.{layer_idx}.mlp.up_proj"
+        #         ]
+        #     )
 
-            visual_mlp_up_down_mapping_config = MappingConfig(
-                source=f"visual.blocks.{layer_idx}.mlp.up_proj",
-                targets=[f"visual.blocks.{layer_idx}.mlp.down_proj"]
-            )
+        #     visual_mlp_up_down_mapping_config = MappingConfig(
+        #         source=f"visual.blocks.{layer_idx}.mlp.up_proj",
+        #         targets=[f"visual.blocks.{layer_idx}.mlp.down_proj"]
+        #     )
 
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=visual_attn_norm_linear_mapping_config
-                ),
-                # Skip OV mapping for fused QKV
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=visual_mlp_norm_linear_mapping_config
-                ),
-                AdapterConfig(
-                    subgraph_type="up-down",
-                    mapping=visual_mlp_up_down_mapping_config
-                ),
-            ])
+        #     adapter_config.extend([
+        #         AdapterConfig(
+        #             subgraph_type="norm-linear",
+        #             mapping=visual_attn_norm_linear_mapping_config
+        #         ),
+        #         # Skip OV mapping for fused QKV
+        #         AdapterConfig(
+        #             subgraph_type="norm-linear",
+        #             mapping=visual_mlp_norm_linear_mapping_config
+        #         ),
+        #         AdapterConfig(
+        #             subgraph_type="up-down",
+        #             mapping=visual_mlp_up_down_mapping_config
+        #         ),
+        #     ])
 
         for layer_idx in range(text_config.num_hidden_layers):
             text_attn_norm_linear_mapping_config = MappingConfig(
@@ -816,10 +793,10 @@ class Qwen25OmniThinkerModelAdapter(
                 ]
             )
             
-            text_attn_ov_mapping_config = MappingConfig(
-                source=f"model.layers.{layer_idx}.self_attn.v_proj",
-                targets=[f"model.layers.{layer_idx}.self_attn.o_proj"]
-            )
+            # text_attn_ov_mapping_config = MappingConfig(
+            #     source=f"model.layers.{layer_idx}.self_attn.v_proj",
+            #     targets=[f"model.layers.{layer_idx}.self_attn.o_proj"]
+            # )
 
             text_mlp_norm_linear_mapping_config = MappingConfig(
                 source=f"model.layers.{layer_idx}.post_attention_layernorm",
@@ -839,13 +816,13 @@ class Qwen25OmniThinkerModelAdapter(
                     subgraph_type="norm-linear",
                     mapping=text_attn_norm_linear_mapping_config
                 ),
-                AdapterConfig(
-                    subgraph_type="ov",
-                    mapping=text_attn_ov_mapping_config,
-                    extra_config={
-                        'group_method': 'max'
-                    }
-                ),
+                # AdapterConfig(
+                #     subgraph_type="ov",
+                #     mapping=text_attn_ov_mapping_config,
+                #     extra_config={
+                #         'group_method': 'max'
+                #     }
+                # ),
                 AdapterConfig(
                     subgraph_type="norm-linear",
                     mapping=text_mlp_norm_linear_mapping_config
