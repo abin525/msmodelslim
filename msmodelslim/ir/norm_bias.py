@@ -43,6 +43,5 @@ class RMSNormBias(nn.Module):
         # convert into half-precision if necessary
         if self.weight.dtype in [torch.float16, torch.bfloat16]:
             hidden_states = hidden_states.to(self.weight.dtype)
-            self.bias = torch.nn.Parameter(self.bias.to(self.weight.dtype))
 
         return self.weight * hidden_states + self.bias
