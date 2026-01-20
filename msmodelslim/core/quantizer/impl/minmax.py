@@ -104,6 +104,12 @@ class ActPerTokenMinmax(AutoActQuantizer):
         )
         return fake_quantize(QStorage(dtype=QDType.FLOAT, value=x), self.q_param).value.reshape(x_shape)
 
+    def is_data_free(self) -> bool:
+        """
+        激活值按照per_token量化时返回True
+        """
+        return True
+
     def get_q_param(self) -> QParam:
         if self.q_param is None:
             return QParam(scheme=self.config.to_scheme())
@@ -280,6 +286,12 @@ class MXWeightPerBlockMinmax(AutoWeightQuantizer):
         dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
         dequant_value = undo_reshape_to_blocks(dequant_value, padded_shape, orig_shape, axes)
         return dequant_value
+
+    def is_data_free(self) -> bool:
+        """
+        激活值按照per_token量化时返回True
+        """
+        return True
 
     @validate_call(config=dict(arbitrary_types_allowed=True))
     def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
