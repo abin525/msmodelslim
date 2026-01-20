@@ -246,9 +246,17 @@ class AisBenchServer:
                                              log_file)
                     continue
 
-                accuracy = self._parse_accuracy(stdout + "\n" + stderr, dataset_name)
-                get_logger().debug("AISBench result for %r: %r", dataset_name, accuracy)
-                results.append(EvaluateAccuracy(dataset=dataset_name, accuracy=accuracy))
+                try:
+                    accuracy = self._parse_accuracy(stdout + "\n" + stderr, dataset_name)
+                    get_logger().debug("AISBench result for %r: %r", dataset_name, accuracy)
+                    results.append(EvaluateAccuracy(dataset=dataset_name, accuracy=accuracy))
+                except SpecError as e:
+                    fail_to_evaluate_dataset(dataset_name,
+                                             "[AISBench] Failed to parse accuracy for %r: %s. See log: %r",
+                                             dataset_name,
+                                             str(e),
+                                             log_file)
+                    continue
         finally:
             self._cleanup_model_config()
 
@@ -416,16 +424,19 @@ class AisBenchServer:
         1. 从日志中找到 "Current exp folder: " 后面的路径
         2. 在该路径下的 results/{abbr}/ 目录下查找 JSON 文件
         3. 从 JSON 文件中读取 accuracy 字段
+        
+        Raises:
+            SpecError: 当无法找到结果文件时，表示 AISBench 测评失败
         """
         # 1. 从日志中提取工作路径
         exp_folder_pattern = r"Current exp folder:\s*(.+?)(?:\r?\n|$)"
         match = re.search(exp_folder_pattern, logs, re.IGNORECASE | re.MULTILINE)
         if not match:
-            get_logger().warning(
-                f"[AISBench] Could not find 'Current exp folder':"
-                f" in AISBench logs for {dataset_alias}. Defaulting to 0.0."
+            raise SpecError(
+                f"[AISBench] Could not find 'Current exp folder' in AISBench logs for {dataset_alias}. "
+                f"This usually indicates that AISBench evaluation failed. "
+                f"Please check the AISBench logs for details."
             )
-            return 0.0
 
         exp_folder = Path(match.group(1).strip())
         get_logger().debug(f"Found AISBench exp folder: {exp_folder}")
@@ -435,18 +446,20 @@ class AisBenchServer:
         results_dir = exp_folder / "results" / abbr
 
         if not results_dir.exists():
-            get_logger().warning(
-                f"[AISBench] Results directory not found: {results_dir} for {dataset_alias}. Defaulting to 0.0."
+            raise SpecError(
+                f"[AISBench] Results directory not found: {results_dir} for {dataset_alias}. "
+                f"This usually indicates that AISBench evaluation failed. "
+                f"Please check the AISBench logs for details."
             )
-            return 0.0
 
         # 3. 查找 JSON 文件（通常只有一个 JSON 文件）
         json_files = list(results_dir.glob("*.json"))
         if not json_files:
-            get_logger().warning(
-                f"[AISBench] No JSON file found in {results_dir} for {dataset_alias}. Defaulting to 0.0."
+            raise SpecError(
+                f"[AISBench] No JSON file found in {results_dir} for {dataset_alias}. "
+                f"This usually indicates that AISBench evaluation failed. "
+                f"Please check the AISBench logs for details."
             )
-            return 0.0
 
         # 使用第一个找到的 JSON 文件
         json_file = json_files[0]
@@ -456,16 +469,16 @@ class AisBenchServer:
             # 4. 使用安全的 JSON 加载函数读取文件并提取 accuracy
             data = json_safe_load(str(json_file))
         except Exception as e:
-            get_logger().warning(
-                f"[AISBench] Failed to load JSON file {json_file} for {dataset_alias}: {e}. Defaulting to 0.0."
-            )
-            return 0.0
+            raise SpecError(
+                f"[AISBench] Failed to load JSON file {json_file} for {dataset_alias}: {e}. "
+                f"This usually indicates that AISBench evaluation failed or produced invalid results."
+            ) from e
 
         if 'accuracy' not in data:
-            get_logger().warning(
-                f"[AISBench] No 'accuracy' field found in {json_file} for {dataset_alias}. Defaulting to 0.0."
+            raise SpecError(
+                f"[AISBench] No 'accuracy' field found in {json_file} for {dataset_alias}. "
+                f"This usually indicates that AISBench evaluation failed or produced invalid results."
             )
-            return 0.0
 
         accuracy = float(data['accuracy'])
         get_logger().debug(f"[AISBench] Parsed accuracy from JSON: {accuracy} for {dataset_alias}")
