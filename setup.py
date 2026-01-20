@@ -104,5 +104,13 @@ setup(
         "msmodelslim.evaluate_config.plugins": [
             "service_oriented=msmodelslim.infra.service_oriented_evaluate_service:ServiceOrientedEvaluateServiceConfig",
         ],
+        "msmodelslim.precheck_config.plugins": [
+            "basic_garbled=msmodelslim.infra.evaluation.precheck.basic_garbled_rule:BasicGarbledPrecheckConfig",
+            "expected_answer=msmodelslim.infra.evaluation.precheck.expected_answer_rule:ExpectedAnswerPrecheckConfig",
+        ],
+        "msmodelslim.precheck_rule.plugins": [
+            "basic_garbled=msmodelslim.infra.evaluation.precheck.basic_garbled_rule:BasicGarbledRule",
+            "expected_answer=msmodelslim.infra.evaluation.precheck.expected_answer_rule:ExpectedAnswerRule",
+        ],
     },
 )
