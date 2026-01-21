@@ -92,7 +92,9 @@ def calculate_hessian(self, weight_tensor: torch.Tensor) -> torch.Tensor:
 @QABCRegistry.multi_register(
     dispatch_key=[
         (qir.int8_per_channel_sym, "gptq"),
-        (qir.int8_per_channel_asym, "gptq")
+        (qir.int8_per_channel_asym, "gptq"),
+        (qir.int4_per_channel_sym, "gptq"),
+        (qir.int4_per_channel_asym, "gptq")
     ], abc_type=AutoWeightQuantizer
 )
 @logger_setter()
@@ -221,7 +223,9 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
 @QABCRegistry.multi_register(
     dispatch_key=[
         (qir.int8_per_group_sym, "gptq"),
-        (qir.int8_per_group_asym, "gptq")
+        (qir.int8_per_group_asym, "gptq"),
+        (qir.int4_per_group_sym, "gptq"),
+        (qir.int4_per_group_asym, "gptq")
     ], abc_type=AutoWeightQuantizer
 )
 @logger_setter()
@@ -325,8 +329,8 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
         # 获取分组大小
         group_size = get_ext_value(self.config, GROUP_SIZE_KEY, GROUP_SIZE_DEFAULT)
         tensor_reshape = channel_weight.reshape(-1, group_size)
-        min_val = torch.amin(tensor_reshape, 0, False)
-        max_val = torch.amax(tensor_reshape, 0, False)
+        min_val = torch.amin(tensor_reshape, 1, False)
+        max_val = torch.amax(tensor_reshape, 1, False)
         
         # 计算初始的量化参数（scale和offset）
         return calculate_qparam(
@@ -340,10 +344,10 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
     def add_q_param(self, channel_w_q_param:QParam):
         if self.w_q_param is None:
             self.w_q_param = channel_w_q_param
-            self.w_q_param.ext["scale"] = channel_w_q_param.ext["scale"].unsqueeze(1)
-            self.w_q_param.ext["offset"] = channel_w_q_param.ext["offset"].unsqueeze(1)
+            self.w_q_param.ext["scale"] = channel_w_q_param.ext["scale"].unsqueeze(0)
+            self.w_q_param.ext["offset"] = channel_w_q_param.ext["offset"].unsqueeze(0)
         else:
-            self.w_q_param.ext["scale"] = torch.cat([self.w_q_param.ext["scale"], channel_w_q_param.ext["scale"].unsqueeze(1)], 1)
-            self.w_q_param.ext["offset"] = torch.cat([self.w_q_param.ext["offset"], channel_w_q_param.ext["offset"].unsqueeze(1)], 1)
+            self.w_q_param.ext["scale"] = torch.cat([self.w_q_param.ext["scale"], channel_w_q_param.ext["scale"].unsqueeze(0)], 0)
+            self.w_q_param.ext["offset"] = torch.cat([self.w_q_param.ext["offset"], channel_w_q_param.ext["offset"].unsqueeze(0)], 0)
 
        

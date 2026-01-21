@@ -287,12 +287,6 @@ class MXWeightPerBlockMinmax(AutoWeightQuantizer):
         dequant_value = undo_reshape_to_blocks(dequant_value, padded_shape, orig_shape, axes)
         return dequant_value
 
-    def is_data_free(self) -> bool:
-        """
-        激活值按照per_token量化时返回True
-        """
-        return True
-
     @validate_call(config=dict(arbitrary_types_allowed=True))
     def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
         minmax_config = MinMaxBlockObserverConfig(axes=self.axes)

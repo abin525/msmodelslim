@@ -42,10 +42,11 @@ from .const import (
 @logger_setter()
 class W8A16StaticFakeQuantLinear(AutoFakeQuantLinear):
     """
-    W8A16 per-channel sym/asym 静态非对称量化方式的伪量化IR。
+    W8A16 per-channel/per_group 静态对称/非对称量化方式的伪量化IR。
     
-    W8A16 静态非对称量化方式可以用以下参数描述：
+    W8A16 静态对称/非对称量化方式可以用以下参数描述：
         weight_scale: 权重张量的量化参数，类型为torch.Tensor, dtype为torch.float32
+        weight_offset: 权重张量的量化参数，类型为torch.Tensor, dtype为torch.float32
         weight: 权重张量，类型为torch.Tensor, dtype为torch.int8
         bias: 偏置张量，类型为torch.Tensor, dtype为torch.float32
     """

@@ -241,8 +241,8 @@ class AscendV1Saver(AutoSaverProcessor):
         self.update_quant_type("W8A16")
 
         with torch.device(module.weight.device):
-            weight_scale = module.weight_scale.unsqueeze(-1) if module.weight_scale.ndim == 0 else module.weight_scale
-            weight_offset = module.weight_offset.unsqueeze(-1) if module.weight_offset.ndim == 0 else module.weight_offset
+            weight_scale = module.weight_scale.unsqueeze(-1) if module.weight_scale.ndim == 1 else module.weight_scale
+            weight_offset = module.weight_offset.unsqueeze(-1) if module.weight_offset.ndim == 1 else module.weight_offset
             self.write_tensor(prefix + ".weight", "W8A16", module.weight.to(torch.int8))
             self.write_tensor(prefix + ".weight_scale", "W8A16", weight_scale.to(torch.float32))
             self.write_tensor(prefix + ".weight_offset", "W8A16", weight_offset.to(torch.float32))
