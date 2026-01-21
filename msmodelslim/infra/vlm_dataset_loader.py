@@ -444,7 +444,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
                 """解析JSON项目，返回 (entry, is_image, is_text)"""
                 # Plain string -> text-only
                 if isinstance(item, str):
-                    return VlmCalibSample(text=item, image=None), 0, 1
+                    return self._handle_plain_string(item, line_num)
 
                 # Dict cases
                 if isinstance(item, dict):
@@ -453,18 +453,21 @@ class VLMDatasetLoader(DatasetLoaderInfra):
 
                     # Text-only dict
                     if not has_image and has_text:
-                        text_val = self._get_text_with_warning(item, hint)
+                        # 纯文本场景：无效文本时传入None表示跳过
+                        text_val = self._get_text_with_warning(item, hint, None)
+                        if text_val is None:
+                            return None, 0, 0
                         return VlmCalibSample(text=text_val, image=None), 0, 1
 
                     # Image + optional text
                     if has_image:
                         image_ref = item['image']
-                        text_val = self._get_text_with_warning(item, hint)
-
                         resolved = self._resolve_image_path(image_ref, base_directory, image_filenames, hint)
                         if resolved is None:
                             return None, 0, 0
 
+                        # 图文混合场景：无效文本时使用default_text
+                        text_val = self._get_text_with_warning(item, hint, self.default_text)
                         return VlmCalibSample(text=text_val, image=resolved), 1, 0
 
                     get_logger().warning(f"{hint}: Missing both 'image' and 'text' fields, skipping")
@@ -505,10 +508,8 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         # Validate Type 3 vs Type 4
         if text_only_count == 0:
             # Type 3: Pure images with custom text
-            get_logger().info(
-                f"Loaded Type 3 dataset: {image_entries_count} images with custom text"
-            )
-            
+            get_logger().info(f"Loading {image_entries_count} images with custom text referring {jsonl_path}.")
+
             # Check if image count matches
             if image_entries_count != len(available_images):
                 get_logger().warning(
@@ -518,10 +519,10 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         else:
             # Type 4: Mixed dataset
             get_logger().info(
-                f"Loaded Type 4 dataset: {image_entries_count} image+text samples, "
-                f"{text_only_count} text-only samples"
+                f"Loading {image_entries_count} image+text samples, "
+                f"{text_only_count} text-only samples referring {jsonl_path}."
             )
-        
+
         return dataset
 
     def _parse_jsonl_line(
@@ -550,7 +551,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
 
         # Case 1: plain string -> text-only
         if isinstance(item, str):
-            return VlmCalibSample(text=item, image=None), 0, 1
+            return self._handle_plain_string(item, line_num)
 
         # Case 2: dict
         if isinstance(item, dict):
@@ -564,11 +565,15 @@ class VLMDatasetLoader(DatasetLoaderInfra):
                 )
                 if resolved is None:
                     return None, 0, 0
-                text_val = self._get_text_with_warning(item, hint)
+                # 图文混合场景：无效文本时使用default_text
+                text_val = self._get_text_with_warning(item, hint, self.default_text)
                 return VlmCalibSample(text=text_val, image=resolved), 1, 0
 
             if 'text' in item:
-                text_val = self._get_text_with_warning(item, hint)
+                # 纯文本场景：只有text字段，如果text无效则跳过
+                text_val = self._get_text_with_warning(item, hint, None)
+                if text_val is None:
+                    return None, 0, 0
                 return VlmCalibSample(text=text_val, image=None), 0, 1
 
             get_logger().warning(
@@ -639,34 +644,75 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             get_logger().warning(f"{hint}: Failed to validate image path '{resolved_image}': {e}, skipping")
             return None
 
-    def _get_text_with_warning(self, item: dict, hint: str) -> str:
-        """获取文本值，如果使用默认值则警告"""
+    def _get_text_with_warning(self, item: dict, hint: str, default_value: Optional[str]) -> Optional[str]:
+        """
+        获取文本值
+        Args:
+            item: 包含text字段的字典
+            hint: 日志提示信息前缀
+            default_value: 文本无效时使用的默认值，None表示跳过
+        Returns:
+            有效文本、默认值或None（default_value为None且文本无效时）
+        """
         # 检查text字段是否存在
         if 'text' not in item:
-            get_logger().warning(f"{hint}: Missing 'text' field, using default text")
-            return self.default_text
+            if default_value is None:
+                get_logger().warning(f"{hint}: Missing 'text' field, skipping")
+                return None
+            else:
+                get_logger().warning(f"{hint}: Missing 'text' field, using default text")
+                return default_value
 
         text_val = item['text']
 
         # 检查是否为None
         if text_val is None:
-            get_logger().warning(f"{hint}: 'text' field is None, using default text")
-            return self.default_text
+            if default_value is None:
+                get_logger().warning(f"{hint}: 'text' field is None, skipping")
+                return None
+            else:
+                get_logger().warning(f"{hint}: 'text' field is None, using default text")
+                return default_value
 
         # 转换为字符串并去除空白
         if not isinstance(text_val, str):
             try:
                 text_val = str(text_val)
             except Exception as e:
-                get_logger().warning(f"{hint}: Cannot convert 'text' to string: {e}, using default text")
-                return self.default_text
+                if default_value is None:
+                    get_logger().warning(f"{hint}: Cannot convert 'text' to string: {e}, skipping")
+                    return None
+                else:
+                    get_logger().warning(f"{hint}: Cannot convert 'text' to string: {e}, using default text")
+                    return default_value
 
         # 检查去除空白后是否为空
         stripped = text_val.strip()
         if not stripped:
             if text_val:  # 原始值非空但去除空白后为空
-                get_logger().warning(f"{hint}: 'text' field contains only whitespace, using default text")
+                if default_value is None:
+                    get_logger().warning(f"{hint}: 'text' field contains only whitespace, skipping")
+                    return None
+                else:
+                    get_logger().warning(f"{hint}: 'text' field contains only whitespace, using default text")
+                    return default_value
             else:  # 原始值就是空字符串
-                get_logger().warning(f"{hint}: 'text' field is empty string, using default text")
-            return self.default_text
+                if default_value is None:
+                    get_logger().warning(f"{hint}: 'text' field is empty string, skipping")
+                    return None
+                else:
+                    get_logger().warning(f"{hint}: 'text' field is empty string, using default text")
+                    return default_value
         return stripped
+
+    def _handle_plain_string(self, item: str, line_num: int) -> Tuple[Optional[VlmCalibSample], int, int]:
+        """处理纯字符串情况"""
+        # 对于纯字符串，如果是空或只有空白字符，跳过
+        stripped_str = item.strip()
+        if not stripped_str:
+            if item:  # 原始值非空但去除空白后为空
+                get_logger().warning(f"Line {line_num}: Text string contains only whitespace, skipping")
+            else:  # 原始值就是空字符串
+                get_logger().warning(f"Line {line_num}: Text string is empty, skipping")
+            return None, 0, 0
+        return VlmCalibSample(text=stripped_str, image=None), 0, 1
