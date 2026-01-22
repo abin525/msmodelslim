@@ -191,7 +191,7 @@ def int8_per_group_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
         raise SchemaValidateError(f"group quantize group_columns must be greater than 0 but got group_columns = {group_columns}",
                                   action=f"Please make sure group_columns is greater than 0")
     org_shape = tensor.value.shape
-    group_size = int(tensor.value.shape[-1] / group_columns)
+    group_size = tensor.value.shape[0] // group_columns
     tensor_reshaped = tensor.value.reshape(-1, group_size)
     q_param_reshaped = QParam(
         scheme=q_param.scheme,
@@ -216,7 +216,7 @@ def int_per_group_dequantize(tensor: QStorage, q_param: QParam) -> QStorage:
         raise SchemaValidateError(f"group quantize group_columns must be greater than 0 but got group_columns = {group_columns}",
                                   action=f"Please make sure group_columns is greater than 0")
     org_shape = tensor.value.shape
-    group_size = int(tensor.value.shape[-1] / group_columns)
+    group_size = tensor.value.shape[0] // group_columns
     tensor_reshaped = tensor.value.reshape(-1, group_size)
     q_param_reshaped = QParam(
         scheme=q_param.scheme,
