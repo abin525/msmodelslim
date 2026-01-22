@@ -53,6 +53,8 @@ from msmodelslim.infra.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.utils.exception import UnsupportedError, InvalidDatasetError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
+from msmodelslim.core.quant_service.modelslim_v1.save.interface import AscendV1SaveInterface
+from msmodelslim.model.common.ascendv1_export_remap import remap_ascendv1_export
 
 
 class FusedQKVLinear(nn.Module):
@@ -100,7 +102,8 @@ class Qwen25OmniThinkerModelAdapter(
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
     IterSmoothInterface,
-    FlexSmoothQuantInterface):
+    FlexSmoothQuantInterface,
+    AscendV1SaveInterface):
     """
     Adapter for Qwen2.5-Omni model.
     Focuses on quantizing the 'thinker' (LLM) part for ASR scenarios.
@@ -697,6 +700,19 @@ class Qwen25OmniThinkerModelAdapter(
         """
         model.config.use_cache = need_kv_cache
         get_logger().info(f"KV cache {'enabled' if need_kv_cache else 'disabled'}")
+    
+    def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
+        """
+        Postprocess exported AscendV1 artifacts to match downstream HF naming.
+
+        For Qwen2.5-Omni Thinker + vLLM, we need the original HF `thinker.` prefix
+        so vLLM's hf_to_vllm_mapper works unchanged.
+        """
+        remap_ascendv1_export(
+            save_directory=save_directory,
+            key_remap={"*": "thinker.{0}"},
+            max_part_file_gb=4,
+        )
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:  # TODO
         """
