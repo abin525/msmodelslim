@@ -20,7 +20,7 @@ import torch
 from pydantic import validate_call
 
 import msmodelslim.ir as qir
-from msmodelslim.ir.api import quantize, dequantize, calculate_qparam
+from msmodelslim.ir.api import quantize, fake_quantize, calculate_qparam
 from msmodelslim.ir.qal import QABCRegistry, QDType, QStorage, QParam, QScope, QScheme
 from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
 from msmodelslim.utils.logging import logger_setter
@@ -185,10 +185,8 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
             for idx in range(count):
                 # 计算权重更新
                 channel_weight = block_weight[:, idx].clone().unsqueeze(1)
-                # 进行量化
-                channel_weight_quant = quantize(self.weight.same_like(channel_weight.t()), self.w_q_param).T
-                # 进行反量化
-                channel_weight_dequant = dequantize(channel_weight_quant.T, self.w_q_param).T
+                # 进行伪量化
+                channel_weight_dequant = fake_quantize(self.weight.same_like(channel_weight.t()), self.w_q_param).T
                 block_weight_dequant[:, idx] = channel_weight_dequant.value[:, 0]
 
                 # 计算量化误差
@@ -308,10 +306,8 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
                 channel_weight = block_weight[:, idx].clone().unsqueeze(1)
                 # 计算分组权重参数
                 channel_w_q_param = self.calculate_group_q_param(weight_tensor, start_idx + idx)
-                # 进行量化
-                channel_weight_quant = quantize(self.weight.same_like(channel_weight.t()), channel_w_q_param).T
-                # 进行反量化
-                channel_weight_dequant = dequantize(channel_weight_quant.T, channel_w_q_param).T
+                # 进行伪量化
+                channel_weight_dequant = fake_quantize(self.weight.same_like(channel_weight.t()), channel_w_q_param).T
                 block_weight_dequant[:, idx] = channel_weight_dequant.value[:, 0]
 
                 # 计算量化误差

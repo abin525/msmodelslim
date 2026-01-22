@@ -26,7 +26,8 @@ __all__ = [
     "AutoFakeQuantActivation",
     "AutoFakeQuantDynamicCache",
     "W8A8StaticFakeQuantLinear",
-    "W8A16StaticFakeQuantLinear",
+    "W8A16StaticPerChannelFakeQuantLinear",
+    "W8A16StaticPerGroupFakeQuantLinear",
     "W8A8DynamicPerChannelFakeQuantLinear",
     "W8A8MXDynamicPerBlockFakeQuantLinear",
     "W4A4MXDynamicPerBlockFakeQuantLinear",
@@ -103,5 +104,5 @@ from .w8a8_fp_dynamic import WFP8AFP8DynamicPerChannelFakeQuantLinear
 from .w8a8_mx_dynamic import W8A8MXDynamicPerBlockFakeQuantLinear
 from .w8a8_pdmix import W8A8PDMixFakeQuantLinear, PDMixState
 from .w8a8_static import W8A8StaticFakeQuantLinear
-from .w8a16_static import W8A16StaticFakeQuantLinear
+from .w8a16_static import W8A16StaticPerChannelFakeQuantLinear, W8A16StaticPerGroupFakeQuantLinear
 from .wrapper import WrapperIR, HookIR

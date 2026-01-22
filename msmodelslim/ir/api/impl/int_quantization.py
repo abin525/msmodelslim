@@ -109,9 +109,9 @@ def int_per_group_param(
         symmetric: bool,
         **kwargs
 ) -> QParam:
-    group_columns = min_val.shape[-1]
     q_param = calculate_int_qparam(min_val, max_val, q_dtype, q_scope, symmetric, **kwargs)
-    q_param.ext['group_columns'] = group_columns
+    # 此处无法获取group_size，需要在外层填充group_size值
+    q_param.ext['group_size'] = -1
     return q_param
 
 
@@ -186,19 +186,18 @@ def int_dequantize(tensor: QStorage, q_param: QParam) -> QStorage:
 @QFuncRegistry.register(dispatch_key=(QDType.FLOAT, QDType.INT4, QScope.PER_GROUP, False), api_name="quantize")
 @QFuncRegistry.register(dispatch_key=(QDType.FLOAT, QDType.INT4, QScope.PER_GROUP, True), api_name="quantize")
 def int8_per_group_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
-    group_columns = q_param.ext.get("group_columns", -1)
-    if group_columns < 0:
-        raise SchemaValidateError(f"group quantize group_columns must be greater than 0 but got group_columns = {group_columns}",
-                                  action=f"Please make sure group_columns is greater than 0")
+    group_size = q_param.ext.get("group_size", -1)
+    if group_size < 0:
+        raise SchemaValidateError(f"group quantize group_size must be greater than 0 but got group_size = {group_size}",
+                                  action=f"Please make sure group_size is greater than 0")
     org_shape = tensor.value.shape
-    group_size = tensor.value.shape[0] // group_columns
     tensor_reshaped = tensor.value.reshape(-1, group_size)
     q_param_reshaped = QParam(
         scheme=q_param.scheme,
         ext={
             "scale": q_param.ext["scale"].view(-1, 1),
             "offset": q_param.ext["offset"].view(-1, 1),
-            "group_size": q_param.ext["scale"].view(-1, 1)
+            "group_size": group_size
         }
     )
     tensor_q = int_quantize(tensor.same_like(tensor_reshaped), q_param_reshaped).T
@@ -211,19 +210,18 @@ def int8_per_group_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
 @QFuncRegistry.register(dispatch_key=(QDType.INT4, QDType.INT4, QScope.PER_GROUP, False), api_name="dequantize")
 @QFuncRegistry.register(dispatch_key=(QDType.INT4, QDType.INT4, QScope.PER_GROUP, True), api_name="dequantize")
 def int_per_group_dequantize(tensor: QStorage, q_param: QParam) -> QStorage:
-    group_columns = q_param.ext.get("group_columns", -1)
-    if group_columns < 0:
-        raise SchemaValidateError(f"group quantize group_columns must be greater than 0 but got group_columns = {group_columns}",
-                                  action=f"Please make sure group_columns is greater than 0")
+    group_size = q_param.ext.get("group_size", -1)
+    if group_size < 0:
+        raise SchemaValidateError(f"group quantize group_size must be greater than 0 but got group_size = {group_size}",
+                                  action=f"Please make sure group_size is greater than 0")
     org_shape = tensor.value.shape
-    group_size = tensor.value.shape[0] // group_columns
     tensor_reshaped = tensor.value.reshape(-1, group_size)
     q_param_reshaped = QParam(
         scheme=q_param.scheme,
         ext={
             "scale": q_param.ext["scale"].view(-1, 1),
             "offset": q_param.ext["offset"].view(-1, 1),
-            "group_size": q_param.ext["scale"].view(-1, 1)
+            "group_size": group_size
         }
     )
     tensor_q = int_dequantize(tensor.same_like(tensor_reshaped), q_param_reshaped).T

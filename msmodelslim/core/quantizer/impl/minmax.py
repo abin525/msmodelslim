@@ -207,7 +207,6 @@ class ActPDMixMinmax(AutoActQuantizer):
     dispatch_key=[
         (qir.int8_per_channel_sym, "minmax"),
         (qir.int4_per_channel_sym, "minmax"),
-        (qir.int4_per_channel_sym, "minmax"),
         (qir.fp8_e4m3_per_channel_sym, "minmax"),
     ],
     abc_type=AutoWeightQuantizer
