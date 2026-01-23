@@ -89,4 +89,5 @@ from .quarot import QuaRotProcessor, QuaRotProcessorConfig
 from .adapt_rotation import AdaptRotationProcessor, AdaptRotationProcessorConfig
 from .sparse.float_sparse import FloatSparseProcessorConfig, FloatSparseProcessor
 from .flat_quant import FlatQuantProcessorConfig, FlatQuantProcessor
+from .pass_processor import PassConfig, PassProcessor
 from .anti_outlier import AWQProcessor, AWQProcessorConfig
