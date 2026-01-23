@@ -16,9 +16,7 @@ EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
 MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
-"""
 
-"""
 Utilities for remapping weight keys (tensor names) using ordered glob-style rules.
 
 This is intended for post-processing exported artifacts (e.g. AscendV1 saver)
