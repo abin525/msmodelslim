@@ -24,7 +24,6 @@ import numpy as np
 from scipy.linalg import qr
 from torch.nn import Module
 from typing import Union, List, Dict, Any, Pattern
-from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError
 
 npu_available = False
@@ -245,14 +244,3 @@ def convert_outputs_to_inputs(outputs):
     for output in outputs:
         converted_inputs.append([output])
     return converted_inputs
-
-
-def check_loss_for_nan_inf(loss):
-    """
-    检查 loss 是否包含 NaN 或 Inf，并通过 logger 输出 WARNING。
-    """
-    has_nan = torch.isnan(loss).any().item()
-    has_inf = torch.isinf(loss).any().item()
-
-    if has_nan or has_inf:
-        get_logger().info(f"Detected abnormal loss: loss={loss}, please check data, model, or gradient update process.")
