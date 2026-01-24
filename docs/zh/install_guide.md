@@ -4,7 +4,7 @@
 本文介绍msModelSlim工具的安装。
 
 ## 安装前准备
-准备python环境：需要 Python 3.10 或更高版本。
+准备python环境：需要 Python 3.8 或更高版本。
 
 ## 安装步骤
 

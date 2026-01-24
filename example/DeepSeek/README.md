@@ -180,7 +180,8 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
 - 1、（V3.2-Exp模型可跳过该项检查）昇腾不支持flash_attn库，运行时需要注释掉权重文件夹中modeling_deepseek.py中的部分代码
 - ![img.png](img.png)
 - 2、需安装4.48.2版本的transformers
-- 3、（V3.2-Exp模型可跳过该项检查）当前transformers不支持FP8量化格式加载，需要将权重文件夹中config.json中的以下字段删除：
+- 3、脚本执行需安装0.28.0及以上版本的accelerate
+- 4、（V3.2-Exp模型可跳过该项检查）当前transformers不支持FP8量化格式加载，需要将权重文件夹中config.json中的以下字段删除：
 - ![img_1.png](img_1.png)
 
 #### <span id="deepseek-v3-w8a8-混合量化mlaw8a8量化moew8a8-dynamic量化">DeepSeek-V3 W8A8 混合量化(MLA:w8a8量化，MOE:w8a8 dynamic量化)</span>
@@ -301,7 +302,8 @@ DeepSeek-R1模型较大，且存在需要手动适配的点，为了避免浪费
 - 1、昇腾不支持flash_attn库，运行时需要注释掉权重文件夹中modeling_deepseek.py中的部分代码
 - ![img.png](img.png)
 - 2、需安装4.48.2版本的transformers
-- 3、当前transformers不支持FP8量化格式加载，需要将权重文件夹中config.json中的以下字段删除：
+- 3、脚本执行需安装0.28.0及以上版本的accelerate
+- 4、当前transformers不支持FP8量化格式加载，需要将权重文件夹中config.json中的以下字段删除：
 - ![img_1.png](img_1.png)
 
 #### <span id="deepseek-r1-w8a8-混合量化">DeepSeek-R1 W8A8 混合量化</span>
