@@ -190,8 +190,9 @@ def int8_per_group_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
     if group_size < 0:
         raise SchemaValidateError(f"group quantize group_size must be greater than 0 but got group_size = {group_size}",
                                   action=f"Please make sure group_size is greater than 0")
-    org_shape = tensor.value.shape
-    tensor_reshaped = tensor.value.reshape(-1, group_size)
+    tmp_tensor = tensor.value.t()
+    org_shape = tmp_tensor.shape
+    tensor_reshaped = tmp_tensor.reshape(-1, group_size)
     q_param_reshaped = QParam(
         scheme=q_param.scheme,
         ext={
@@ -200,8 +201,9 @@ def int8_per_group_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
             "group_size": group_size
         }
     )
-    tensor_q = int_quantize(tensor.same_like(tensor_reshaped), q_param_reshaped).T
+    tensor_q = int_quantize(tensor.same_like(tensor_reshaped), q_param_reshaped)
     tensor_q.value = tensor_q.value.reshape(org_shape)
+    tensor_q.value = tensor_q.value.t()
     return tensor_q
 
 
@@ -214,8 +216,9 @@ def int_per_group_dequantize(tensor: QStorage, q_param: QParam) -> QStorage:
     if group_size < 0:
         raise SchemaValidateError(f"group quantize group_size must be greater than 0 but got group_size = {group_size}",
                                   action=f"Please make sure group_size is greater than 0")
-    org_shape = tensor.value.shape
-    tensor_reshaped = tensor.value.reshape(-1, group_size)
+    tmp_tensor = tensor.value.t()
+    org_shape = tmp_tensor.shape
+    tensor_reshaped = tmp_tensor.reshape(-1, group_size)
     q_param_reshaped = QParam(
         scheme=q_param.scheme,
         ext={
@@ -224,8 +227,9 @@ def int_per_group_dequantize(tensor: QStorage, q_param: QParam) -> QStorage:
             "group_size": group_size
         }
     )
-    tensor_q = int_dequantize(tensor.same_like(tensor_reshaped), q_param_reshaped).T
+    tensor_q = int_dequantize(tensor.same_like(tensor_reshaped), q_param_reshaped)
     tensor_q.value = tensor_q.value.reshape(org_shape)
+    tensor_q.value = tensor_q.value.t()
     return tensor_q
 
 

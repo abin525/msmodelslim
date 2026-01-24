@@ -287,7 +287,6 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
 
         # 分块处理
         columns = weight_tensor.shape[1]
-        # w_q_param = None
         for start_idx in range(0, columns, self.block_size):
             end_idx = min(start_idx + self.block_size, columns)
             count = end_idx - start_idx
@@ -365,17 +364,15 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
                 ),
                 ext={
                     "scale": channel_w_q_param.ext["scale"].clone(),
-                    "offset": channel_w_q_param.ext["offset"].clone()
+                    "offset": channel_w_q_param.ext["offset"].clone(),
+                    "group_size": self.group_size
                 }
             )
             self.w_q_param.ext["scale"] = self.w_q_param.ext["scale"].unsqueeze(1)
             self.w_q_param.ext["offset"] = self.w_q_param.ext["offset"].unsqueeze(1)
-            self.w_q_param.ext["group_columns"] = 1
         else:
             self.w_q_param.ext["scale"] = torch.cat([self.w_q_param.ext["scale"], channel_w_q_param.ext["scale"].unsqueeze(1)], 1)
             self.w_q_param.ext["offset"] = torch.cat([self.w_q_param.ext["offset"], channel_w_q_param.ext["offset"].unsqueeze(1)], 1)
-            self.w_q_param.ext["group_columns"] = self.w_q_param.ext["group_columns"] + 1
-    
     
     def get_group_q_param(self, group_idx:int) -> QParam:
         return QParam(
