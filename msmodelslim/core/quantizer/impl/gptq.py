@@ -1,17 +1,23 @@
-#  -*- coding: utf-8 -*-
-#  Copyright (c) 2025-2025 Huawei Technologies Co., Ltd.
-#  #
-#  Licensed under the Apache License, Version 2.0 (the "License");
-#  you may not use this file except in compliance with the License.
-#  You may obtain a copy of the License at
-#  #
-#  http://www.apache.org/licenses/LICENSE-2.0
-#  #
-#  Unless required by applicable law or agreed to in writing, software
-#  distributed under the License is distributed on an "AS IS" BASIS,
-#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-#  See the License for the specific language governing permissions and
-#  limitations under the License.
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
 
 from typing import Optional
 
@@ -168,10 +174,9 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
         # 分块处理
         columns = weight_tensor.shape[1]
         # w_q_param = None
-        for block_idx in range(0, columns, self.block_size):
-            end_idx = min(block_idx + self.block_size, columns)
-            count = end_idx - block_idx
-            start_idx = block_idx
+        for start_idx in range(0, columns, self.block_size):
+            end_idx = min(start_idx + self.block_size, columns)
+            count = end_idx - start_idx
 
             # 处理当前组
             block_weight = weight_tensor[:, start_idx:end_idx].clone()
@@ -187,12 +192,12 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
                 channel_weight = block_weight[:, idx].clone().unsqueeze(1)
                 # 进行伪量化
                 channel_weight_dequant = fake_quantize(self.weight.same_like(channel_weight.t()), self.w_q_param).T
-                block_weight_dequant[:, idx] = channel_weight_dequant.value[:, 0]
+                block_weight_dequant[:, idx] = channel_weight_dequant.value.flatten()
 
                 # 计算量化误差
                 channel_quant_error = (channel_weight - channel_weight_dequant.value) / block_Hinv[idx, idx]
                 block_weight[:, idx:] -= channel_quant_error.matmul(block_Hinv[idx, idx:].unsqueeze(0))
-                block_quant_error[:, idx] = channel_quant_error[:, 0]
+                block_quant_error[:, idx] = channel_quant_error.flatten()
 
             # 更新权重数据
             weight_tensor[:, start_idx:end_idx] = block_weight_dequant
@@ -281,7 +286,7 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
     
     def gptq_per_group_quantize(self):
         """GPTQ量化单个线性层"""
-        weight_tensor = self.weight.value
+        weight_tensor = self.weight.value.clone()
         # 对海森矩阵进行分解重构
         Hinv = calculate_hessian(self, weight_tensor)
 
@@ -307,12 +312,12 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
                 channel_w_q_param = self.calculate_group_q_param(weight_tensor, start_idx + idx)
                 # 进行伪量化
                 channel_weight_dequant = fake_quantize(self.weight.same_like(channel_weight.t()), channel_w_q_param).T
-                block_weight_dequant[:, idx] = channel_weight_dequant.value[:, 0]
+                block_weight_dequant[:, idx] = channel_weight_dequant.value.flatten()
 
                 # 计算量化误差
                 channel_quant_error = (channel_weight - channel_weight_dequant.value) / block_Hinv[idx, idx]
                 block_weight[:, idx:] -= channel_quant_error.matmul(block_Hinv[idx, idx:].unsqueeze(0))
-                block_quant_error[:, idx] = channel_quant_error[:, 0]
+                block_quant_error[:, idx] = channel_quant_error.flatten()
 
             # 更新权重数据
             weight_tensor[:, start_idx:end_idx] = block_weight_dequant
@@ -324,7 +329,7 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
     
     def calculate_group_q_param(self, weight_tensor:torch.Tensor, current_idx:int) -> QParam:
         if current_idx % self.group_size == 0:
-            start_idx = current_idx // self.group_size
+            start_idx = (current_idx // self.group_size) * self.group_size
             end_idx = min(start_idx + self.block_size, weight_tensor.shape[1])
             group_weight_tensor = weight_tensor[:, start_idx:end_idx].clone()
             # 使用MinMax观察器计算权重的统计信息
