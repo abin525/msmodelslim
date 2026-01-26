@@ -30,11 +30,6 @@ from torch.nn import BCEWithLogitsLoss, CrossEntropyLoss, MSELoss
 
 from transformers.activations import ACT2FN
 from transformers.cache_utils import Cache, DynamicCache
-from transformers.modeling_attn_mask_utils import (
-    AttentionMaskConverter,
-    _prepare_4d_attention_mask,
-    _prepare_4d_causal_attention_mask,
-)
 from transformers.modeling_outputs import (
     BaseModelOutputWithPast,
     CausalLMOutputWithPast,
@@ -66,10 +61,14 @@ if is_flash_attn_2_available():
 # This makes `_prepare_4d_causal_attention_mask` a leaf function in the FX graph.
 # It means that the function will not be traced through and simply appear as a node in the graph.
 if is_torch_fx_available():
-    if not is_torch_greater_or_equal_than_1_13:
-        import torch.fx
-
-    _prepare_4d_causal_attention_mask = torch.fx.wrap(_prepare_4d_causal_attention_mask)
+    try:
+        from transformers.modeling_attn_mask_utils import _prepare_4d_causal_attention_mask
+        if not is_torch_greater_or_equal_than_1_13:
+            import torch.fx
+        _prepare_4d_causal_attention_mask = torch.fx.wrap(_prepare_4d_causal_attention_mask)
+    except (ImportError, AttributeError):
+        # Skip wrap if import fails (e.g., in test environments)
+        pass
 
 
 logger = logging.get_logger(__name__)
@@ -1480,6 +1479,7 @@ class DeepseekV3Model(DeepseekV3PreTrainedModel):
             )
         else:
             # 4d mask is passed through the layers
+            from transformers.modeling_attn_mask_utils import _prepare_4d_causal_attention_mask
             attention_mask = _prepare_4d_causal_attention_mask(
                 attention_mask,
                 (batch_size, seq_length),
