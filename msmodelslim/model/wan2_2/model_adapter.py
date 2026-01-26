@@ -983,31 +983,47 @@ class Wan2Point2Adapter(
             if rope_apply is None:
                 raise ImportError(f"Could not find rope_apply in {original_forward.__module__}")
 
-            # attention 从 wan.modules.attention 导入（相对导入 .attention）
-            module_parts = original_forward.__module__.rsplit('.', 1)
-            if len(module_parts) == 2:
-                base_module_path = module_parts[0]
-                attention_module_path = base_module_path + '.attention'
-                try:
-                    wan_attention_module = import_module(attention_module_path)
-                    attention = getattr(wan_attention_module, 'attention', None)
-                    if attention is None:
-                        raise AttributeError(f"attention not found in {attention_module_path}")
-                except (ImportError, AttributeError) as e:
-                    raise ImportError(f"Could not import attention from {attention_module_path}: {e}")
+            # 解析 attention 实现：优先使用模块自身的 self.attention（新版本），否则回退到旧版函数
+            use_method_attention = False
+            attention_fn = None
+            if hasattr(module, "attention") and callable(getattr(module, "attention")):
+                use_method_attention = True
             else:
-                raise ImportError(f"Could not determine attention module path from {original_forward.__module__}")
+                # attention 从 wan.modules.attention 导入（相对导入 .attention）
+                module_parts = original_forward.__module__.rsplit('.', 1)
+                if len(module_parts) == 2:
+                    base_module_path = module_parts[0]
+                    attention_module_path = base_module_path + '.attention'
+                    try:
+                        wan_attention_module = import_module(attention_module_path)
+                        attention_fn = getattr(wan_attention_module, 'attention', None)
+                        if attention_fn is None:
+                            raise AttributeError(f"attention not found in {attention_module_path}")
+                    except (ImportError, AttributeError) as e:
+                        raise ImportError(f"Could not import attention from {attention_module_path}: {e}")
+                else:
+                    raise ImportError(f"Could not determine attention module path from {original_forward.__module__}")
+
+            # 若未能解析到 attention，跳过不处理
+            if not use_method_attention and attention_fn is None:
+                get_logger().warning(
+                    f"Skip wrapping {module.__class__.__name__} because attention callable cannot be resolved "
+                    f"(module={original_forward.__module__})"
+                )
+                raise ImportError(f"Could not find attention in {original_forward.__module__}")
 
             def new_forward(
-                self,
-                x,
-                seq_lens,
-                grid_sizes,
-                freqs,
-                args=None,
-                rainfusion_config=None,
-                t_idx=None,
-            ):
+                    self,
+                    x,
+                    seq_lens,
+                    grid_sizes,
+                    freqs,
+                    args=None,
+                    rainfusion_config=None,
+                    t_idx=None,
+                    b_idx=None,
+                    **kwargs,
+                ):
                 b, s, n, d = *x.shape[:2], self.num_heads, self.head_dim
 
                 # query, key, value function
@@ -1035,15 +1051,28 @@ class Wan2Point2Adapter(
                     v = self.fa3_v(v)
                 # ========================
 
-                x = attention(
-                    q=rope_apply(q, grid_sizes, freqs),
-                    k=rope_apply(k, grid_sizes, freqs),
-                    v=v,
-                    k_lens=seq_lens,
-                    window_size=self.window_size,
-                    rainfusion_config=rainfusion_config,
-                    t_idx=t_idx,
-                )
+                if use_method_attention:
+                    x = self.attention(
+                        q=rope_apply(q, grid_sizes, freqs),
+                        k=rope_apply(k, grid_sizes, freqs),
+                        v=v,
+                        k_lens=seq_lens,
+                        window_size=self.window_size,
+                        rainfusion_config=rainfusion_config,
+                        t_idx=t_idx,
+                        b_idx=b_idx,
+                        **kwargs,
+                    )
+                else:
+                    x = attention_fn(
+                        q=rope_apply(q, grid_sizes, freqs),
+                        k=rope_apply(k, grid_sizes, freqs),
+                        v=v,
+                        k_lens=seq_lens,
+                        window_size=self.window_size,
+                        rainfusion_config=rainfusion_config,
+                        t_idx=t_idx,
+                    )
 
                 # output
                 x = x.flatten(2)
@@ -1057,21 +1086,34 @@ class Wan2Point2Adapter(
             """包裹 WanCrossAttention 的 forward 方法"""
             original_forward = module.forward
 
-            # 动态导入必要的函数
-            # attention 从 wan.modules.attention 导入（相对导入 .attention）
-            module_parts = original_forward.__module__.rsplit('.', 1)
-            if len(module_parts) == 2:
-                base_module_path = module_parts[0]
-                attention_module_path = base_module_path + '.attention'
-                try:
-                    wan_attention_module = import_module(attention_module_path)
-                    attention = getattr(wan_attention_module, 'attention', None)
-                    if attention is None:
-                        raise AttributeError(f"attention not found in {attention_module_path}")
-                except (ImportError, AttributeError) as e:
-                    raise ImportError(f"Could not import attention from {attention_module_path}: {e}")
+            # 解析 attention 实现：优先使用模块自身的 self.attention（新版本），否则回退到旧版函数
+            use_method_attention = False
+            attention_fn = None
+            if hasattr(module, "attention") and callable(getattr(module, "attention")):
+                use_method_attention = True
             else:
-                raise ImportError(f"Could not determine attention module path from {original_forward.__module__}")
+                # attention 从 wan.modules.attention 导入（相对导入 .attention）
+                module_parts = original_forward.__module__.rsplit('.', 1)
+                if len(module_parts) == 2:
+                    base_module_path = module_parts[0]
+                    attention_module_path = base_module_path + '.attention'
+                    try:
+                        wan_attention_module = import_module(attention_module_path)
+                        attention_fn = getattr(wan_attention_module, 'attention', None)
+                        if attention_fn is None:
+                            raise AttributeError(f"attention not found in {attention_module_path}")
+                    except (ImportError, AttributeError) as e:
+                        raise ImportError(f"Could not import attention from {attention_module_path}: {e}")
+                else:
+                    raise ImportError(f"Could not determine attention module path from {original_forward.__module__}")
+
+            # 若未能解析到 attention，跳过不处理
+            if not use_method_attention and attention_fn is None:
+                get_logger().warning(
+                    f"Skip wrapping {module.__class__.__name__} because attention callable cannot be resolved "
+                    f"(module={original_forward.__module__})"
+                )
+                raise ImportError(f"Could not find attention in {original_forward.__module__}")
 
             def new_forward(
                 self,
@@ -1103,7 +1145,10 @@ class Wan2Point2Adapter(
                 # ========================
 
                 # compute attention
-                x = attention(q, k, v, k_lens=context_lens)
+                if use_method_attention:
+                    x = self.attention(q, k, v, k_lens=context_lens)
+                else:
+                    x = attention_fn(q, k, v, k_lens=context_lens)
 
                 # output
                 x = x.flatten(2)
