@@ -17,3 +17,9 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+__all__ = [
+    'SVDQuantProcessorConfig',
+    'SVDQuantProcessor',
+]
+
+from .processor import SVDQuantProcessorConfig, SVDQuantProcessor
