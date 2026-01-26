@@ -524,7 +524,7 @@ class TestDeepSeekV32ModelAdapter(unittest.TestCase):
         mock_remove_zero.return_value = input_ids
 
         # Mock transformers的attention mask函数
-        with patch('transformers.modeling_attn_mask_utils._prepare_4d_causal_attention_mask') as mock_prepare:
+        with patch('msmodelslim.model.deepseek_v3_2.model_adapter._prepare_4d_causal_attention_mask') as mock_prepare:
             mock_prepare.return_value = torch.randn(batch_size, 1, seq_len, seq_len)
 
             # Mock .to() 方法避免 npu 设备错误
