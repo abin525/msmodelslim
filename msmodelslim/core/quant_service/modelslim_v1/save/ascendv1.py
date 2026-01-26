@@ -651,6 +651,41 @@ class AscendV1Saver(AutoSaverProcessor):
         prefix = prefix + ".linear"
         self._process_module(prefix, wrapped_module)
 
+    def on_svd_wrapper(self, prefix: str, module: qir.SVDResidualWrapper):
+        """
+        处理 SVDResidualWrapper 类型的模块。
+
+        保存 svd_lowrank_l1、svd_lowrank_l2 参数，并在JSON中添加相应的描述。
+
+        Args:
+            prefix: 模块名称前缀
+            module: SVDResidualWrapper 模块实例
+        """
+        wrapped_module = module.wrapped_module
+        for name, param in module.named_parameters(recurse=False, prefix=prefix):
+            self.write_tensor(name, "FLOAT", param)
+
+        original_write_tensor = self.write_tensor
+        self.desc_quant = ""
+
+        def svd_write_tensor(prefix: str, desc: str, tensor: torch.Tensor):
+            # 对非 FLOAT 类型（量化权重）追加 SVD 标记
+            if desc == "FLOAT":
+                pass
+            else:
+                if desc.endswith("_DYNAMIC"):
+                    desc = desc.replace("_DYNAMIC", "_SVD_DYNAMIC")
+                else:
+                    desc += "_SVD"
+                self.desc_quant = desc
+            original_write_tensor(prefix, desc, tensor)
+
+        with patch.object(self, "write_tensor", wraps=svd_write_tensor):
+            self._process_module(prefix, wrapped_module)
+
+        if self.desc_quant:
+            self.update_quant_type(self.desc_quant)
+
     def update_quant_type(self, quant_type: str):
         if quant_type not in self.QUANT_TYPE_PRIORITY:
             return
