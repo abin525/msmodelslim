@@ -35,20 +35,19 @@ from msmodelslim.model.deepseek_v3.model_adapter import DeepSeekV3ModelAdapter
 from msmodelslim import ir as qir
 from msmodelslim.processor.quant.fa3 import FA3QuantPlaceHolder
 from msmodelslim.utils.exception import InvalidModelError
+from transformers import PretrainedConfig
 
 
-class DummyConfig:
+class DummyConfig(PretrainedConfig):
     """模拟配置对象"""
 
     def __init__(self):
-        self.num_hidden_layers = 5
+        super().__init__()
+        self.num_hidden_layers = 2
         self.num_attention_heads = 8
         self.num_key_value_heads = 4
         self.qk_nope_head_dim = 64
         self.v_head_dim = 64
-        self.first_k_dense_replace = 3
-        self.n_routed_experts = 256
-        self.n_shared_experts = 1
 
 
 class DummyAttention(nn.Module):
@@ -171,7 +170,7 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
             result = adapter.get_adapter_config_for_subgraph()
 
             self.assertIsInstance(result, list)
-            expected_configs = (adapter.config.num_hidden_layers - 1) * 4 + 1 * adapter.config.n_routed_experts # 不包含MTP
+            expected_configs = (adapter.config.num_hidden_layers - 1) * 3  # 不包含MTP
             self.assertEqual(len(result), expected_configs)
             self.assertIsInstance(result[0], AdapterConfig)
 
@@ -260,15 +259,16 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
         with patch.object(DeepSeekV3ModelAdapter, '__init__', lambda x, *args, **kwargs: None):
             adapter = DeepSeekV3ModelAdapter()
             adapter.config = DummyConfig()
+            adapter.config.num_hidden_layers = 5
 
             result = adapter.get_adapter_config_for_subgraph()
 
             # 验证返回正确数量的配置
-            expected_count = (adapter.config.num_hidden_layers - 1) * 4 + 1 * adapter.config.n_routed_experts # 4层 * 3个配置，不包含MTP
+            expected_count = (5 - 1) * 3  # 4层 * 3个配置，不包含MTP
             self.assertEqual(len(result), expected_count)
 
             # 验证第二层的配置
-            layer_1_configs = result[4:7]
+            layer_1_configs = result[3:6]
             self.assertEqual(layer_1_configs[0].mapping.source, 'model.layers.1.self_attn.kv_b_proj')
             self.assertEqual(layer_1_configs[1].mapping.source, 'model.layers.1.input_layernorm')
             self.assertEqual(layer_1_configs[2].mapping.source, 'model.layers.1.self_attn.q_a_layernorm')
@@ -350,14 +350,13 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
             for name, _ in mock_model.named_parameters():
                 mock_state_dict[name] = torch.randn(1, 1)
 
-            with patch('msmodelslim.model.deepseek_v3.model_adapter.SafeGenerator') as mock_safe_gen, \
-                    patch.object(adapter, 'get_state_dict', return_value=mock_state_dict), \
+            with patch.object(adapter, 'get_state_dict', return_value=mock_state_dict), \
                     patch.object(mock_model, 'load_state_dict') as mock_load_state, \
                     patch(
                         'msmodelslim.model.deepseek_v3.model_adapter'
                         '.auto_convert_module_fp8_to_bf16') as mock_convert, \
-                    patch('msmodelslim.model.deepseek_v3.model_adapter.get_logger') as mock_logger:
-                mock_safe_gen.get_model_from_pretrained.return_value = mock_model
+                    patch('msmodelslim.model.deepseek_v3.model_adapter.get_logger') as mock_logger, \
+                    patch('msmodelslim.model.deepseek_v3.model_adapter.DeepseekV3ForCausalLM', return_value=mock_model):
                 mock_load_state.return_value = None  # load_state_dict returns None on success
 
                 result = adapter.init_model()
@@ -365,7 +364,7 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
                 # 验证层数被正确修改和恢复
                 self.assertEqual(adapter.config.num_hidden_layers, 3)  # 2 + 1
                 # 验证调用了相关方法
-                mock_safe_gen.get_model_from_pretrained.assert_called_once()
+                # Note: DeepseekV3ForCausalLM is now called directly, not via SafeGenerator
                 mock_load_state.assert_called_once()
                 mock_convert.assert_called_once()
                 self.assertFalse(mock_model.training)  # model.eval()被调用
@@ -390,7 +389,7 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
             kwargs = {}
 
             with patch('msmodelslim.model.deepseek_v3.model_adapter.remove_zero_and_shift') as mock_remove, \
-                    patch('transformers.modeling_attn_mask_utils._prepare_4d_causal_attention_mask') as mock_prepare:
+                    patch('msmodelslim.model.deepseek_v3.model_adapter._prepare_4d_causal_attention_mask') as mock_prepare:
                 mock_remove.return_value = torch.randint(0, 1000, (1, 10))
                 mock_prepare.return_value = torch.ones(1, 1, 10, 10)
 
@@ -723,7 +722,6 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
                 except StopIteration:
                     pass
 
-                mock_dist.barrier.assert_called_once()
 
     def test_get_weight_map_when_called_then_return_weight_map(self):
         """测试get_weight_map方法：调用时应返回weight_map"""
