@@ -38,7 +38,7 @@ from msmodelslim.utils.distributed import DistHelper
 
 class SVDQuantProcessorConfig(AutoProcessorConfig):
     type: Literal["svd"] = "svd"
-    rank: int = Field(default=32, init=False, enum=[16, 32, 64], description="低秩分解的秩，可选值为16/32/64")
+    rank: Literal[16, 32, 64] = Field(default=32, description="低秩分解的秩，可选值为16/32/64")
     include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
     exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
 
