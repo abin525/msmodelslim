@@ -49,49 +49,47 @@ def get_ext_value(config: Optional[QConfig], attrName: str, default):
             value = temp
     return value
 
-def add_batch(self, input):
-    if self.hessian is None:
+def add_batch(hessian: torch.Tensor, nsamples: float, input: Optional[torch.Tensor]):
+    tmp_hessian = hessian
+    tmp_nsamples = nsamples
+    if hessian is None:
         columns = input.shape[-1]
-        self.hessian = torch.zeros((columns, columns), device=input.device)
+        tmp_hessian = torch.zeros((columns, columns), device=input.device)
     if len(input.shape) == 3:
         input = input.reshape((-1, input.shape[-1]))
     input = input.float()
     tmp = input.shape[0]
-    self.hessian *= self.nsamples / (self.nsamples + tmp)
-    self.nsamples += tmp
-    input = math.sqrt(2 / self.nsamples) * input.float()
-    self.hessian += input.t().matmul(input)
+    tmp_hessian *= tmp_nsamples / (tmp_nsamples + tmp)
+    tmp_nsamples += tmp
+    input = math.sqrt(2 / tmp_nsamples) * input.float()
+    tmp_hessian += input.t().matmul(input)
+    return tmp_hessian, tmp_nsamples
 
-def calculate_hessian(self, weight_tensor: torch.Tensor) -> torch.Tensor:
-    dead = torch.diag(self.hessian) == 0
-    self.hessian[dead, dead] = 1
+def calculate_hessian_inv(hessian: torch.Tensor, percdamp: float, weight_tensor: torch.Tensor) -> torch.Tensor:
+    dead = torch.diag(hessian) == 0
+    hessian[dead, dead] = 1
     weight_tensor[:, dead] = 0
-
     columns = weight_tensor.shape[1]
 
     # 添加阻尼
-    damp = self.percdamp * torch.mean(torch.diag(self.hessian))
+    damp = percdamp * torch.mean(torch.diag(hessian))
     diag = torch.arange(columns, device=weight_tensor.device)
-    self.hessian[diag, diag] += damp
+    hessian[diag, diag] += damp
 
     # cholesky分解重构
-    if "npu" in str(self.hessian.device):
-        self.hessian = self.hessian.to("cpu")
-        self.hessian = torch.linalg.cholesky(self.hessian)
-        self.hessian = torch.cholesky_inverse(self.hessian)
-        # 确保H为正定矩阵
-        self.hessian += self.percdamp * torch.eye(columns)
-        self.hessian = torch.linalg.cholesky(self.hessian, upper=True).to(weight_tensor.dtype)
-        Hinv = self.hessian
-        Hinv = Hinv.to(weight_tensor.device)
-    else:
-        self.hessian = torch.linalg.cholesky(self.hessian)
-        self.hessian = torch.cholesky_inverse(self.hessian)
-        # 确保H为正定矩阵
-        self.hessian += self.percdamp * torch.eye(columns)
-        self.hessian = torch.linalg.cholesky(self.hessian, upper=True).to(weight_tensor.dtype)
-        Hinv = self.hessian
-    return Hinv
+    need_recovering = False
+    if "cpu" not in str(hessian.device):
+        # cholesky分解重构不支持NPU运算，需要将数据搬迁到CPU中执行
+        hessian = hessian.to("cpu")
+        need_recovering = True
+    hessian = torch.linalg.cholesky(hessian)
+    hessian_inv = torch.cholesky_inverse(hessian)
+    # 确保H为正定矩阵
+    hessian_inv += percdamp * torch.eye(columns)
+    hessian_inv = torch.linalg.cholesky(hessian_inv, upper=True).to(weight_tensor.dtype)
+    if need_recovering:
+        hessian_inv = hessian_inv.to(weight_tensor.device)
+    return hessian_inv
 
 @QABCRegistry.multi_register(
     dispatch_key=[
@@ -104,7 +102,7 @@ def calculate_hessian(self, weight_tensor: torch.Tensor) -> torch.Tensor:
 @logger_setter()
 class WeightPerChannelGPTQ(AutoWeightQuantizer):
     """
-    Per-Channel GPPTQ量化器
+    Per-Channel GPTQ量化器
 
     特点：
     1. 每个通道使用独立的量化参数（scale和offset）
@@ -136,8 +134,8 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
         Returns:
             torch.Tensor: 反量化后的权重张量
         """
-        # 添加
-        add_batch(self, x.clone())
+        # 收集并合并激活值到hessian矩阵中
+        self.hessian, self.nsamples = add_batch(self.hessian, self.nsamples, x.clone())
         return self.weight.value
 
     def is_data_free(self) -> bool:
@@ -146,7 +144,6 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
         """
         return False
 
-    @validate_call(config=dict(arbitrary_types_allowed=True))
     def init_weight(
         self, weight: QStorage, bias: Optional[torch.Tensor] = None
     ) -> None:
@@ -155,21 +152,21 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
 
     def get_q_storage(self) -> QStorage:
         if self.w_q_storage is None:
-            self.w_q_storage, self.w_q_param = self.gptq_per_channel_quantize()
+            self.w_q_storage, self.w_q_param = self.__gptq_per_channel_quantize()
         return self.w_q_storage
 
     def get_q_param(self) -> QParam:
         if self.w_q_param is None:
-            self.w_q_storage, self.w_q_param = self.gptq_per_channel_quantize()
+            self.w_q_storage, self.w_q_param = self.__gptq_per_channel_quantize()
         return self.w_q_param
     
-    def gptq_per_channel_quantize(self):
+    def __gptq_per_channel_quantize(self):
         """GPTQ量化单个线性层"""
         weight_tensor = self.weight.value
         # 计算w_q_param
-        self.w_q_param = self.calculate_w_q_param()
+        self.w_q_param = self.__calculate_w_q_param()
         # 对海森矩阵进行分解重构
-        Hinv = calculate_hessian(self, weight_tensor)
+        Hinv = calculate_hessian_inv(self.hessian, self.percdamp, weight_tensor)
 
         # 分块处理
         columns = weight_tensor.shape[1]
@@ -207,7 +204,7 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
         w_q_storage = quantize(tmp_weight_tensor.T, self.w_q_param).T
         return w_q_storage, self.w_q_param
     
-    def calculate_w_q_param(self) -> QParam:
+    def __calculate_w_q_param(self) -> QParam:
         # 使用MinMax观察器计算权重的统计信息
         self.minmax_observer.update(self.weight.T.value)
         # 转置后更新，确保正确的维度
@@ -232,6 +229,15 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
 )
 @logger_setter()
 class WeightPerGroupGPTQ(AutoWeightQuantizer):
+    """
+    Per-Group GPTQ量化器
+
+    特点：
+    1. 每个分组使用独立的量化参数（scale和offset）
+    2. 使用GPTQ算法优化权重，减少量化误差
+    3. 支持对称和非对称量化
+    """
+
     def __init__(self, config: QConfig):
         super().__init__()
         self.config = config
@@ -258,7 +264,7 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
             torch.Tensor: 反量化后的权重张量
         """
         # 收集并合并激活值到hessian矩阵中
-        add_batch(self, x.clone())
+        self.hessian, self.nsamples = add_batch(self.hessian, self.nsamples, x.clone())
         return self.weight.value
 
     def is_data_free(self) -> bool:
@@ -267,7 +273,6 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
         """
         return False
 
-    @validate_call(config=dict(arbitrary_types_allowed=True))
     def init_weight(
         self, weight: QStorage, bias: Optional[torch.Tensor] = None
     ) -> None:
@@ -276,19 +281,21 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
 
     def get_q_storage(self) -> QStorage:
         if self.w_q_storage is None:
-            self.w_q_storage, self.w_q_param = self.gptq_per_group_quantize()
+            self.w_q_storage, self.w_q_param = self.__gptq_per_group_quantize()
         return self.w_q_storage
 
     def get_q_param(self) -> QParam:
         if self.w_q_param is None:
-            self.w_q_storage, self.w_q_param = self.gptq_per_group_quantize()
+            self.w_q_storage, self.w_q_param = self.__gptq_per_group_quantize()
         return self.w_q_param
     
-    def gptq_per_group_quantize(self):
+    def __gptq_per_group_quantize(self):
         """GPTQ量化单个线性层"""
         weight_tensor = self.weight.value.clone()
+        # 初始化w_q_param
+        self.w_q_param = self.__init_w_q_param()
         # 对海森矩阵进行分解重构
-        Hinv = calculate_hessian(self, weight_tensor)
+        Hinv = calculate_hessian_inv(self.hessian, self.percdamp, weight_tensor)
 
         # 分块处理
         columns = weight_tensor.shape[1]
@@ -309,7 +316,7 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
                 # 计算权重更新
                 channel_weight = block_weight[:, idx].clone().unsqueeze(1)
                 # 计算分组权重参数
-                channel_w_q_param = self.calculate_group_q_param(weight_tensor, start_idx + idx)
+                channel_w_q_param = self.__calculate_group_q_param(weight_tensor, start_idx + idx)
                 # 进行伪量化
                 channel_weight_dequant = fake_quantize(self.weight.same_like(channel_weight.t()), channel_w_q_param).T
                 block_weight_dequant[:, idx] = channel_weight_dequant.value.flatten()
@@ -327,7 +334,22 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
         w_q_storage = quantize(tmp_weight_tensor.T, self.w_q_param).T
         return w_q_storage, self.w_q_param
     
-    def calculate_group_q_param(self, weight_tensor:torch.Tensor, current_idx:int) -> QParam:
+    def __init_w_q_param(self) -> QParam:
+        weight_shape = self.weight.shape
+        return QParam(
+            scheme=QScheme(
+            dtype=self.config.dtype,
+            scope=self.config.scope,
+            symmetric=self.config.symmetric,
+        ),
+        ext={
+            "scale": torch.zeros(weight_shape[0], weight_shape[1] // self.group_size),
+            "offset": torch.zeros(weight_shape[0], weight_shape[1] // self.group_size),
+            "group_size": self.group_size
+        }
+    )
+
+    def __calculate_group_q_param(self, weight_tensor:torch.Tensor, current_idx:int) -> QParam:
         if current_idx % self.group_size == 0:
             start_idx = (current_idx // self.group_size) * self.group_size
             end_idx = min(start_idx + self.block_size, weight_tensor.shape[1])
@@ -346,48 +368,22 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
                 q_scope=QScope.PER_CHANNEL,
                 symmetric=self.config.symmetric,
             )
-            self.add_q_param(group_q_param)
+            # 更新局部变量中的scale和offset值
+            group_idx = current_idx // self.group_size
+            self.w_q_param.ext["scale"][:,group_idx] = group_q_param.ext["scale"]
+            self.w_q_param.ext["offset"][:,group_idx] = group_q_param.ext["offset"]
             return group_q_param
         else:
             group_idx = current_idx // self.group_size
-            group_q_param = self.get_group_q_param(group_idx)
             # 对权重分组后，分组内部采用PER_CHANNEL进行量化
-            group_q_param.scheme = QScheme(
-                dtype=group_q_param.scheme.dtype,
-                scope=QScope.PER_CHANNEL,
-                symmetric=group_q_param.scheme.symmetric,
-            )
-            return group_q_param
-    
-    def add_q_param(self, channel_w_q_param:QParam):
-        if self.w_q_param is None:
-            self.w_q_param = QParam(
+            return QParam(
                 scheme=QScheme(
-                    dtype=channel_w_q_param.scheme.dtype,
-                    scope=QScope.PER_GROUP, # 量化参数恢复成PER_GROUP
-                    symmetric=channel_w_q_param.scheme.symmetric,
+                    dtype=self.w_q_param.scheme.dtype,
+                    scope=QScope.PER_CHANNEL,
+                    symmetric=self.w_q_param.scheme.symmetric,
                 ),
                 ext={
-                    "scale": channel_w_q_param.ext["scale"].clone(),
-                    "offset": channel_w_q_param.ext["offset"].clone(),
-                    "group_size": self.group_size
+                    "scale": self.w_q_param.ext["scale"][:, group_idx],
+                    "offset": self.w_q_param.ext["offset"][:, group_idx]
                 }
             )
-            self.w_q_param.ext["scale"] = self.w_q_param.ext["scale"].unsqueeze(1)
-            self.w_q_param.ext["offset"] = self.w_q_param.ext["offset"].unsqueeze(1)
-        else:
-            self.w_q_param.ext["scale"] = torch.cat([self.w_q_param.ext["scale"], channel_w_q_param.ext["scale"].unsqueeze(1)], 1)
-            self.w_q_param.ext["offset"] = torch.cat([self.w_q_param.ext["offset"], channel_w_q_param.ext["offset"].unsqueeze(1)], 1)
-    
-    def get_group_q_param(self, group_idx:int) -> QParam:
-        return QParam(
-        scheme=QScheme(
-            dtype=self.w_q_param.scheme.dtype,
-            scope=self.w_q_param.scheme.scope,
-            symmetric=self.w_q_param.scheme.symmetric,
-        ),
-        ext={
-            "scale": self.w_q_param.ext["scale"][:, group_idx],
-            "offset": self.w_q_param.ext["offset"][:, group_idx]
-        }
-    )

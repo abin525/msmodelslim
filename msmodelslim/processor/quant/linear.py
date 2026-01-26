@@ -70,11 +70,11 @@ class LinearQuantProcessor(AutoSessionProcessor):
 
     def is_data_free(self) -> bool:
         """
-        判断是否是数据直通场景
-        通过检查 LinearQuantizer 是否数据直通场景
+        判断是否是data free场景
+        通过检查 LinearQuantizer 是否data free场景
         
         Returns:
-            bool: 是否数据直通场景
+            bool: 是否data free场景
         """
         return LinearQuantizer(self.config.qconfig).is_data_free()
 

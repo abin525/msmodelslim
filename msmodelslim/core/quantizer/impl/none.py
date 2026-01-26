@@ -48,9 +48,5 @@ class ActPerTensorNone(AutoActQuantizer):
             dtype=self.config.dtype,
             scope=self.config.scope,
             symmetric=self.config.symmetric,
-        ),
-        ext={
-            "scale": 1.0,
-            "offset": 0
-        }
+        )
     )

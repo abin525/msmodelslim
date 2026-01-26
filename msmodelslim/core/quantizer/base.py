@@ -82,10 +82,10 @@ class AutoActQuantizer(nn.Module):
 
     def is_data_free(self) -> bool:
         """
-        判断是否数据直通场景
+        判断是否data free场景
         
         Returns:
-            bool: 是否是否数据直通场景，默认为False
+            bool: 是否是否data free场景，默认为False
         """
         return False
 

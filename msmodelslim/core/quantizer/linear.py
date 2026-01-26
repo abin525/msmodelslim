@@ -40,12 +40,7 @@ class LinearQConfig(BaseModel):
         symmetric=True,
         method="none"
     )
-    weight: QConfig = QConfig(
-        dtype=QDType.FLOAT,
-        scope=QScope.PER_TENSOR,
-        symmetric=True,
-        method="none"
-    )
+    weight: QConfig
 
     model_config = ConfigDict(extra="forbid")
 
@@ -115,10 +110,10 @@ class LinearQuantizer(nn.Module):
     
     def is_data_free(self) -> bool:
         """
-        判断是否是数据直通场景
-        通过检查 input_quantizer 和 weight_quantizer 是否都支持数据直通来判断
+        判断是否是data free场景
+        通过检查 input_quantizer 和 weight_quantizer 是否都支持data free来判断
         
         Returns:
-            bool: 是否是数据直通场景
+            bool: 是否是data free场景
         """
         return self.input_quantizer.is_data_free() and self.weight_quantizer.is_data_free()

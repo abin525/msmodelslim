@@ -19,10 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-"""
-GPTQ量化器单元测试
-"""
-
 import unittest
 from unittest.mock import Mock, patch, MagicMock
 import torch

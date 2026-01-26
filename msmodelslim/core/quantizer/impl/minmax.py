@@ -359,3 +359,9 @@ class MXActPerBlockMinmax(AutoActQuantizer):
         if self.q_param is None:
             return QParam(scheme=self.config.to_scheme())
         return self.q_param
+    
+    def is_data_free(self) -> bool:
+        """
+        mxfp8、mxfp4的per_block量化为data free场景
+        """
+        return True
