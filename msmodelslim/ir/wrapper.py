@@ -105,7 +105,7 @@ class HookIR(Callable):
         if self.hook_handle is not None:
             try:
                 self.hook_handle.remove()
-                get_logger().info(f"Removed hook with handle: {self.hook_handle}")
+                get_logger().debug(f"Removed hook with handle: {self.hook_handle}")
             except Exception as e:
                 get_logger().warning(f"Failed to remove hook: {e}")
 
