@@ -145,6 +145,12 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
         """
         return False
 
+    def support_distributed(self) -> bool:
+        """
+        GPTQ权重算法不支持DP分布式量化
+        """
+        return False
+
     def init_weight(
             self, weight: QStorage, bias: Optional[torch.Tensor] = None
     ) -> None:
@@ -272,6 +278,12 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
     def is_data_free(self) -> bool:
         """
         GPTQ权重算法需要使用激活值计算hessian矩阵，因此需要返回False
+        """
+        return False
+
+    def support_distributed(self) -> bool:
+        """
+        GPTQ权重算法不支持DP分布式量化
         """
         return False
 
