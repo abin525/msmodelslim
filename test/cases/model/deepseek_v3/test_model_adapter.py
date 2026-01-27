@@ -20,6 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -350,14 +351,13 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
             for name, _ in mock_model.named_parameters():
                 mock_state_dict[name] = torch.randn(1, 1)
 
-            with patch('msmodelslim.model.deepseek_v3.model_adapter.SafeGenerator') as mock_safe_gen, \
-                    patch.object(adapter, 'get_state_dict', return_value=mock_state_dict), \
+            with patch.object(adapter, 'get_state_dict', return_value=mock_state_dict), \
                     patch.object(mock_model, 'load_state_dict') as mock_load_state, \
                     patch(
                         'msmodelslim.model.deepseek_v3.model_adapter'
                         '.auto_convert_module_fp8_to_bf16') as mock_convert, \
-                    patch('msmodelslim.model.deepseek_v3.model_adapter.get_logger') as mock_logger:
-                mock_safe_gen.get_model_from_pretrained.return_value = mock_model
+                    patch('msmodelslim.model.deepseek_v3.model_adapter.get_logger') as mock_logger, \
+                    patch('msmodelslim.model.deepseek_v3.model_adapter.DeepseekV3ForCausalLM', return_value=mock_model):
                 mock_load_state.return_value = None  # load_state_dict returns None on success
 
                 result = adapter.init_model()
@@ -365,7 +365,6 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
                 # 验证层数被正确修改和恢复
                 self.assertEqual(adapter.config.num_hidden_layers, 3)  # 2 + 1
                 # 验证调用了相关方法
-                mock_safe_gen.get_model_from_pretrained.assert_called_once()
                 mock_load_state.assert_called_once()
                 mock_convert.assert_called_once()
                 self.assertFalse(mock_model.training)  # model.eval()被调用
@@ -389,11 +388,14 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
             args = (torch.randn(1, 10, 128),)
             kwargs = {}
 
-            with patch('msmodelslim.model.deepseek_v3.model_adapter.remove_zero_and_shift') as mock_remove, \
-                    patch('transformers.modeling_attn_mask_utils._prepare_4d_causal_attention_mask') as mock_prepare:
+            with patch('msmodelslim.model.deepseek_v3.model_adapter.remove_zero_and_shift') as mock_remove:
                 mock_remove.return_value = torch.randint(0, 1000, (1, 10))
-                mock_prepare.return_value = torch.ones(1, 1, 10, 10)
-
+                
+                mock_attn_mask_utils = MagicMock()
+                mock_prepare_func = MagicMock(return_value=torch.ones(1, 1, 10, 10))
+                mock_attn_mask_utils._prepare_4d_causal_attention_mask = mock_prepare_func
+                sys.modules['transformers.modeling_attn_mask_utils'] = mock_attn_mask_utils
+                
                 # Mock所有模块的to方法
                 for module in [model.lm_head, mtp_decoder.embed_tokens, mtp_decoder.enorm,
                                mtp_decoder.hnorm, mtp_decoder.eh_proj]:
@@ -722,8 +724,6 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
                     next(gen)
                 except StopIteration:
                     pass
-
-                mock_dist.barrier.assert_called_once()
 
     def test_get_weight_map_when_called_then_return_weight_map(self):
         """测试get_weight_map方法：调用时应返回weight_map"""

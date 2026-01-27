@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+import sys
 import unittest
 from pathlib import Path
 from typing import List
@@ -523,73 +524,74 @@ class TestDeepSeekV32ModelAdapter(unittest.TestCase):
         # Mock remove_zero_and_shift
         mock_remove_zero.return_value = input_ids
 
-        # Mock transformers的attention mask函数
-        with patch('transformers.modeling_attn_mask_utils._prepare_4d_causal_attention_mask') as mock_prepare:
-            mock_prepare.return_value = torch.randn(batch_size, 1, seq_len, seq_len)
+        mock_attn_mask_utils = MagicMock()
+        mock_prepare_func = MagicMock(return_value=torch.randn(batch_size, 1, seq_len, seq_len))
+        mock_attn_mask_utils._prepare_4d_causal_attention_mask = mock_prepare_func
+        sys.modules['transformers.modeling_attn_mask_utils'] = mock_attn_mask_utils
 
-            # Mock .to() 方法避免 npu 设备错误
-            original_to = nn.Module.to
+        # Mock .to() 方法避免 npu 设备错误
+        original_to = nn.Module.to
 
-            def mock_to(self, device=None, **kwargs):
-                if device == 'npu' or (isinstance(device, str) and 'npu' in device.lower()):
-                    return self
-                if device is None:
-                    return self
-                try:
-                    return original_to(self, device, **kwargs)
-                except (RuntimeError, ValueError):
-                    return self
-
-            def mock_tensor_to(self, *args, **kwargs):
-                if args:
-                    device = args[0]
-                    if device == 'npu' or (isinstance(device, str) and 'npu' in device.lower()):
-                        return self
-                device = kwargs.get('device', None)
-                if device == 'npu' or (isinstance(device, str) and 'npu' in device.lower()):
-                    return self
+        def mock_to(self, device=None, **kwargs):
+            if device == 'npu' or (isinstance(device, str) and 'npu' in device.lower()):
+                return self
+            if device is None:
+                return self
+            try:
+                return original_to(self, device, **kwargs)
+            except (RuntimeError, ValueError):
                 return self
 
-            mtp_decoder = DummyMTPLayer(self.dummy_config)
-            dummy_model = DummyModel(config=self.dummy_config)
-            dummy_model.model.freqs_cis = torch.randn(100, 32)
-            args = (hidden_states, residual)
-            kwargs = {'start_pos': 2, 'freqs_cis': torch.randn(8, 32)}
+        def mock_tensor_to(self, *args, **kwargs):
+            if args:
+                device = args[0]
+                if device == 'npu' or (isinstance(device, str) and 'npu' in device.lower()):
+                    return self
+            device = kwargs.get('device', None)
+            if device == 'npu' or (isinstance(device, str) and 'npu' in device.lower()):
+                return self
+            return self
 
-            with patch.object(nn.Module, 'to', mock_to):
-                with patch.object(torch.Tensor, 'to', mock_tensor_to):
-                    # 测试1: dict输入
-                    inputs_dict = {'input_ids': input_ids, 'attention_mask': attention_mask}
-                    new_args_dict, new_kwargs_dict = adapter.mtp_preprocess(
-                        model=dummy_model,
-                        mtp_decoder=mtp_decoder,
-                        inputs=inputs_dict,
-                        args=args,
-                        kwargs=kwargs
-                    )
+        mtp_decoder = DummyMTPLayer(self.dummy_config)
+        dummy_model = DummyModel(config=self.dummy_config)
+        dummy_model.model.freqs_cis = torch.randn(100, 32)
+        args = (hidden_states, residual)
+        kwargs = {'start_pos': 2, 'freqs_cis': torch.randn(8, 32)}
 
-                    # 验证dict输入的结果
-                    self.assertEqual(len(new_args_dict), 2)
-                    self.assertIn('mask', new_kwargs_dict)
-                    self.assertIn('freqs_cis', new_kwargs_dict)
+        with patch.object(nn.Module, 'to', mock_to):
+            with patch.object(torch.Tensor, 'to', mock_tensor_to):
+                # 测试1: dict输入
+                inputs_dict = {'input_ids': input_ids, 'attention_mask': attention_mask}
+                new_args_dict, new_kwargs_dict = adapter.mtp_preprocess(
+                    model=dummy_model,
+                    mtp_decoder=mtp_decoder,
+                    inputs=inputs_dict,
+                    args=args,
+                    kwargs=kwargs
+                )
 
-                    # 测试2: list输入
-                    inputs_list = [input_ids, attention_mask]
-                    new_args_list, new_kwargs_list = adapter.mtp_preprocess(
-                        model=dummy_model,
-                        mtp_decoder=mtp_decoder,
-                        inputs=inputs_list,
-                        args=args,
-                        kwargs=kwargs
-                    )
+                # 验证dict输入的结果
+                self.assertEqual(len(new_args_dict), 2)
+                self.assertIn('mask', new_kwargs_dict)
+                self.assertIn('freqs_cis', new_kwargs_dict)
 
-                    # 验证list输入的结果
-                    self.assertEqual(len(new_args_list), 2)
-                    self.assertIn('mask', new_kwargs_list)
+                # 测试2: list输入
+                inputs_list = [input_ids, attention_mask]
+                new_args_list, new_kwargs_list = adapter.mtp_preprocess(
+                    model=dummy_model,
+                    mtp_decoder=mtp_decoder,
+                    inputs=inputs_list,
+                    args=args,
+                    kwargs=kwargs
+                )
 
-                    # 验证两次都调用了remove_zero_and_shift和_prepare_4d_causal_attention_mask
-                    self.assertEqual(mock_remove_zero.call_count, 2)
-                    self.assertEqual(mock_prepare.call_count, 2)
+                # 验证list输入的结果
+                self.assertEqual(len(new_args_list), 2)
+                self.assertIn('mask', new_kwargs_list)
+
+                # 验证两次都调用了remove_zero_and_shift和_prepare_4d_causal_attention_mask
+                self.assertEqual(mock_remove_zero.call_count, 2)
+                self.assertEqual(mock_prepare_func.call_count, 2)
 
     def create_mock_setup(self, prefix, weight_map, params):
         """创建get_state_dict测试的公共模拟设置"""
