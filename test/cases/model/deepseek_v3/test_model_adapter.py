@@ -365,7 +365,6 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
                 # 验证层数被正确修改和恢复
                 self.assertEqual(adapter.config.num_hidden_layers, 3)  # 2 + 1
                 # 验证调用了相关方法
-                # Note: DeepseekV3ForCausalLM is now called directly, not via SafeGenerator
                 mock_load_state.assert_called_once()
                 mock_convert.assert_called_once()
                 self.assertFalse(mock_model.training)  # model.eval()被调用
@@ -392,7 +391,6 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
             with patch('msmodelslim.model.deepseek_v3.model_adapter.remove_zero_and_shift') as mock_remove:
                 mock_remove.return_value = torch.randint(0, 1000, (1, 10))
                 
-                # Mock transformers.modeling_attn_mask_utils模块，完全不依赖真实的transformers库
                 mock_attn_mask_utils = MagicMock()
                 mock_prepare_func = MagicMock(return_value=torch.ones(1, 1, 10, 10))
                 mock_attn_mask_utils._prepare_4d_causal_attention_mask = mock_prepare_func
@@ -726,9 +724,6 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
                     next(gen)
                 except StopIteration:
                     pass
-
-                # Note: barrier is not called in generate_model_forward, so this assertion is removed
-                # mock_dist.barrier.assert_called_once()
 
     def test_get_weight_map_when_called_then_return_weight_map(self):
         """测试get_weight_map方法：调用时应返回weight_map"""

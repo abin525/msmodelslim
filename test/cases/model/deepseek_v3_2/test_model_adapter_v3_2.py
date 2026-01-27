@@ -524,7 +524,6 @@ class TestDeepSeekV32ModelAdapter(unittest.TestCase):
         # Mock remove_zero_and_shift
         mock_remove_zero.return_value = input_ids
 
-        # Mock transformers.modeling_attn_mask_utils模块，完全不依赖真实的transformers库
         mock_attn_mask_utils = MagicMock()
         mock_prepare_func = MagicMock(return_value=torch.randn(batch_size, 1, seq_len, seq_len))
         mock_attn_mask_utils._prepare_4d_causal_attention_mask = mock_prepare_func
