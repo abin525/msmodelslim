@@ -35,6 +35,8 @@ from msmodelslim.utils.distributed import find_free_port, setup_distributed
 from msmodelslim.utils.logging import logger_setter, get_logger, set_logger_level
 from msmodelslim.core.runner.generated_runner import get_input_datas
 from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.core.context.base import ContextFactory
+from msmodelslim.core.context.interface import ContextManager
 
 
 
@@ -93,7 +95,8 @@ class DPLayerWiseRunner(LayerWiseRunner):
 
     def distributed_worker(self, rank: int, world_size: int, device_indices: List[int],
                           model: Optional[nn.Module], calib_data: Optional[List[Any]], 
-                          device: DeviceType, master_port: int = 29500):
+                          device: DeviceType, master_port: int = 29500,
+                          context_namespaces: Optional[Any] = None):
         """
         Worker function for distributed execution.
         
@@ -120,43 +123,45 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 f"Rank {rank}/{world_size} initialized on device {actual_device_idx} "
                 f"(device index {actual_device_idx}) with backend {self.backend}"
             )
-            
-            # Initialize model in distributed environment
-            _ = get_input_datas(self.adapter, calib_data, DeviceType.CPU)
-            
-            if model is None:
-                get_logger().info('Start to init model in distributed environment')
-                model = self.adapter.init_model(device=DeviceType.CPU)
-                get_logger().info('Init model success in distributed environment')
-            
-            # Check if all processors support distributed execution (only rank 0 performs check)
-            unsupported_processors = self._check_distributed_support(self.process_config_list, model)
-            
-            if unsupported_processors:
-                # Found unsupported processors, raise error
-                unsupported_names = [str(p) for p in unsupported_processors]
-                error_msg = (
-                    f"The following processors do not support distributed quantization: {unsupported_names}. "
-                    f"Please check the processor configuration."
+
+            shared_ctx = ContextFactory().create(is_distributed=True, namespaces=context_namespaces)
+            with ContextManager(ctx=shared_ctx):
+                # Initialize model in distributed environment
+                _ = get_input_datas(self.adapter, calib_data, DeviceType.CPU)
+                
+                if model is None:
+                    get_logger().info('Start to init model in distributed environment')
+                    model = self.adapter.init_model(device=DeviceType.CPU)
+                    get_logger().info('Init model success in distributed environment')
+                
+                # Check if all processors support distributed execution (only rank 0 performs check)
+                unsupported_processors = self._check_distributed_support(self.process_config_list, model)
+                
+                if unsupported_processors:
+                    # Found unsupported processors, raise error
+                    unsupported_names = [str(p) for p in unsupported_processors]
+                    error_msg = (
+                        f"The following processors do not support distributed quantization: {unsupported_names}. "
+                        f"Please check the processor configuration."
+                    )
+                    get_logger().error(error_msg)
+                    raise UnsupportedError(error_msg)
+                
+                # Execute quantization (based on layer_wise_runner.run)
+                processor_list = self.process_config_list.copy()
+                self.preprocess_processor(processor_list, model, device=device)
+                
+                from msmodelslim.core.base.protocol import DataUnit
+                data_recorder = DataUnit(None, None)
+                process_unit = self.build_process_unit(
+                    processor_list,
+                    model=model,
+                    adapter=self.adapter,
+                    calib_data=calib_data,
+                    data_recorder=data_recorder
                 )
-                get_logger().error(error_msg)
-                raise UnsupportedError(error_msg)
-            
-            # Execute quantization (based on layer_wise_runner.run)
-            processor_list = self.process_config_list.copy()
-            self.preprocess_processor(processor_list, model, device=device)
-            
-            from msmodelslim.core.base.protocol import DataUnit
-            data_recorder = DataUnit(None, None)
-            process_unit = self.build_process_unit(
-                processor_list,
-                model=model,
-                adapter=self.adapter,
-                calib_data=calib_data,
-                data_recorder=data_recorder
-            )
-            
-            self.generated_schedule(process_unit, data_recorder)
+                
+                self.generated_schedule(process_unit, data_recorder)
             
         except Exception as e:
             get_logger().error(f"Error in rank {rank}: {e}")
@@ -204,10 +209,13 @@ class DPLayerWiseRunner(LayerWiseRunner):
                     f"Main process: Using existing MASTER_PORT {master_port} for distributed quantization"
                 )
             
+            shared_ctx = ContextFactory().create(is_distributed=True)
+            context_namespaces = shared_ctx.get_namespaces()
+
             # Start distributed execution
             mp.spawn(
                 self.distributed_worker,
-                args=(world_size, device_indices, model, calib_data, device, master_port),
+                args=(world_size, device_indices, model, calib_data, device, master_port, context_namespaces),
                 nprocs=world_size,
                 join=True
             )
