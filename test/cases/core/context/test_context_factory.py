@@ -7,12 +7,12 @@ Context 工厂与上下文行为测试。
 
 import pytest
 
-from msmodelslim.core.context.base import ContextFactory, Namespace
+from msmodelslim.core.context.base import LocalContextFactory, SharedContextFactory, Namespace
 from msmodelslim.core.context.interface import ContextManager, get_current_context
 
 
 def test_context_factory_single_process():
-    factory = ContextFactory()
+    factory = LocalContextFactory()
     ctx = factory.create()
     with ContextManager(ctx=ctx):
         ctx_obj = get_current_context()
@@ -26,7 +26,7 @@ def test_context_factory_single_process():
 
 
 def _debug_write_worker(config, start_event, payload):
-    ctx = ContextFactory().create(is_distributed=True, config=config)
+    ctx = SharedContextFactory().create_from_config(config)
     with ContextManager(ctx=ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
@@ -41,7 +41,7 @@ def _debug_write_worker(config, start_event, payload):
 
 
 def _debug_read_worker(config, start_event, expected_values, tensor_keys, same_values):
-    ctx = ContextFactory().create(is_distributed=True, config=config)
+    ctx = SharedContextFactory().create_from_config(config)
     with ContextManager(ctx=ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
@@ -80,8 +80,8 @@ def _run_two_processes(config, target, args_a, args_b):
 
 def test_context_factory_multi_process_full_context():
     torch = pytest.importorskip("torch")
-    factory = ContextFactory()
-    parent_ctx = factory.create(is_distributed=True)
+    factory = SharedContextFactory()
+    parent_ctx = factory.create()
     with ContextManager(ctx=parent_ctx):
         ctx_obj = get_current_context()
         ctx_obj.create_namespace("quarot")
@@ -112,7 +112,7 @@ def test_context_factory_multi_process_full_context():
 
 def _create_namespace_worker(config, start_event, namespace_key, payload):
     """子进程中创建 namespace 的 worker 函数"""
-    ctx = ContextFactory().create(is_distributed=True, config=config)
+    ctx = SharedContextFactory().create_from_config(config)
     with ContextManager(ctx=ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
@@ -131,7 +131,7 @@ def _create_namespace_worker(config, start_event, namespace_key, payload):
 
 def _read_namespace_worker(config, start_event, namespace_key, expected_values, tensor_keys):
     """子进程中读取 namespace 的 worker 函数"""
-    ctx = ContextFactory().create(is_distributed=True, config=config)
+    ctx = SharedContextFactory().create_from_config(config)
     with ContextManager(ctx=ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
@@ -149,8 +149,8 @@ def _read_namespace_worker(config, start_event, namespace_key, expected_values, 
 def test_context_factory_multi_process_create_namespace():
     """测试子进程通过重连创建 namespace 的场景"""
     torch = pytest.importorskip("torch")
-    factory = ContextFactory()
-    parent_ctx = factory.create(is_distributed=True)
+    factory = SharedContextFactory()
+    parent_ctx = factory.create()
     with ContextManager(ctx=parent_ctx):
         ctx_obj = get_current_context()
         config = ctx_obj.get_connection_info()

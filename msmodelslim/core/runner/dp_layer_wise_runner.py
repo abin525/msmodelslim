@@ -35,7 +35,7 @@ from msmodelslim.utils.distributed import find_free_port, setup_distributed
 from msmodelslim.utils.logging import logger_setter, get_logger, set_logger_level
 from msmodelslim.core.runner.generated_runner import get_input_datas
 from msmodelslim.utils.exception import UnsupportedError
-from msmodelslim.core.context.base import ContextFactory
+from msmodelslim.core.context.base import SharedContextFactory
 from msmodelslim.core.context.interface import ContextManager
 from msmodelslim.core.context.base import SharedContextConfig
 
@@ -127,10 +127,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
             )
 
             # Create shared context using connection info
-            shared_ctx = ContextFactory().create(
-                is_distributed=True,
-                config=context_config,
-            )
+            shared_ctx = SharedContextFactory().create_from_config(context_config)
             with ContextManager(ctx=shared_ctx):
                 # Initialize model in distributed environment
                 _ = get_input_datas(self.adapter, calib_data, DeviceType.CPU)
@@ -215,7 +212,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
                     f"Main process: Using existing MASTER_PORT {master_port} for distributed quantization"
                 )
             
-            shared_ctx = ContextFactory().create(is_distributed=True)
+            shared_ctx = get_current_context()
             # Get connection info for child processes to reconnect
             ctx_config = shared_ctx.get_connection_info()
 

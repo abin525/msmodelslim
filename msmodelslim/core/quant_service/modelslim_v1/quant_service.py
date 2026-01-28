@@ -33,7 +33,7 @@ from msmodelslim.model import IModel
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
-from msmodelslim.core.context.base import ContextFactory
+from msmodelslim.core.context.base import LocalContextFactory, SharedContextFactory
 from msmodelslim.core.context.interface import ContextManager
 from .quant_config import ModelslimV1QuantConfig
 from ..interface import BaseQuantConfig
@@ -146,15 +146,15 @@ class ModelslimV1QuantService(BaseQuantService):
         runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices)
         if runner_type == RunnerType.MODEL_WISE:
             runner = PPRunner(adapter=model_adapter)
-            ctx = ContextFactory().create(is_distributed=False)
+            ctx = LocalContextFactory().create()
         elif runner_type == RunnerType.LAYER_WISE:
             runner = LayerWiseRunner(adapter=model_adapter)
-            ctx = ContextFactory().create(is_distributed=True)
+            ctx = SharedContextFactory().create()
         elif runner_type == RunnerType.DP_LAYER_WISE:
             # 延迟导入以避免循环依赖
             from msmodelslim.core.runner.dp_layer_wise_runner import DPLayerWiseRunner
             runner = DPLayerWiseRunner(adapter=model_adapter)
-            ctx = ContextFactory().create(is_distributed=False)
+            ctx = LocalContextFactory().create()
         else:
             raise UnsupportedError("Invalid runner type",
                                    action="Please use RunnerType.MODEL_WISE or RunnerType.LAYER_WISE")
