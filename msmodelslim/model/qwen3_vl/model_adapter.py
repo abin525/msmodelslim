@@ -841,8 +841,13 @@ def _qwen3_vl_get_rotate_map(config, block_size):
     # Main rotation phase
     left_rot = {}
     right_rot = {}
-    # Add lm_head rotation (visual features will be rotated to match)
-    right_rot[f"lm_head"] = rot
+    # When tie_word_embeddings=True, lm_head shares weight with embed_tokens;
+    # embed_tokens is already rotated in pre_run, so do NOT rotate lm_head again.
+    tie_emb = getattr(config, "tie_word_embeddings", False) or getattr(
+        getattr(config, "text_config", None), "tie_word_embeddings", False
+    )
+    if not tie_emb:
+        right_rot[f"lm_head"] = rot
 
     for layer_idx in range(config.text_config.num_hidden_layers):
         # Attention: QKV right rotation, O left rotation
