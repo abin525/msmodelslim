@@ -81,11 +81,7 @@ class IContextFactory(ABC):
     """上下文工厂接口。"""
 
     @abstractmethod
-    def create(
-        self,
-        is_distributed: bool = False,
-        shared_namespaces: Optional[Dict[str, Any]] = None,
-    ) -> IContext:
+    def create(self) -> IContext:
         """创建 IContext 实例。"""
 
 

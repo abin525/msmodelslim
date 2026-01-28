@@ -17,7 +17,8 @@ from msmodelslim.core.context.interface import IContextFactory, IContext
 __all__ = [
     'Context',
     'SharedContext',
-    'ContextFactory',
+    'LocalContextFactory',
+    'SharedContextFactory',
     'ContextManager',
     'Namespace',
     'get_current_context',
@@ -198,38 +199,113 @@ class SharedContext(Context):
         return f"SharedContext(namespaces={list(self._namespaces.keys())})"
 
 
-class ContextFactory(IContextFactory):
-    """上下文工厂。"""
+class LocalContextFactory(IContextFactory):
+    """本地上下文工厂。
+    
+    用于创建单进程场景下的 Context 实例。
+    """
 
-    def create(
+    def create(self) -> Context:
+        """创建本地 Context 实例。
+        
+        Returns:
+            Context: 本地上下文实例
+        """
+        return Context()
+
+
+class SharedContextFactory(IContextFactory):
+    """共享上下文工厂。
+    
+    用于创建多进程场景下的 SharedContext 实例。
+    支持两种模式：
+    1. 主进程模式：创建新的 Manager 并初始化共享上下文
+    2. 子进程模式：通过 address 和 authkey 连接到已有的 Manager
+    """
+
+    def __init__(
         self,
-        is_distributed: bool = False,
-        manager: Optional[mp.Manager] = None,
-        config: Optional[SharedContextConfig] = None,
-    ) -> IContext:
-        """创建 Context 实例。
+        manager: Optional[SyncManager] = None,
+        address: Optional[str] = None,
+        authkey: Optional[bytes] = None,
+    ) -> None:
+        """初始化共享上下文工厂。
         
         Args:
-            is_distributed: 是否创建分布式上下文
-            address: Manager 的地址（多进程场景使用，用于子进程重连）
-            authkey: Manager 的认证密钥（多进程场景使用，用于子进程重连）
+            manager: 已有的 Manager 实例（主进程模式，可选）
+            address: Manager 的地址（子进程模式，用于重连）
+            authkey: Manager 的认证密钥（子进程模式，用于重连）
+        
+        Raises:
+            ValueError: address 和 authkey 必须同时提供或同时不提供
         """
-        if is_distributed:
-            if config is None:
-                config = SharedContextConfig()
-            if manager is None:
-                if config.address is None or config.authkey is None:
-                    manager = mp.Manager()
-                elif config.address is not None and config.authkey is not None:
-                    manager = SyncManager(address=config.address, authkey=config.authkey)
-                    manager.connect()
-                else:
-                    raise ValueError("Invalid parameters")
-            if config.namespaces is None:
-                config.namespaces = manager.dict()
-            config.address = manager.address
-            config.authkey = manager._authkey 
-            ctx = SharedContext(config=config, manager=manager)
-        else:
-            ctx = Context()
-        return ctx
+        if (address is None) != (authkey is None):
+            raise ValueError("address 和 authkey 必须同时提供或同时不提供")
+        
+        self._manager = manager
+        self._address = address
+        self._authkey = authkey
+
+    def _get_or_create_manager(self) -> SyncManager:
+        """获取或创建 Manager 实例。
+        
+        Returns:
+            SyncManager: Manager 实例
+        """
+        if self._manager is not None:
+            return self._manager
+        
+        if self._address is not None and self._authkey is not None:
+            # 子进程模式：连接到已有的 Manager
+            manager = SyncManager(address=self._address, authkey=self._authkey)
+            manager.connect()
+            return manager
+        
+        # 主进程模式：创建新的 Manager
+        return mp.Manager()
+
+    def _get_authkey(self, manager: SyncManager) -> bytes:
+        """获取 Manager 的认证密钥。
+        
+        Args:
+            manager: Manager 实例
+            
+        Returns:
+            bytes: 认证密钥
+        """
+        # 注意：_authkey 是 Manager 的私有属性，这里提供一个封装方法
+        # 以便在 API 变化时只需修改此处
+        return manager._authkey
+
+    def create(self) -> SharedContext:
+        """创建共享 Context 实例。
+        
+        Returns:
+            SharedContext: 共享上下文实例
+        """
+        manager = self._get_or_create_manager()
+        
+        config = SharedContextConfig(
+            namespaces=manager.dict(),
+            address=manager.address,
+            authkey=self._get_authkey(manager),
+        )
+        
+        return SharedContext(config=config, manager=manager)
+
+    def create_from_config(self, config: SharedContextConfig) -> SharedContext:
+        """从已有配置创建共享 Context 实例（用于子进程重连场景）。
+        
+        Args:
+            config: 包含连接信息的配置对象
+            
+        Returns:
+            SharedContext: 共享上下文实例
+        """
+        if config.address is None or config.authkey is None:
+            raise ValueError("config 必须包含有效的 address 和 authkey")
+        
+        manager = SyncManager(address=config.address, authkey=config.authkey)
+        manager.connect()
+        
+        return SharedContext(config=config, manager=manager)
