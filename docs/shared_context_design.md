@@ -147,6 +147,7 @@ sequenceDiagram
     C-->>Q: Namespace(QuarotProcessor)
     Q->>N: namespace["debug"]["key"]=value
     Q-->>N: 读取 ["debug"]["key"]
+    S->>CM: exit()
 ```
 
 ### 5.2 多进程时序图（外部服务 -> Processor）
@@ -158,27 +159,23 @@ sequenceDiagram
     participant F as ContextFactory
     participant C as Context
     participant M as SharedNamespace
-    participant W1 as Worker1
-    participant W2 as Worker2
+    participant W as Worker
 
     S->>F: create(is_distributed=true)
-    F-->>S: TorchSharedContext
+    F-->>S: ctx
+    S->>CM: enter(ctx)
     S->>M: get_namespaces()
-    S->>W1: spawn(namespaces)
-    S->>W2: spawn(namespaces)
-    W1->>F: create(is_distributed=true, namespaces)
-    W2->>F: create(is_distributed=true, namespaces)
-    W1->>CM: enter(ctx)
-    W2->>CM: enter(ctx)
-    W1->>CM: get_current_context()
-    CM-->>W1: Context
-    W2->>CM: get_current_context()
-    CM-->>W2: Context
-    W1->>C: create_namespace("QuarotProcessor")
-    W2->>C: create_namespace("QuarotProcessor")
-    W1->>M: namespace["debug"]["key_a"]=value_a
-    W2->>M: namespace["debug"]["key_b"]=value_b
+    S->>W: spawn(namespaces)
+    W->>F: create(is_distributed=true, namespaces)
+    F-->>W: ctx
+    W->>CM: enter(ctx)
+    W->>CM: get_current_context()
+    CM-->>W: Context
+    W->>C: create_namespace("QuarotProcessor")
+    W->>M: namespace["debug"]["key_a"]=value_a
+    W->>CM: exit()
     S->>M: 读取 namespace["debug"]
+    S->>CM: exit()
 ```
 
 ## 6. 接口描述
