@@ -181,7 +181,6 @@ class Qwen3ModelAdapter(TransformersModel,
         for layer_idx in range(self.config.num_hidden_layers):
             # Norm-Linear的映射配置1：输入层归一化到QKV投影
             norm_linear_mapping_config1 = MappingConfig(
-                source=f"model.layers.{layer_idx}.input_layernorm",  # 第一个LayerNorm
                 targets=[f"model.layers.{layer_idx}.self_attn.k_proj",
                          f"model.layers.{layer_idx}.self_attn.q_proj",
                          f"model.layers.{layer_idx}.self_attn.v_proj"]  # 注意力层的QKV投影

@@ -59,7 +59,6 @@ class IterSmoothContext:
     a_smooth_scale: torch.Tensor
     shift: torch.Tensor
 
-
 @dataclass
 class IterSmoothConfig:
     """

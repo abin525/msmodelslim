@@ -27,6 +27,7 @@ import torch.nn as nn
 from pydantic import AfterValidator, Field
 
 from msmodelslim.ir.qal.qregistry import QABCRegistry
+from msmodelslim.ir.qal.qtypes import NonFusionSubgraph
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.ir.norm_bias import RMSNormBias
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
@@ -56,6 +57,7 @@ class IterSmoothProcessorConfig(AutoProcessorConfig):
     enable_subgraph_type: Annotated[list, AfterValidator(is_string_list)] = Field(
         default_factory=lambda: ["norm-linear", "linear-linear", "ov", "up-down"]
     )
+    subgraph_process_priority: Optional[Dict[str, int]] = None
     include: Optional[List[str]] = None
     exclude: Optional[List[str]] = None
 
@@ -170,6 +172,7 @@ class IterSmoothProcessor(BaseSmoothProcessor):
             shift=shift_value,
             scale_min=self.config.scale_min
         )
+
         smooth_context = self._build_smooth_context(linear_names)
         if smooth_context is None:
             get_logger().warning(
@@ -201,7 +204,10 @@ class IterSmoothProcessor(BaseSmoothProcessor):
         self.stats_collector.set_dist_helper(None)
         self.dist_helper = None
 
-    def _build_smooth_context(self, linear_names: List[str]) -> Optional[IterSmoothContext]:
+    def _build_smooth_context(
+        self,
+        linear_names: List[str]
+    ) -> Optional[IterSmoothContext]:
         a_smooth_scale = None
         shift = None
 
@@ -246,7 +252,6 @@ class IterSmoothProcessor(BaseSmoothProcessor):
             a_smooth_scale=a_smooth_scale,
             shift=shift
         )
-
         return smooth_context
 
     def _replace_norm_modules(self) -> None:
