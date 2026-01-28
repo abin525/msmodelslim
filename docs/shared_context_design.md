@@ -34,7 +34,7 @@ flowchart LR
     A --> C[TorchSharedContext]
     B --> D[Namespace]
     C --> E[SharedNamespace]
-    C --> F[shared_namespaces (manager.dict)]
+    C --> F[shared_namespaces]
     G[DPLayerWiseRunner] --> A
     G --> H[mp.spawn]
     H --> I[distributed_worker]
@@ -48,95 +48,37 @@ flowchart LR
 ```mermaid
 classDiagram
     class INamespace {
-      +get(key, default)
-      +set(key, value)
-      +keys()
-      +delete(key)
-      +__getitem__(key)
-      +__setitem__(key, value)
-      +__delitem__(key)
-      +__contains__(key)
-      +__iter__()
-      +__len__()
     }
-
-    class IContext {
-      +get(key, default)
-      +create_namespace(key)
-      +delete(key)
-      +keys()
-      +__getitem__(key)
-      +__delitem__(key)
-      +__contains__(key)
-      +__iter__()
-      +__len__()
-    }
-
-    class IContextFactory {
-      +create(is_distributed, shared_namespaces)
-    }
-
-    class ContextManager {
-      -_current
-      +__enter__()
-      +__exit__()
-      +get_current()
-    }
-
     class Namespace {
-      -_data
-      +get(key, default)
-      +set(key, value)
-      +keys()
-      +delete(key)
-      +__getitem__(key)
-      +__setitem__(key, value)
-      +__delitem__(key)
-      +__contains__(key)
-      +__iter__()
-      +__len__()
+        +state
+        +debug
     }
-
     class SharedNamespace {
-      -_data (manager.dict)
-      +get(key, default)
-      +set(key, value)
-      +__getitem__(key)
+        +state
+        +debug
     }
-
+    class IContext {
+    }
     class Context {
-      -_namespaces: dict
-      +create_namespace(key)
-      +get(key, default)
-      +delete(key)
-      +keys()
-      +__getitem__(key)
-      +__delitem__(key)
-      +__contains__(key)
-      +__iter__()
-      +__len__()
     }
 
     class TorchSharedContext {
-      -_manager
-      -_namespaces (manager.dict)
-      +create_namespace(key)
-      +get_namespaces()
     }
 
-    Context ..|> IContext
-    TorchSharedContext --|> Context
-    Namespace ..|> INamespace
-    SharedNamespace --|> Namespace
-    ContextFactory ..|> IContextFactory
-    ContextManager --> IContext
-    Context --> Namespace : uses
-    TorchSharedContext --> SharedNamespace : uses
-    TorchSharedContext --> "manager.dict" : depends
-    ContextFactory --> Context : creates
-    ContextFactory --> TorchSharedContext : creates
-    ContextManager --> Context : manages
-    ContextManager --> TorchSharedContext : manages
+    class ContextFactory {
+    }
+    class ContextManager {
+    }
+
+    Context ..|> IContext : 实现
+    TorchSharedContext --|> IContext : 继承
+    TorchSharedContext --> SharedNamespace : 依赖
+    Namespace ..|> INamespace : 实现
+    SharedNamespace --|> INamespace : 继承
+    Context --> Namespace : 依赖
+    ContextFactory --> Context : 创建
+    ContextFactory --> TorchSharedContext : 创建
+    ContextManager --> IContext : 管理
 ```
 
 ### 2.2 依赖说明
@@ -183,44 +125,60 @@ classDiagram
 - 多进程场景新增共享容器传递逻辑
 - 不改变外部调用接口，仅增强多进程一致性能力
 
-## 5. 功能实现设计（流程与时序）
+## 5. 功能实现设计（时序）
 
-### 4.1 单进程流程
-
-```mermaid
-flowchart TD
-    A[ContextFactory.create(false)] --> B[Context]
-    B --> C[create_namespace]
-    C --> D[Namespace]
-    D --> E[state/debug 读写]
-```
-
-### 4.2 多进程流程
-
-```mermaid
-flowchart TD
-    A[主进程创建 TorchSharedContext] --> B[get_namespaces()]
-    B --> C[mp.spawn(worker, namespaces)]
-    C --> D[worker create(distributed=True, namespaces)]
-    D --> E[ContextManager(ctx)]
-    E --> F[namespace 读写共享]
-```
-
-### 4.3 多进程时序图
+### 5.1 单进程时序图（外部服务 -> Processor）
 
 ```mermaid
 sequenceDiagram
-    participant Parent
-    participant Manager
-    participant Worker1
-    participant Worker2
+    participant S as ExternalService
+    participant CM as ContextManager
+    participant Q as Processor
+    participant F as ContextFactory
+    participant C as Context
+    participant N as Namespace
 
-    Parent->>Manager: create manager.dict()
-    Parent->>Worker1: spawn(namespaces)
-    Parent->>Worker2: spawn(namespaces)
-    Worker1->>Manager: write debug namespace
-    Worker2->>Manager: read debug namespace
-    Parent->>Manager: read final state
+    S->>F: create(is_distributed=false)
+    F-->>S: Context
+    S->>CM: enter(ctx)
+    Q->>CM: get_current_context()
+    CM-->>Q: Context
+    Q->>C: create_namespace("QuarotProcessor")
+    C-->>Q: Namespace(QuarotProcessor)
+    Q->>N: namespace["debug"]["key"]=value
+    Q-->>N: 读取 ["debug"]["key"]
+```
+
+### 5.2 多进程时序图（外部服务 -> Processor）
+
+```mermaid
+sequenceDiagram
+    participant S as ExternalService
+    participant CM as ContextManager
+    participant F as ContextFactory
+    participant C as Context
+    participant M as SharedNamespace
+    participant W1 as Worker1
+    participant W2 as Worker2
+
+    S->>F: create(is_distributed=true)
+    F-->>S: TorchSharedContext
+    S->>M: get_namespaces()
+    S->>W1: spawn(namespaces)
+    S->>W2: spawn(namespaces)
+    W1->>F: create(is_distributed=true, namespaces)
+    W2->>F: create(is_distributed=true, namespaces)
+    W1->>CM: enter(ctx)
+    W2->>CM: enter(ctx)
+    W1->>CM: get_current_context()
+    CM-->>W1: Context
+    W2->>CM: get_current_context()
+    CM-->>W2: Context
+    W1->>C: create_namespace("QuarotProcessor")
+    W2->>C: create_namespace("QuarotProcessor")
+    W1->>M: namespace["debug"]["key_a"]=value_a
+    W2->>M: namespace["debug"]["key_b"]=value_b
+    S->>M: 读取 namespace["debug"]
 ```
 
 ## 6. 接口描述

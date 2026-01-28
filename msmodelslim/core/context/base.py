@@ -13,7 +13,7 @@ from msmodelslim.core.context.interface import IContextFactory, IContext
 
 __all__ = [
     'Context',
-    'TorchSharedContext',
+    'SharedContext',
     'ContextFactory',
     'ContextManager',
     'Namespace',
@@ -159,7 +159,7 @@ class Context(IContext):
         return f"Context(namespaces={list(self._namespaces.keys())})"
 
 
-class TorchSharedContext(Context):
+class SharedContext(Context):
     """基于 torch.multiprocessing 的共享上下文。"""
     def __init__(
         self,
@@ -180,7 +180,7 @@ class TorchSharedContext(Context):
         return self._namespaces
 
     def __repr__(self) -> str:
-        return f"TorchSharedContext(namespaces={list(self._namespaces.keys())})"
+        return f"SharedContext(namespaces={list(self._namespaces.keys())})"
 
 
 class ContextFactory(IContextFactory):
@@ -193,7 +193,7 @@ class ContextFactory(IContextFactory):
     ) -> IContext:
         """创建 Context 实例。"""
         if is_distributed:
-            ctx = TorchSharedContext(namespaces=namespaces)
+            ctx = SharedContext(namespaces=namespaces)
         else:
             ctx = Context()
         return ctx
