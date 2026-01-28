@@ -1,21 +1,21 @@
-# 共享上下文机制详细设计
+# 共享上下文机制设计文档
 
-本文基于当前上下文机制与 UT 用例，描述单/多进程共享上下文的设计与测试方案，并提供图示与接口说明。
+本文档基于当前上下文机制的实现与测试用例，描述单进程和多进程场景下的上下文设计与实现方案。
 
-## 1. Story 上下文（模块与服务交互）
+## 1. 业务上下文（模块与服务交互）
 
-目标：在单进程与多进程场景中提供统一的上下文访问方式，并支持跨进程共享命名空间数据。
+**目标**：在单进程和多进程场景中提供统一的上下文访问模式，支持跨进程命名空间数据共享。
 
 ### 1.1 内部模块交互
 
 - `msmodelslim.core.context.base`
   - `Context` / `SharedContext` / `Namespace` / `SharedNamespace` 的实现与共享逻辑
 - `msmodelslim.core.context.interface`
-  - 抽象接口 `IContext` / `IContextFactory` / `INamespace` 与 `ContextManager`
+  - 抽象接口 `IContext` / `IContextFactory` / `INamespace` 和 `ContextManager`
 - `msmodelslim.core.runner.dp_layer_wise_runner`
   - 多进程场景入口，传递共享容器给 worker
 - `test/cases/core/context/test_context_factory.py`
-  - 单/多进程场景的 UT 验证
+  - 单/多进程场景的单元测试
 
 ### 1.2 外部服务与 SDK 交互
 
@@ -30,15 +30,15 @@
 
 ```mermaid
 flowchart LR
-    A[ContextFactory] --> B[Context]
-    A --> C[SharedContext]
-    B --> D[Namespace]
-    C --> E[SharedNamespace]
-    C --> F[shared_namespaces]
-    G[DPLayerWiseRunner] --> A
-    G --> H[mp.spawn]
-    H --> I[distributed_worker]
-    I --> J[ContextManager]
+    A[LocalContextFactory] --> B[Context]
+    C[SharedContextFactory] --> D[SharedContext]
+    B --> E[Namespace]
+    D --> F[SharedNamespace]
+    D --> G[shared_namespaces]
+    H[DPLayerWiseRunner] --> C
+    H --> I[mp.spawn]
+    I --> J[distributed_worker]
+    J --> K[ContextManager]
 ```
 
 ## 2. 类图与依赖关系（base / interface）
@@ -48,98 +48,129 @@ flowchart LR
 ```mermaid
 classDiagram
     class INamespace {
+        <<interface>>
+        +get(key, default)
+        +set(key, value)
+        +keys()
+        +delete(key)
     }
     class Namespace {
-        +state
-        +debug
+        -_data: Dict
+        +state: Dict
+        +debug: Dict
     }
     class SharedNamespace {
-        +state
-        +debug
+        -_data: manager.dict()
+        +state: manager.dict()
+        +debug: manager.dict()
     }
     class IContext {
+        <<interface>>
+        +create_namespace(key)
+        +get(key, default)
+        +delete(key)
     }
     class Context {
+        -_namespaces: Dict[str, Namespace]
     }
-
     class SharedContext {
+        -_manager: SyncManager
+        -_config: SharedContextConfig
+        -_namespaces: Dict[str, SharedNamespace]
+        +get_connection_info()
     }
-
-    class ContextFactory {
+    class IContextFactory {
+        <<interface>>
+        +create() IContext
+    }
+    class LocalContextFactory {
+        +create() Context
+    }
+    class SharedContextFactory {
+        +create() SharedContext
+        +create_from_config(config)$ SharedContext
     }
     class ContextManager {
+        +_current: IContext
+        +__enter__()
+        +__exit__()
     }
 
-    Context ..|> IContext : 实现
-    SharedContext --|> Context : 继承
-    SharedContext --> SharedNamespace : 依赖
     Namespace ..|> INamespace : 实现
     SharedNamespace --|> Namespace : 继承
-    Context --> Namespace : 依赖
-    ContextFactory --> Context : 创建
-    ContextFactory --> SharedContext : 创建
+    Context ..|> IContext : 实现
+    SharedContext --|> Context : 继承
+    SharedContext --> SharedNamespace : 使用
+    Context --> Namespace : 使用
+    LocalContextFactory ..|> IContextFactory : 实现
+    SharedContextFactory ..|> IContextFactory : 实现
     ContextManager --> IContext : 管理
 ```
 
 ### 2.2 依赖说明
 
-- `Context` 与 `SharedContext` 都依赖 `Namespace` / `SharedNamespace`
-- `SharedContext` 依赖 `torch.multiprocessing.Manager` 生成共享容器
-- `ContextManager` 依赖 `IContext`，用于生命周期管理
-- `ContextFactory` 负责选择 `Context` 或 `SharedContext`
+- `Context` 和 `SharedContext` 都依赖 `Namespace` / `SharedNamespace`
+- `SharedContext` 依赖 `torch.multiprocessing.Manager` 创建共享容器
+- `ContextManager` 依赖 `IContext` 进行生命周期管理
+- `LocalContextFactory` 创建 `Context` 实例
+- `SharedContextFactory` 创建 `SharedContext` 实例
 - `SharedNamespace` 继承自 `Namespace`，但使用 `manager.dict()` 作为底层存储
 
 ## 3. 功能点分解
 
 ### 3.1 单进程
 
-- 创建 `Context`
-- 创建命名空间 `create_namespace`
-- 命名空间内进行 `state/debug` 数据读写
+- 使用 `LocalContextFactory` 创建 `Context`
+- 通过 `create_namespace` 创建命名空间
+- 在命名空间内进行 `state/debug` 数据读写
 
 ### 3.2 多进程
 
-- 主进程创建共享容器 `manager.dict()`
-- worker 通过 `ContextFactory.create(is_distributed=True, namespaces=shared)` 恢复上下文
-- 两轮 worker：写入与读取检查
-- 支持 `dict` 与 CPU tensor 的写入与校验
+- 主进程使用 `SharedContextFactory().create()` 创建共享上下文
+- 主进程通过 `get_connection_info()` 获取连接信息
+- 子进程使用 `SharedContextFactory.create_from_config(config)` 重连
+- 两轮 worker：写入与读取验证
+- 支持 `dict` 和 CPU tensor 的写入与读取操作
 
 ## 4. 实现设计
 
 ### 4.1 功能实现思路
 
-- 单进程：直接使用本地 `dict`
-- 多进程：
-  1) 主进程创建共享 `namespaces`
-  2) 共享容器通过 spawn 参数传递给 worker
-  3) worker 使用 `ContextFactory` 恢复上下文并访问同一份共享数据
+- **单进程**：直接使用本地 `dict`
+- **多进程**：
+  1) 主进程使用 `SharedContextFactory().create()` 创建共享上下文
+  2) 主进程通过 `get_connection_info()` 获取 `SharedContextConfig`
+  3) 配置通过 spawn 参数传递给子进程
+  4) 子进程使用 `SharedContextFactory.create_from_config(config)` 重连
+  5) 所有进程通过 `manager.dict()` 代理访问同一份共享数据
 
-关键设计点：
+**关键设计点：**
 
-- 共享容器必须来自同一 `Manager`
+- 共享容器必须来自同一个 `Manager`
 - 子命名空间的字典必须是 `manager.dict()` 或采用整体替换策略
-- `Context` 仅负责容器访问，数据创建由工厂或调用方控制
+- `Context` 仅负责容器访问；数据创建由工厂或调用方控制
+- 工厂是**无状态的** - 所有必要信息在方法调用时提供
 
 ### 4.2 对现有系统的影响
 
-- 单进程逻辑不变
+- 单进程逻辑保持不变
 - 多进程场景新增共享容器传递逻辑
-- 不改变外部调用接口，仅增强多进程一致性能力
+- 外部调用接口保持不变，仅增强多进程一致性能力
 
 ## 5. 功能实现设计（时序）
 
-### 5.1 单进程时序图（外部服务 -> Processor）
+### 5.1 单进程时序图
 
 ```mermaid
 sequenceDiagram
     participant S as ExternalService
     participant CM as ContextManager
     participant Q as Processor
-    participant F as ContextFactory
+    participant F as LocalContextFactory
     participant C as Context
     participant N as Namespace
 
-    S->>F: create(is_distributed=false)
+    S->>F: create()
     F-->>S: Context
     S->>CM: enter(ctx)
     Q->>CM: get_current_context()
@@ -147,35 +178,39 @@ sequenceDiagram
     Q->>C: create_namespace("QuarotProcessor")
     C-->>Q: Namespace(QuarotProcessor)
     Q->>N: namespace["debug"]["key"]=value
-    Q-->>N: 读取 ["debug"]["key"]
+    Q->>N: read ["debug"]["key"]
     S->>CM: exit()
 ```
 
-### 5.2 多进程时序图（外部服务 -> Processor）
+### 5.2 多进程时序图
 
 ```mermaid
 sequenceDiagram
     participant S as ExternalService
     participant CM as ContextManager
-    participant F as ContextFactory
-    participant C as Context
-    participant M as SharedNamespace
+    participant F as SharedContextFactory
+    participant C as SharedContext
+    participant M as Manager
     participant W as Worker
 
-    S->>F: create(is_distributed=true)
-    F-->>S: ctx
+    S->>F: create()
+    F->>M: Manager()
+    F-->>S: SharedContext
     S->>CM: enter(ctx)
-    S->>M: get_namespaces()
-    S->>W: spawn(namespaces)
-    W->>F: create(is_distributed=true, namespaces)
-    F-->>W: ctx
+    S->>C: create_namespace("quarot")
+    S->>C: get_connection_info()
+    C-->>S: SharedContextConfig
+    S->>W: spawn(config)
+    W->>F: create_from_config(config)
+    F->>M: SyncManager.connect()
+    F-->>W: SharedContext
     W->>CM: enter(ctx)
     W->>CM: get_current_context()
-    CM-->>W: Context
-    W->>C: create_namespace("QuarotProcessor")
-    W->>M: namespace["debug"]["key_a"]=value_a
+    CM-->>W: SharedContext
+    W->>C: create_namespace("worker_ns")
+    W->>C: namespace["debug"]["key_a"]=value_a
     W->>CM: exit()
-    S->>M: 读取 namespace["debug"]
+    S->>C: read namespace["debug"]
     S->>CM: exit()
 ```
 
@@ -185,31 +220,32 @@ sequenceDiagram
 
 #### `INamespace`（interface）
 
-命名空间抽象接口，定义了命名空间的基本操作。
+命名空间抽象接口（类似字典的容器）。
 
 **方法说明：**
-- `get(key: str, default: Any = None) -> Any`：获取指定 key 的值，不存在时返回 default
-- `set(key: str, value: Any) -> None`：设置指定 key 的值
+- `get(key: str, default: Any = None) -> Any`：根据 key 获取值，不存在时返回 default
+- `set(key: str, value: Any) -> None`：根据 key 设置值
 - `keys() -> Iterable[str]`：返回所有 key 的迭代器
-- `delete(key: str) -> None`：删除指定 key
+- `delete(key: str) -> None`：删除 key
 - `__getitem__(key: str) -> Any`：支持 `namespace[key]` 方式访问
 - `__setitem__(key: str, value: Any) -> None`：支持 `namespace[key] = value` 方式设置
 - `__delitem__(key: str) -> None`：支持 `del namespace[key]` 方式删除
 - `__contains__(key: str) -> bool`：支持 `key in namespace` 检查
 - `__iter__()`：支持迭代遍历所有 key
-- `__len__() -> int`：返回命名空间中的 key 数量
+- `__len__() -> int`：返回 key 数量
+- `__repr__() -> str`：返回字符串表示
 
 #### `Namespace`（base）
 
-单进程命名空间实现，使用普通字典存储数据。
+单进程命名空间实现，使用普通字典。
 
 **数据结构：**
 - `_data: Dict[str, Any]`：内部数据字典，初始化时自动创建 `state` 和 `debug` 两个子字典
 
 **方法说明：**
-- `__init__(data: Optional[Dict[str, Any]] = None)`：初始化命名空间，创建 `state` 和 `debug` 子字典
-- 所有方法继承自 `INamespace`，底层使用 `_data` 字典操作
-- 所有读写操作都包含异常处理，捕获序列化错误并提示需要将 device tensor 转为 CPU
+- `__init__()`：初始化命名空间，创建 `state` 和 `debug` 子字典
+- 所有方法继承自 `INamespace`，底层操作使用 `_data` 字典
+- `__getitem__` 在 key 不存在时抛出 `KeyError` 并附带描述性消息
 
 **使用示例：**
 ```python
@@ -224,47 +260,48 @@ value = namespace.get("state", {}).get("model_path")
 多进程共享命名空间实现，继承自 `Namespace`，使用 `manager.dict()` 作为底层存储。
 
 **数据结构：**
-- `_data: manager.dict()`：共享字典代理，由 `torch.multiprocessing.Manager` 创建
-- 初始化时 `state` 和 `debug` 也是 `manager.dict()` 类型
+- `_data: manager.dict()`：由 `torch.multiprocessing.Manager` 创建的共享字典代理
+- `state` 和 `debug` 在初始化时也是 `manager.dict()` 类型
 
 **方法说明：**
-- `__init__(manager)`：接收 `Manager` 实例，创建共享字典
-- 重写了 `get`、`set`、`__getitem__` 方法，保持与 `Namespace` 相同的接口
-- 所有操作都会通过共享字典代理，实现跨进程数据同步
+- `__init__(manager: SyncManager)`：接收 `Manager` 实例，创建共享字典
+- 重写了 `get`、`set`、`__getitem__` 方法以处理序列化异常
+- 所有操作都通过共享字典代理，实现跨进程数据同步
 
 **注意事项：**
 - 只能存储可序列化的对象（dict、CPU tensor、基本类型）
-- 不能存储 device tensor，需要先转为 CPU
-- 性能相比普通字典有开销，仅在多进程场景使用
+- 不能存储 device tensor，必须先转为 CPU
+- 相比普通字典有性能开销，仅在多进程场景使用
+- 序列化失败时抛出 `RuntimeError` 并附带描述性消息
 
 #### `IContext`（interface）
 
-上下文抽象接口，定义了上下文管理命名空间的基本操作。
+上下文抽象接口（管理多个命名空间）。
 
 **方法说明：**
-- `get(key: str, default: Any = None) -> Any`：获取指定名称的 namespace，不存在时返回 default
-- `create_namespace(key: str) -> Any`：创建并返回指定名称的 namespace
-- `delete(key: str) -> None`：删除指定名称的 namespace
-- `keys() -> Iterable[str]`：列出所有 namespace 名称
-- `__getitem__(key: str) -> Any`：支持 `context[key]` 方式访问 namespace
-- `__delitem__(key: str) -> None`：支持 `del context[key]` 方式删除 namespace
+- `get(key: str, default: Any = None) -> Any`：根据 key 获取命名空间，不存在时返回 default
+- `create_namespace(key: str) -> INamespace`：创建并返回指定 key 的命名空间
+- `delete(key: str) -> None`：根据 key 删除命名空间
+- `keys() -> Iterable[str]`：列出所有命名空间 key
+- `__getitem__(key: str) -> INamespace`：支持 `context[key]` 方式访问
+- `__delitem__(key: str) -> None`：支持 `del context[key]` 方式删除
 - `__contains__(key: str) -> bool`：支持 `key in context` 检查
-- `__iter__()`：支持迭代遍历所有 namespace 名称
-- `__len__() -> int`：返回 namespace 数量
+- `__iter__()`：支持迭代遍历所有命名空间 key
+- `__len__() -> int`：返回命名空间数量
 
 #### `Context`（base）
 
-单进程上下文实现，使用普通字典管理多个 `Namespace`。
+单进程上下文实现，使用普通字典管理多个 `Namespace` 实例。
 
 **数据结构：**
-- `_namespaces: Dict[str, Namespace]`：存储所有命名空间的字典
+- `_namespaces: Dict[str, Namespace]`：存储所有命名空间实例的字典
 
 **方法说明：**
 - `__init__()`：初始化空的命名空间字典
 - `create_namespace(key: str) -> Namespace`：创建新的 `Namespace` 实例并存储
-- `get(key: str, default: Any = None) -> Any`：从 `_namespaces` 获取 namespace
-- `delete(key: str) -> None`：从 `_namespaces` 删除 namespace
-- `keys() -> Iterable[str]`：返回所有 namespace 名称
+- `get(key: str, default: Any = None) -> Any`：从 `_namespaces` 获取命名空间
+- `delete(key: str) -> None`：从 `_namespaces` 删除命名空间
+- `keys() -> Iterable[str]`：返回所有命名空间名称
 - 支持字典式访问：`context["namespace_name"]`
 
 **使用示例：**
@@ -280,66 +317,96 @@ assert ctx["processor"]["state"]["data"] == "value"
 多进程共享上下文实现，继承自 `Context`，使用 `manager.dict()` 管理共享命名空间。
 
 **数据结构：**
-- `_namespaces: manager.dict()`：共享命名空间字典代理
-- `_manager: mp.Manager`：多进程管理器实例
+- `_namespaces: Dict[str, SharedNamespace]`：共享命名空间字典（来自 config）
+- `_manager: Optional[SyncManager]`：多进程管理器实例
+- `_config: SharedContextConfig`：包含连接信息的配置
 
 **方法说明：**
-- `__init__(namespaces: Optional[Dict[str, SharedNamespace]] = None)`：
-  - 如果 `namespaces` 为 `None`，创建新的 `Manager` 和共享字典
-  - 如果 `namespaces` 不为 `None`，复用传入的共享字典（用于 worker 进程）
+- `__init__(config: SharedContextConfig, manager: Optional[SyncManager] = None)`：
+  - 主进程：提供 `manager`，`config.namespaces` 是 `manager.dict()`
+  - 子进程：`manager` 为 None，通过 `config.address` 和 `config.authkey` 连接
 - `create_namespace(key: str) -> SharedNamespace`：创建新的 `SharedNamespace` 实例
-- `get_namespaces() -> manager.dict()`：返回共享命名空间字典代理（用于传递给子进程）
+- `get_namespaces() -> Dict[str, SharedNamespace]`：返回共享命名空间字典
+- `get_connection_info() -> SharedContextConfig`：返回用于子进程重连的配置
 - 其他方法继承自 `Context`，但操作的是共享字典
 
 **使用示例：**
 ```python
 # 主进程
-factory = ContextFactory()
-ctx = factory.create(is_distributed=True)
+factory = SharedContextFactory()
+ctx = factory.create()
 ns = ctx.create_namespace("processor")
-shared_dict = ctx.get_namespaces()
+config = ctx.get_connection_info()
 
 # 子进程
-ctx = factory.create(is_distributed=True, namespaces=shared_dict)
+ctx = SharedContextFactory.create_from_config(config)
 ns = ctx["processor"]  # 访问主进程创建的命名空间
 ```
 
 #### `IContextFactory`（interface）
 
-上下文工厂接口，定义了创建上下文的标准方法。
+上下文工厂抽象接口。
 
 **方法说明：**
-- `create(is_distributed: bool = False, shared_namespaces: Optional[Dict[str, SharedNamespace]] = None) -> IContext`：
-  - `is_distributed=False`：创建单进程 `Context`
-  - `is_distributed=True`：创建多进程 `SharedContext`
-  - `shared_namespaces`：仅在多进程场景使用，传入共享字典代理
+- `create() -> IContext`：创建新的上下文实例
 
-#### `ContextFactory`（base）
+**设计原则：**
+- 接口保持最小化，与实现细节解耦
+- 不暴露多进程特定机制（如 Manager、config）
+- 所有工厂实现此接口，提供统一的创建模式
 
-上下文工厂实现，根据参数创建不同类型的上下文。
+#### `LocalContextFactory`（base）
+
+无状态工厂，用于创建本地（单进程）上下文实例。
 
 **方法说明：**
-- `create(is_distributed: bool = False, namespaces: Optional[Dict[str, SharedNamespace]] = None) -> IContext`：
-  - 单进程：返回 `Context()` 实例
-  - 多进程：返回 `SharedContext(namespaces=namespaces)` 实例
+- `create() -> Context`：创建新的本地 `Context` 实例
 
 **使用示例：**
 ```python
-factory = ContextFactory()
-# 单进程
+factory = LocalContextFactory()
 ctx = factory.create()
-# 多进程主进程
-ctx = factory.create(is_distributed=True)
-# 多进程子进程
-ctx = factory.create(is_distributed=True, namespaces=shared_dict)
 ```
+
+#### `SharedContextFactory`（base）
+
+无状态工厂，用于创建共享（多进程）上下文实例。
+
+**方法说明：**
+- `create() -> SharedContext`：创建新的 `SharedContext` 和新的 Manager（主进程）
+- `create_from_config(config: SharedContextConfig) -> SharedContext`：静态方法，重连到已有的 SharedContext（子进程）
+
+**设计说明：**
+- 工厂是**无状态的** - 所有必要信息在方法调用时提供
+- `create_from_config` 是实现特有的，不属于 `IContextFactory` 接口
+- `create_from_config` 是静态方法，因为它不需要工厂状态
+
+**使用示例：**
+```python
+# 主进程
+factory = SharedContextFactory()
+ctx = factory.create()
+config = ctx.get_connection_info()
+
+# 子进程（静态方法，无需创建工厂实例）
+ctx = SharedContextFactory.create_from_config(config)
+```
+
+#### `SharedContextConfig`（base）
+
+用于 SharedContext 的配置数据类，用于多进程重连。
+
+**字段：**
+- `namespaces: Optional[Dict[str, SharedNamespace]]`：共享命名空间字典
+- `address: Optional[str]`：用于重连的 Manager 地址
+- `authkey: Optional[bytes]`：用于重连的 Manager 认证密钥
 
 #### `ContextManager`（interface）
 
-上下文生命周期管理器，使用线程局部存储管理当前上下文。
+上下文生命周期管理器，使用上下文管理器模式。
 
 **数据结构：**
-- `_current: Optional[IContext]`：类变量，存储当前活跃的上下文（线程安全）
+- `_current: Optional[IContext]`：类变量，存储当前活跃的上下文
 
 **方法说明：**
 - `__init__(ctx: Optional[IContext] = None)`：初始化管理器，保存上下文引用
@@ -349,7 +416,7 @@ ctx = factory.create(is_distributed=True, namespaces=shared_dict)
 
 **使用示例：**
 ```python
-ctx = ContextFactory().create()
+ctx = LocalContextFactory().create()
 with ContextManager(ctx=ctx):
     current = get_current_context()  # 获取当前上下文
     current.create_namespace("test")
@@ -357,35 +424,39 @@ with ContextManager(ctx=ctx):
 ```
 
 **注意事项：**
-- 支持嵌套上下文，退出时会恢复之前的上下文
+- 支持嵌套上下文，退出时恢复之前的上下文
 - 使用类变量存储当前上下文，在多线程环境下需要注意线程安全
 
 ### 6.2 对外接口（调用方视角）
 
 #### 单进程调用
 
-- `ctx = ContextFactory().create()`
-- `ctx.create_namespace("quarot")`
-- `with ContextManager(ctx=ctx): ...`
+```python
+factory = LocalContextFactory()
+ctx = factory.create()
+ctx.create_namespace("quarot")
+with ContextManager(ctx=ctx):
+    current = get_current_context()
+    current["quarot"]["state"]["key"] = "value"
+```
 
 #### 多进程调用
 
 **主进程：**
 ```python
-factory = ContextFactory()
-parent_ctx = factory.create(is_distributed=True)
+factory = SharedContextFactory()
+parent_ctx = factory.create()
 with ContextManager(ctx=parent_ctx):
     parent_ctx.create_namespace("quarot")
-    shared_namespaces = parent_ctx.get_namespaces()
-    # 传递给子进程
-    spawn_worker(shared_namespaces)
+    config = parent_ctx.get_connection_info()
+    # 将 config 传递给子进程
+    spawn_worker(config)
 ```
 
 **Worker 进程：**
 ```python
-def worker_func(shared_namespaces):
-    factory = ContextFactory()
-    worker_ctx = factory.create(is_distributed=True, namespaces=shared_namespaces)
+def worker_func(config):
+    worker_ctx = SharedContextFactory.create_from_config(config)
     with ContextManager(ctx=worker_ctx):
         # 访问主进程创建的命名空间
         ns = worker_ctx["quarot"]
@@ -394,7 +465,7 @@ def worker_func(shared_namespaces):
 
 #### 对外接口边界
 
-- 外部业务不直接接触 `manager`，只在多进程入口层传递 `namespaces` proxy
+- 外部业务逻辑不直接接触 `manager`，只在多进程入口层传递 `SharedContextConfig`
 
 ## 7. 代码设计
 
@@ -413,60 +484,63 @@ flowchart LR
 #### `Namespace` 实现细节
 
 - **初始化**：自动创建 `state` 和 `debug` 两个子字典，用于区分状态数据和调试数据
-- **异常处理**：所有读写操作都包装了 try-except，捕获序列化错误并给出明确提示
-- **字典接口**：实现了完整的字典接口（`__getitem__`、`__setitem__`、`__delitem__` 等），使用方式与普通字典一致
+- **异常处理**：`__getitem__` 在 key 不存在时抛出 `KeyError` 并附带描述性消息
+- **字典接口**：实现完整的字典接口（`__getitem__`、`__setitem__`、`__delitem__` 等），使用方式与普通字典一致
 
 #### `SharedNamespace` 实现细节
 
 - **继承关系**：继承自 `Namespace`，复用大部分逻辑，仅替换底层存储
 - **共享字典**：`_data`、`_data["state"]`、`_data["debug"]` 都是 `manager.dict()` 类型
-- **序列化限制**：只能存储可序列化的对象，device tensor 需要先转为 CPU
+- **序列化限制**：只能存储可序列化的对象，device tensor 必须先转为 CPU
+- **异常处理**：重写 `get`、`set`、`__getitem__` 以捕获序列化异常，抛出 `RuntimeError` 并附带描述性消息
 
 #### `Context` 实现细节
 
 - **命名空间管理**：使用普通字典 `_namespaces` 存储命名空间实例
 - **懒加载**：命名空间在调用 `create_namespace` 时创建
-- **字典接口**：实现了完整的字典接口，可以直接通过 `context[key]` 访问命名空间
+- **字典接口**：实现完整的字典接口，可以直接通过 `context[key]` 访问命名空间
 
 #### `SharedContext` 实现细节
 
 - **继承关系**：继承自 `Context`，复用命名空间管理逻辑
 - **共享机制**：
   - 主进程：创建新的 `Manager` 和共享字典
-  - Worker 进程：复用主进程传递的共享字典，不创建新的 `Manager`
+  - Worker 进程：从 config 复用共享字典，连接到已有的 Manager
 - **命名空间创建**：`create_namespace` 创建的是 `SharedNamespace` 实例
-- **容器传递**：通过 `get_namespaces()` 返回共享字典代理，传递给子进程
+- **容器传递**：通过 `get_connection_info()` 返回 `SharedContextConfig`，传递给子进程
 
-#### `ContextFactory` 实现细节
+#### 工厂实现细节
 
-- **工厂模式**：根据 `is_distributed` 参数选择创建不同的上下文类型
-- **参数传递**：多进程场景下，`namespaces` 参数用于传递共享字典代理
-- **统一接口**：无论单进程还是多进程，都返回 `IContext` 接口，调用方式一致
+- **工厂模式**：为不同的上下文类型提供独立的工厂（`LocalContextFactory` 和 `SharedContextFactory`）
+- **无状态设计**：工厂是无状态的 - 所有必要信息在方法调用时提供
+- **统一接口**：两个工厂都实现 `IContextFactory`，调用模式一致
+- **实现特有方法**：`SharedContextFactory.create_from_config()` 是静态方法，不属于接口
 
 #### `ContextManager` 实现细节
 
-- **线程局部存储**：使用类变量 `_current` 存储当前上下文
+- **类变量存储**：使用类变量 `_current` 存储当前上下文
 - **嵌套支持**：通过 `_previous` 保存之前的上下文，支持嵌套使用
-- **上下文切换**：`__enter__` 时设置当前上下文，`__exit__` 时恢复之前的上下文
+- **上下文切换**：在 `__enter__` 中设置当前上下文，在 `__exit__` 中恢复之前的上下文
 
-## 8. 测试设计（计划）
+## 8. 测试设计
 
 ### 8.1 测试范围
 
 - 单进程：命名空间创建与读写
 - 多进程：写入/读取一致性、同字段与不同字段写入
-- `dict` 与 CPU tensor 写入与校验
+- `dict` 和 CPU tensor 写入与校验
 
 ### 8.2 测试用例
 
-- `test_context_factory_single_process`
-- `test_context_factory_multi_process_full_context`
+- `test_context_factory_single_process`：单进程命名空间操作
+- `test_context_factory_multi_process_full_context`：多进程完整上下文共享
+- `test_context_factory_multi_process_create_namespace`：子进程命名空间创建
 
 ## 9. 单元设计（覆盖点）
 
 - `create_namespace` 行为
 - 共享容器复用机制
-- 子进程恢复上下文
+- 子进程上下文恢复
 - 多进程写入/读取一致性
 - 复杂对象（`dict`、CPU tensor）读写
 
@@ -475,6 +549,7 @@ flowchart LR
 ### 10.1 必选字段
 
 - 分布式 `namespaces` 必须为 `manager.dict()` 代理
+- `SharedContextConfig` 必须包含有效的 `address` 和 `authkey` 用于重连
 
 ### 10.2 可选字段
 
@@ -482,14 +557,14 @@ flowchart LR
 
 ## 11. 业务场景设计
 
-- 分布式量化：worker 写入统计与调试信息，主进程汇总
+- 分布式量化：Worker 写入统计与调试信息，主进程汇总
 - 多卡模型处理：多进程共享中间状态与调试信息
 
 ## 12. 异常测试
 
-- 共享容器使用普通 `dict`：跨进程不可见
+- 使用普通 `dict` 作为共享容器：跨进程不可见
 - 非 CPU tensor 写入：序列化失败
-- 传递 `ctx` 实例给子进程：pickle 失败
+- 传递 `ctx` 实例给子进程：Pickle 失败
 
 ## 13. 单进程/多进程上下文调用设计
 
@@ -502,11 +577,11 @@ sequenceDiagram
     participant Context
     participant Namespace
 
-    App->>Factory: create(is_distributed=False)
+    App->>Factory: LocalContextFactory().create()
     Factory-->>App: Context
     App->>Context: create_namespace("quarot")
     Context-->>App: Namespace
-    App->>Namespace: state/debug 读写
+    App->>Namespace: state/debug read/write
 ```
 
 ### 13.2 多进程
@@ -518,11 +593,40 @@ sequenceDiagram
     participant Manager
     participant Worker
 
-    Parent->>Factory: create(is_distributed=True)
-    Factory->>Manager: manager.dict()
-    Parent->>Worker: spawn(namespaces)
-    Worker->>Factory: create(is_distributed=True, namespaces)
+    Parent->>Factory: SharedContextFactory().create()
+    Factory->>Manager: Manager()
+    Factory-->>Parent: SharedContext
+    Parent->>Parent: get_connection_info()
+    Parent->>Worker: spawn(config)
+    Worker->>Factory: create_from_config(config)
+    Factory->>Manager: SyncManager.connect()
     Factory-->>Worker: SharedContext
-    Worker->>Manager: 写入/读取 namespace
-    Parent->>Manager: 读取最终结果
+    Worker->>Manager: write/read namespace
+    Parent->>Manager: read final result
 ```
+
+## 14. 设计原则
+
+### 14.1 无状态工厂
+
+- 工厂是无状态的 - 没有影响行为的实例变量
+- 所有必要信息在方法调用时提供
+- 工厂可以安全地复用和共享
+
+### 14.2 接口隔离
+
+- `IContextFactory` 接口保持最小化，与实现细节解耦
+- 多进程特定方法（`create_from_config`）是实现特有的
+- 接口不暴露多进程机制（Manager、config）
+
+### 14.3 关注点分离
+
+- `interface.py`：抽象接口和生命周期管理
+- `base.py`：具体实现
+- 单进程和多进程实现之间清晰分离
+
+### 14.4 错误处理
+
+- 为常见错误提供清晰的错误消息（如 device tensor 不在 CPU）
+- 使用适当的异常类型（`KeyError` 用于缺失的 key，`RuntimeError` 用于序列化失败）
+- 异常链式传递以保留原始错误上下文
