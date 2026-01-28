@@ -31,8 +31,10 @@ from msmodelslim.ir.qal.qtypes import (
     OVSubgraph,
     UpDownSubgraph,
     LinearLinearSubgraph,
-    NormLinearSubgraph
+    NormLinearSubgraph,
+    NonFusionSubgraph
 )
+from msmodelslim.ir.non_fusion_smooth_quant_ir import Multiplier
 
 
 @torch.no_grad()
@@ -139,6 +141,20 @@ class NormLinearSubgraphFusion(SubgraphFusionStrategy):
             subgraph.norm, (1.0 / scales_tensor).squeeze(), norm_shift
         )
 
+class NonFusionSubgraphFusion(SubgraphFusionStrategy):
+    def apply_fusion(
+        self, 
+        subgraph: NonFusionSubgraph, 
+        scales: Dict[str, torch.Tensor],
+        shifts: Optional[Dict[str, torch.Tensor]] = None
+    ) -> None:
+        # 暂不支持shift
+        scales_tensor = scales['scales']
+        for idx, fc in enumerate(subgraph.linears):
+            apply_smooth_scale_shift(fc, scales_tensor.view(1, -1), None)
+        if isinstance(subgraph.div, Multiplier):
+            subgraph.div.mul_scale.div_(scales_tensor)
+
 
 class SubgraphFusionFactory:
     
@@ -147,6 +163,7 @@ class SubgraphFusionFactory:
         UpDownSubgraph: UpDownSubgraphFusion(),
         LinearLinearSubgraph: LinearLinearSubgraphFusion(),
         NormLinearSubgraph: NormLinearSubgraphFusion(),
+        NonFusionSubgraph: NonFusionSubgraphFusion(),
     }
     
     @classmethod

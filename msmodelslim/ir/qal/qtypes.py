@@ -32,6 +32,13 @@ if TYPE_CHECKING:
 class Subgraph:
     pass
 
+@dataclass
+class NonFusionSubgraph(Subgraph):
+    """
+    该子图代表了非融合操作符。
+    """
+    div: nn.Module
+    linears: List[nn.Linear]
 
 @dataclass
 class NormLinearSubgraph(Subgraph):
