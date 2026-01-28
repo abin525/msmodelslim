@@ -193,26 +193,68 @@ sequenceDiagram
     participant M as Manager
     participant W as Worker
 
+    Note over S,F: 【差异1】使用 SharedContextFactory 而非 LocalContextFactory
     S->>F: create()
+    Note over F,M: 【差异2】需要创建 Manager 实例
     F->>M: Manager()
     F-->>S: SharedContext
     S->>CM: enter(ctx)
     S->>C: create_namespace("quarot")
+    Note over S,C: 【差异3】需要获取连接信息用于子进程重连
     S->>C: get_connection_info()
     C-->>S: SharedContextConfig
+    Note over S,W: 【差异4】通过 spawn 启动子进程并传递配置
     S->>W: spawn(config)
+    Note over W,F: 【差异5】子进程使用静态方法 create_from_config 重连
     W->>F: create_from_config(config)
+    Note over F,M: 【差异6】子进程连接到主进程的 Manager
     F->>M: SyncManager.connect()
     F-->>W: SharedContext
     W->>CM: enter(ctx)
     W->>CM: get_current_context()
     CM-->>W: SharedContext
     W->>C: create_namespace("worker_ns")
+    Note over W,C: 【差异7】子进程写入的数据通过 Manager 共享
     W->>C: namespace["debug"]["key_a"]=value_a
     W->>CM: exit()
+    Note over S,C: 【差异8】主进程可以读取子进程写入的共享数据
     S->>C: read namespace["debug"]
     S->>CM: exit()
 ```
+
+**多进程与单进程的主要差异说明：**
+
+1. **【差异1】工厂类型不同**
+   - 单进程：使用 `LocalContextFactory`
+   - 多进程：使用 `SharedContextFactory`
+
+2. **【差异2】需要创建 Manager**
+   - 多进程场景必须创建 `torch.multiprocessing.Manager()` 实例
+   - Manager 负责创建和管理跨进程共享的字典代理
+
+3. **【差异3】需要获取连接信息**
+   - 主进程调用 `get_connection_info()` 获取 `SharedContextConfig`
+   - 配置包含 `address` 和 `authkey`，用于子进程重连
+
+4. **【差异4】需要 spawn 子进程**
+   - 通过 `torch.multiprocessing.spawn()` 启动子进程
+   - 将 `SharedContextConfig` 作为参数传递给子进程
+
+5. **【差异5】子进程重连机制**
+   - 子进程使用静态方法 `SharedContextFactory.create_from_config(config)` 重连
+   - 不需要创建新的 Manager，而是连接到主进程的 Manager
+
+6. **【差异6】Manager 连接**
+   - 子进程通过 `SyncManager.connect()` 连接到主进程的 Manager
+   - 所有进程共享同一个 Manager 管理的共享字典
+
+7. **【差异7】数据共享机制**
+   - 子进程写入的数据存储在 `manager.dict()` 代理中
+   - 数据自动同步到主进程和其他子进程
+
+8. **【差异8】跨进程数据读取**
+   - 主进程可以直接读取子进程写入的共享数据
+   - 所有进程看到的是同一份数据，实现真正的数据共享
 
 ## 6. 接口描述
 
