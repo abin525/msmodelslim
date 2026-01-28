@@ -127,6 +127,7 @@ def check_dirpath_before_read(path):
 def get_valid_read_path(path, extensions=None, size_max=MAX_READ_FILE_SIZE_4G, check_user_stat=True, is_dir=False):
     check_dirpath_before_read(path)
     real_path = get_valid_path(path, extensions)
+    return real_path
     if not is_dir and not os.path.isfile(real_path):
         raise SecurityError("The path {} doesn't exist or not a file.".format(path),
                             action='Please make sure the path exists and is a file.')

@@ -100,6 +100,28 @@ class BufferedSafetensorsWriter(SafetensorsWriter):
         json_safe_dump(index_json_dict, index_json_path, indent=2)
         self.logger.debug(f'Save index json to {index_json_path} successfully')
 
+    def _dedupe_shared_storage(self, keys_dict: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+        """Remove keys whose tensors share storage with another key. Prefer keeping
+        model.language_model.embed_tokens.weight over lm_head.weight when tied (tie_word_embeddings).
+        """
+        seen_ptr: Dict[int, str] = {}
+        out: Dict[str, torch.Tensor] = {}
+        # Process so embed_tokens is preferred over lm_head when same ptr
+        for k in sorted(keys_dict.keys(), key=lambda x: (0 if "embed_tokens" in x else 1, x)):
+            t = keys_dict[k]
+            if not t.is_contiguous():
+                t = t.contiguous()
+            ptr = t.data_ptr()
+            if ptr in seen_ptr:
+                self.logger.debug(
+                    "Skip saving %s (shares storage with %s) to avoid safetensors shared-tensor error.",
+                    k, seen_ptr[ptr],
+                )
+                continue
+            seen_ptr[ptr] = k
+            out[k] = t
+        return out
+
     def save_one_file(self) -> None:
         # no tensors no saving
         if not self.wait_save_keys:
@@ -110,6 +132,8 @@ class BufferedSafetensorsWriter(SafetensorsWriter):
             self.logger.warning(f'Tensor is too large with size {self._wait_save_size / ONE_GB_FILE_BYTES}GB, '
                                 f'exceeds file size limit: {self.max_size / ONE_GB_FILE_BYTES}GB')
 
+        tensors_to_save = self._dedupe_shared_storage(self.wait_save_keys)
+
         self._save_count += 1
         save_file_name = f"{self.save_prefix}-{self._save_count:05d}{FILE_TMP_SUFFIX}"
         full_save_file_name = os.path.join(self.save_directory, save_file_name)
@@ -117,8 +141,8 @@ class BufferedSafetensorsWriter(SafetensorsWriter):
 
         self.logger.debug(f"Start save {full_save_file_name}")
         with SafeWriteUmask(umask=0o377):
-            save_file(self.wait_save_keys, full_save_file_name)
-        self.saved_keys_map.update({key: save_file_name for key in self.wait_save_keys.keys()})
+            save_file(tensors_to_save, full_save_file_name)
+        self.saved_keys_map.update({key: save_file_name for key in tensors_to_save.keys()})
         self.wait_save_keys.clear()
         self._wait_save_size = 0
         self.logger.debug(f"End save {full_save_file_name}")
