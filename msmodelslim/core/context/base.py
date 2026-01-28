@@ -8,6 +8,9 @@ Context 以 dict 方式管理多个 namespace。
 from typing import Any, Dict, Iterable, Optional
 
 import torch.multiprocessing as mp
+from multiprocessing.managers import SyncManager
+from dataclasses import dataclass
+
 from msmodelslim.core.context.interface import IContextFactory, IContext
 
 
@@ -158,26 +161,38 @@ class Context(IContext):
     def __repr__(self) -> str:
         return f"Context(namespaces={list(self._namespaces.keys())})"
 
+@dataclass
+class SharedContextConfig:
+    namespaces: Optional[Dict[str, SharedNamespace]] = None
+    address: Optional[str] = None
+    authkey: Optional[str] = None
+
 
 class SharedContext(Context):
     """基于 torch.multiprocessing 的共享上下文。"""
     def __init__(
         self,
-        namespaces: Optional[Dict[str, SharedNamespace]] = None,
+        config: SharedContextConfig,
+        manager: Optional[mp.Manager] = None,
     ) -> None:
-        if namespaces is None:
-            self._manager = mp.Manager()
-            self._namespaces: Dict[str, SharedNamespace] = self._manager.dict()
-        else:
-            self._manager = namespaces._manager
-            self._namespaces = namespaces
+        self._manager = manager
+        self._config = config
+        self._namespaces = config.namespaces
 
     def create_namespace(self, key: str) -> Namespace:
         self._namespaces[key] = SharedNamespace(self._manager)
         return self._namespaces[key]
 
-    def get_namespaces(self) -> SharedNamespace:
+    def get_namespaces(self) -> Dict[str, SharedNamespace]:
         return self._namespaces
+    
+    def get_connection_info(self) -> tuple:
+        """获取 Manager 的连接信息（address, authkey），用于子进程重连。
+        
+        Returns:
+            tuple: (address, authkey) 元组，address 是地址字符串，authkey 是 bytes
+        """
+        return self._config
 
     def __repr__(self) -> str:
         return f"SharedContext(namespaces={list(self._namespaces.keys())})"
@@ -189,11 +204,32 @@ class ContextFactory(IContextFactory):
     def create(
         self,
         is_distributed: bool = False,
-        namespaces: Optional[Dict[str, SharedNamespace]] = None,
+        manager: Optional[mp.Manager] = None,
+        config: Optional[SharedContextConfig] = None,
     ) -> IContext:
-        """创建 Context 实例。"""
+        """创建 Context 实例。
+        
+        Args:
+            is_distributed: 是否创建分布式上下文
+            address: Manager 的地址（多进程场景使用，用于子进程重连）
+            authkey: Manager 的认证密钥（多进程场景使用，用于子进程重连）
+        """
         if is_distributed:
-            ctx = SharedContext(namespaces=namespaces)
+            if config is None:
+                config = SharedContextConfig()
+            if manager is None:
+                if config.address is None or config.authkey is None:
+                    manager = mp.Manager()
+                elif config.address is not None and config.authkey is not None:
+                    manager = SyncManager(address=config.address, authkey=config.authkey)
+                    manager.connect()
+                else:
+                    raise ValueError("Invalid parameters")
+            if config.namespaces is None:
+                config.namespaces = manager.dict()
+            config.address = manager.address
+            config.authkey = manager._authkey 
+            ctx = SharedContext(config=config, manager=manager)
         else:
             ctx = Context()
         return ctx

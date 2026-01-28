@@ -37,6 +37,7 @@ from msmodelslim.core.runner.generated_runner import get_input_datas
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.core.context.base import ContextFactory
 from msmodelslim.core.context.interface import ContextManager
+from msmodelslim.core.context.base import SharedContextConfig
 
 
 
@@ -96,7 +97,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
     def distributed_worker(self, rank: int, world_size: int, device_indices: List[int],
                           model: Optional[nn.Module], calib_data: Optional[List[Any]], 
                           device: DeviceType, master_port: int = 29500,
-                          context_namespaces: Optional[Any] = None):
+                          context_config: Optional[SharedContextConfig] = None):
         """
         Worker function for distributed execution.
         
@@ -108,6 +109,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
             calib_data: Calibration data (optional)
             device: Target device type
             master_port: Master port for distributed communication
+            context_config: Shared context configuration
         """
         try:
             set_logger_level(msmodelslim_config.env_vars.log_level)
@@ -124,7 +126,11 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 f"(device index {actual_device_idx}) with backend {self.backend}"
             )
 
-            shared_ctx = ContextFactory().create(is_distributed=True, namespaces=context_namespaces)
+            # Create shared context using connection info
+            shared_ctx = ContextFactory().create(
+                is_distributed=True,
+                config=context_config,
+            )
             with ContextManager(ctx=shared_ctx):
                 # Initialize model in distributed environment
                 _ = get_input_datas(self.adapter, calib_data, DeviceType.CPU)
@@ -210,12 +216,13 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 )
             
             shared_ctx = ContextFactory().create(is_distributed=True)
-            context_namespaces = shared_ctx.get_namespaces()
+            # Get connection info for child processes to reconnect
+            ctx_config = shared_ctx.get_connection_info()
 
             # Start distributed execution
             mp.spawn(
                 self.distributed_worker,
-                args=(world_size, device_indices, model, calib_data, device, master_port, context_namespaces),
+                args=(world_size, device_indices, model, calib_data, device, master_port, ctx_config),
                 nprocs=world_size,
                 join=True
             )
