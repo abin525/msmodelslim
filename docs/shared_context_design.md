@@ -30,13 +30,15 @@
 
 ```mermaid
 flowchart LR
-    A[ContextFactory] --> B[Context / TorchSharedContext]
-    B --> C[Namespace / SharedNamespace]
-    D[DPLayerWiseRunner] --> A
-    D --> E[mp.spawn]
-    E --> F[distributed_worker]
-    F --> G[ContextManager]
-    B --> H[shared_namespaces (manager.dict)]
+    A[ContextFactory] --> B[Context]
+    A --> C[TorchSharedContext]
+    B --> D[Namespace]
+    C --> E[SharedNamespace]
+    C --> F[shared_namespaces (manager.dict)]
+    G[DPLayerWiseRunner] --> A
+    G --> H[mp.spawn]
+    H --> I[distributed_worker]
+    I --> J[ContextManager]
 ```
 
 ## 2. 类图与依赖关系（base / interface）
@@ -128,11 +130,18 @@ classDiagram
     SharedNamespace --|> Namespace
     ContextFactory ..|> IContextFactory
     ContextManager --> IContext
+    Context --> Namespace : uses
+    TorchSharedContext --> SharedNamespace : uses
+    TorchSharedContext --> "manager.dict" : depends
+    ContextFactory --> Context : creates
+    ContextFactory --> TorchSharedContext : creates
+    ContextManager --> Context : manages
+    ContextManager --> TorchSharedContext : manages
 ```
 
 ### 2.2 依赖说明
 
-- `Context` 与 `TorchSharedContext` 依赖 `Namespace` / `SharedNamespace`
+- `Context` 与 `TorchSharedContext` 都依赖 `Namespace` / `SharedNamespace`
 - `TorchSharedContext` 依赖 `torch.multiprocessing.Manager` 生成共享容器
 - `ContextManager` 依赖 `IContext`，用于生命周期管理
 - `ContextFactory` 负责选择 `Context` 或 `TorchSharedContext`
