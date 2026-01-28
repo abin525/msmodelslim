@@ -101,22 +101,24 @@ class BufferedSafetensorsWriter(SafetensorsWriter):
         self.logger.debug(f'Save index json to {index_json_path} successfully')
 
     def _dedupe_shared_storage(self, keys_dict: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
-        """Remove keys whose tensors share storage with another key. Prefer keeping
-        model.language_model.embed_tokens.weight over lm_head.weight when tied (tie_word_embeddings).
+        """Resolve shared storage: prefer embed_tokens, and write other keys (e.g. lm_head.weight)
+        as clones so both keys exist. This keeps MindIE working for both tie and non-tie config.
         """
         seen_ptr: Dict[int, str] = {}
         out: Dict[str, torch.Tensor] = {}
-        # Process so embed_tokens is preferred over lm_head when same ptr
         for k in sorted(keys_dict.keys(), key=lambda x: (0 if "embed_tokens" in x else 1, x)):
             t = keys_dict[k]
             if not t.is_contiguous():
                 t = t.contiguous()
             ptr = t.data_ptr()
             if ptr in seen_ptr:
+                # Same storage as an already-kept key (e.g. lm_head vs embed_tokens when tied).
+                # Write this key with a clone so the file contains both and safetensors is valid.
                 self.logger.debug(
-                    "Skip saving %s (shares storage with %s) to avoid safetensors shared-tensor error.",
+                    "Saving %s as clone (shares storage with %s) so both keys exist for tie_word_embeddings.",
                     k, seen_ptr[ptr],
                 )
+                out[k] = t.clone()
                 continue
             seen_ptr[ptr] = k
             out[k] = t
