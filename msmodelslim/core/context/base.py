@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 """
-上下文机制模块（最小可用实现）。
+Context module (minimal viable implementation).
 
-Context 以 dict 方式管理多个 namespace。
+Context manages multiple namespaces in a dict-like manner.
 """
 from typing import Any, Dict, Iterable, Optional
 
@@ -11,7 +11,7 @@ import torch.multiprocessing as mp
 from multiprocessing.managers import SyncManager
 from dataclasses import dataclass
 
-from msmodelslim.core.context.interface import IContextFactory, IContext
+from msmodelslim.core.context.interface import IContextFactory, IContext, INamespace
 
 
 __all__ = [
@@ -19,53 +19,41 @@ __all__ = [
     'SharedContext',
     'LocalContextFactory',
     'SharedContextFactory',
-    'ContextManager',
+    'SharedContextConfig',
     'Namespace',
-    'get_current_context',
+    'SharedNamespace',
 ]
 
 
-class Namespace:
-    """命名空间（类似 dict）。"""
+class Namespace(INamespace):
+    """Namespace implementation (dict-like container)."""
 
-    def __init__(self, data: Optional[Dict[str, Any]] = None) -> None:
-        self._data = {}
+    def __init__(self) -> None:
+        self._data: Dict[str, Any] = {}
         self._data["state"] = {}
         self._data["debug"] = {}
 
     def get(self, key: str, default: Any = None) -> Any:
-        """获取资源。"""
-        try:
-            return self._data.get(key, default)
-        except Exception as exc:
-            raise RuntimeError(
-                "反序列化失败，请检查传参是否存在 device tensor（需先转为 CPU）。"
-            ) from exc
+        """Get a resource by key."""
+        return self._data.get(key, default)
 
     def set(self, key: str, value: Any) -> None:
-        """设置资源。"""
-        try:
-            self._data[key] = value
-        except Exception as exc:
-            raise RuntimeError(
-                "写入失败，请检查传参是否存在 device tensor（需先转为 CPU）。"
-            ) from exc
+        """Set a resource by key."""
+        self._data[key] = value
 
     def keys(self) -> Iterable[str]:
-        """列出资源名称。"""
+        """List all resource keys."""
         return self._data.keys()
 
     def delete(self, key: str) -> None:
-        """删除资源。"""
+        """Delete a resource by key."""
         self._data.pop(key, None)
 
     def __getitem__(self, key: str) -> Any:
         try:
             return self._data[key]
-        except Exception as exc:
-            raise RuntimeError(
-                "反序列化失败，请检查传参是否存在 device tensor（需先转为 CPU）。"
-            ) from exc
+        except KeyError:
+            raise KeyError(f"Key '{key}' not found in namespace")
 
     def __setitem__(self, key: str, value: Any) -> None:
         self.set(key, value)
@@ -87,64 +75,77 @@ class Namespace:
 
 
 class SharedNamespace(Namespace):
-    """命名空间（类似 dict）。"""
+    """Shared namespace for multi-process scenarios using manager.dict()."""
 
-    def __init__(self, manager) -> None:
+    def __init__(self, manager: SyncManager) -> None:
+        # Do not call super().__init__() as we use manager.dict() instead of regular dict
         self._data: Dict[str, Any] = manager.dict()
         self._data["state"] = manager.dict()
         self._data["debug"] = manager.dict()
 
     def get(self, key: str, default: Any = None) -> Any:
-        """获取资源。"""
+        """Get a resource by key.
+        
+        Note: May raise RuntimeError if deserialization fails (e.g., device tensor not on CPU).
+        """
         try:
             return self._data.get(key, default)
         except Exception as exc:
             raise RuntimeError(
-                "反序列化失败，请检查传参是否存在 device tensor（需先转为 CPU）。"
+                f"Failed to deserialize value for key '{key}'. "
+                "Ensure tensors are on CPU before storing in shared namespace."
             ) from exc
 
     def set(self, key: str, value: Any) -> None:
-        """设置资源。"""
+        """Set a resource by key.
+        
+        Note: May raise RuntimeError if serialization fails (e.g., device tensor not on CPU).
+        """
         try:
             self._data[key] = value
         except Exception as exc:
             raise RuntimeError(
-                "写入失败，请检查传参是否存在 device tensor（需先转为 CPU）。"
+                f"Failed to serialize value for key '{key}'. "
+                "Ensure tensors are on CPU before storing in shared namespace."
             ) from exc
 
     def __getitem__(self, key: str) -> Any:
         try:
             return self._data[key]
+        except KeyError:
+            raise KeyError(f"Key '{key}' not found in shared namespace")
         except Exception as exc:
             raise RuntimeError(
-                "反序列化失败，请检查传参是否存在 device tensor（需先转为 CPU）。"
+                f"Failed to deserialize value for key '{key}'. "
+                "Ensure tensors are on CPU before storing in shared namespace."
             ) from exc
 
 
 
 class Context(IContext):
-    """上下文（以 dict 方式管理 namespace）。"""
+    """Context implementation (manages multiple namespaces in a dict-like manner)."""
 
     def __init__(self) -> None:
         self._namespaces: Dict[str, Namespace] = {}
 
     def create_namespace(self, key: str) -> Namespace:
+        """Create a new namespace with the given key."""
         self._namespaces[key] = Namespace()
         return self._namespaces[key]
 
     def get(self, key: str, default: Any = None) -> Any:
-        """获取指定 namespace。"""
+        """Get a namespace by key."""
         return self._namespaces.get(key, default)
 
     def delete(self, key: str) -> None:
-        """删除指定 namespace。"""
+        """Delete a namespace by key."""
         self._namespaces.pop(key, None)
 
     def keys(self) -> Iterable[str]:
-        """列出所有 namespace 名称。"""
+        """List all namespace keys."""
         return self._namespaces.keys()
 
-    def __getitem__(self, key: str) -> Any:
+    def __getitem__(self, key: str) -> Namespace:
         return self._namespaces[key]
 
     def __delitem__(self, key: str) -> None:
@@ -162,148 +163,117 @@ class Context(IContext):
     def __repr__(self) -> str:
         return f"Context(namespaces={list(self._namespaces.keys())})"
 
+
 @dataclass
 class SharedContextConfig:
+    """Configuration for SharedContext, used for multi-process reconnection."""
     namespaces: Optional[Dict[str, SharedNamespace]] = None
     address: Optional[str] = None
-    authkey: Optional[str] = None
+    authkey: Optional[bytes] = None
 
 
 class SharedContext(Context):
-    """基于 torch.multiprocessing 的共享上下文。"""
+    """Shared context for multi-process scenarios using torch.multiprocessing."""
+
     def __init__(
         self,
         config: SharedContextConfig,
-        manager: Optional[mp.Manager] = None,
+        manager: Optional[SyncManager] = None,
     ) -> None:
+        # Do not call super().__init__() as we use shared namespaces from config
         self._manager = manager
         self._config = config
-        self._namespaces = config.namespaces
+        self._namespaces: Dict[str, SharedNamespace] = config.namespaces
 
-    def create_namespace(self, key: str) -> Namespace:
+    def create_namespace(self, key: str) -> SharedNamespace:
+        """Create a new shared namespace with the given key."""
         self._namespaces[key] = SharedNamespace(self._manager)
         return self._namespaces[key]
 
     def get_namespaces(self) -> Dict[str, SharedNamespace]:
+        """Get all namespaces."""
         return self._namespaces
-    
-    def get_connection_info(self) -> tuple:
-        """获取 Manager 的连接信息（address, authkey），用于子进程重连。
+
+    def get_connection_info(self) -> SharedContextConfig:
+        """Get the connection info for child processes to reconnect.
         
         Returns:
-            tuple: (address, authkey) 元组，address 是地址字符串，authkey 是 bytes
+            SharedContextConfig: Configuration containing address and authkey for reconnection.
         """
         return self._config
+
+    def __getitem__(self, key: str) -> SharedNamespace:
+        return self._namespaces[key]
 
     def __repr__(self) -> str:
         return f"SharedContext(namespaces={list(self._namespaces.keys())})"
 
 
 class LocalContextFactory(IContextFactory):
-    """本地上下文工厂。
-    
-    用于创建单进程场景下的 Context 实例。
-    """
+    """Stateless factory for creating local (single-process) Context instances."""
 
     def create(self) -> Context:
-        """创建本地 Context 实例。
+        """Create a local Context instance.
         
         Returns:
-            Context: 本地上下文实例
+            Context: A new local context instance.
         """
         return Context()
 
 
 class SharedContextFactory(IContextFactory):
-    """共享上下文工厂。
+    """Stateless factory for creating SharedContext instances.
     
-    用于创建多进程场景下的 SharedContext 实例。
-    支持两种模式：
-    1. 主进程模式：创建新的 Manager 并初始化共享上下文
-    2. 子进程模式：通过 address 和 authkey 连接到已有的 Manager
+    This factory is stateless and provides two creation methods:
+    - create(): For main process to create a new shared context.
+    - create_from_config(): For child process to reconnect to existing shared context.
+    
+    Usage:
+        # Main process: create new shared context
+        ctx = SharedContextFactory().create()
+        config = ctx.get_connection_info()
+        
+        # Child process: reconnect using config
+        ctx = SharedContextFactory.create_from_config(config)
     """
 
-    def __init__(
-        self,
-        manager: Optional[SyncManager] = None,
-        address: Optional[str] = None,
-        authkey: Optional[bytes] = None,
-    ) -> None:
-        """初始化共享上下文工厂。
-        
-        Args:
-            manager: 已有的 Manager 实例（主进程模式，可选）
-            address: Manager 的地址（子进程模式，用于重连）
-            authkey: Manager 的认证密钥（子进程模式，用于重连）
-        
-        Raises:
-            ValueError: address 和 authkey 必须同时提供或同时不提供
-        """
-        if (address is None) != (authkey is None):
-            raise ValueError("address 和 authkey 必须同时提供或同时不提供")
-        
-        self._manager = manager
-        self._address = address
-        self._authkey = authkey
-
-    def _get_or_create_manager(self) -> SyncManager:
-        """获取或创建 Manager 实例。
-        
-        Returns:
-            SyncManager: Manager 实例
-        """
-        if self._manager is not None:
-            return self._manager
-        
-        if self._address is not None and self._authkey is not None:
-            # 子进程模式：连接到已有的 Manager
-            manager = SyncManager(address=self._address, authkey=self._authkey)
-            manager.connect()
-            return manager
-        
-        # 主进程模式：创建新的 Manager
-        return mp.Manager()
-
-    def _get_authkey(self, manager: SyncManager) -> bytes:
-        """获取 Manager 的认证密钥。
-        
-        Args:
-            manager: Manager 实例
-            
-        Returns:
-            bytes: 认证密钥
-        """
-        # 注意：_authkey 是 Manager 的私有属性，这里提供一个封装方法
-        # 以便在 API 变化时只需修改此处
-        return manager._authkey
-
     def create(self) -> SharedContext:
-        """创建共享 Context 实例。
+        """Create a new SharedContext with a new Manager.
+        
+        Use this in the main process to initialize a shared context.
         
         Returns:
-            SharedContext: 共享上下文实例
+            SharedContext: A new shared context instance.
         """
-        manager = self._get_or_create_manager()
-        
+        manager = mp.Manager()
         config = SharedContextConfig(
             namespaces=manager.dict(),
             address=manager.address,
-            authkey=self._get_authkey(manager),
+            authkey=manager._authkey,
         )
-        
         return SharedContext(config=config, manager=manager)
 
-    def create_from_config(self, config: SharedContextConfig) -> SharedContext:
-        """从已有配置创建共享 Context 实例（用于子进程重连场景）。
+    @staticmethod
+    def create_from_config(config: SharedContextConfig) -> SharedContext:
+        """Reconnect to an existing SharedContext using config.
+        
+        Use this in child processes to reconnect to the parent's shared context.
+        This method is static as it requires no factory state.
+        
+        Note: This is implementation-specific and not part of IContextFactory interface,
+        as it only applies to multi-process scenarios.
         
         Args:
-            config: 包含连接信息的配置对象
+            config: Configuration containing address and authkey for reconnection.
             
         Returns:
-            SharedContext: 共享上下文实例
+            SharedContext: A shared context connected to the existing Manager.
+            
+        Raises:
+            ValueError: If config is missing address or authkey.
         """
         if config.address is None or config.authkey is None:
-            raise ValueError("config 必须包含有效的 address 和 authkey")
+            raise ValueError("config must contain valid address and authkey")
         
         manager = SyncManager(address=config.address, authkey=config.authkey)
         manager.connect()

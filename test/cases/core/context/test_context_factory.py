@@ -2,7 +2,7 @@
 # -*- coding: UTF-8 -*-
 
 """
-Context 工厂与上下文行为测试。
+Tests for Context factory and context behavior.
 """
 
 import pytest
@@ -26,7 +26,7 @@ def test_context_factory_single_process():
 
 
 def _debug_write_worker(config, start_event, payload):
-    ctx = SharedContextFactory().create_from_config(config)
+    ctx = SharedContextFactory.create_from_config(config)
     with ContextManager(ctx=ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
@@ -41,7 +41,7 @@ def _debug_write_worker(config, start_event, payload):
 
 
 def _debug_read_worker(config, start_event, expected_values, tensor_keys, same_values):
-    ctx = SharedContextFactory().create_from_config(config)
+    ctx = SharedContextFactory.create_from_config(config)
     with ContextManager(ctx=ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
@@ -111,14 +111,14 @@ def test_context_factory_multi_process_full_context():
 
 
 def _create_namespace_worker(config, start_event, namespace_key, payload):
-    """子进程中创建 namespace 的 worker 函数"""
-    ctx = SharedContextFactory().create_from_config(config)
+    """Worker function to create namespace in child process."""
+    ctx = SharedContextFactory.create_from_config(config)
     with ContextManager(ctx=ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
-        # 在子进程中创建新的 namespace
+        # Create new namespace in child process
         ns = ctx_obj.create_namespace(namespace_key)
-        # 写入数据
+        # Write data
         for key, value in payload.items():
             ns["debug"][key] = value
             stored_value = ns["debug"][key]
@@ -130,12 +130,12 @@ def _create_namespace_worker(config, start_event, namespace_key, payload):
 
 
 def _read_namespace_worker(config, start_event, namespace_key, expected_values, tensor_keys):
-    """子进程中读取 namespace 的 worker 函数"""
-    ctx = SharedContextFactory().create_from_config(config)
+    """Worker function to read namespace in child process."""
+    ctx = SharedContextFactory.create_from_config(config)
     with ContextManager(ctx=ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
-        # 访问子进程创建的 namespace
+        # Access namespace created by child process
         ns = ctx_obj[namespace_key]
         debug_namespace = ns["debug"]
         for key, expected in expected_values.items():
@@ -147,7 +147,7 @@ def _read_namespace_worker(config, start_event, namespace_key, expected_values, 
 
 
 def test_context_factory_multi_process_create_namespace():
-    """测试子进程通过重连创建 namespace 的场景"""
+    """Test child process creating namespace via reconnection."""
     torch = pytest.importorskip("torch")
     factory = SharedContextFactory()
     parent_ctx = factory.create()
@@ -158,7 +158,7 @@ def test_context_factory_multi_process_create_namespace():
         tensor_a = torch.tensor([1, 2], device="cpu")
         tensor_b = torch.tensor([3, 4], device="cpu")
         
-        # 测试：子进程通过重连创建 namespace
+        # Test: child processes create namespace via reconnection
         _run_two_processes(
             config,
             _create_namespace_worker,
@@ -166,7 +166,7 @@ def test_context_factory_multi_process_create_namespace():
             ("worker2_ns", {"key_b": "value_b", "dict_b": {"x": 1}, "tensor_b": tensor_b}),
         )
         
-        # 主进程读取子进程创建的 namespace
+        # Main process reads namespace created by child processes
         assert "worker1_ns" in ctx_obj
         assert "worker2_ns" in ctx_obj
         assert ctx_obj["worker1_ns"]["debug"]["key_a"] == "value_a"
@@ -174,7 +174,7 @@ def test_context_factory_multi_process_create_namespace():
         assert torch.allclose(ctx_obj["worker1_ns"]["debug"]["tensor_a"], tensor_a)
         assert torch.allclose(ctx_obj["worker2_ns"]["debug"]["tensor_b"], tensor_b)
         
-        # 测试：另一个子进程读取之前创建的 namespace
+        # Test: another child process reads previously created namespace
         _run_two_processes(
             config,
             _read_namespace_worker,

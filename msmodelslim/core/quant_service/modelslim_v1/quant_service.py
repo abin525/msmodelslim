@@ -149,12 +149,13 @@ class ModelslimV1QuantService(BaseQuantService):
             ctx = LocalContextFactory().create()
         elif runner_type == RunnerType.LAYER_WISE:
             runner = LayerWiseRunner(adapter=model_adapter)
-            ctx = SharedContextFactory().create()
+            ctx = LocalContextFactory().create()
         elif runner_type == RunnerType.DP_LAYER_WISE:
-            # 延迟导入以避免循环依赖
+            # Delayed import to avoid circular dependency
             from msmodelslim.core.runner.dp_layer_wise_runner import DPLayerWiseRunner
             runner = DPLayerWiseRunner(adapter=model_adapter)
-            ctx = LocalContextFactory().create()
+            # DP runner needs SharedContext for multi-process communication
+            ctx = SharedContextFactory().create()
         else:
             raise UnsupportedError("Invalid runner type",
                                    action="Please use RunnerType.MODEL_WISE or RunnerType.LAYER_WISE")

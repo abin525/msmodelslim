@@ -127,7 +127,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
             )
 
             # Create shared context using connection info
-            shared_ctx = SharedContextFactory().create_from_config(context_config)
+            shared_ctx = SharedContextFactory.create_from_config(context_config)
             with ContextManager(ctx=shared_ctx):
                 # Initialize model in distributed environment
                 _ = get_input_datas(self.adapter, calib_data, DeviceType.CPU)
