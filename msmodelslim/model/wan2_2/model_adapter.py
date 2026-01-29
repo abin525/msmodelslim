@@ -241,6 +241,18 @@ class Wan2Point2Adapter(BaseModelAdapter,
         no_sync_low_noise = getattr(self.low_noise_model, 'no_sync', noop_no_sync)
         no_sync_high_noise = getattr(self.high_noise_model, 'no_sync', noop_no_sync)
 
+        # 遍历所有子模块，将非blocks部分移至npu
+        for name, module in self.transformer.named_modules():
+            # 最大的一层，不处理
+            if not name:
+                continue
+            # 处理非blocks模块：确保在npu上
+            if not name.startswith('blocks'):
+                module.to('npu')
+            # 处理blocks模块：确保在cpu上
+            else:
+                module.to('cpu')
+
         with (
                 amp.autocast(dtype=self.model_args.param_dtype),
                 torch.no_grad(),
