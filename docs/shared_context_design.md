@@ -282,6 +282,7 @@ sequenceDiagram
     W->>F: create_from_config(config)
     F->>M: SyncManager.connect()
     F-->>W: SharedContext
+    Note over W,CM: 【差异4】子进程需要重新 enter 进入上下文
     W->>CM: enter(ctx)
     W->>CM: get_current_context()
     CM-->>W: SharedContext
@@ -305,6 +306,10 @@ sequenceDiagram
 3. **【差异3】子进程重连机制**
    - 子进程使用静态方法 `SharedContextFactory.create_from_config(config)` 重连
    - 不需要创建新的 Manager，而是连接到主进程的 Manager
+
+4. **【差异4】子进程需要重新 enter 进入上下文**
+   - 子进程创建 SharedContext 后，需要调用 `ContextManager(ctx).__enter__()` 进入上下文
+   - 每个进程都有独立的上下文管理器状态，需要单独设置
 
 ## 6. 接口描述
 
