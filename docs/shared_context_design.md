@@ -93,7 +93,7 @@ flowchart LR
 
 ## 2. 类图与依赖关系（base / interface）
 
-### 2.1 类图
+### 2.1 单进程场景类图
 
 ```mermaid
 classDiagram
@@ -108,6 +108,46 @@ classDiagram
         -_debug: Dict
         +state: property~Dict~
         +debug: property~Dict~
+    }
+    class IContext {
+        <<interface>>
+        +create_namespace(key)
+        +get(key, default)
+        +delete(key)
+    }
+    class Context {
+        -_namespaces: Dict[str, Namespace]
+    }
+    class IContextFactory {
+        <<interface>>
+        +create() IContext
+    }
+    class LocalContextFactory {
+        +create() Context
+    }
+    class ContextManager {
+        +_current: IContext
+        +__enter__()
+        +__exit__()
+    }
+
+    Namespace ..|> INamespace : 实现
+    Context ..|> IContext : 实现
+    Context --> Namespace : 使用
+    LocalContextFactory ..|> IContextFactory : 实现
+    LocalContextFactory --> Context : 创建
+    ContextManager --> IContext : 管理
+```
+
+### 2.2 多进程场景类图
+
+```mermaid
+classDiagram
+    class INamespace {
+        <<interface>>
+        +state: property
+        +debug: property
+        +__repr__()
     }
     class _ValidatedDictProxy {
         -_dict: manager.dict()
@@ -142,9 +182,6 @@ classDiagram
         <<interface>>
         +create() IContext
     }
-    class LocalContextFactory {
-        +create() Context
-    }
     class SharedContextFactory {
         +create() SharedContext
         +create_from_config(config)$ SharedContext
@@ -155,27 +192,29 @@ classDiagram
         +__exit__()
     }
 
-    Namespace ..|> INamespace : 实现
     SharedNamespace ..|> INamespace : 实现
     SharedNamespace --> _ValidatedDictProxy : 使用
-    Context ..|> IContext : 实现
     SharedContext --|> Context : 继承
+    SharedContext ..|> IContext : 实现
     SharedContext --> SharedNamespace : 使用
-    Context --> Namespace : 使用
-    LocalContextFactory ..|> IContextFactory : 实现
     SharedContextFactory ..|> IContextFactory : 实现
+    SharedContextFactory --> SharedContext : 创建
     ContextManager --> IContext : 管理
 ```
 
-### 2.2 依赖说明
+### 2.3 依赖说明
 
-- `Context` 和 `SharedContext` 都依赖 `Namespace` / `SharedNamespace`
-- `SharedContext` 依赖 `torch.multiprocessing.Manager` 创建共享容器
-- `ContextManager` 依赖 `IContext` 进行生命周期管理
+**单进程场景：**
+- `Context` 依赖 `Namespace` 存储数据
 - `LocalContextFactory` 创建 `Context` 实例
-- `SharedContextFactory` 创建 `SharedContext` 实例
-- `SharedNamespace` 使用 `_ValidatedDictProxy` 提供带验证的共享字典
+- `ContextManager` 管理 `IContext` 生命周期
+
+**多进程场景：**
+- `SharedContext` 继承自 `Context`，使用 `SharedNamespace` 替代 `Namespace`
+- `SharedNamespace` 使用 `_ValidatedDictProxy` 包装 `manager.dict()`，提供数据验证
+- `SharedContextFactory` 创建 `SharedContext` 实例，支持从配置恢复
 - `_ValidatedDictProxy` 内置类型白名单、嵌套深度检查、自动 CPU 转换等安全特性
+- `SharedContext` 依赖 `torch.multiprocessing.Manager` 创建共享容器
 
 ## 3. 功能点分解
 
