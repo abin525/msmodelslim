@@ -121,6 +121,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
             qir.WFP8AFP8DynamicPerChannelFakeQuantLinear: self.on_wfp8afp8_dynamic_per_channel,
             qir.FlatQuantOnlineWrapper: self.on_flat_clip_wrapper,
             qir.NonFusionSmoothQuantWrapper: self.on_non_fusion_smooth_quant_wrapper,
+            qir.SVDResidualWrapper: self.on_svd_wrapper,
         }
 
     def support_distributed(self) -> bool:
@@ -283,7 +284,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
             module: FlatQuantOnlineWrapper模块实例
         """
         self._process_module(prefix, module.wrapped_module)
-    
+
     def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
         """
         Args:
@@ -292,6 +293,12 @@ class AutoSaverProcessor(AutoSessionProcessor):
         """
         raise NotImplementedError(
             f"You should implement the on_non_fusion_smooth_quant_wrapper method for {self.__class__.__name__}")
+
+    def on_svd_wrapper(self, prefix: str, module: qir.SVDResidualWrapper):
+        """
+        处理SVD
+        """
+        self._process_module(prefix, module.wrapped_module)
 
     def on_wrapper_ir(self, prefix: str, module: qir.WrapperIR):
         """
