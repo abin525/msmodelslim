@@ -1,3 +1,23 @@
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+
 import torch
 import torch.nn as nn
 from typing import Any, Optional
@@ -44,7 +64,6 @@ class LayerSVDDecomposer:
         target_module = request.module
 
         # 遍历模块内所有子模块，筛选Linear层处理
-        # for module_idx, (module_name, submodule) in enumerate(target_module.named_modules()):
         for name, submodule in target_module.named_modules():
 
             # 仅处理Linear层（排除其他类型模块）
@@ -86,7 +105,7 @@ class LayerSVDDecomposer:
             L2 = L2.to(device=original_device, dtype=original_dtype)
 
             # ========== 步骤5：注册L1/L2为模块可保存参数 ==========
-            # 需要替换为HookIR实现保存
+            # TODO: 需要替换为HookIR实现保存
             # 注册为nn.Parameter，确保被state_dict收录，requires_grad=False（推理场景无需梯度）
             if not hasattr(submodule, "L1"):
                 submodule.register_parameter("L1", nn.Parameter(L1, requires_grad=False))
