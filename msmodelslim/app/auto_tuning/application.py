@@ -35,6 +35,7 @@ from .evaluation_service_infra import EvaluateServiceInfra, EvaluateContext
 from .model_info_interface import ModelInfoInterface
 from .plan_manager_infra import TuningPlanManagerInfra
 from .practice_history_infra import TuningHistoryManagerInfra
+from .practice_accuracy_infra import TuningAccuracyManagerInfra
 from .practice_manager_infra import PracticeManagerInfra
 
 MAX_ITERATION = 30
@@ -47,6 +48,7 @@ class AutoTuningApplication:
                  practice_manager: PracticeManagerInfra,
                  evaluation_service: EvaluateServiceInfra,
                  tuning_history_manager: TuningHistoryManagerInfra,
+                 tuning_accuracy_manager: TuningAccuracyManagerInfra,
                  quantization_service: IQuantService,
                  model_factory: IModelFactory,
                  strategy_factory: ITuningStrategyFactory,
@@ -58,6 +60,7 @@ class AutoTuningApplication:
         self.model_factory = model_factory
         self.strategy_factory = strategy_factory
         self.tuning_history_manager = tuning_history_manager
+        self.tuning_accuracy_manager = tuning_accuracy_manager
 
     def tune(self,
              model_type: str,
@@ -144,12 +147,14 @@ class AutoTuningApplication:
         # Clear history records
         history.clear_records()
         
-        accuracy_count = history.get_accuracy_count()
+        # Load accuracy record
+        accuracy_record = self.tuning_accuracy_manager.load_accuracy(history_path, plan.evaluation)
+        accuracy_count = accuracy_record.count_available_accuracy()
         if accuracy_count > 0:
-            get_logger().info("Detected existing accuracy cache in %s with %d accuracy records. Will attempt to resume from history.", 
-                            history_path, accuracy_count)
+            get_logger().info("Detected %d available accuracy records for current evaluation config in %s. Will attempt to resume from history.", 
+                            accuracy_count, history_path)
         else:
-            get_logger().info("No existing accuracy cache found in %s. Starting fresh tuning.", history_path)
+            get_logger().info("No available accuracy records found for current evaluation config in %s. Starting fresh tuning.", history_path)
 
         # create quant config generator
         practice_generator = strategy.generate_practice(model=model_adapter)
@@ -176,7 +181,7 @@ class AutoTuningApplication:
 
                 evaluate_result = None  # reset evaluate_result
                 # Path 1: Try to get accuracy from history records
-                evaluate_result = history.get_accuracy(practice)
+                evaluate_result = accuracy_record.get_accuracy(practice)
                 if evaluate_result is not None:
                     get_logger().info("Got accuracy from history for iteration %d", count)
                     for accuracy_unit in evaluate_result.accuracies:
@@ -212,8 +217,11 @@ class AutoTuningApplication:
                     for accuracy_unit in evaluate_result.accuracies:
                         get_logger().info("Evaluate Accuracy of %r: %r",
                                           accuracy_unit.dataset, accuracy_unit.accuracy)
+                    
+                    # Save accuracy record only after new evaluation
+                    accuracy_record.append_accuracy(practice, evaluate_result)
+                    get_logger().info("Append accuracy success")
                 
-                # Append history record (this will also save accuracy data)
                 history.append_history(practice, evaluate_result)
                 get_logger().info("Append history success")
             except StopIteration:
