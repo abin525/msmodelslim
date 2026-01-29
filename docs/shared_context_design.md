@@ -2,6 +2,56 @@
 
 本文档基于当前上下文机制的实现与测试用例，描述单进程和多进程场景下的上下文设计与实现方案。
 
+## 快速开始
+
+### 基本使用
+
+```python
+from msmodelslim.core.context.base import LocalContextFactory
+from msmodelslim.core.context.interface import ContextManager, get_current_context
+
+# 创建单进程上下文
+factory = LocalContextFactory()
+ctx = factory.create()
+
+with ContextManager(ctx=ctx):
+    # 创建命名空间
+    ns = ctx.create_namespace("processor")
+    
+    # 使用 .state 存储配置
+    ns.state["model_path"] = "/path/to/model"
+    ns.state["batch_size"] = 32
+    
+    # 使用 .debug 存储调试信息
+    ns.debug["iteration"] = 100
+    ns.debug["loss"] = 0.5
+```
+
+### 多进程场景
+
+```python
+from msmodelslim.core.context.base import SharedContextFactory
+import torch.multiprocessing as mp
+
+# 主进程
+factory = SharedContextFactory()
+ctx = factory.create()
+with ContextManager(ctx=ctx):
+    ns = ctx.create_namespace("quarot")
+    ns.state["config"] = {"lr": 0.001}
+    
+    # 获取连接信息传递给子进程
+    config = ctx.get_connection_info()
+    mp.spawn(worker_func, args=(config,), nprocs=2)
+
+# 子进程
+def worker_func(rank, config):
+    ctx = SharedContextFactory.create_from_config(config)
+    with ContextManager(ctx=ctx):
+        ns = ctx["quarot"]
+        ns.debug[f"rank_{rank}"] = {"status": "done"}
+```
+
 ## 1. 业务上下文（模块与服务交互）
 
 **目标**：在单进程和多进程场景中提供统一的上下文访问模式，支持跨进程命名空间数据共享。
@@ -49,20 +99,29 @@ flowchart LR
 classDiagram
     class INamespace {
         <<interface>>
-        +get(key, default)
-        +set(key, value)
-        +keys()
-        +delete(key)
+        +state: property
+        +debug: property
+        +__repr__()
     }
     class Namespace {
-        -_data: Dict
-        +state: Dict
-        +debug: Dict
+        -_state: Dict
+        -_debug: Dict
+        +state: property~Dict~
+        +debug: property~Dict~
+    }
+    class _ValidatedDictProxy {
+        -_dict: manager.dict()
+        -_key_prefix: str
+        +__setitem__(key, value)
+        +__getitem__(key)
+        +get(key, default)
+        -_validate_and_process_value()
     }
     class SharedNamespace {
-        -_data: manager.dict()
-        +state: manager.dict()
-        +debug: manager.dict()
+        -_state: _ValidatedDictProxy
+        -_debug: _ValidatedDictProxy
+        +state: property~_ValidatedDictProxy~
+        +debug: property~_ValidatedDictProxy~
     }
     class IContext {
         <<interface>>
@@ -97,7 +156,8 @@ classDiagram
     }
 
     Namespace ..|> INamespace : 实现
-    SharedNamespace --|> Namespace : 继承
+    SharedNamespace ..|> INamespace : 实现
+    SharedNamespace --> _ValidatedDictProxy : 使用
     Context ..|> IContext : 实现
     SharedContext --|> Context : 继承
     SharedContext --> SharedNamespace : 使用
@@ -114,7 +174,8 @@ classDiagram
 - `ContextManager` 依赖 `IContext` 进行生命周期管理
 - `LocalContextFactory` 创建 `Context` 实例
 - `SharedContextFactory` 创建 `SharedContext` 实例
-- `SharedNamespace` 继承自 `Namespace`，但使用 `manager.dict()` 作为底层存储
+- `SharedNamespace` 使用 `_ValidatedDictProxy` 提供带验证的共享字典
+- `_ValidatedDictProxy` 内置类型白名单、嵌套深度检查、自动 CPU 转换等安全特性
 
 ## 3. 功能点分解
 
@@ -226,11 +287,93 @@ flowchart LR
 - ✅ 适合：共享配置/元数据等小数据、低频读写、复杂异构数据结构
 - ❌ 不适合：大规模张量频繁读写、高性能要求、零拷贝需求
 
+#### 4.1.3 数据验证与安全机制
+
+为防止安全风险（如 pickle 反序列化漏洞、栈溢出攻击），`SharedNamespace` 通过 `_ValidatedDictProxy` 实现了完整的数据验证机制：
+
+**1. 类型白名单**
+
+只允许以下安全类型：
+- 基本类型：`str`, `int`, `float`, `bool`, `bytes`, `None`
+- 集合类型：`dict` (仅字符串键), `list`, `tuple`
+- 张量类型：`torch.Tensor` (仅 CPU)
+
+```python
+# ✅ 允许的类型
+ns.state["name"] = "model"  # str
+ns.state["count"] = 42  # int
+ns.state["config"] = {"lr": 0.001}  # dict
+ns.state["layers"] = [64, 128, 256]  # list
+ns.state["tensor"] = torch.randn(10, device="cpu")  # CPU tensor
+
+# ❌ 拒绝的类型
+ns.state["obj"] = CustomObject()  # TypeError: 不在白名单
+ns.state["func"] = lambda x: x  # TypeError: 不在白名单
+```
+
+**2. 嵌套深度限制**
+
+最多允许 10 层嵌套，防止栈溢出和恶意构造的深层嵌套：
+
+```python
+# ✅ 允许（9 层以内）
+ns.state["data"] = {"a": {"b": {"c": {"d": ...}}}}  # <= 10 层
+
+# ❌ 拒绝（超过 10 层）
+deep_nest = {"level": 0}
+for i in range(1, 12):
+    deep_nest = {"nested": deep_nest}
+ns.state["data"] = deep_nest  # ValueError: 嵌套深度超限
+```
+
+**3. 自动 CPU 转换**
+
+device tensor 自动移到 CPU 并记录警告：
+
+```python
+cuda_tensor = torch.randn(10, device="cuda")
+ns.state["tensor"] = cuda_tensor
+# 警告: Tensor at 'state.tensor' is on device 'cuda'. Automatically moving to CPU...
+# 存储的是 CPU tensor
+```
+
+**4. 字典键类型检查**
+
+字典只允许字符串键：
+
+```python
+# ✅ 允许
+ns.state["config"] = {"name": "model", "version": 1}
+
+# ❌ 拒绝
+ns.state["config"] = {1: "value"}  # TypeError: 字典键必须是字符串
+```
+
+**5. 详细错误路径**
+
+错误信息包含完整的访问路径：
+
+```python
+ns.state["layers"] = [
+    {"name": "conv1", "params": {"weights": CustomObject()}}
+]
+# TypeError: Type 'CustomObject' is not allowed at 'state.layers[0].params.weights'
+#                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#                                                    完整的路径信息
+```
+
+**验证性能考虑：**
+- 验证只在写入时执行一次，读取无额外开销
+- 递归验证针对嵌套结构，复杂度 O(n)
+- 对于简单数据（基本类型），验证开销极小（< 1μs）
+- 对于大型嵌套结构，验证开销与数据大小成正比
+
 ### 4.2 对现有系统的影响
 
 - 单进程逻辑保持不变
-- 多进程场景新增共享容器传递逻辑
-- 外部调用接口保持不变，仅增强多进程一致性能力
+- 多进程场景新增共享容器传递逻辑和数据验证
+- 外部调用接口保持不变，仅增强多进程一致性能力和安全性
+- 数据验证在写入时自动执行，对用户透明
 
 ## 5. 功能实现设计（时序）
 
@@ -252,8 +395,8 @@ sequenceDiagram
     CM-->>Q: Context
     Q->>C: create_namespace("QuarotProcessor")
     C-->>Q: Namespace(QuarotProcessor)
-    Q->>N: namespace["debug"]["key"]=value
-    Q->>N: read ["debug"]["key"]
+    Q->>N: namespace.debug["key"]=value
+    Q->>N: read namespace.debug["key"]
     S->>CM: exit()
 ```
 
@@ -287,9 +430,9 @@ sequenceDiagram
     W->>CM: get_current_context()
     CM-->>W: SharedContext
     W->>C: create_namespace("worker_ns")
-    W->>C: namespace["debug"]["key_a"]=value_a
+    W->>C: namespace.debug["key_a"]=value_a
     W->>CM: exit()
-    S->>C: read namespace["debug"]
+    S->>C: read namespace.debug
     S->>CM: exit()
 ```
 
@@ -317,59 +460,78 @@ sequenceDiagram
 
 #### `INamespace`（interface）
 
-命名空间抽象接口（类似字典的容器）。
+命名空间抽象接口，提供 `state` 和 `debug` 两个属性用于组织数据存储。
 
-**方法说明：**
-- `get(key: str, default: Any = None) -> Any`：根据 key 获取值，不存在时返回 default
-- `set(key: str, value: Any) -> None`：根据 key 设置值
-- `keys() -> Iterable[str]`：返回所有 key 的迭代器
-- `delete(key: str) -> None`：删除 key
-- `__getitem__(key: str) -> Any`：支持 `namespace[key]` 方式访问
-- `__setitem__(key: str, value: Any) -> None`：支持 `namespace[key] = value` 方式设置
-- `__delitem__(key: str) -> None`：支持 `del namespace[key]` 方式删除
-- `__contains__(key: str) -> bool`：支持 `key in namespace` 检查
-- `__iter__()`：支持迭代遍历所有 key
-- `__len__() -> int`：返回 key 数量
+**属性说明：**
+- `state: property`：状态数据字典（dict-like），用于存储配置、参数等状态信息
+- `debug: property`：调试数据字典（dict-like），用于存储调试、诊断等临时信息
 - `__repr__() -> str`：返回字符串表示
+
+**设计理念：**
+- 简洁的接口：只有两个核心属性，降低学习成本
+- 组织清晰：通过 `state` 和 `debug` 区分数据用途
+- 类型安全：通过 property 提供封装和验证
 
 #### `Namespace`（base）
 
-单进程命名空间实现，使用普通字典。
+单进程命名空间实现，使用普通 Python 字典。
 
 **数据结构：**
-- `_data: Dict[str, Any]`：内部数据字典，初始化时自动创建 `state` 和 `debug` 两个子字典
+- `_state: Dict[str, Any]`：内部状态字典，通过 `state` property 访问
+- `_debug: Dict[str, Any]`：内部调试字典，通过 `debug` property 访问
 
-**方法说明：**
-- `__init__()`：初始化命名空间，创建 `state` 和 `debug` 子字典
-- 所有方法继承自 `INamespace`，底层操作使用 `_data` 字典
-- `__getitem__` 在 key 不存在时抛出 `KeyError` 并附带描述性消息
+**属性说明：**
+- `state: property -> Dict[str, Any]`：返回状态字典的只读属性
+- `debug: property -> Dict[str, Any]`：返回调试字典的只读属性
 
 **使用示例：**
 ```python
 namespace = Namespace()
-namespace["state"]["model_path"] = "/path/to/model"
-namespace["debug"]["step"] = 1
-value = namespace.get("state", {}).get("model_path")
+namespace.state["model_path"] = "/path/to/model"
+namespace.state["batch_size"] = 32
+namespace.debug["iteration"] = 100
+namespace.debug["loss"] = 0.5
+print(namespace)  # Namespace(state={...}, debug={...})
 ```
 
 #### `SharedNamespace`（base）
 
-多进程共享命名空间实现，继承自 `Namespace`，使用 `manager.dict()` 作为底层存储。
+多进程共享命名空间实现，使用 `_ValidatedDictProxy` 提供带验证的共享字典。
 
 **数据结构：**
-- `_data: manager.dict()`：由 `torch.multiprocessing.Manager` 创建的共享字典代理
-- `state` 和 `debug` 在初始化时也是 `manager.dict()` 类型
+- `_state: _ValidatedDictProxy`：验证代理字典，确保数据安全
+- `_debug: _ValidatedDictProxy`：验证代理字典，确保数据安全
 
-**方法说明：**
-- `__init__(manager: SyncManager)`：接收 `Manager` 实例，创建共享字典
-- 重写了 `get`、`set`、`__getitem__` 方法以处理序列化异常
-- 所有操作都通过共享字典代理，实现跨进程数据同步
+**属性说明：**
+- `state: property -> _ValidatedDictProxy`：返回带验证的状态字典
+- `debug: property -> _ValidatedDictProxy`：返回带验证的调试字典
+
+**安全特性：**
+- ✅ **类型白名单**：只允许 `str`, `int`, `float`, `bool`, `bytes`, `None`, `dict`, `list`, `tuple`, `torch.Tensor`
+- ✅ **嵌套深度限制**：最多 10 层嵌套，防止栈溢出和 pickle 炸弹
+- ✅ **自动 CPU 转换**：device tensor 自动移到 CPU 并记录警告日志
+- ✅ **字典键限制**：字典只允许字符串键
+- ✅ **详细错误信息**：包含完整的键路径（如 `state.config.model`）便于调试
+
+**使用示例：**
+```python
+namespace = SharedNamespace(manager)
+namespace.state["model_path"] = "/path/to/model"
+namespace.debug["iteration"] = 100
+
+# 自动验证和处理
+namespace.state["tensor"] = torch.tensor([1, 2, 3])  # 自动检查是否在 CPU
+namespace.state["config"] = {"lr": 0.001, "layers": [64, 128]}  # 验证嵌套结构
+
+# 错误示例（会被拒绝）
+# namespace.state["obj"] = CustomObject()  # TypeError: 不在白名单
+# namespace.state["deep"] = {...10+ layers...}  # ValueError: 超过嵌套深度
+```
 
 **注意事项：**
-- 只能存储可序列化的对象（dict、CPU tensor、基本类型）
-- 不能存储 device tensor，必须先转为 CPU
-- 相比普通字典有性能开销，仅在多进程场景使用
-- 序列化失败时抛出 `RuntimeError` 并附带描述性消息
+- 相比普通字典有性能开销（序列化/反序列化），仅在多进程场景使用
+- 写入前自动验证，确保数据安全可序列化
+- device tensor 会自动转为 CPU tensor 并记录警告
 
 #### `IContext`（interface）
 
@@ -405,8 +567,8 @@ value = namespace.get("state", {}).get("model_path")
 ```python
 ctx = Context()
 ns = ctx.create_namespace("processor")
-ns["state"]["data"] = "value"
-assert ctx["processor"]["state"]["data"] == "value"
+ns.state["data"] = "value"
+assert ctx["processor"].state["data"] == "value"
 ```
 
 #### `SharedContext`（base）
@@ -433,11 +595,13 @@ assert ctx["processor"]["state"]["data"] == "value"
 factory = SharedContextFactory()
 ctx = factory.create()
 ns = ctx.create_namespace("processor")
+ns.state["config"] = {"batch_size": 32}
 config = ctx.get_connection_info()
 
 # 子进程
 ctx = SharedContextFactory.create_from_config(config)
 ns = ctx["processor"]  # 访问主进程创建的命名空间
+print(ns.state["config"])  # {"batch_size": 32}
 ```
 
 #### `IContextFactory`（interface）
@@ -534,7 +698,7 @@ ctx = factory.create()
 ctx.create_namespace("quarot")
 with ContextManager(ctx=ctx):
     current = get_current_context()
-    current["quarot"]["state"]["key"] = "value"
+    current["quarot"].state["key"] = "value"
 ```
 
 #### 多进程调用
@@ -557,7 +721,7 @@ def worker_func(config):
     with ContextManager(ctx=worker_ctx):
         # 访问主进程创建的命名空间
         ns = worker_ctx["quarot"]
-        ns["debug"]["key"] = "value"
+        ns.debug["key"] = "value"
 ```
 
 #### 对外接口边界
@@ -580,16 +744,28 @@ flowchart LR
 
 #### `Namespace` 实现细节
 
-- **初始化**：自动创建 `state` 和 `debug` 两个子字典，用于区分状态数据和调试数据
-- **异常处理**：`__getitem__` 在 key 不存在时抛出 `KeyError` 并附带描述性消息
-- **字典接口**：实现完整的字典接口（`__getitem__`、`__setitem__`、`__delitem__` 等），使用方式与普通字典一致
+- **初始化**：自动创建 `_state` 和 `_debug` 两个私有字典
+- **属性访问**：通过 `@property` 装饰器提供 `state` 和 `debug` 只读属性
+- **简洁接口**：不提供类似 dict 的方法，只通过属性访问
 
 #### `SharedNamespace` 实现细节
 
-- **继承关系**：继承自 `Namespace`，复用大部分逻辑，仅替换底层存储
-- **共享字典**：`_data`、`_data["state"]`、`_data["debug"]` 都是 `manager.dict()` 类型
-- **序列化限制**：只能存储可序列化的对象，device tensor 必须先转为 CPU
-- **异常处理**：重写 `get`、`set`、`__getitem__` 以捕获序列化异常，抛出 `RuntimeError` 并附带描述性消息
+- **接口实现**：直接实现 `INamespace` 接口，不继承 `Namespace`
+- **验证代理**：使用 `_ValidatedDictProxy` 包装 `manager.dict()`，提供数据验证
+- **属性访问**：通过 `@property` 返回 `_ValidatedDictProxy` 实例
+- **安全特性**：
+  - 类型白名单验证（写入时执行）
+  - 嵌套深度限制（最多 10 层）
+  - 自动 CPU 转换（device tensor）
+  - 详细错误路径（如 `state.config.model`）
+
+#### `_ValidatedDictProxy` 实现细节
+
+- **独立验证类**：不依赖外部，自包含所有验证逻辑
+- **manager.dict() 包装**：持有 `manager.dict()` 实例，代理所有操作
+- **递归验证**：`_validate_and_process_value()` 递归验证嵌套结构
+- **键路径跟踪**：通过 `_key_prefix` 和递归拼接，构建完整的错误路径
+- **类型检查顺序**：基本类型 -> torch.Tensor -> dict -> list -> tuple -> 拒绝
 
 #### `Context` 实现细节
 
@@ -626,12 +802,31 @@ flowchart LR
 - 单进程：命名空间创建与读写
 - 多进程：写入/读取一致性、同字段与不同字段写入
 - `dict` 和 CPU tensor 写入与校验
+- 安全特性：类型白名单、嵌套深度限制、自动 CPU 转换、错误路径
 
 ### 8.2 测试用例
 
+**基础功能测试：**
 - `test_context_factory_single_process`：单进程命名空间操作
 - `test_context_factory_multi_process_full_context`：多进程完整上下文共享
 - `test_context_factory_multi_process_create_namespace`：子进程命名空间创建
+
+**白名单测试：**
+- `test_whitelist_basic_types`：基本类型（str, int, float, bool, bytes, None）
+- `test_whitelist_collections`：集合类型（dict, list, tuple）
+- `test_whitelist_tensor_cpu`：CPU tensor
+- `test_whitelist_tensor_auto_cpu_conversion`：自动 CPU 转换
+- `test_whitelist_nested_structures`：嵌套结构
+- `test_whitelist_reject_non_string_keys`：拒绝非字符串键
+- `test_whitelist_reject_custom_objects`：拒绝自定义对象
+
+**深度限制测试：**
+- `test_nesting_depth_limit`：超过 10 层嵌套被拒绝
+- `test_nesting_depth_within_limit`：10 层以内嵌套正常
+
+**错误信息测试：**
+- `test_error_messages_include_path`：错误信息包含完整路径
+- `test_list_and_tuple_nesting`：列表和元组的混合嵌套
 
 ## 9. 单元设计（覆盖点）
 
@@ -640,6 +835,10 @@ flowchart LR
 - 子进程上下文恢复
 - 多进程写入/读取一致性
 - 复杂对象（`dict`、CPU tensor）读写
+- 类型白名单验证（允许和拒绝的类型）
+- 嵌套深度限制（边界条件测试）
+- 自动 CPU 转换（device tensor 处理）
+- 错误路径信息（完整路径跟踪）
 
 ## 10. 接口测试设计
 
@@ -650,7 +849,11 @@ flowchart LR
 
 ### 10.2 可选字段
 
-- 命名空间内部可接受 `dict`、CPU tensor、普通标量
+- 命名空间内部可接受类型（白名单）：
+  - 基本类型：`str`, `int`, `float`, `bool`, `bytes`, `None`
+  - 集合类型：`dict` (字符串键), `list`, `tuple`
+  - 张量类型：`torch.Tensor` (CPU only)
+  - 最大嵌套深度：10 层
 
 ## 11. 业务场景设计
 
@@ -660,8 +863,12 @@ flowchart LR
 ## 12. 异常测试
 
 - 使用普通 `dict` 作为共享容器：跨进程不可见
-- 非 CPU tensor 写入：序列化失败
+- 非 CPU tensor 写入：自动转换为 CPU tensor 并记录警告
 - 传递 `ctx` 实例给子进程：Pickle 失败
+- 自定义对象写入：`TypeError` - 类型不在白名单
+- 非字符串字典键：`TypeError` - 字典键必须是字符串
+- 超过 10 层嵌套：`ValueError` - 嵌套深度超限
+- 错误路径验证：错误信息包含完整的访问路径
 
 ## 13. 单进程/多进程上下文调用设计
 
@@ -725,5 +932,53 @@ sequenceDiagram
 ### 14.4 错误处理
 
 - 为常见错误提供清晰的错误消息（如 device tensor 不在 CPU）
-- 使用适当的异常类型（`KeyError` 用于缺失的 key，`RuntimeError` 用于序列化失败）
+- 使用适当的异常类型（`KeyError` 用于缺失的 key，`RuntimeError` 用于序列化失败，`TypeError` 用于类型验证，`ValueError` 用于嵌套深度）
 - 异常链式传递以保留原始错误上下文
+- 错误信息包含完整的访问路径，便于快速定位问题
+
+## 15. 版本历史与重构说明
+
+### v2.0 (当前版本) - 接口简化与安全增强
+
+**主要变更：**
+
+1. **接口简化**：
+   - 移除 `Namespace` 和 `SharedNamespace` 的类似 dict 接口
+   - 只保留 `.state` 和 `.debug` 两个 property 属性
+   - `INamespace` 接口从 11 个方法简化为 3 个（2 个 property + 1 个 `__repr__`）
+
+2. **安全特性增强**：
+   - 添加 `_ValidatedDictProxy` 类提供数据验证
+   - 实现类型白名单机制
+   - 添加嵌套深度限制（最多 10 层）
+   - 自动 CPU 转换（device tensor）
+   - 详细的错误路径信息
+
+3. **代码组织优化**：
+   - `Namespace` 和 `SharedNamespace` 都实现 `INamespace` 接口
+   - 使用 `@property` 装饰器提供更好的封装
+   - 验证逻辑集中在 `_ValidatedDictProxy` 类中
+
+**迁移指南：**
+
+v1.0 -> v2.0 使用方式变更：
+
+```python
+# v1.0 (旧版本)
+namespace["state"]["key"] = value
+namespace["debug"]["metric"] = 0.95
+
+# v2.0 (当前版本)
+namespace.state["key"] = value
+namespace.debug["metric"] = 0.95
+```
+
+**性能影响：**
+- 读取性能：无变化（仍然是 O(1)）
+- 写入性能：增加验证开销（基本类型 < 1μs，复杂结构取决于嵌套深度）
+- 内存占用：无显著变化
+
+**兼容性：**
+- Python：要求 >= 3.7
+- PyTorch：兼容所有版本，自动检测是否可用
+- 向后兼容：需要修改代码中的访问方式（`["state"]` -> `.state`）

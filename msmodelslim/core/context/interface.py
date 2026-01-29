@@ -12,47 +12,34 @@ __all__ = [
 
 
 class INamespace(ABC):
-    """Abstract interface for namespace (dict-like container)."""
+    """Abstract interface for namespace.
+    
+    Namespace provides organized storage with two predefined sections:
+    - state: For storing configuration and state data
+    - debug: For storing debug and diagnostic information
+    
+    Usage:
+        namespace.state["key"] = value
+        namespace.debug["metric"] = 0.95
+    """
 
+    @property
     @abstractmethod
-    def get(self, key: str, default: Any = None) -> Any:
-        """Get a resource by key."""
+    def state(self) -> Any:
+        """Get the state dictionary.
+        
+        Returns:
+            Dict-like object for storing state data.
+        """
 
+    @property
     @abstractmethod
-    def set(self, key: str, value: Any) -> None:
-        """Set a resource by key."""
-
-    @abstractmethod
-    def keys(self) -> Iterable[str]:
-        """List all resource keys."""
-
-    @abstractmethod
-    def delete(self, key: str) -> None:
-        """Delete a resource by key."""
-
-    @abstractmethod
-    def __getitem__(self, key: str) -> Any:
-        """Get a resource by key."""
-
-    @abstractmethod
-    def __setitem__(self, key: str, value: Any) -> None:
-        """Set a resource by key."""
-
-    @abstractmethod
-    def __delitem__(self, key: str) -> None:
-        """Delete a resource by key."""
-
-    @abstractmethod
-    def __contains__(self, key: str) -> bool:
-        """Check if a resource exists."""
-
-    @abstractmethod
-    def __iter__(self):
-        """Iterate over resource keys."""
-
-    @abstractmethod
-    def __len__(self) -> int:
-        """Get the number of resources."""
+    def debug(self) -> Any:
+        """Get the debug dictionary.
+        
+        Returns:
+            Dict-like object for storing debug/diagnostic data.
+        """
 
     @abstractmethod
     def __repr__(self) -> str:
