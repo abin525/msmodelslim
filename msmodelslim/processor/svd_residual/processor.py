@@ -25,6 +25,7 @@ import torch
 from torch import nn
 from torch import distributed as dist
 
+import msmodelslim.ir as qir
 from msmodelslim.ir.qal import QScope, QDType
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -113,30 +114,35 @@ class SVDResidualProcessor(AutoSessionProcessor):
     @torch.no_grad()
     def set_hook_ir(self, block: torch.nn.Module) -> None:
         # 替换为hookir进行保存
-        pass
-        # """递归遍历模型模块，将FlatFakeQuantLinear替换为FlatQuantOnlineWrapper包装的IR层"""
-        # for name, child in list(block.named_children()):
-        #     if isinstance(child, FlatFakeQuantLinear):
-        #         clip_ratio = child.act_quantizer.get_clip_ratio()
-        #         save_trans = None
+        # TODO: 需要设计如何替换HookIR
+        # 方案1： 循环nn.Linear，存在L1,L2时增加HookIR？
+        for name, child in list(block.named_children()):
+            if isinstance(child, nn.Linear):
+                if name not in ('q', 'k', 'v', 'o'):
+                    continue
+                # clip_ratio = child.act_quantizer.get_clip_ratio()
+                L1 = None
+                L2 = None
 
-        #         if hasattr(child, "save_trans") and child.save_trans is not None:
-        #             save_trans = child.save_trans.get_save_params()
+                if hasattr(child, "L1") and child.L1 is not None:
+                    L1 = child.L1
+                if hasattr(child, "L2") and child.L2 is not None:
+                    L2 = child.L2
 
-        #         ori_linear: torch.nn.Linear = child.unwrapper()
-        #         child.del_linear()
+                ori_linear: torch.nn.Linear = child
+                # child.del_linear()
 
-        #         if save_trans is None:
-        #             block._modules[name] = ori_linear
-        #         else:
-        #             hook_ir = qir.FlatQuantOnlineHookIR(clip_ratio, save_trans)
-        #             hook_handle = ori_linear.register_forward_pre_hook(hook_ir)
-        #             hook_ir.set_hook_handle(hook_handle)
-        #             block._modules[name] = ori_linear
-        #     else:
-        #         self.set_hook_ir(child)
+                if L1 is None or L2 is None:
+                    block._modules[name] = ori_linear
+                else:
+                    hook_ir = qir.SVDResidualHookIR(L1, L2)
+                    hook_handle = ori_linear.register_forward_pre_hook(hook_ir)
+                    hook_ir.set_hook_handle(hook_handle)
+                    block._modules[name] = ori_linear
+            else:
+                self.set_hook_ir(child)
 
-        #     # utils.empty_cache()
-        #     import gc
-        #     gc.collect()
+            # utils.empty_cache()
+            import gc
+            gc.collect()
 
