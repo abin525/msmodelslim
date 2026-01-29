@@ -3,7 +3,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -139,46 +139,4 @@ class SVDResidualProcessor(AutoSessionProcessor):
         #     # utils.empty_cache()
         #     import gc
         #     gc.collect()
-
-    # def _install_quantizer(self, prefix: str, module: nn.Module) -> None:
-    #     for name, submodule in module.named_modules(prefix=prefix):
-
-    #         if not isinstance(submodule, nn.Linear):
-    #             continue
-
-    #         if name not in self.include:
-    #             continue
-
-    #         if name in self.exclude:
-    #             continue
-
-    #         self._process_linear(name, submodule)
-
-    # def _deploy(self, prefix: str, module: nn.Module) -> None:
-    #     for name, submodule in module.named_modules(prefix=prefix):
-    #         if hasattr(submodule, "deploy"):
-    #             self.model.set_submodule(name, submodule.deploy())
-
-    # def _process_linear(self, full_name: str, module: nn.Linear) -> None:
-    #     """
-    #     处理线性层，判断是否需要启用同步操作
-
-    #     同步操作的启用条件：
-    #     1. 分布式已启动 (dist.is_initialized())
-    #     2. 该模块是共享的 (is_shared)
-
-    #     Args:
-    #         full_name: 模块全名
-    #         module: 线性层模块
-    #     """
-    #     # 弄一个api去调用IR进行计算
-    #     # quantizer = SVDQuantizer(self.config.qconfig)
-
-    #     # # 判断是否需要启用同步操作
-    #     # if self.dist_helper is not None and self.dist_helper.is_shared(full_name):
-    #     #     quantizer.enable_sync()
-
-    #     # quantizer.setup(module)
-    #     # self.model.set_submodule(full_name, quantizer)
-    #     pass
 
