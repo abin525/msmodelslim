@@ -356,3 +356,8 @@ class MindIEFormatSaver(AutoSaverProcessor):
             self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
         else:
             raise SchemaValidateError(f"FakeQuantActivationPerToken Unsupported dtype: {module.x_q_scheme.dtype}")
+
+    def on_svd_wrapper(self, prefix: str, module: qir.SVDResidualWrapper):
+        
+        for name, param in module.named_parameters(recurse=False, prefix=prefix):
+            self.write_tensor(name, "FLOAT", param)
