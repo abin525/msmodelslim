@@ -71,6 +71,13 @@ spec:
 
 ### 多模态理解模型支持
 
+#### Qwen3-VL 系列模型（4B/32B）
+
+Qwen3-VL-4B-Instruct、Qwen3-VL-32B-Instruct 支持逐层 W8A8 量化。其中 4B 支持 MindIE 格式导出（tie_word_embeddings 等已在适配器中处理）。
+
+- **配置示例（4B MindIE）**：[qwen3_vl_4b_w8a8_mindie.yaml](../../../../lab_practice/qwen3_vl/qwen3_vl_4b_w8a8_mindie.yaml)
+- **32B** 可参考现有 [qwen3_vl_w8a8.yaml](../../../../lab_practice/qwen3_vl/qwen3_vl_w8a8.yaml) 等配置。
+
 #### Qwen3-VL-MoE系列模型
 
 Qwen3-VL-MoE系列模型（如Qwen3-VL-235B-A22B）支持逐层量化，通过以下方式实现：

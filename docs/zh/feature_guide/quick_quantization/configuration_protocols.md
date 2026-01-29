@@ -305,6 +305,7 @@ multimodal_vlm_modelslim_v1是专门为多模态视觉语言模型（VLM）设�
 
 **适用模型类型**:
 
+- Qwen3-VL系列：Qwen3-VL-4B-Instruct、Qwen3-VL-32B-Instruct等多模态VLM
 - Qwen3-VL-MoE系列：Qwen3-VL-235B-A22B、Qwen3-VL-30B-A3B等多模态模型
 - 其他多模态VLM模型：待后续逐步支持
 
@@ -398,4 +399,5 @@ spec:
 
 ### 使用示例
 
+- Qwen3-VL-4B-Instruct W8A8 MindIE：[qwen3_vl_4b_w8a8_mindie.yaml](../../../../lab_practice/qwen3_vl/qwen3_vl_4b_w8a8_mindie.yaml)
 - Qwen3-VL-MoE模型W8A8混合量化：[qwen3_vl_moe_w8a8.yaml](../../../../lab_practice/qwen3_vl_moe/qwen3_vl_moe_w8a8.yaml)

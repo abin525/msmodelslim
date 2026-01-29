@@ -1,7 +1,7 @@
 # 加速库场景下W8A8量化权重的使用案例
 
 ## 概述
-量化工具与MindIE工具关系：msmodelslim作为量化工具提供量化能力，MindIE加速库可以调用量化权重进行推理。
+量化工具与MindIE工具关系：msmodelslim作为量化工具提供量化能力，MindIE加速库可以调用量化权重进行推理。多模态 VLM（如 Qwen3-VL-4B-Instruct）可使用 W8A8 MindIE 配置（如 qwen3_vl_4b_w8a8_mindie）导出量化权重后，在 MindIE 中用于推理。
 
 ## 前期准备
 请参考《[MindIE安装指南](https://www.hiascend.com/document/detail/zh/mindie/10RC3/envdeployment/instg/mindie_instg_0001.html)》安装MindIE，并参考《MindIE安装指南》中“配置MindIE > [配置MindIE LLM](https://www.hiascend.com/document/detail/zh/mindie/10RC3/envdeployment/instg/mindie_instg_0028.html)”章节配置MindIE LLM。
