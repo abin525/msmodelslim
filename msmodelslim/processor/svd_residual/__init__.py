@@ -18,8 +18,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 __all__ = [
-    'SVDQuantProcessorConfig',
-    'SVDQuantProcessor',
+    'SVDResidualProcessorConfig',
+    'SVDResidualProcessor',
 ]
 
-from .processor import SVDQuantProcessorConfig, SVDQuantProcessor
+from .processor import SVDResidualProcessorConfig, SVDResidualProcessor
