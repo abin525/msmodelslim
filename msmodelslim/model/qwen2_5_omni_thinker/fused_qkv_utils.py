@@ -139,7 +139,7 @@ def fuse_visual_qkv(model: nn.Module) -> None:
     Args:
         model: The Qwen2.5-Omni thinker model
     """
-    vision_config = model.config.thinker_config.vision_config
+    vision_config = model.config.vision_config
     num_blocks = vision_config.depth
 
     get_logger().info("Fusing visual attention QKV projections for vLLM compatibility...")
