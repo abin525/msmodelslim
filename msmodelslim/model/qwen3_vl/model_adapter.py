@@ -240,7 +240,24 @@ class Qwen3VLModelAdapter(
             "Loading weights for vision encoder, first decoder layer, and lm_head..."
         )
         state_dict = self._get_state_dict(model)
-        model.load_state_dict(state_dict)
+        missing, unexpected = model.load_state_dict(state_dict, strict=False)
+        if missing:
+            get_logger().warning(
+                "load_state_dict with strict=False: missing key(s) in state_dict: %s",
+                missing,
+            )
+        tie_embeddings = getattr(
+            self.config, "tie_word_embeddings", False
+        ) or getattr(
+            getattr(self.config, "text_config", None),
+            "tie_word_embeddings",
+            False,
+        )
+        if tie_embeddings:
+            model.tie_weights()
+            get_logger().info(
+                "tie_word_embeddings is True; tie_weights() was called for lm_head."
+            )
 
         # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
         # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
@@ -824,8 +841,13 @@ def _qwen3_vl_get_rotate_map(config, block_size):
     # Main rotation phase
     left_rot = {}
     right_rot = {}
-    # Add lm_head rotation (visual features will be rotated to match)
-    right_rot[f"lm_head"] = rot
+    # When tie_word_embeddings=True, lm_head shares weight with embed_tokens;
+    # embed_tokens is already rotated in pre_run, so do NOT rotate lm_head again.
+    tie_emb = getattr(config, "tie_word_embeddings", False) or getattr(
+        getattr(config, "text_config", None), "tie_word_embeddings", False
+    )
+    if not tie_emb:
+        right_rot[f"lm_head"] = rot
 
     for layer_idx in range(config.text_config.num_hidden_layers):
         # Attention: QKV right rotation, O left rotation
