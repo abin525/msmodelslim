@@ -117,6 +117,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
             qir.OnlineRotationWrapper: self.on_online_rotation_wrapper,
             qir.WFP8AFP8DynamicPerChannelFakeQuantLinear: self.on_wfp8afp8_dynamic_per_channel,
             qir.FlatQuantOnlineWrapper: self.on_flat_clip_wrapper,
+            qir.SVDResidualWrapper: self.on_svd_wrapper,
         }
 
     def support_distributed(self) -> bool:
@@ -269,6 +270,12 @@ class AutoSaverProcessor(AutoSessionProcessor):
         Args:
             prefix: 模块名称前缀
             module: FlatQuantOnlineWrapper模块实例
+        """
+        self._process_module(prefix, module.wrapped_module)
+
+    def on_svd_wrapper(self, prefix: str, module: qir.SVDResidualWrapper):
+        """
+        处理SVD
         """
         self._process_module(prefix, module.wrapped_module)
 
