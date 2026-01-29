@@ -151,6 +151,81 @@ classDiagram
 - `Context` 仅负责容器访问；数据创建由工厂或调用方控制
 - 工厂是**无状态的** - 所有必要信息在方法调用时提供
 
+#### 4.1.1 Manager 通信机制流程图
+
+当前实现基于 `torch.multiprocessing.Manager()` 机制，核心通信流程如下：
+
+```mermaid
+flowchart LR
+    subgraph Process1["进程 1"]
+        A1[DictProxy]
+        B1[序列化<br/>pickle.dumps]
+        A1 -->|1. 写入数据| B1
+    end
+    
+    subgraph ManagerServer["Manager Server 进程"]
+        C[共享字典<br/>实际存储]
+        D[序列化/反序列化<br/>处理]
+    end
+    
+    subgraph Process2["进程 2"]
+        A2[DictProxy]
+        B2[反序列化<br/>pickle.loads]
+        A2 -->|4. 读取数据| B2
+    end
+    
+    B1 -->|2. 通过 Socket/Pipe<br/>发送序列化数据| D
+    D -->|3. 存储到共享字典| C
+    C -->|5. 通过 Socket/Pipe<br/>返回序列化数据| D
+    D -->|6. 返回数据| B2
+    
+    style ManagerServer fill:#e1f5ff
+    style C fill:#fff4e1
+    style D fill:#fff4e1
+```
+
+**通信机制说明：**
+
+1. **架构**：
+   - `mp.Manager()` 启动独立的 Manager Server 进程，维护共享字典的实际存储
+   - 各进程通过 `DictProxy` 代理对象访问共享数据
+   - 所有操作通过 Socket/Pipe 与 Manager Server 通信
+
+2. **数据写入流程**：
+   - 进程调用 `DictProxy[key] = value`
+   - `DictProxy` 将数据序列化（pickle）后通过 Socket 发送给 Manager Server
+   - Manager Server 反序列化数据并存储到共享字典
+
+3. **数据读取流程**：
+   - 进程调用 `value = DictProxy[key]`
+   - `DictProxy` 通过 Socket 向 Manager Server 请求数据
+   - Manager Server 从共享字典读取数据，序列化后返回
+   - 进程端反序列化得到数据
+
+4. **连接方式**：
+   - Manager Server 监听地址（Unix Socket/TCP Socket）
+   - 主进程创建 Manager 时获得 `address` 和 `authkey`
+   - 子进程通过 `address` + `authkey` 连接到同一个 Manager Server
+
+#### 4.1.2 当前方案优缺点分析
+
+**优点：**
+- ✅ **通用性强**：支持任意可序列化的 Python 对象，无需预定义数据结构
+- ✅ **实现简单**：Python 标准库原生支持，API 与普通字典一致
+- ✅ **跨平台**：支持 Unix/Linux、Windows、macOS，自动选择 IPC 机制
+- ✅ **安全性**：通过 `authkey` 身份验证，进程间隔离
+- ✅ **动态性**：支持运行时动态创建命名空间和添加数据
+
+**缺点：**
+- ❌ **性能开销大**：每次读写都需要序列化/反序列化和进程间通信（ms 级延迟）
+- ❌ **内存占用高**：Manager Server 进程额外开销，大对象内存可能翻倍
+- ❌ **类型限制**：只能存储可序列化对象，不能存储 device tensor（需先转 CPU）
+- ❌ **扩展性差**：Manager Server 是单点瓶颈，不适合高频读写和跨机器场景
+
+**适用场景：**
+- ✅ 适合：共享配置/元数据等小数据、低频读写、复杂异构数据结构
+- ❌ 不适合：大规模张量频繁读写、高性能要求、零拷贝需求
+
 ### 4.2 对现有系统的影响
 
 - 单进程逻辑保持不变
