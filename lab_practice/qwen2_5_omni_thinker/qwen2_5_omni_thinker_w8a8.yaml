@@ -22,18 +22,6 @@ default_w8a8_dynamic: &default_w8a8_dynamic
     symmetric: True
     method: "minmax"
 
-default_w8a8: &default_w8a8
-  act:
-    scope: "per_tensor"
-    dtype: "int8"
-    symmetric: False
-    method: "minmax"
-  weight:
-    scope: "per_channel"
-    dtype: "int8"
-    symmetric: True
-    method: "minmax"
-
 spec:
   process:
     # - type: "iter_smooth"                  
@@ -52,9 +40,6 @@ spec:
       include:
         - "*"
       exclude:
-        - "*fc2*"
-        - "*blocks.*.mlp.down_proj*"
-        - "*merger*"
         - "*audio_tower*"
         - "*visual*"
   save:
