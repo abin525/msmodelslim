@@ -36,7 +36,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger, set_logger_leve
 from msmodelslim.core.runner.generated_runner import get_input_datas
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.core.context.base import SharedContextFactory
-from msmodelslim.core.context.interface import ContextManager
+from msmodelslim.core.context.interface import ContextManager, get_current_context
 from msmodelslim.core.context.base import SharedContextConfig
 
 
@@ -112,23 +112,24 @@ class DPLayerWiseRunner(LayerWiseRunner):
             context_config: Shared context configuration
         """
         try:
-            set_logger_level(msmodelslim_config.env_vars.log_level)
-
-            # Get the actual device index for this rank
-            actual_device_idx = device_indices[rank]
-            
-            # Setup distributed environment
-            # rank is used for process group communication, actual_device_idx is used for device selection
-            setup_distributed(rank, world_size, self.backend, device_index=actual_device_idx, master_port=master_port)
-            
-            get_logger().info(
-                f"Rank {rank}/{world_size} initialized on device {actual_device_idx} "
-                f"(device index {actual_device_idx}) with backend {self.backend}"
-            )
-
             # Create shared context using connection info
             shared_ctx = SharedContextFactory.create_from_config(context_config)
             with ContextManager(ctx=shared_ctx):
+                set_logger_level(msmodelslim_config.env_vars.log_level)
+
+                # Get the actual device index for this rank
+                actual_device_idx = device_indices[rank]
+                
+                # Setup distributed environment
+                # rank is used for process group communication, actual_device_idx is used for device selection
+                setup_distributed(rank, world_size, self.backend, device_index=actual_device_idx, master_port=master_port)
+                
+                get_logger().info(
+                    f"Rank {rank}/{world_size} initialized on device {actual_device_idx} "
+                    f"(device index {actual_device_idx}) with backend {self.backend}"
+                )
+
+            
                 # Initialize model in distributed environment
                 _ = get_input_datas(self.adapter, calib_data, DeviceType.CPU)
                 
