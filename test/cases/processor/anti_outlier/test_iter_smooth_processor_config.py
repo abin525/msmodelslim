@@ -51,7 +51,7 @@ class MockAdapterWithIncompleteConfig(IterSmoothInterface):
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         # 缺少subgraph_type
-        return [AdapterConfig(subgraph_type=None, mapping=MappingConfig("layer1", ["layer2"]))]
+        return [AdapterConfig(subgraph_type=None, mapping=MappingConfig(targets=["layer2"], source="layer1"))]
 
 
 class MockAdapterWithoutMapping(IterSmoothInterface):
@@ -70,7 +70,7 @@ class MockAdapterWithIncompleteFusion(IterSmoothInterface):
         fusion_config = FusionConfig(fusion_type="qkv", num_attention_heads=None, num_key_value_heads=None)
         return [AdapterConfig(
             subgraph_type="norm-linear",
-            mapping=MappingConfig("layer1", ["layer2"]),
+            mapping=MappingConfig(targets=["layer2"], source="layer1"),
             fusion=fusion_config
         )]
 

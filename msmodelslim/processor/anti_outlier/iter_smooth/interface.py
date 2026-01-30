@@ -20,11 +20,14 @@ See the Mulan PSL v2 for more details.
 """
 
 from abc import ABC, abstractmethod
-from typing import List
+from typing import List, Dict
 from msmodelslim.core.graph.adapter_types import AdapterConfig
 
 
 class IterSmoothInterface(ABC):
     @abstractmethod
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
+        ...
+
+    def get_subgraph_process_priority(self) -> Dict[str, int]:
         ...
