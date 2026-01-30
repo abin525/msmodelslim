@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 
 from abc import ABC, abstractmethod
-from typing import List
+from typing import List, Dict
 from msmodelslim.core.graph.adapter_types import AdapterConfig
 
 
