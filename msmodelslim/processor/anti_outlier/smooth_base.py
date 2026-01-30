@@ -28,7 +28,8 @@ from msmodelslim.ir.qal.qtypes import (
     LinearLinearSubgraph,
     NormLinearSubgraph,
     UpDownSubgraph,
-    OVSubgraph
+    OVSubgraph,
+    NonFusionSubgraph,
 )
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.graph.adapter_types import AdapterConfig
@@ -57,8 +58,8 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
     SUBGRAPH_PRIORITY = {
         "up-down": 1,
         "ov": 2,
-        "norm-linear": 3,
-        "linear-linear": 4
+        "norm-linear": 4,
+        "linear-linear": 3
     }
 
     def __init__(self, model: nn.Module, config: AutoProcessorConfig, adapter: Optional[Any] = None):
@@ -137,13 +138,16 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
                 continue
             if not adapter_config.mapping:
                 continue
-
-            source_name = adapter_config.mapping.source
-            if not source_name.startswith(layer_prefix):
+            module_name = (
+                adapter_config.mapping.source
+                if adapter_config.mapping.source
+                else adapter_config.mapping.targets[0]
+            )
+            if not module_name.startswith(layer_prefix):
                 continue
-            if source_name not in include:
+            if module_name not in include:
                 continue
-            if source_name in exclude:
+            if module_name in exclude:
                 continue
 
             result.append(adapter_config)
@@ -169,32 +173,36 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
 
         for idx, adapter_config in enumerate(sorted_configs, start=1):
             priority = self.SUBGRAPH_PRIORITY.get(adapter_config.subgraph_type, 999)
+            module_name = adapter_config.mapping.source \
+                if adapter_config.mapping.source else adapter_config.mapping.targets[0]
             get_logger().debug(
-                "  %d. %s (priority: %d) - %s",
-                idx, adapter_config.subgraph_type, priority, adapter_config.mapping.source
+                "  %d. %s (priority: %d) - %s", idx, adapter_config.subgraph_type, priority, module_name
             )
-
-            try:
-                self._process_single_subgraph(adapter_config)
-            except Exception as e:
-                get_logger().error(
-                    "Error processing subgraph %s: %s",
-                    adapter_config.mapping.source, e
-                )
+            self._process_single_subgraph(adapter_config)
 
     def _process_single_subgraph(self, adapter_config: AdapterConfig) -> None:
         """Process single subgraph (dispatch to specific handler)"""
         handler_name = SubgraphRegistry.get_handler_name(adapter_config.subgraph_type)
         handler = getattr(self, handler_name, None)
+        source_name = adapter_config.mapping.source \
+            if adapter_config.mapping.source else "CustomOperator"
 
         get_logger().debug(
             "    Mapping: %s -> %s",
-            adapter_config.mapping.source, adapter_config.mapping.targets
+            source_name, adapter_config.mapping.targets
         )
         handler(adapter_config)
 
     def _apply_up_down_smooth(self, adapter_config: AdapterConfig) -> None:
         """Apply Up-Down smoothing (Priority 1)"""
+        # 非融合场景
+        if adapter_config.mapping.source is None and adapter_config.mapping.targets:
+            target_modules = [self.model.get_submodule(name) for name in adapter_config.mapping.targets]
+            self.apply_smooth_algorithm(
+                NonFusionSubgraph(linears=target_modules),
+                [adapter_config.mapping.targets[0]]
+            )
+            return
         up_name = adapter_config.mapping.source
         up_module = self.model.get_submodule(up_name)
         down_name = adapter_config.mapping.targets[0] if adapter_config.mapping.targets else ""
@@ -216,6 +224,13 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
 
     def _apply_ov_smooth(self, adapter_config: AdapterConfig) -> None:
         """Apply OV smoothing (Priority 2)"""
+        if adapter_config.mapping.source is None and adapter_config.mapping.targets:
+            target_modules = [self.model.get_submodule(name) for name in adapter_config.mapping.targets]
+            self.apply_smooth_algorithm(
+                NonFusionSubgraph(linears=target_modules),
+                [adapter_config.mapping.targets[0]]
+            )
+            return
         fusion = adapter_config.fusion
         fusion_flag = fusion is not None and fusion.fusion_type != "none"
 
@@ -305,6 +320,13 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
 
     def _apply_norm_linear_smooth(self, adapter_config: AdapterConfig) -> None:
         """Apply Norm-Linear smoothing (Priority 3)"""
+        if adapter_config.mapping.source is None and adapter_config.mapping.targets:
+            target_modules = [self.model.get_submodule(name) for name in adapter_config.mapping.targets]
+            self.apply_smooth_algorithm(
+                NonFusionSubgraph(linears=target_modules),
+                adapter_config.mapping.targets
+            )
+            return
         source_module = self.model.get_submodule(adapter_config.mapping.source)
         target_modules = [self.model.get_submodule(name) for name in adapter_config.mapping.targets]
         target_modules = [m for m in target_modules if m is not None]
@@ -321,6 +343,13 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
 
     def _apply_linear_linear_smooth(self, adapter_config: AdapterConfig) -> None:
         """Apply Linear-Linear smoothing (Priority 4)"""
+        if adapter_config.mapping.source is None and adapter_config.mapping.targets:
+            target_modules = [self.model.get_submodule(name) for name in adapter_config.mapping.targets]
+            self.apply_smooth_algorithm(
+                NonFusionSubgraph(linears=target_modules),
+                [adapter_config.mapping.targets[0]]
+            )
+            return
         source_module = self.model.get_submodule(adapter_config.mapping.source)
         target_modules = [self.model.get_submodule(name) for name in adapter_config.mapping.targets]
         target_modules = [m for m in target_modules if m is not None]
