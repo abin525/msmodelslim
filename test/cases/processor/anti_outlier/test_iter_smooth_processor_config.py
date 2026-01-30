@@ -51,7 +51,7 @@ class MockAdapterWithIncompleteConfig(IterSmoothInterface):
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         # 缺少subgraph_type
-        return [AdapterConfig(subgraph_type=None, mapping=MappingConfig("layer1", ["layer2"]))]
+        return [AdapterConfig(subgraph_type=None, mapping=MappingConfig(targets=["layer2"], source="layer1"))]
 
 
 class MockAdapterWithoutMapping(IterSmoothInterface):
@@ -70,7 +70,7 @@ class MockAdapterWithIncompleteFusion(IterSmoothInterface):
         fusion_config = FusionConfig(fusion_type="qkv", num_attention_heads=None, num_key_value_heads=None)
         return [AdapterConfig(
             subgraph_type="norm-linear",
-            mapping=MappingConfig("layer1", ["layer2"]),
+            mapping=MappingConfig(targets=["layer2"], source="layer1"),
             fusion=fusion_config
         )]
 
@@ -276,6 +276,21 @@ class TestIterSmoothProcessor:
         # 检查错误信息
         error_str = str(exc_info.value)
         assert "exclude" in error_str.lower() or "string" in error_str.lower()
+
+    def test_adapter_config_with_subgraph_process_priority(self):
+        """AdapterConfig accepts optional subgraph_process_priority (commit f2075e1)."""
+        config = AdapterConfig(
+            subgraph_type="up-down",
+            mapping=MappingConfig(targets=["layer1"], source=None),
+            subgraph_process_priority={"up-down": 1, "ov": 2},
+        )
+        assert config.subgraph_process_priority == {"up-down": 1, "ov": 2}
+
+    def test_mapping_config_source_optional(self):
+        """MappingConfig.source is optional for non-fusion (commit f2075e1)."""
+        mapping = MappingConfig(targets=["layer1", "layer2"], source=None)
+        assert mapping.source is None
+        assert mapping.targets == ["layer1", "layer2"]
 
 
 if __name__ == "__main__":
