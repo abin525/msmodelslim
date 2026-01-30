@@ -47,18 +47,19 @@ for group, models in config.items("ModelAdapter"):
         model_adapter_plugins.append(f"{model}={entry_point}")
 
 setup(
-    name='msmodelslim',
-    version='8.2.0',
+    name='ascend_mindstudio_msmodelslim',
+    version='26.0.0-alpha.1',
     description='msModelSlim, MindStudio ModelSlim Tools',
     long_description_content_type='text/markdown',
     url=config.get('URL', 'repository_url'),
     packages=find_packages(exclude=['precision_tool', 'security', ]) + ['msmodelslim.config', 'msmodelslim.lab_calib',
-                                                                        'msmodelslim.lab_practice'],
+                                                                        'msmodelslim.lab_practice', 'msmodelslim.example'],
     package_dir={
         'msmodelslim': 'msmodelslim',
         'msmodelslim.config': 'config',
         'msmodelslim.lab_calib': 'lab_calib',
         'msmodelslim.lab_practice': 'lab_practice',
+        'msmodelslim.example': 'example',
     },
     package_data={
         '': [
@@ -76,6 +77,7 @@ setup(
         'msmodelslim.config': ['*'],
         'msmodelslim.lab_calib': ['**'],
         'msmodelslim.lab_practice': ['**'],
+        'msmodelslim.example': ['**'],
     },
     data_files=[('', ['requirements.txt'])],
     license='Mulan PSL v2',
