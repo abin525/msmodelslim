@@ -40,3 +40,17 @@ check-wheel-contents 0.6.0 requires pydantic~=2.0, but you have pydantic 1.0 whi
 ### 解决方法
 
 请尝试升级pydantic或卸载环境中依赖低版本pydantic的其他软件包，直至环境无版本冲突。
+
+## 3. 为什么Python3.8环境下安装msModelSlim提示安装accelerate异常？
+
+msModelSlim依赖accelerate库处理多卡场景，因此将accelerate写入requirements.txt，在安装msModelSlim时自动pip安装accelerate，然而部分Python3.8环境不支持accelerate。
+
+### pip安装时的错误信息
+
+```
+ERROR: Could not find a version that satisfies the requirement puccinialin (from versions: none)
+```
+
+### 解决方法
+
+请尝试升级Python环境至Python3.9。
