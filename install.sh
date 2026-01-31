@@ -21,7 +21,7 @@ rm -rf build/ dist/ *.egg-info/
 
 # 先卸载再安装，确保完全清理已移除的文件
 echo "uninstalling existing msmodelslim package"
-pip uninstall msmodelslim -y
+pip uninstall ascend_mindstudio_modelslim -y
 
 # 重新安装包（不使用缓存）
 echo "installing msmodelslim package without cache"
