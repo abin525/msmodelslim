@@ -69,5 +69,5 @@ PyTorch安装请参考[Ascend Extension for PyTorch](https://www.hiascend.com/do
 ## 卸载
 
 ```
-pip uninstall msmodelslim -y
+pip uninstall ascend_mindstudio_msmodelslim -y
 ```
