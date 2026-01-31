@@ -41,6 +41,7 @@ from msmodelslim.ir.qal import QDType, QScope
 from .saver import AutoSaverProcessor, AutoSaverBaseConfig
 from .utils.json import JsonWriter
 from .utils.safetensors import SafetensorsWriter, BufferedSafetensorsWriter
+from .utils.deqscale import deqscale2int64_by_dtype
 
 
 def copy_files(input_path, output_path):
@@ -256,6 +257,9 @@ class MindIEFormatSaver(AutoSaverProcessor):
             fp_weight_bias = module.bias if module.bias is not None else torch.zeros(module.weight.shape[0])
             correction = quant_weight.to(torch.float32).sum(dim=1) * input_offset.to(torch.float32)
             quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(torch.int32)
+            deq_scale_to_write = deqscale2int64_by_dtype(
+                deq_scale.to(torch.float32), module.weight.dtype == torch.bfloat16
+            )
             self.write_tensor(prefix + ".weight", "W8A8", quant_weight.to(torch.int8))
             self.write_tensor(prefix + ".weight_scale", "W8A8", weight_scale.to(torch.float32))
             self.write_tensor(prefix + ".weight_offset", "W8A8",
@@ -263,7 +267,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             self.write_tensor(prefix + ".quant_bias", "W8A8", quant_bias.to(torch.int32))
             self.write_tensor(prefix + ".input_scale", "W8A8", input_scale.to(torch.float32))
             self.write_tensor(prefix + ".input_offset", "W8A8", input_offset.to(torch.float32))
-            self.write_tensor(prefix + ".deq_scale", "W8A8", deq_scale.to(torch.float32))
+            self.write_tensor(prefix + ".deq_scale", "W8A8", deq_scale_to_write)
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 

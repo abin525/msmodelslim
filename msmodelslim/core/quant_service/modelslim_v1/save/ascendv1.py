@@ -42,6 +42,7 @@ from .saver import AutoSaverProcessor, AutoSaverBaseConfig
 from .utils.json import JsonWriter
 from .utils.pack import w4a8_pack_int4, process_scale
 from .utils.safetensors import SafetensorsWriter, BufferedSafetensorsWriter
+from .utils.deqscale import deqscale2int64_by_dtype
 
 
 def copy_files(input_path, output_path):
@@ -229,11 +230,14 @@ class AscendV1Saver(AutoSaverProcessor):
             correction = quant_weight.to(torch.float32).sum(dim=1) * input_offset.to(torch.float32)
             correction = correction.unsqueeze(1) if deq_scale.ndim > 1 else correction
             quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(torch.int32)
+            deq_scale_to_write = deqscale2int64_by_dtype(
+                deq_scale.to(torch.float32), module.weight.dtype == torch.bfloat16
+            )
             self.write_tensor(prefix + ".weight", "W8A8", quant_weight.to(torch.int8))
             self.write_tensor(prefix + ".quant_bias", "W8A8", quant_bias.to(torch.int32))
             self.write_tensor(prefix + ".input_scale", "W8A8", input_scale.to(torch.float32))
             self.write_tensor(prefix + ".input_offset", "W8A8", input_offset.to(torch.float32))
-            self.write_tensor(prefix + ".deq_scale", "W8A8", deq_scale.to(torch.float32))
+            self.write_tensor(prefix + ".deq_scale", "W8A8", deq_scale_to_write)
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "W8A8", module.bias.to(torch.float32))
 
@@ -291,11 +295,14 @@ class AscendV1Saver(AutoSaverProcessor):
             correction = quant_weight.to(torch.float32).sum(dim=1) * input_offset.to(torch.float32)
             correction = correction.unsqueeze(1) if deq_scale.ndim > 1 else correction
             quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(torch.int32)
+            deq_scale_to_write = deqscale2int64_by_dtype(
+                deq_scale.to(torch.float32), module.weight.dtype == torch.bfloat16
+            )
             self.write_tensor(prefix + ".weight", "W8A8_MIX", quant_weight.to(torch.int8))
             self.write_tensor(prefix + ".quant_bias", "W8A8_MIX", quant_bias.to(torch.int32))
             self.write_tensor(prefix + ".input_scale", "W8A8_MIX", input_scale.to(torch.float32))
             self.write_tensor(prefix + ".input_offset", "W8A8_MIX", input_offset.to(torch.float32))
-            self.write_tensor(prefix + ".deq_scale", "W8A8_MIX", deq_scale.to(torch.float32))
+            self.write_tensor(prefix + ".deq_scale", "W8A8_MIX", deq_scale_to_write)
 
             weight_scale = weight_scale.unsqueeze(-1)
             self.write_tensor(prefix + ".weight_scale", "W8A8_MIX", weight_scale.to(torch.float32))
