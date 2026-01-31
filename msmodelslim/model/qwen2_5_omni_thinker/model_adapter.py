@@ -49,9 +49,6 @@ from msmodelslim.model.interface_hub import (
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
-from msmodelslim.core.quant_service.modelslim_v1.save.interface import AscendV1SaveInterface
-from msmodelslim.model.common.ascendv1_export_remap import remap_ascendv1_export
-from msmodelslim.model.qwen2_5_omni_thinker.fused_qkv_utils import fuse_visual_qkv
 
 
 @logger_setter()
@@ -60,8 +57,7 @@ class Qwen25OmniThinkerModelAdapter(
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
     IterSmoothInterface,
-    FlexSmoothQuantInterface,
-    AscendV1SaveInterface):
+    FlexSmoothQuantInterface):
     """
     Adapter for Qwen2.5-Omni model.
     Focuses on quantizing the 'thinker' (LLM) part for ASR scenarios.
@@ -79,7 +75,6 @@ class Qwen25OmniThinkerModelAdapter(
     def get_model_type(self) -> str:
         """Return model type"""
         return self.model_type
-    
 
     def handle_dataset(
         self,
@@ -245,9 +240,6 @@ class Qwen25OmniThinkerModelAdapter(
         # Config fix
         model.config.num_attention_heads = thinker_config.text_config.num_attention_heads
         model.config.num_key_value_heads = thinker_config.text_config.num_key_value_heads
-
-        # Fuse visual QKV for vLLM compatibility
-        fuse_visual_qkv(model)
 
         return model
 
@@ -527,19 +519,6 @@ class Qwen25OmniThinkerModelAdapter(
         """
         model.config.use_cache = need_kv_cache
         get_logger().info(f"KV cache {'enabled' if need_kv_cache else 'disabled'}")
-    
-    def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
-        """
-        Postprocess exported AscendV1 artifacts to match downstream HF naming.
-
-        For Qwen2.5-Omni Thinker + vLLM, we need the original HF `thinker.` prefix
-        so vLLM's hf_to_vllm_mapper works unchanged.
-        """
-        remap_ascendv1_export(
-            save_directory=save_directory,
-            key_remap={"*": "thinker.{0}"},
-            max_part_file_gb=4,
-        )
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         """
