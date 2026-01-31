@@ -1,67 +1,97 @@
-# GroupProcessor 分组处理器
+# 组合处理器 (Group Processor)
 
 ## 简介
 
-对多个处理器进行分组管理，支持对同一组内的处理器进行统一的配置管理。
+组合处理器（Group Processor）是 msModelSlim 中用于实现**精细化量化策略**的核心组件。它允许用户将多个处理器（如线性量化、平滑处理等）封装在一个逻辑组内，针对模型的不同层应用差异化的量化配置。
+
+通过组合处理器，您可以轻松实现“混合量化”（Mixed Quantization），例如在同一个模型中对某些层使用静态量化以追求性能，而对另一些层使用动态量化以保证精度。
 
 ## 使用前准备
 
 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../install_guide.md)。
 
+## 原理和实现
+
+### 原理
+
+在处理超大规模模型（如 LLM）时，不同模块（如 Attention 和 MLP）的激活值分布特征往往截然不同。单一的全局量化配置难以在所有层上同时达到最优的精度与性能平衡。
+
+组合处理器的核心原理是**分而治之**：
+1. **逻辑分组**：通过 `include` 和 `exclude` 模式匹配，将模型层划分为不同的逻辑集合。
+2. **局部最优**：为每个集合分配最适合其分布特征的处理器类型和量化参数。
+3. **资源优化**：在逐层量化（Layer-wise）模式下，组合处理器可以确保同一层的多个处理操作在一次加载中完成，显著降低 I/O 开销。
+
+### 实现
+
+组合处理器在 `msmodelslim/processor/quant/group.py` 中实现。它作为一个容器，顺序调度其 `configs` 列表中的子处理器。
+
 ## 功能介绍
 
-### 使用场景
+### 适用场景
 
-- 当需要对不同类型的层应用不同的量化策略时，可以使用group进行分组管理，可以降低资源消耗。
-- 例如：对self_attention层使用静态量化，对mlp层使用动态量化。
+- **混合量化策略**：如 Attention 层使用 W8A8 静态量化，MLP 层使用 W8A8 动态量化。
+- **敏感层保护**：对精度极度敏感的层（如 `down_proj` 或 `gate`）使用更高比特或特定的平滑算法。
+- **多算法组合**：在同一组层上先后应用平滑处理（Smooth）和线性量化（Linear Quant）。
 
-### YAML配置示例
+### YAML 配置示例
 
-#### W8A8混合量化配置
+以下示例展示了如何使用组合处理器实现 **W8A8 静态+动态混合量化**：
 
 ```yaml
-# 定义 W8A8 静态量化配置模板
-default_w8a8: &default_w8a8
-  act:                         # 激活值配置
-    scope: "per_tensor"        # 静态量化标识：整个张量共用量化参数
-    dtype: "int8"              # 数据类型：int8
-    symmetric: False           # 非对称量化：false
-    method: "minmax"           # 量化方法：minmax
-  weight:                      # 权重量化配置
-    scope: "per_channel"       # 权重量化粒度：逐通道量化
-    dtype: "int8"              # 数据类型：int8
-    symmetric: True            # 对称量化：true
-    method: "minmax"           # 量化方法：minmax
+# 1. 定义静态量化模板 (Anchor)
+default_w8a8_static: &w8a8_static
+  act:
+    scope: "per_tensor"        # 静态量化
+    dtype: "int8"
+    symmetric: false
+    method: "minmax"
+  weight:
+    scope: "per_channel"
+    dtype: "int8"
+    symmetric: true
+    method: "minmax"
 
-# 定义 W8A8 动态量化配置模板
-default_w8a8_dynamic: &default_w8a8_dynamic
-  act:                         # 激活值配置
-    scope: "per_token"         # 动态量化标识：每个 token 独立量化参数
-    dtype: "int8"              # 数据类型：int8
-    symmetric: True            # 对称量化：true
-    method: "minmax"           # 量化方法：minmax
-  weight:                      # 权重量化配置
-    scope: "per_channel"       # 权重量化粒度：逐通道量化
-    dtype: "int8"              # 数据类型：int8
-    symmetric: True            # 对称量化：true
-    method: "minmax"           # 量化方法：minmax
-    
+# 2. 定义动态量化模板 (Anchor)
+default_w8a8_dynamic: &w8a8_dynamic
+  act:
+    scope: "per_token"         # 动态量化
+    dtype: "int8"
+    symmetric: true
+    method: "minmax"
+  weight:
+    scope: "per_channel"
+    dtype: "int8"
+    symmetric: true
+    method: "minmax"
+
 spec:
-  process:                     # 处理器列表
-    - type: "group"            # 处理器类型：分组处理器
-      configs:                 # 组内处理器配置列表
-        - type: "linear_quant" # 任务1：对 Attention 层应用静态量化，以获取最佳推理性能
-          qconfig: *default_w8a8
+  process:
+    - type: "group"            # 使用组合处理器
+      configs:
+        - type: "linear_quant" # 子处理器 1：针对 Attention 层
+          qconfig: *w8a8_static
           include: ["*self_attn*"]
-        - type: "linear_quant" # 任务2：对 MLP 层应用动态量化，以应对激活离群值并保护精度
-          qconfig: *default_w8a8_dynamic
+          
+        - type: "linear_quant" # 子处理器 2：针对 MLP 层
+          qconfig: *w8a8_dynamic
           include: ["*mlp*"]
-          exclude: ["*gate"]   # 排除门控层，实现更精细的层级控制
+          exclude: ["*gate*"]  # 排除门控层进行更精细控制
 ```
 
-### YAML配置字段详解
+### YAML 配置字段详解
 
-| 字段名 | 作用 | 说明 |
-|--------|------|------|
-| type | 处理器类型标识 | 固定值"group"，用于标识这是一个分组处理器 |
-| configs | 组内处理器配置列表 | 包含多个处理器配置，支持不同类型处理器组合 |
+| 字段名 | 作用 | 类型 | 说明 |
+|--------|------|------|------|
+| type | 处理器类型标识 | `string` | 固定值 `"group"`。 |
+| configs | 子处理器配置列表 | `list[object]` | 包含多个子处理器的配置。每个子处理器的字段（如 `type`, `qconfig`, `include`）与其独立使用时一致。 |
+
+## FAQ
+
+### 1. 组合处理器中的执行顺序是怎样的？
+组合处理器会严格按照 `configs` 列表中的顺序依次对匹配到的层执行处理。
+
+### 2. 如果一个层被多个子处理器匹配到了会怎样？
+如果一个层同时满足多个子处理器的 `include` 条件，它将先后接受这些处理器的处理。**注意**：通常不建议对同一层重复应用多次量化操作，这可能会导致精度异常或报错。建议通过 `exclude` 字段进行精确避让。
+
+### 3. 组合处理器支持嵌套吗？
+目前版本建议保持配置扁平化，不建议在 `group` 的 `configs` 中再次嵌套 `group`。
