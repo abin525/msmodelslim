@@ -47,8 +47,8 @@ for group, models in config.items("ModelAdapter"):
         model_adapter_plugins.append(f"{model}={entry_point}")
 
 setup(
-    name='msmodelslim',
-    version='8.2.0',
+    name='ascend_mindstudio_msmodelslim',
+    version='26.0.0-alpha.1',
     description='msModelSlim, MindStudio ModelSlim Tools',
     long_description_content_type='text/markdown',
     url=config.get('URL', 'repository_url'),
