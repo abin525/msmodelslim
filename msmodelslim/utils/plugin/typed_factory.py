@@ -61,9 +61,7 @@ class TypedFactory(Generic[T]):
             entry_point_group="msmodelslim.quant_service.plugins",
             config_base_class=QuantServiceConfig
         )
-        
-        # 使用 config 创建对象，返回类型为 IQuantService
-        service = factory.create(config, **extra_kwargs)
+        service = factory.create(quant_service_config, **extra_kwargs)
     """
 
     def __init__(
