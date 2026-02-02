@@ -1,14 +1,11 @@
 import os
 import socket
-import time
-import uuid
-import tempfile
 import struct
 import threading
 import pickle
 import logging
 from typing import Any, Dict, Optional, Tuple
-from multiprocessing import AuthenticationError, Process
+from multiprocessing import AuthenticationError, Process, util
 
 
 logger = logging.getLogger(__name__)
@@ -331,6 +328,7 @@ class PeercredManager:
     def __init__(self, address: Optional[str] = None,
                  allowed_uids: Optional[list] = None):
         if address is None:
+            import tempfile
             address = os.path.join(tempfile.gettempdir(),
                                    f"peercred_manager_{os.getpid()}.sock")
             self._is_client = False
@@ -363,8 +361,33 @@ class PeercredManager:
             args=(self.address, self.allowed_uids)
         )
         self._process.start()
+        import time
         time.sleep(0.2)
         logger.info(f"PeercredManager started at {self.address}")
+
+        self.shutdown = util.Finalize(
+            self, PeercredManager._finalize_manager,
+            args=(self._process, self.address),
+            exitpriority=0
+        )
+
+    @staticmethod
+    def _finalize_manager(process, address):
+        if process.is_alive():
+            logger.info('Sending shutdown to manager')
+            try:
+                process.terminate()
+                process.join(timeout=5)
+                if process.is_alive():
+                    process.kill()
+                    process.join()
+            except Exception:
+                pass
+        if os.path.exists(address):
+            try:
+                os.unlink(address)
+            except FileNotFoundError:
+                pass
 
     def shutdown(self):
         if self._is_client:
@@ -390,6 +413,7 @@ class PeercredManager:
         self.shutdown()
 
     def dict(self, *args, **kwargs) -> PeercredDictProxy:
+        import uuid
         dict_id = f"dict_{os.getpid()}_{uuid.uuid4().hex[:8]}"
 
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
