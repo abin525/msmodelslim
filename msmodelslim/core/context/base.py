@@ -8,11 +8,13 @@ Context manages multiple namespaces in a dict-like manner.
 from typing import Any, Dict, Iterable, Optional
 
 import torch.multiprocessing as mp
-from multiprocessing.managers import SyncManager
+# from multiprocessing.managers import SyncManager
 from dataclasses import dataclass
 
 from msmodelslim.core.context.interface import IContextFactory, IContext, INamespace
+
 from msmodelslim.utils.logging import get_logger
+from .peercred_manaer import PeercredManager
 
 
 __all__ = [
@@ -70,7 +72,7 @@ class _ValidatedDictProxy:
     # Maximum nesting depth for collections
     MAX_NESTING_DEPTH = 10
     
-    def __init__(self, manager: SyncManager, key_prefix: str = ""):
+    def __init__(self, manager: PeercredManager, key_prefix: str = ""):
         """Initialize validated dict proxy.
         
         Args:
@@ -211,11 +213,11 @@ class SharedNamespace(INamespace):
         ns.debug["iteration"] = 42
     """
 
-    def __init__(self, manager: SyncManager) -> None:
+    def __init__(self, manager: PeercredManager) -> None:
         """Initialize shared namespace with validated state and debug dicts.
         
         Args:
-            manager: Multiprocessing SyncManager instance
+            manager: Multiprocessing PeercredManager instance
         """
         self._state = _ValidatedDictProxy(manager, key_prefix="state")
         self._debug = _ValidatedDictProxy(manager, key_prefix="debug")
@@ -284,7 +286,6 @@ class SharedContextConfig:
     """Configuration for SharedContext, used for multi-process reconnection."""
     namespaces: Optional[Dict[str, SharedNamespace]] = None
     address: Optional[str] = None
-    authkey: Optional[bytes] = None
 
     def __repr__(self) -> str:
         # for security, hide the authkey
@@ -297,7 +298,7 @@ class SharedContext(Context):
     def __init__(
         self,
         config: SharedContextConfig,
-        manager: Optional[SyncManager] = None,
+        manager: Optional[PeercredManager] = None,
     ) -> None:
         # Do not call super().__init__() as we use shared namespaces from config
         self._manager = manager
@@ -366,11 +367,11 @@ class SharedContextFactory(IContextFactory):
         Returns:
             SharedContext: A new shared context instance.
         """
-        manager = mp.Manager()
+        manager = PeercredManager()
+        manager.start()
         config = SharedContextConfig(
             namespaces=manager.dict(),
             address=manager.address,
-            authkey=manager._authkey,
         )
         return SharedContext(config=config, manager=manager)
 
@@ -393,10 +394,9 @@ class SharedContextFactory(IContextFactory):
         Raises:
             ValueError: If config is missing address or authkey.
         """
-        if config.address is None or config.authkey is None:
+        if config.address is None:
             raise ValueError("config must contain valid address and authkey")
         
-        manager = SyncManager(address=config.address, authkey=config.authkey)
-        manager.connect()
+        manager = PeercredManager(address=config.address)
         
         return SharedContext(config=config, manager=manager)
