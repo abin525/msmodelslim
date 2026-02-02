@@ -83,6 +83,26 @@ class Qwen3VLModelAdapter(
         """Return model type"""
         return self.model_type
 
+    def _resolve_torch_dtype(self) -> torch.dtype:
+        """
+        Resolve target torch dtype from config so loading respects config (e.g. float32).
+        When torch_dtype is \"auto\", transformers may infer from weights (e.g. bfloat16);
+        we explicitly use config to avoid safetensors dtype overwriting desired precision.
+        """
+        dt = (
+            getattr(self.config, "torch_dtype", None)
+            or getattr(getattr(self.config, "text_config", None), "torch_dtype", None)
+            or getattr(getattr(self.config, "vision_config", None), "torch_dtype", None)
+        )
+        if dt is None:
+            return torch.float32
+        if isinstance(dt, torch.dtype):
+            return dt
+        if isinstance(dt, str):
+            m = {"float32": torch.float32, "float16": torch.float16, "bfloat16": torch.bfloat16}
+            return m.get(dt, torch.float32)
+        return torch.float32
+
     def handle_dataset(
         self, dataset: Any, device: DeviceType = DeviceType.NPU
     ) -> List[Any]:
@@ -200,6 +220,10 @@ class Qwen3VLModelAdapter(
             "Initializing Qwen3-VL model with v1 framework (layer-wise loading)..."
         )
 
+        target_dtype = self._resolve_torch_dtype()
+        self._model_torch_dtype = target_dtype
+        get_logger().info(f"Using torch_dtype from config: {target_dtype}")
+
         # Save original layer count
         origin_layers = self.config.text_config.num_hidden_layers
         get_logger().info(
@@ -222,7 +246,7 @@ class Qwen3VLModelAdapter(
             self.model_path,
             config=self.config,
             trust_remote_code=self.trust_remote_code,
-            torch_dtype="auto",
+            torch_dtype=target_dtype,
             local_files_only=True,
             device_map="cpu",  # All on CPU for now
             attn_implementation="eager",  # Required: prevents KeyError when accessing ALL_ATTENTION_FUNCTIONS
@@ -240,6 +264,8 @@ class Qwen3VLModelAdapter(
             "Loading weights for vision encoder, first decoder layer, and lm_head..."
         )
         state_dict = self._get_state_dict(model)
+        # Convert state_dict to target_dtype so safetensors (e.g. bfloat16) do not overwrite config precision
+        state_dict = {k: v.to(target_dtype) for k, v in state_dict.items()}
         missing, unexpected = model.load_state_dict(state_dict, strict=False)
         if missing:
             get_logger().warning(
@@ -730,8 +756,10 @@ class Qwen3VLModelAdapter(
             # Create layer structure (weights will be on meta or uninitialized)
             decoder = Qwen3VLTextDecoderLayer(self.config.text_config, layer_idx=idx)
 
-            # Load weights from safetensors
+            # Load weights from safetensors; convert to model dtype so bfloat16 checkpoint does not override
             state_dict = self._get_state_dict(decoder, prefix=name)
+            model_dtype = getattr(self, "_model_torch_dtype", None) or next(model.parameters()).dtype
+            state_dict = {k: v.to(model_dtype) for k, v in state_dict.items()}
             decoder.load_state_dict(state_dict)
             decoder.eval()
 
