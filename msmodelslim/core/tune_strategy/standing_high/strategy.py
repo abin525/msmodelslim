@@ -96,11 +96,11 @@ class StandingHighStrategyConfig(StrategyConfig):
 
     @model_validator(mode='after')
     def validate_template_has_linear_quant(self):
-        """校验template中必须有且只有一个linear_quant配置"""
+        """校验template中至少有一个linear_quant配置"""
         linear_quant_count = sum(
             1 for proc in self.template.process if isinstance(proc, LinearProcessorConfig))
-        if linear_quant_count != 1:
-            raise SchemaValidateError(f"template_practice must contain exactly one linear_quant processor, "
+        if linear_quant_count < 1:
+            raise SchemaValidateError(f"template_practice must contain at least one linear_quant processor, "
                                       f"found {linear_quant_count}")
         return self
 
