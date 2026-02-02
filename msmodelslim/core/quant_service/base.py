@@ -18,28 +18,21 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-from abc import abstractmethod
-from pathlib import Path
-from typing import Optional, List
+from typing import Optional
 
 from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
-from msmodelslim.core.const import DeviceType
-from .interface import IQuantService, BaseQuantConfig
-from msmodelslim.model import IModel
+from .interface import IQuantService, QuantServiceConfig
 
 
 class BaseQuantService(IQuantService):
+    """量化服务基类：QuantServiceConfig 与 dataset_loader 分开传入，quantize 由 IQuantService 约定。"""
     backend_name: str = "Unknown"
 
-    def __init__(self, dataset_loader: DatasetLoaderInfra):
+    def __init__(
+        self,
+        quant_service_config: Optional[QuantServiceConfig] = None,
+        dataset_loader: Optional[DatasetLoaderInfra] = None,
+        **kwargs,
+    ):
+        self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
-
-    @abstractmethod
-    def quantize(self,
-                 quant_config: BaseQuantConfig,
-                 model_adapter: IModel,
-                 save_path: Optional[Path] = None,
-                 device: DeviceType = DeviceType.NPU,
-                 device_indices: Optional[List[int]] = None
-                 ) -> None:
-        ...

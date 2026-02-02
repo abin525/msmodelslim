@@ -25,6 +25,7 @@ import sys
 import traceback
 from importlib.metadata import entry_points
 from typing import Type, Tuple, Dict
+
 from pydantic import BaseModel
 
 from msmodelslim.utils.exception import ToDoError, UnsupportedError
@@ -60,15 +61,8 @@ def register_plugin_pair(
     """
     if entry_point_group not in _PLUGIN_REGISTRY:
         _PLUGIN_REGISTRY[entry_point_group] = {}
-    
+
     _PLUGIN_REGISTRY[entry_point_group][plugin_type] = (config_class, component_class)
-    get_logger().debug(
-        "[plugin_utils] Registered plugin pair %r in group %r: config=%r, component=%r",
-        plugin_type,
-        entry_point_group,
-        config_class.__name__,
-        component_class.__name__,
-    )
 
 
 def load_plugin_function(
@@ -90,12 +84,12 @@ def load_plugin_function(
         if plugin_type in _PLUGIN_REGISTRY[entry_point_group]:
             config_class, component_class = _PLUGIN_REGISTRY[entry_point_group][plugin_type]
             get_logger().debug(
-                "[plugin_utils] Load plugin pair %r from registry (group %r)",
+                "[plugin_utils] Load plugin %r from memory (group %r)",
                 plugin_type,
                 entry_point_group,
             )
             return config_class, component_class
-    
+
     # 从 entry_points 加载插件函数
     for entry in get_entry_points(entry_point_group):
         if entry.name != plugin_type:
@@ -103,7 +97,7 @@ def load_plugin_function(
 
         try:
             plugin_func = entry.load()
-            
+
             # 检查是否是函数（类也是 callable，所以需要排除类）
             if not callable(plugin_func) or isinstance(plugin_func, type):
                 error_msg = f"Plugin {plugin_type} is not a function (expected a function, got {type(plugin_func).__name__})"
@@ -113,10 +107,10 @@ def load_plugin_function(
                     entry_point_group,
                 )
                 raise ToDoError(error_msg)
-            
+
             # 调用函数获取配置类和组件类
             result = plugin_func()
-            
+
             # 检查返回值格式
             if not isinstance(result, (tuple, list)) or len(result) != 2:
                 error_msg = f"Plugin function {plugin_type} must return a tuple of (config_class, component_class)"
@@ -127,9 +121,9 @@ def load_plugin_function(
                     result,
                 )
                 raise ToDoError(error_msg)
-            
+
             config_class, component_class = result
-            
+
             # 验证配置类是 BaseModel 的子类
             if not issubclass(config_class, BaseModel):
                 error_msg = f"Config class {config_class.__name__} is not a subclass of BaseModel"
@@ -139,17 +133,17 @@ def load_plugin_function(
                     plugin_type,
                 )
                 raise ToDoError(error_msg)
-            
+
             # 注册到插件表
             register_plugin_pair(entry_point_group, plugin_type, config_class, component_class)
-            
+
             get_logger().debug(
-                "[plugin_utils] Load plugin function %r from group %r success!",
+                "[plugin_utils] Load plugin %r from group %r success!",
                 plugin_type,
                 entry_point_group,
             )
             return config_class, component_class
-            
+
         except Exception as e:
             error_msg = f"{str(e)}\n{traceback.format_exc()}"
             get_logger().error(
