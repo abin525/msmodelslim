@@ -159,13 +159,36 @@ class NaiveQuantizationApplication:
 
         # Handle unknown model
         if model_pedigree not in self.practice_manager:
-            return self.get_default_practice(
-                prompt=f"No matching configuration found for model_pedigree={model_pedigree}.")
+            model_pedigree = self.practice_manager.get_default_model_pedigree(model_type)
+            get_logger().warning(f"No matching configuration found for "
+                                 f"model_pedigree:{model_adapter.get_model_pedigree()}. "
+                                 f"use default model_pedigree:{model_pedigree} instead.")
 
         # Handle quant_type matching
         if quant_type is None:
-            raise ValueError(f"Quant_type must be provided")
+            quant_type = self.practice_manager.get_default_quant_type(model_type)
+            get_logger().warning(f"No quant_type or config_path provided. use default quant_type:{quant_type}")
 
+        config = self.get_config(model_pedigree, model_type, quant_type)
+        if config is not None:
+            return config
+
+        default_quant_type = self.practice_manager.get_default_quant_type(model_type)
+        if config is None and quant_type != default_quant_type:
+            user_input = input(f"quant_type:{quant_type} is not currently supported. "
+                               f"do you want use default quant_type:{default_quant_type}."
+                               "(Enter y to continue, otherwise it will exit): ").strip().lower()[:3]
+            if user_input != 'y':
+                raise UnsupportedError(f"quant_type:{quant_type} is not currently supported.",
+                                       action="Please write your own configuration file and use via --config_path.")
+            get_logger().warning(f"Use Default quant_type: {default_quant_type}")
+            config = self.get_config(model_pedigree, model_type, default_quant_type)
+            if config is not None:
+                return config
+        # 推荐量化方式也没有，则采用默认量化方式（异常场景，正常不会进入）
+        return self.get_default_practice(prompt=f"No matching configuration found for model_type={model_type}.")
+
+    def get_config(self, model_pedigree, model_type, quant_type):
         # Parse quant_type parameters
         match_result = re.match(r'^w(\d+)a(\d+)(c?8?)(s?)$', quant_type.value)
         if not match_result:
@@ -174,7 +197,6 @@ class NaiveQuantizationApplication:
         a_bit = int(match_result.group(2))
         use_kv_cache = bool(match_result.group(3))
         is_sparse = bool(match_result.group(4))
-
         for config in self.practice_manager.iter_config(model_pedigree):
             if config.metadata.verified_model_types and model_type not in config.metadata.verified_model_types:
                 continue
@@ -185,7 +207,20 @@ class NaiveQuantizationApplication:
             get_logger().info(f"Naive Quant apply config_id: {config.metadata.config_id}")
             return config
 
-        return self.get_default_practice(prompt=f"No matching configuration found for model_type={model_type}.")
+        default_model_pedigree = self.practice_manager.get_default_model_pedigree(model_type)
+        if model_pedigree != default_model_pedigree:
+            for config in self.practice_manager.iter_config(default_model_pedigree):
+                if config.metadata.verified_model_types and model_type not in config.metadata.verified_model_types:
+                    continue
+
+                if not self.check_label(config.metadata.label, w_bit, a_bit, use_kv_cache, is_sparse):
+                    continue
+
+                get_logger().warning(
+                    f"Use Default quant_type, Naive Quant apply config_id: {config.metadata.config_id}")
+                return config
+
+        return None
 
     @exception_catcher
     def quant(self,
@@ -236,7 +271,8 @@ class NaiveQuantizationApplication:
         if config_path is not None:
             validate_str_length(input_str=config_path, str_name='config_path')
             config_path = convert_to_readable_file(config_path)
-        if not ((quant_type is None) ^ (config_path is None)):
+        # 允许quant_type和config_path均为空的场景
+        if quant_type is not None and config_path is not None:
             raise SchemaValidateError(f"quant_type and config_path only one can be provided")
         if quant_type is not None and not isinstance(quant_type, QuantType):
             raise SchemaValidateError(f"quant_type must be a QuantType")

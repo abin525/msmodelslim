@@ -23,6 +23,7 @@ from typing import Dict, Generator, Optional
 
 from msmodelslim.app.auto_tuning import PracticeManagerInfra as atpm
 from msmodelslim.app.naive_quantization import PracticeManagerInfra as nqpm
+from msmodelslim.core.const import QuantType
 from msmodelslim.core.practice import PracticeConfig
 from msmodelslim.utils.exception import SecurityError, UnsupportedError, SpecError
 from msmodelslim.utils.security import get_valid_read_path, get_write_directory
@@ -90,6 +91,12 @@ class YamlPracticeManager(
         tasks.sort(key=lambda x: (-x.metadata.score, x.metadata.config_id))
         for task in tasks:
             yield task
+
+    def get_default_model_pedigree(self, model_type) -> str:
+        return "default"
+
+    def get_default_quant_type(self, model_type) -> str:
+        return QuantType.W8A8
 
     def is_saving_supported(self) -> bool:
         return self.custom_config_dir is not None

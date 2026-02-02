@@ -19,63 +19,24 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Any, Generator
+from typing import List
 
-from torch import nn
 from transformers import PreTrainedTokenizerBase
 
-from msmodelslim.core.base.protocol import ProcessRequest
-from msmodelslim.core.const import DeviceType
 from msmodelslim.processor.kv_smooth import KVSmoothFusedType, KVSmoothFusedUnit
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter
 from msmodelslim.utils.security.model import SafeGenerator
-from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
-from ..common.transformers import TransformersModel
-from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV0, ModelSlimPipelineInterfaceV1, \
-    AnalyzePipelineInterface, KVSmoothFusedInterface
+from ..default.model_adapter import DefaultModelAdapter
+from ..interface_hub import KVSmoothFusedInterface
 
 
 @logger_setter()
-class Qwen15ModelAdapter(TransformersModel,
-                         ModelInfoInterface,
-                         ModelSlimPipelineInterfaceV0,
-                         ModelSlimPipelineInterfaceV1,
-                         AnalyzePipelineInterface,
+class Qwen15ModelAdapter(DefaultModelAdapter,
                          KVSmoothFusedInterface,
                          ):
-    def get_model_type(self) -> str:
-        return self.model_type
-
     def get_model_pedigree(self) -> str:
         return 'qwen1_5'
-
-    def load_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
-        return self._load_model(device)
-
-    def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
-        return self._get_tokenized_data(dataset, device)
-
-    def handle_dataset_by_batch(self,
-                                dataset: Any,
-                                batch_size: int,
-                                device: DeviceType = DeviceType.NPU) -> List[Any]:
-        return self._get_batch_tokenized_data(calib_list=dataset,
-                                              batch_size=batch_size,
-                                              device=device)
-
-    def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
-        return self._load_model(device)
-
-    def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
-        yield from generated_decoder_layer_visit_func(model)
-
-    def generate_model_forward(self, model: nn.Module, inputs: Any,
-                               ) -> Generator[ProcessRequest, Any, None]:
-        yield from transformers_generated_forward_func(model, inputs)
-
-    def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
-        return self._enable_kv_cache(model, need_kv_cache)
 
     def get_kvcache_smooth_fused_subgraph(self) -> List[KVSmoothFusedUnit]:
         return [

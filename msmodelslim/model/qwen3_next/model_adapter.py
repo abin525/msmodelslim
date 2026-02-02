@@ -26,11 +26,11 @@ from transformers.models.qwen3.modeling_qwen3 import Qwen3RMSNorm
 from transformers.models.qwen3_next.modeling_qwen3_next import Qwen3NextRMSNorm
 
 from msmodelslim.core.base.protocol import ProcessRequest
-from msmodelslim.core.graph import AdapterConfig, MappingConfig
 from msmodelslim.core.const import DeviceType
+from msmodelslim.core.graph import AdapterConfig, MappingConfig
 from msmodelslim.utils.logging import logger_setter
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
-from ..common.transformers import TransformersModel
+from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import (
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV0,
@@ -42,7 +42,7 @@ from ..interface_hub import (
 
 
 @logger_setter()
-class Qwen3NextModelAdapter(TransformersModel,
+class Qwen3NextModelAdapter(DefaultModelAdapter,
                             ModelInfoInterface,
                             ModelSlimPipelineInterfaceV0,
                             ModelSlimPipelineInterfaceV1,
