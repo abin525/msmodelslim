@@ -321,3 +321,13 @@ class GarbledTextRule(BasePrecheckRule):
         
         get_logger().info("All garbled text test cases passed. Proceeding with evaluation.")
         return None
+
+
+def register_garbled_text_plugin():
+    """
+    注册 garbled_text 预检查插件
+    
+    Returns:
+        (GarbledTextPrecheckConfig, GarbledTextRule) 元组
+    """
+    return GarbledTextPrecheckConfig, GarbledTextRule

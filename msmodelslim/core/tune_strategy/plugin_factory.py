@@ -22,7 +22,7 @@ from msmodelslim.core.tune_strategy.interface import ITuningStrategyFactory, ITu
 from msmodelslim.utils.plugin.typed_factory import TypedFactory
 from .dataset_loader_infra import DatasetLoaderInfra
 
-TUNING_STRATEGY_PLUGIN_PATH = "msmodelslim.strategy.plugins"
+TUNING_STRATEGY_PLUGIN_PATH = "msmodelslim.tuning_strategy.plugins"
 
 
 class PluginTuningStrategyFactory(ITuningStrategyFactory):

@@ -41,7 +41,7 @@ from pydantic import BaseModel
 
 from msmodelslim.utils.exception import ToDoError, UnsupportedError
 from msmodelslim.utils.logging import get_logger
-from msmodelslim.utils.plugin.plugin_utils import load_plugin_class
+from msmodelslim.utils.plugin.plugin_utils import load_plugin_component_class
 from msmodelslim.utils.plugin.typed_config import TypedConfig
 
 T = TypeVar('T', bound=object)
@@ -106,8 +106,8 @@ class TypedFactory(Generic[T]):
         if not plugin_type:
             raise ToDoError(f"Attr {self.type_field} is required in the configuration")
 
-        # 动态加载类（每次都重新加载，不使用缓存；不进行类型校验，传入 object 作为基类）
-        plugin_class = load_plugin_class(self.entry_point_group, plugin_type, object)
+        # 动态加载组件类（每次都重新加载，不使用缓存）
+        plugin_class = load_plugin_component_class(self.entry_point_group, plugin_type)
 
         # 使用 config 和额外参数初始化对象
         # 首先尝试将 config 作为第一个参数传递

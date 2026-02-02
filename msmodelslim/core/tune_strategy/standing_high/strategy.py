@@ -255,3 +255,13 @@ class StandingHighStrategy(BaseTuningStrategy, ITuningStrategy):
         yield best_practice_config
 
         get_logger().info("No disable layer can satisfy demand")
+
+
+def register_standing_high_plugin():
+    """
+    注册 standing_high 策略插件
+    
+    Returns:
+        (StandingHighStrategyConfig, StandingHighStrategy) 元组
+    """
+    return StandingHighStrategyConfig, StandingHighStrategy

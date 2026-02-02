@@ -165,3 +165,13 @@ class ExpectedAnswerRule(BasePrecheckRule):
         
         get_logger().info("All expected answer test cases passed. Proceeding with evaluation.")
         return None
+
+
+def register_expected_answer_plugin():
+    """
+    注册 expected_answer 预检查插件
+    
+    Returns:
+        (ExpectedAnswerPrecheckConfig, ExpectedAnswerRule) 元组
+    """
+    return ExpectedAnswerPrecheckConfig, ExpectedAnswerRule

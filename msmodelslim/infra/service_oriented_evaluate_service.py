@@ -109,4 +109,14 @@ def is_demand_satisfied(
         if d.target - r.accuracy > d.tolerance:
             return False
 
-    return True
+        return True
+
+
+def register_service_oriented_plugin():
+    """
+    注册 service_oriented 评估服务插件
+    
+    Returns:
+        (ServiceOrientedEvaluateServiceConfig, ServiceOrientedEvaluateService) 元组
+    """
+    return ServiceOrientedEvaluateServiceConfig, ServiceOrientedEvaluateService
