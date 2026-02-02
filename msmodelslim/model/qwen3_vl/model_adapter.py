@@ -240,7 +240,28 @@ class Qwen3VLModelAdapter(
             "Loading weights for vision encoder, first decoder layer, and lm_head..."
         )
         state_dict = self._get_state_dict(model)
-        model.load_state_dict(state_dict)
+        missing, unexpected = model.load_state_dict(state_dict, strict=False)
+        if missing:
+            get_logger().warning(
+                "load_state_dict with strict=False: missing key(s) in state_dict: %s",
+                missing,
+            )
+        tie_embeddings = getattr(
+            self.config, "tie_word_embeddings", False
+        ) or getattr(
+            getattr(self.config, "text_config", None),
+            "tie_word_embeddings",
+            False,
+        )
+        if tie_embeddings:
+            embed_tokens = model.model.language_model.embed_tokens
+            lm_head = model.lm_head
+            with torch.no_grad():
+                lm_head.weight.data = embed_tokens.weight.data.clone()
+            get_logger().info(
+                "tie_word_embeddings is True; shared weight deep-copied so lm_head "
+                "and embed_tokens are independent; both will be saved as separate weights."
+            )
 
         # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
         # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
@@ -597,6 +618,16 @@ class Qwen3VLModelAdapter(
             - pre_run_pairs: List containing embedding + visual rotations
             - rotate_pairs: List of RotatePairs for decoder layers
         """
+        tie_emb = getattr(self.config, "tie_word_embeddings", False) or getattr(
+            getattr(self.config, "text_config", None), "tie_word_embeddings", False
+        )
+        if tie_emb:
+            raise UnsupportedError(
+                "Qwen3-VL with tie_word_embeddings=True does not support QuaRot (rotation).",
+                action=(
+                    "Remove 'quarot' from spec.process or use a model without tied embeddings."
+                ),
+            )
         # Pass full config (includes vision_config) for visual projections
         pre_run, rot_pairs = _qwen3_vl_get_rotate_map(self.config, block_size)
 
