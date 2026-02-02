@@ -12,20 +12,6 @@ metadata:
     is_sparse: False
     kv_cache: False
 
-# MXFP8 配置（用于 MoE experts）
-# 注意：MXFP8 不支持 per_token scope，因此 MoE experts 也使用 per_block
-default_w8a8_experts_mxfp8: &default_w8a8_experts_mxfp8
-  act:
-    scope: "per_block"
-    dtype: "mxfp8"
-    symmetric: True
-    method: "minmax"
-  weight:
-    scope: "per_block"
-    dtype: "mxfp8"
-    symmetric: True
-    method: "minmax"
-
 # MXFP8 静态量化配置（用于 Attention 和常规 MLP）
 default_w8a8_mxfp8: &default_w8a8_mxfp8
   act:
@@ -59,20 +45,11 @@ spec:
       include:
         - "*"
       exclude:
-        - "*experts*"  # Exclude MoE experts (handled separately below)
         - "*linear_fc2"
         - "*merger*"
         - "*deepstack_merger_list*"
         - "*mlp.gate"
-    - type: "linear_quant"
-      qconfig: *default_w8a8_experts_mxfp8
-      include:
-        - "*experts*"  # MoE experts use per_block mxfp8 (MXFP8 doesn't support per_token)
-      exclude:
-        - "*linear_fc2"
-        - "*merger*"
-        - "*deepstack_merger_list*"
-        - "*mlp.gate"
+        - "*visual.block.*.attn.proj*"
   save:
     - type: "ascendv1_saver"
       part_file_size: 4
