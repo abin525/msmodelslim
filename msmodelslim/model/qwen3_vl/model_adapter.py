@@ -257,7 +257,8 @@ class Qwen3VLModelAdapter(
             embed_tokens = model.model.language_model.embed_tokens
             lm_head = model.lm_head
             with torch.no_grad():
-                lm_head.weight.data = embed_tokens.weight.data.clone()
+                # Replace the Parameter object so lm_head has independent storage.
+                lm_head.weight = nn.Parameter(embed_tokens.weight.data.clone())
             get_logger().info(
                 "tie_word_embeddings is True; shared weight deep-copied so lm_head "
                 "and embed_tokens are independent; both will be saved as separate weights."
