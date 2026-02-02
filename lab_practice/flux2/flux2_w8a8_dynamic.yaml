@@ -1,0 +1,44 @@
+# 量化配置
+apiversion: multimodal_sd_modelslim_v1
+metadata:
+  config_id: flux2_w8a8_layerwise_dynamic
+  score: 0.95
+  verified_model_types:
+    - FLUX.2-dev
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+spec:
+  runner: "layer_wise"   # 启用逐层量化调度
+  process:
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "per_token"     # 组逐层量化
+          dtype: "int8"
+          symmetric: True       # 激活采用非对称更稳
+          method: "minmax"
+        weight:
+          scope: "per_channel"
+          dtype: "int8"
+          symmetric: True
+          method: "minmax"
+      include:
+        - '*transformer_blocks*'
+        - '*single_transformer_blocks*'
+      exclude:
+        - '*linear_out*'
+  save:
+    - type: "mindie_format_saver"
+      part_file_size: 0
+
+  # 基础配置
+  multimodal_sd_config:
+    dump_config:
+      capture_mode: "args"
+      dump_data_dir: ""         # 默认写入 save_path
+    model_config:
+      prompt: "A cat holding a sign that says hello world"
+      infer_steps: 2
