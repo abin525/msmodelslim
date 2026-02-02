@@ -52,7 +52,7 @@ class LayerSVDDecomposer:
         if not isinstance(self.config.rank, int) or self.config.rank <= 0:
             raise SchemaValidateError(f"rank参数必须为正整数，当前值：{self.config.rank}")
 
-    def decompose_layer(self, request: Any) -> None:
+    def decompose(self, request: Any) -> None:
         """
         核心方法：对指定模块内的Linear层执行SVD分解，并更新权重为残差
         Args:
@@ -105,8 +105,6 @@ class LayerSVDDecomposer:
             L2 = L2.to(device=original_device, dtype=original_dtype)
 
             # ========== 步骤5：注册L1/L2为模块可保存参数 ==========
-            # TODO: 需要替换为HookIR实现保存
-            # 注册为nn.Parameter，确保被state_dict收录，requires_grad=False（推理场景无需梯度）
             if not hasattr(submodule, "L1"):
                 submodule.register_parameter("L1", nn.Parameter(L1, requires_grad=False))
             else:
