@@ -118,5 +118,6 @@ class Qwen3NextModelAdapter(TransformersModel,
             new_module = Qwen3NextRMSNorm(module.weight.shape[0], module.variance_epsilon)
             new_module.weight.data = module.weight.data - 1
             model.set_submodule(prefix, new_module)
-            return new_module
-        return None
+            return prefix, new_module
+        else:
+            return prefix, module
