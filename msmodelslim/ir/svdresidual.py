@@ -19,9 +19,11 @@ See the Mulan PSL v2 for more details.
 """
 
 
+from typing import Any, Tuple
+
 import torch
 from torch import nn
-from typing import Any, Dict, List, Optional, Tuple
+
 from .wrapper import WrapperIR, HookIR
 
 
@@ -48,11 +50,7 @@ class SVDResidualWrapper(WrapperIR):
     
     @staticmethod
     def is_atomic() -> bool:
-        """
-        如果该伪量化IR是原子性的，则返回True，否则返回False。
-        原子性伪量化IR是指该IR应当被视为一个整体，不能被拆分，哪怕其内部包含其他伪量化IR。
-        此处需要为False，因为要处理内部的其他伪量化IR
-        """
+        """该 IR 需要递归处理内部模块，因此返回 ``False``。"""
         return False
 
     def _add_L1(self, L1: torch.Tensor):
@@ -60,6 +58,7 @@ class SVDResidualWrapper(WrapperIR):
 
     def _add_L2(self, L2: torch.Tensor):
         self.L2 = nn.Parameter(L2, requires_grad=False)
+
 
 class SVDResidualHookIR(HookIR):
     """
