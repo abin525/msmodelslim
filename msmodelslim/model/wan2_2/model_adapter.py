@@ -36,6 +36,7 @@ from tqdm import tqdm
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
+from msmodelslim.core.graph import AdapterConfig, MappingConfig
 from msmodelslim.model.base import BaseModelAdapter
 from msmodelslim.model.common.layer_wise_forward import TransformersForwardBreak, \
     generated_decoder_layer_visit_func_with_keyword
@@ -43,7 +44,8 @@ from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
-from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface
+from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface, \
+    IterSmoothInterface
 
 MAX_RECURSION_DEPTH = 20
 
@@ -83,6 +85,7 @@ class Wan2Point2Adapter(BaseModelAdapter,
                         MultimodalSDPipelineInterface,
                         FA3QuantAdapterInterface,
                         OnlineQuaRotInterface,
+                        IterSmoothInterface,
                         ):
     def __init__(self,
                  model_type: str,
@@ -302,6 +305,91 @@ class Wan2Point2Adapter(BaseModelAdapter,
         self.model_args = parser.parse_args(argv)
 
         self._validate_args(self.model_args)
+
+    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
+        """
+        Get adapter config for subgraph-based anti-outlier processing (iter_smooth).
+        
+        Defines the subgraph structure for non-fusion.
+        Based on wan2_2.py implementation but adapted for Wan2.2 model.
+        
+        Includes both vision encoder and text decoder layers.
+        """
+        adapter_config = []
+
+        # Text decoder layers
+        for layer_idx in range(self.transformer.num_layers):
+            # Non-fusion: non-fusion
+            self_attn_qkv_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.self_attn.q",
+                         f"blocks.{layer_idx}.self_attn.k",
+                         f"blocks.{layer_idx}.self_attn.v"]
+            )
+            cross_attn_qkv_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.cross_attn.q",
+                         f"blocks.{layer_idx}.cross_attn.k",
+                         f"blocks.{layer_idx}.cross_attn.v"]
+            )
+
+            # Norm-Linear mappings
+            adapter_config.extend([
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=self_attn_qkv_mapping_config
+                ),
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=cross_attn_qkv_mapping_config
+                ),
+            ])
+
+            # OV mappings (V -> O)
+            ov_self_mapping_config = MappingConfig(
+                source=f"blocks.{layer_idx}.self_attn.v",
+                targets=[f"blocks.{layer_idx}.self_attn.o"]
+            )
+            ov_cross_mapping_config = MappingConfig(
+                source=f"blocks.{layer_idx}.cross_attn.v",
+                targets=[f"blocks.{layer_idx}.cross_attn.o"]
+            )
+            adapter_config.extend([
+                AdapterConfig(
+                    subgraph_type="ov",
+                    mapping=ov_self_mapping_config
+                ),
+                AdapterConfig(
+                    subgraph_type="ov",
+                    mapping=ov_cross_mapping_config
+                ),
+            ])
+
+            # Up-Down mappings (FFN up proj -> down proj)
+            # up_down_mapping_config = MappingConfig(
+            #     source=f"blocks.{layer_idx}.ffn.0",
+            #     targets=[f"blocks.{layer_idx}.ffn.2"]
+            # )
+            up_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.ffn.0"]
+            )
+            down_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.ffn.2"]
+            )
+            adapter_config.extend([
+                # AdapterConfig(
+                #     subgraph_type="up-down",
+                #     mapping=up_down_mapping_config
+                # )
+                AdapterConfig(
+                    subgraph_type="linear-linear",
+                    mapping=up_mapping_config
+                ),
+                AdapterConfig(
+                    subgraph_type="linear-linear",
+                    mapping=down_mapping_config
+                ),
+            ])
+
+        return adapter_config
 
     def _add_attentioncache_args(self, parser: argparse.ArgumentParser):
         group = parser.add_argument_group(title="Attention Cache args")
