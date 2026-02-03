@@ -306,6 +306,9 @@ class GLM5ModelAdapter(TransformersModel,
 
         groups = defaultdict(list)
         for name in names:
+            full_name = f'{prefix}.{name}' if prefix else name
+            if full_name not in weight_map:
+                continue
             file_name = weight_map[f'{prefix}.{name}' if prefix else name]
             groups[file_name].append(name)
 
@@ -322,7 +325,17 @@ class GLM5ModelAdapter(TransformersModel,
         get_logger().debug('Start to load mtp')
         mtp_layer = MTPLayer(self.config)
 
+        # lm_head.weight ——> MTPLayer.shared_head.head.weight
+        # model.embed_tokens.weight ——> MTPLayer.embed_tokens.weight
+        embed_tokends = nn.Embedding(self.config.vocab_size, self.config.hidden_size)
+        embed_state_dict = self.get_state_dict(embed_tokends, prefix='model.embed_tokens')
+        head = nn.Linear(self.config.hidden_size, self.config.vocab_size, bias=False)
+        head_state_dict = self.get_state_dict(head, prefix='lm_head')
+
         state_dict = self.get_state_dict(mtp_layer, prefix=f'model.layers.{self.config.num_hidden_layers - 1}')
+        state_dict['shared_head.head.weight'] = head_state_dict['weight']
+        state_dict['embed_tokens.weight'] = embed_state_dict['weight']
+
         mtp_layer.load_state_dict(state_dict)
         auto_convert_module_fp8_to_bf16(f'model.layers.{self.config.num_hidden_layers - 1}', mtp_layer, str(self.model_path))
 

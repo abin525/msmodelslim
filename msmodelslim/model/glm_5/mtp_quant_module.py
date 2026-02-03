@@ -48,7 +48,7 @@ def remove_zero_and_shift(matrix):
 class SharedHead(nn.Module):
     def __init__(self, config):
         super().__init__()
-        self.norm = DeepseekV3RMSNorm(
+        self.norm = GLM5RMSNorm(
             config.hidden_size, eps=config.rms_norm_eps
         )
         self.head = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
@@ -59,10 +59,10 @@ class SharedHead(nn.Module):
         return logits
 
 
-class DeepseekV3RMSNorm(nn.Module):
+class GLM5RMSNorm(nn.Module):
     def __init__(self, hidden_size, eps=1e-6):
         """
-        DeepseekV3RMSNorm is equivalent to T5LayerNorm
+        GLM5RMSNorm is equivalent to T5LayerNorm
         """
         super().__init__()
         self.weight = nn.Parameter(torch.ones(hidden_size))
@@ -79,10 +79,10 @@ class DeepseekV3RMSNorm(nn.Module):
 class MTPLayer(nn.Module):
     def __init__(self, config):
         super().__init__()
-        self.enorm = DeepseekV3RMSNorm(
+        self.enorm = GLM5RMSNorm(
             config.hidden_size, eps=config.rms_norm_eps
         )
-        self.hnorm = DeepseekV3RMSNorm(
+        self.hnorm = GLM5RMSNorm(
             config.hidden_size, eps=config.rms_norm_eps
         )
 

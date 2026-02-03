@@ -89,13 +89,13 @@ class ModelArgs:
     max_seq_len: int = 4096 * 4
     dtype: Literal["bf16", "fp8"] = "bf16"
     scale_fmt: Optional[str] = None
-    vocab_size: int = 129280
-    hidden_size: int = 7168
-    intermediate_size: int = 18432
+    vocab_size: int = 154880
+    hidden_size: int = 6144
+    intermediate_size: int = 12288
     moe_intermediate_size: int = 2048
-    num_hidden_layers: int = 61
+    num_hidden_layers: int = 78
     first_k_dense_replace: int = 3
-    num_attention_heads: int = 128
+    num_attention_heads: int = 64
     # moe
     n_routed_experts: int = 256
     n_shared_experts: int = 1
@@ -105,11 +105,11 @@ class ModelArgs:
     scoring_func: Literal["softmax", "sigmoid"] = "sigmoid"
     routed_scaling_factor: float = 2.5
     # mla
-    q_lora_rank: int = 1536
+    q_lora_rank: int = 2048
     kv_lora_rank: int = 512
-    qk_nope_head_dim: int = 128
+    qk_nope_head_dim: int = 192
     qk_rope_head_dim: int = 64
-    v_head_dim: int = 128
+    v_head_dim: int = 256
     # yarn
     original_seq_len: int = 4096
     rope_theta: float = 10000.0
@@ -118,7 +118,7 @@ class ModelArgs:
     beta_slow: int = 1
     mscale: float = 1.
     # index
-    index_n_heads: int = 64
+    index_n_heads: int = 32
     index_head_dim: int = 128
     index_topk: int = 2048
     # extra
