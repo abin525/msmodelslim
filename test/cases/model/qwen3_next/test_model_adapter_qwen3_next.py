@@ -41,7 +41,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_get_model_type(self):
         """测试get_model_type方法"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -57,7 +57,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_get_model_pedigree(self):
         """测试get_model_pedigree方法"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -72,7 +72,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_load_model(self):
         """测试load_model方法"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -92,7 +92,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_handle_dataset(self):
         """测试handle_dataset方法"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -112,7 +112,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_handle_dataset_by_batch(self):
         """测试handle_dataset_by_batch方法"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -140,7 +140,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_init_model(self):
         """测试init_model方法"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -160,7 +160,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_generate_model_visit(self):
         """测试generate_model_visit方法"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -188,7 +188,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_generate_model_visit_with_none_transformer_blocks(self):
         """测试generate_model_visit方法当transformer_blocks为None时"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -213,7 +213,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_generate_model_forward(self):
         """测试generate_model_forward方法"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -240,7 +240,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_enable_kv_cache(self):
         """测试enable_kv_cache方法"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -260,7 +260,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_get_adapter_config_for_subgraph(self):
         """测试get_adapter_config_for_subgraph方法"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -291,7 +291,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_ascendv1_save_module_preprocess_with_input_layernorm(self):
         """测试ascendv1_save_module_preprocess方法当prefix包含input_layernorm且module是Qwen3RMSNorm时"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -322,7 +322,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_ascendv1_save_module_preprocess_without_input_layernorm(self):
         """测试ascendv1_save_module_preprocess方法当prefix不包含input_layernorm时"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
@@ -345,7 +345,7 @@ class TestQwen3NextModelAdapter(unittest.TestCase):
     def test_ascendv1_save_module_preprocess_with_wrong_module_type(self):
         """测试ascendv1_save_module_preprocess方法当module不是Qwen3RMSNorm时"""
         from msmodelslim.model.qwen3_next.model_adapter import Qwen3NextModelAdapter
-        with patch('msmodelslim.model.qwen3_next.model_adapter.TransformersModel.__init__', return_value=None):
+        with patch('msmodelslim.model.qwen3_next.model_adapter.DefaultModelAdapter.__init__', return_value=None):
             adapter = Qwen3NextModelAdapter(
                 model_type=self.model_type,
                 model_path=self.model_path
