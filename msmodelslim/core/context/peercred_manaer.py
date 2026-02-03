@@ -1,27 +1,43 @@
 import os
 import socket
 import struct
+import tempfile
 import threading
+import time
+import uuid
 import pickle
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Set, Tuple
 from multiprocessing import AuthenticationError, Process, util
 
 
 logger = logging.getLogger(__name__)
 
+# Protocol constants
+MAX_MESSAGE_SIZE = 4 * 1024 * 1024 * 1024  # 4GB max to prevent DoS
+PEERCRED_STRUCT_SIZE = 12  # sizeof(struct ucred) on Linux: pid_t + uid_t + gid_t
+SIZE_HEADER_BYTES = 4  # uint32 for message size prefix
+SOCKET_BACKLOG = 5  # Unix socket listen backlog
+SERVER_STARTUP_DELAY = 0.2  # Seconds to wait for server process startup
+CONNECTION_TIMEOUT = 30.0  # Socket timeout for blocking operations
+
 
 def get_peer_credentials(sock: socket.socket) -> Tuple[int, int, int]:
-    SO_PEERCRED = 17
-    creds = sock.getsockopt(socket.SOL_SOCKET, SO_PEERCRED, 12)
+    """Extract peer process credentials from Unix socket using SO_PEERCRED.
+    
+    Requires Linux and appropriate permissions. Returns (pid, uid, gid).
+    """
+    creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, PEERCRED_STRUCT_SIZE)
     pid, uid, gid = struct.unpack('III', creds)
     return pid, uid, gid
 
 
 class PeercredListener:
-    def __init__(self, address: str, allowed_uids: Optional[set] = None):
+    """Unix socket listener that authenticates clients via SO_PEERCRED."""
+    
+    def __init__(self, address: str, allowed_uids: Optional[Set] = None):
         self.address = address
-        self.allowed_uids = allowed_uids
+        self.allowed_uids = allowed_uids if allowed_uids is not None else {os.getuid()}
         self._socket = None
         self._closed = False
 
@@ -31,11 +47,20 @@ class PeercredListener:
             os.unlink(self.address)
         except FileNotFoundError:
             pass
-        self._socket.bind(self.address)
-        self._socket.listen(5)
+        old_umask = os.umask(0o177)
+        try:
+            self._socket.bind(self.address)
+        finally:
+            os.umask(old_umask)
+        self._socket.listen(SOCKET_BACKLOG)
         logger.info(f"PeercredListener started on {self.address}")
 
     def accept(self):
+        """Accept connection and authenticate via peer credentials.
+        
+        Raises:
+            AuthenticationError: If connecting UID is not in allowed_uids
+        """
         conn, addr = self._socket.accept()
         try:
             pid, uid, gid = get_peer_credentials(conn)
@@ -61,21 +86,29 @@ class PeercredListener:
 
 
 class PeercredConnection:
-    def __init__(self, sock: socket.socket):
+    """Thread-safe socket wrapper with framing protocol."""
+    
+    def __init__(self, sock: socket.socket, timeout: Optional[float] = CONNECTION_TIMEOUT):
         self._socket = sock
+        self._socket.settimeout(timeout)
         self._lock = threading.Lock()
 
     def send(self, obj):
+        """Send object using length-prefixed framing. Format: [4-byte size][data]"""
         data = pickle.dumps(obj)
         size = len(data)
+        if size > MAX_MESSAGE_SIZE:
+            raise ValueError(f"Message size {size} exceeds maximum allowed {MAX_MESSAGE_SIZE}")
         size_bytes = struct.pack('!I', size)
         self._socket.sendall(size_bytes + data)
 
     def recv(self):
-        size_bytes = self._recvall(4)
+        size_bytes = self._recvall(SIZE_HEADER_BYTES)
         if not size_bytes:
             raise EOFError()
         size = struct.unpack('!I', size_bytes)[0]
+        if size > MAX_MESSAGE_SIZE:
+            raise ValueError(f"Message size {size} exceeds maximum allowed {MAX_MESSAGE_SIZE}")
         data = self._recvall(size)
         return pickle.loads(data)
 
@@ -93,6 +126,12 @@ class PeercredConnection:
 
 
 class PeercredSharedDict:
+    """Thread-safe dict wrapper for server-side shared state.
+    
+    All methods acquire a per-instance lock to ensure thread safety
+    when accessed from multiple handler threads.
+    """
+    
     def __init__(self, *args, **kwargs):
         self._dict = dict(*args, **kwargs)
         self._lock = threading.Lock()
@@ -150,82 +189,85 @@ class PeercredSharedDict:
             return repr(self._dict)
 
 
-class PeercredDictProxy:
-    def __init__(self, address: str, dict_id: str):
+class PeercredProxy:
+    """Client-side proxy for remote shared objects.
+    
+    Uses dynamic method dispatch via __getattr__ to forward any method
+    call to the server. Magic methods (__getitem__, etc.) are explicitly
+    defined as they cannot be intercepted by __getattr__.
+    """
+    
+    def __init__(self, address: str, obj_id: str, obj_type: str = 'dict'):
         self.address = address
-        self.dict_id = dict_id
+        self.obj_id = obj_id
+        self.obj_type = obj_type
 
-    def _send_request(self, method: str, *args, **kwargs):
+    def _call(self, method: str, *args, **kwargs):
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.connect(self.address)
         conn = PeercredConnection(sock)
         try:
             request = {
-                'dict_id': self.dict_id,
+                'obj_id': self.obj_id,
+                'obj_type': self.obj_type,
                 'method': method,
                 'args': args,
                 'kwargs': kwargs
             }
             conn.send(request)
-            return conn.recv()
+            result = conn.recv()
+            if isinstance(result, Exception):
+                raise result
+            return result
         finally:
             conn.close()
 
+    def __getattr__(self, name: str):
+        """Intercept any method call and forward to remote object.
+        
+        This enables the proxy to support all methods of the wrapped
+        object without explicitly defining them.
+        """
+        if name.startswith('_'):
+            raise AttributeError(f"'{self.__class__.__name__}' object has no attribute '{name}'")
+        
+        def method(*args, **kwargs):
+            return self._call(name, *args, **kwargs)
+        method.__name__ = name
+        return method
+
     def __getitem__(self, key):
-        result = self._send_request('__getitem__', key)
-        if isinstance(result, Exception):
-            raise result
-        return result
+        return self._call('__getitem__', key)
 
     def __setitem__(self, key, value):
-        result = self._send_request('__setitem__', key, value)
-        if isinstance(result, Exception):
-            raise result
+        self._call('__setitem__', key, value)
 
     def __delitem__(self, key):
-        result = self._send_request('__delitem__', key)
-        if isinstance(result, Exception):
-            raise result
+        self._call('__delitem__', key)
 
     def __contains__(self, key):
-        return self._send_request('__contains__', key)
+        return self._call('__contains__', key)
 
     def __len__(self):
-        return self._send_request('__len__')
-
-    def get(self, key, default=None):
-        return self._send_request('get', key, default)
-
-    def keys(self):
-        return self._send_request('keys')
-
-    def values(self):
-        return self._send_request('values')
-
-    def items(self):
-        return self._send_request('items')
-
-    def update(self, *args, **kwargs):
-        self._send_request('update', *args, **kwargs)
-
-    def pop(self, key, *args):
-        result = self._send_request('pop', key, *args)
-        if isinstance(result, Exception):
-            raise result
-        return result
-
-    def clear(self):
-        self._send_request('clear')
+        return self._call('__len__')
 
     def __repr__(self):
-        return f"PeercredDictProxy({self._send_request('__repr__')})"
+        return f"{self.__class__.__name__}({self._call('__repr__')})"
 
 
 class PeercredServer:
-    def __init__(self, address: str, allowed_uids: Optional[set]):
+    """Multi-threaded server managing shared objects and dispatching RPC calls.
+    
+    Uses a registry pattern where objects are identified by (type, id) tuples,
+    enabling support for multiple container types through a unified dispatch
+    mechanism.
+    """
+    
+    def __init__(self, address: str, allowed_uids: Optional[Set]):
         self.address = address
         self.allowed_uids = allowed_uids
-        self.registry: Dict[str, PeercredSharedDict] = {}
+        # Registry maps (obj_type, obj_id) -> shared object instance
+        self.registry: Dict[Tuple[str, str], Any] = {}
         self._listener = None
         self._running = False
         self._lock = threading.Lock()
@@ -246,7 +288,8 @@ class PeercredServer:
                 handler.daemon = True
                 handler.start()
             except Exception as e:
-                if self._running:
+                running = self._running
+                if running:
                     logger.error(f"Error accepting connection: {e}")
 
     def _handle_client(self, conn: PeercredConnection, pid: int, uid: int, gid: int):
@@ -258,51 +301,7 @@ class PeercredServer:
                 if request is None:
                     break
 
-                action = request.get('action')
-                if action == 'create_dict':
-                    dict_id = request.get('dict_id')
-                    args = request.get('args', ())
-                    kwargs = request.get('kwargs', {})
-                    with self._lock:
-                        self.registry[dict_id] = PeercredSharedDict(*args, **kwargs)
-                    conn.send(None)
-                    continue
-
-                dict_id = request.get('dict_id')
-                method = request.get('method')
-                args = request.get('args', ())
-                kwargs = request.get('kwargs', {})
-
-                with self._lock:
-                    shared_dict = self.registry.get(dict_id)
-
-                if shared_dict is None:
-                    conn.send(KeyError(f"Dictionary {dict_id} not found"))
-                    continue
-
-                try:
-                    if method == '__getitem__':
-                        result = shared_dict[args[0]]
-                    elif method == '__setitem__':
-                        shared_dict[args[0]] = args[1]
-                        result = None
-                    elif method == '__delitem__':
-                        del shared_dict[args[0]]
-                        result = None
-                    elif method == '__contains__':
-                        result = args[0] in shared_dict
-                    elif method == '__len__':
-                        result = len(shared_dict)
-                    elif method == '__repr__':
-                        result = repr(shared_dict)
-                    else:
-                        func = getattr(shared_dict, method)
-                        result = func(*args, **kwargs)
-
-                    conn.send(result)
-
-                except Exception as e:
-                    conn.send(e)
+                self._dispatch_request(conn, request)
 
             except EOFError:
                 break
@@ -313,22 +312,85 @@ class PeercredServer:
         conn.close()
         logger.debug(f"Client PID={pid} disconnected")
 
+    def _dispatch_request(self, conn: PeercredConnection, request: Dict):
+        action = request.get('action')
+        if action == 'create':
+            self._handle_create_dict(conn, request)
+        else:
+            self._handle_method_call(conn, request)
+
+    def _handle_create_dict(self, conn: PeercredConnection, request: Dict):
+        """Create new shared object in registry."""
+        obj_id = request.get('obj_id')
+        obj_type = request.get('obj_type', 'dict')
+        args = request.get('args', ())
+        kwargs = request.get('kwargs', {})
+        
+        # Object type registry - extend here to support new types
+        constructors = {
+            'dict': PeercredSharedDict,
+        }
+        
+        constructor = constructors.get(obj_type)
+        if constructor is None:
+            conn.send(ValueError(f"Unknown object type: {obj_type}"))
+            return
+            
+        with self._lock:
+            self.registry[(obj_type, obj_id)] = constructor(*args, **kwargs)
+        conn.send(None)
+
+    def _handle_method_call(self, conn: PeercredConnection, request: Dict):
+        """Dispatch method call to shared object via generic getattr.
+        
+        This eliminates the need for hardcoded method handlers and enables
+        automatic support for all methods of wrapped objects.
+        """
+        obj_id = request.get('obj_id')
+        obj_type = request.get('obj_type', 'dict')
+        method = request.get('method')
+        args = request.get('args', ())
+        kwargs = request.get('kwargs', {})
+
+        with self._lock:
+            obj = self.registry.get((obj_type, obj_id))
+
+        if obj is None:
+            conn.send(KeyError(f"Object {obj_type}:{obj_id} not found"))
+            return
+
+        try:
+            result = getattr(obj, method)(*args, **kwargs)
+            conn.send(result)
+        except Exception as e:
+            self._send_error(conn, e)
+
+    def _send_error(self, conn: PeercredConnection, error: Exception):
+        try:
+            conn.send(error)
+        except Exception:
+            logger.warning(f"Failed to send error to client: {error}")
+
     def shutdown(self):
         self._running = False
         if self._listener:
             self._listener.close()
 
 
-def _run_server_process(address: str, allowed_uids: Optional[set]):
+def _run_server_process(address: str, allowed_uids: Optional[Set]):
     server = PeercredServer(address, allowed_uids)
     server.serve_forever()
 
 
 class PeercredManager:
+    """High-level manager that spawns a server process and provides shared objects.
+    
+    Can operate in server mode (spawns child process) or client mode (connects to existing).
+    """
+    
     def __init__(self, address: Optional[str] = None,
-                 allowed_uids: Optional[list] = None):
+                 allowed_uids: Optional[Set] = None):
         if address is None:
-            import tempfile
             address = os.path.join(tempfile.gettempdir(),
                                    f"peercred_manager_{os.getpid()}.sock")
             self._is_client = False
@@ -336,7 +398,7 @@ class PeercredManager:
             self._is_client = self._check_server_exists(address)
 
         self.address = address
-        self.allowed_uids = set(allowed_uids) if allowed_uids else None
+        self.allowed_uids = set(allowed_uids) if allowed_uids else {os.getuid()}
         self._process = None
         self._dict_counter = 0
         self._lock = threading.Lock()
@@ -361,8 +423,7 @@ class PeercredManager:
             args=(self.address, self.allowed_uids)
         )
         self._process.start()
-        import time
-        time.sleep(0.2)
+        time.sleep(SERVER_STARTUP_DELAY)
         logger.info(f"PeercredManager started at {self.address}")
 
         self.shutdown = util.Finalize(
@@ -389,21 +450,6 @@ class PeercredManager:
             except FileNotFoundError:
                 pass
 
-    def shutdown(self):
-        if self._is_client:
-            return
-        if self._process:
-            self._process.terminate()
-            self._process.join(timeout=5)
-            if self._process.is_alive():
-                self._process.kill()
-            self._process = None
-        if os.path.exists(self.address):
-            try:
-                os.unlink(self.address)
-            except FileNotFoundError:
-                pass
-
     def __enter__(self):
         if not self._is_client:
             self.start()
@@ -412,24 +458,31 @@ class PeercredManager:
     def __exit__(self, *args):
         self.shutdown()
 
-    def dict(self, *args, **kwargs) -> PeercredDictProxy:
-        import uuid
-        dict_id = f"dict_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    def dict(self, *args, **kwargs) -> PeercredProxy:
+        """Create a new shared dict and return a proxy to it."""
+        obj_id = f"dict_{os.getpid()}_{uuid.uuid4().hex[:8]}"
 
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.connect(self.address)
         conn = PeercredConnection(sock)
-        conn.send({'action': 'create_dict', 'dict_id': dict_id, 'args': args, 'kwargs': kwargs})
+        conn.send({
+            'action': 'create',
+            'obj_id': obj_id,
+            'obj_type': 'dict',
+            'args': args,
+            'kwargs': kwargs
+        })
         response = conn.recv()
         conn.close()
 
         if isinstance(response, Exception):
             raise response
 
-        return PeercredDictProxy(self.address, dict_id)
+        return PeercredProxy(self.address, obj_id, 'dict')
 
 
-def Manager(address: Optional[str] = None, allowed_uids: Optional[list] = None) -> PeercredManager:
+def Manager(address: Optional[str] = None, allowed_uids: Optional[Set] = None) -> PeercredManager:
+    """Factory function to create and start a PeercredManager."""
     m = PeercredManager(address=address, allowed_uids=allowed_uids)
     m.start()
     return m
