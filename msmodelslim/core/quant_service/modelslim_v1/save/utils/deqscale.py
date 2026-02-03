@@ -28,6 +28,7 @@ def deqscale2int64(scale: torch.Tensor) -> torch.Tensor:
     将 float32 的 deq_scale 按 int32 二进制解释后转为 int64 存储，
     推理端可直接按 INT64 加载后再还原为 float32，提高权重加载效率。
     """
+    print("deqscale to int64")
     scale = scale.cpu().numpy()
     scale = np.frombuffer(scale.tobytes(), dtype=np.int32).astype(np.int64)
     return torch.tensor(scale)
