@@ -28,8 +28,12 @@ from typing import Type, Tuple, Dict, Callable, get_args
 
 from pydantic import BaseModel
 
-from msmodelslim.utils.exception import ToDoError, UnsupportedError
+from msmodelslim.utils.exception import ToDoError, UnsupportedError, TimeoutError
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.timeout import with_timeout
+
+# 插件加载/执行超时秒数，防止恶意或异常插件长时间占用
+PLUGIN_LOAD_TIMEOUT_SECONDS = 5
 
 
 def get_entry_points(group_name: str):
@@ -105,7 +109,7 @@ def register_plugin(plugin_getter: Callable[[], Tuple[Type[BaseModel], Type]]) -
 
     if not issubclass(config_class, BaseModel):
         raise ToDoError(
-            f"Config class {config_class.__name__} must be a subclass of BaseModel"
+            f"Config class {config_class.__name__} is not a subclass of BaseModel"
         )
 
     entry_point_group = getattr(config_class, "_entry_point_group", None)
@@ -156,9 +160,14 @@ def load_plugin_function(
         if entry.name != plugin_type:
             continue
 
+        def _load_and_register(ep=entry):
+            plugin_func = ep.load()
+            return register_plugin(plugin_func)
+
         try:
-            plugin_func = entry.load()
-            config_class, component_class = register_plugin(plugin_func)
+            config_class, component_class = with_timeout(
+                PLUGIN_LOAD_TIMEOUT_SECONDS, _load_and_register
+            )
             # register_plugin 从 config_class 推导的 plugin_type 须与当前请求一致
             derived_type = _plugin_type_from_config_class(config_class, config_class._type_field)
             if derived_type != plugin_type:
@@ -174,6 +183,16 @@ def load_plugin_function(
             )
             return config_class, component_class
 
+        except TimeoutError as e:
+            error_msg = f"Plugin load/execute timed out after {PLUGIN_LOAD_TIMEOUT_SECONDS}s: {e}"
+            get_logger().error(
+                "[plugin_utils] Timeout loading plugin %r from group %r: %s",
+                plugin_type,
+                entry_point_group,
+                e,
+            )
+            # 直接向上抛出 TimeoutError，让调用方统一感知为超时错误
+            raise e
         except Exception as e:
             error_msg = f"{str(e)}\n{traceback.format_exc()}"
             get_logger().error(
