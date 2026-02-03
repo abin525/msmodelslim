@@ -13,6 +13,32 @@ from multiprocessing import AuthenticationError, Process, util
 
 logger = logging.getLogger(__name__)
 
+# Global registry for container types: name -> class
+_container_registry: Dict[str, type] = {}
+
+
+def _ensure_factory_methods():
+    if 'PeercredManager' not in globals():
+        return
+    PeercredManager = globals()['PeercredManager']
+    for name in _container_registry:
+        if not hasattr(PeercredManager, name):
+            def make_factory(n):
+                def factory(self, *args, **kwargs):
+                    return self._create_object(n, *args, **kwargs)
+                factory.__name__ = n
+                return factory
+            setattr(PeercredManager, name, make_factory(name))
+
+
+def register_container(name: str):
+    def decorator(cls: type) -> type:
+        _container_registry[name] = cls
+        _ensure_factory_methods()
+        return cls
+    return decorator
+
+
 # Protocol constants
 MAX_MESSAGE_SIZE = 4 * 1024 * 1024 * 1024  # 4GB max to prevent DoS
 PEERCRED_STRUCT_SIZE = 12  # sizeof(struct ucred) on Linux: pid_t + uid_t + gid_t
@@ -125,13 +151,8 @@ class PeercredConnection:
         self._socket.close()
 
 
+@register_container('dict')
 class PeercredSharedDict:
-    """Thread-safe dict wrapper for server-side shared state.
-    
-    All methods acquire a per-instance lock to ensure thread safety
-    when accessed from multiple handler threads.
-    """
-    
     def __init__(self, *args, **kwargs):
         self._dict = dict(*args, **kwargs)
         self._lock = threading.Lock()
@@ -326,12 +347,7 @@ class PeercredServer:
         args = request.get('args', ())
         kwargs = request.get('kwargs', {})
         
-        # Object type registry - extend here to support new types
-        constructors = {
-            'dict': PeercredSharedDict,
-        }
-        
-        constructor = constructors.get(obj_type)
+        constructor = _container_registry.get(obj_type)
         if constructor is None:
             conn.send(ValueError(f"Unknown object type: {obj_type}"))
             return
@@ -458,27 +474,34 @@ class PeercredManager:
     def __exit__(self, *args):
         self.shutdown()
 
-    def dict(self, *args, **kwargs) -> PeercredProxy:
-        """Create a new shared dict and return a proxy to it."""
-        obj_id = f"dict_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    def _create_object(self, obj_type: str, *args, **kwargs) -> PeercredProxy:
+        obj_id = f"{obj_type}_{os.getpid()}_{uuid.uuid4().hex[:8]}"
 
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.connect(self.address)
         conn = PeercredConnection(sock)
-        conn.send({
-            'action': 'create',
-            'obj_id': obj_id,
-            'obj_type': 'dict',
-            'args': args,
-            'kwargs': kwargs
-        })
-        response = conn.recv()
-        conn.close()
+        try:
+            conn.send({
+                'action': 'create',
+                'obj_id': obj_id,
+                'obj_type': obj_type,
+                'args': args,
+                'kwargs': kwargs
+            })
+            response = conn.recv()
 
-        if isinstance(response, Exception):
-            raise response
+            if isinstance(response, Exception):
+                raise response
 
-        return PeercredProxy(self.address, obj_id, 'dict')
+            return PeercredProxy(self.address, obj_id, obj_type)
+        finally:
+            conn.close()
+
+    def dict(self, *args, **kwargs) -> PeercredProxy:
+        return self._create_object('dict', *args, **kwargs)
+
+
+
 
 
 def Manager(address: Optional[str] = None, allowed_uids: Optional[Set] = None) -> PeercredManager:
