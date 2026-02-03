@@ -27,9 +27,7 @@ from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.model.common.layer_wise_forward import transformers_generated_forward_func, \
     generated_decoder_layer_visit_func
-from msmodelslim.utils.exception import InvalidModelError
-from msmodelslim.utils.exception_decorator import exception_handler
-from msmodelslim.utils.logging import logger_setter, get_logger
+from msmodelslim.utils.logging import logger_setter
 from ..common.transformers import TransformersModel
 from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV0, ModelSlimPipelineInterfaceV1, \
     AnalyzePipelineInterface
@@ -48,6 +46,9 @@ class DefaultModelAdapter(TransformersModel,
     HOWEVER, it may be not functional.
     You can treat this model adapter as a reference to implement your own model adapter.
     """
+
+    def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
+        super().__init__(model_type, model_path, trust_remote_code)
 
     def get_model_type(self) -> str:
         return self.model_type

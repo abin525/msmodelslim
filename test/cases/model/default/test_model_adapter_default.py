@@ -40,7 +40,7 @@ class TestDefaultModelAdapter(unittest.TestCase):
         """测试默认模型适配器成功初始化"""
         mock_super_init.return_value = None
 
-        adapter = DefaultModelAdapter(
+        DefaultModelAdapter(
             model_type=self.model_type,
             model_path=self.model_path,
             trust_remote_code=self.trust_remote_code
