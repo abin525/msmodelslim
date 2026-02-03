@@ -74,7 +74,7 @@ class SVDResidualProcessor(AutoSessionProcessor):
         _warning_unmatched_pattern("exclude", self.exclude)
 
     def process(self, request: BatchProcessRequest) -> None:
-        self.layer_svd_decomposer.decompose(request=request)
+        self.layer_svd_decomposer.decompose(request.name, request.module)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         self.set_hook_ir(request.module)
