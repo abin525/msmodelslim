@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from msmodelslim.core.context.interface import IContextFactory, IContext, INamespace
 
 from msmodelslim.utils.logging import get_logger
-from .peercred_manaer import PeercredManager
+from .peercred_manager import PeercredManager
 
 
 __all__ = [

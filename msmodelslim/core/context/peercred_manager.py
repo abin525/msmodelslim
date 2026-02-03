@@ -45,6 +45,7 @@ PEERCRED_STRUCT_SIZE = 12  # sizeof(struct ucred) on Linux: pid_t + uid_t + gid_
 SIZE_HEADER_BYTES = 4  # uint32 for message size prefix
 SOCKET_BACKLOG = 5  # Unix socket listen backlog
 SERVER_STARTUP_DELAY = 0.2  # Seconds to wait for server process startup
+SERVER_SOCKET_WAIT_TIMEOUT = 10.0  # Max seconds to wait for socket file to appear
 CONNECTION_TIMEOUT = 30.0  # Socket timeout for blocking operations
 
 
@@ -440,17 +441,41 @@ class PeercredManager:
         )
         self._process.start()
         time.sleep(SERVER_STARTUP_DELAY)
+        # 等待 socket 文件就绪（spawn 子进程或 CI 下可能较慢）
+        deadline = time.monotonic() + SERVER_SOCKET_WAIT_TIMEOUT
+        while time.monotonic() < deadline:
+            if os.path.exists(self.address):
+                try:
+                    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    sock.settimeout(1.0)
+                    sock.connect(self.address)
+                    sock.close()
+                    break
+                except (socket.error, OSError):
+                    time.sleep(0.05)
+                    continue
+            time.sleep(0.05)
+        else:
+            self._finalize_manager(self._process, self.address)
+            raise RuntimeError(
+                f"Server socket did not appear at {self.address} within {SERVER_SOCKET_WAIT_TIMEOUT}s"
+            )
         logger.info(f"PeercredManager started at {self.address}")
 
-        self.shutdown = util.Finalize(
+        # 注册 GC/atexit 时清理；不覆盖 self.shutdown，保留显式 shutdown() 供 __exit__ 调用
+        util.Finalize(
             self, PeercredManager._finalize_manager,
             args=(self._process, self.address),
             exitpriority=0
         )
 
+    def shutdown(self):
+        """显式关闭 manager：终止服务进程并删除 socket 文件。"""
+        PeercredManager._finalize_manager(self._process, self.address)
+
     @staticmethod
     def _finalize_manager(process, address):
-        if process.is_alive():
+        if process is not None and process.is_alive():
             logger.info('Sending shutdown to manager')
             try:
                 process.terminate()
