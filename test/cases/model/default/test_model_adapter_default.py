@@ -40,18 +40,17 @@ class TestDefaultModelAdapter(unittest.TestCase):
         """测试默认模型适配器成功初始化"""
         mock_super_init.return_value = None
 
-        with patch('msmodelslim.model.default.model_adapter.get_logger') as mock_logger:
-            adapter = DefaultModelAdapter(
-                model_type=self.model_type,
-                model_path=self.model_path,
-                trust_remote_code=self.trust_remote_code
-            )
+        adapter = DefaultModelAdapter(
+            model_type=self.model_type,
+            model_path=self.model_path,
+            trust_remote_code=self.trust_remote_code
+        )
 
-            mock_super_init.assert_called_once_with(
-                self.model_type,
-                self.model_path,
-                self.trust_remote_code
-            )
+        mock_super_init.assert_called_once_with(
+            self.model_type,
+            self.model_path,
+            self.trust_remote_code
+        )
 
     @patch('msmodelslim.model.default.model_adapter.TransformersModel.__init__')
     def test_initialization_failure(self, mock_super_init):
