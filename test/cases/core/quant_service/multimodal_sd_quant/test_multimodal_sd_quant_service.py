@@ -43,7 +43,6 @@ class TestQuantProcessComplete:
     def setup_method(self):
         # 基础服务与核心依赖
         self.dataset_loader = Mock()
-        self.service = MultimodalSDModelslimV1QuantService(self.dataset_loader)
 
         # 1. 简化配置层级：用MagicMock自动支持属性访问
         self.mock_quant_spec = MagicMock()
@@ -59,8 +58,15 @@ class TestQuantProcessComplete:
 
         # 2. 只保留BaseQuantConfig的spec（推荐，符合实际类型约束）
         self.quant_config = Mock(spec=BaseQuantConfig)
+        self.quant_config.apiversion = "multimodal_sd_modelslim_v1"
         # 给quant_config添加spec属性，模拟原意图（关联mock_quant_spec）
         self.quant_config.spec = self.mock_quant_spec
+
+        # QuantService 初始化使用 QuantServiceConfig（dataset_loader 放入 config）
+        self.quant_service_config = MultimodalSDModelslimV1QuantConfig(
+            apiversion="multimodal_sd_modelslim_v1", dataset_loader=self.dataset_loader
+        )
+        self.service = MultimodalSDModelslimV1QuantService(self.quant_service_config)
 
         # 模型适配器（保持原逻辑）
         self.model_adapter = Mock(spec=MultimodalPipelineInterface)
