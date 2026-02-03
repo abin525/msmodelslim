@@ -65,9 +65,10 @@ class TestTypedConfig(unittest.TestCase):
         self.assertIn("TypedConfig.TypeField", msg)
 
     def test_load_plugin_config_class_return_class_when_entry_exists(self):
-        """当 entry 存在时，应成功返回配置类（每次都重新加载，不使用缓存）"""
+        """当 entry 存在且配置类符合规范（继承 TypedConfig 并使用 plugin_entry）时，应成功返回配置类（每次都重新加载，不使用缓存）"""
 
-        class BaseCfg(BaseModel):
+        @TypedConfig.plugin_entry(entry_point_group="test.group")
+        class BaseCfg(TypedConfig):
             apiversion: TypedConfig.TypeField
 
         class PluginCfg(BaseCfg):
