@@ -43,7 +43,6 @@ from .model_info_interface import ModelInfoInterface
 from .practice_manager_infra import PracticeManagerInfra
 
 DEFAULT_PEDIGREE = 'default'
-DEFAULT_CONFIG_ID = 'default'
 DEFAULT_QUANT_TYPE = QuantType.W8A8
 
 
