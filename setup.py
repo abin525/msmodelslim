@@ -97,9 +97,11 @@ setup(
         "msmodelslim.model_adapter.plugins": model_adapter_plugins,
         "msmodelslim.strategy_config.plugins": [
             "standing_high=msmodelslim.core.tune_strategy.standing_high.strategy:StandingHighStrategyConfig",
+            "standing_high_with_experience=msmodelslim.core.tune_strategy.standing_high.strategy_with_experience:StandingHighWithExperienceStrategyConfig",
         ],
         "msmodelslim.strategy.plugins": [
             "standing_high=msmodelslim.core.tune_strategy.standing_high.strategy:StandingHighStrategy",
+            "standing_high_with_experience=msmodelslim.core.tune_strategy.standing_high.strategy_with_experience:StandingHighWithExperienceStrategy",
         ],
         "msmodelslim.evaluate_config.plugins": [
             "service_oriented=msmodelslim.infra.service_oriented_evaluate_service:ServiceOrientedEvaluateServiceConfig",
