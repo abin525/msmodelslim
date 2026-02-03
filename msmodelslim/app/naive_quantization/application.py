@@ -44,6 +44,7 @@ from .practice_manager_infra import PracticeManagerInfra
 
 DEFAULT_PEDIGREE = 'default'
 DEFAULT_CONFIG_ID = 'default'
+DEFAULT_QUANT_TYPE = QuantType.W8A8
 
 
 def validate_device_index(device_index: Optional[List[int]], device_type: DeviceType):
@@ -112,7 +113,20 @@ class NaiveQuantizationApplication:
         self.model_factory = model_factory
 
     @staticmethod
-    def check_label(label, w_bit, a_bit, use_kv_cache, is_sparse):
+    def check_config(config: PracticeConfig, model_type: str, quant_type: QuantType):
+        if config.metadata.verified_model_types and model_type not in config.metadata.verified_model_types:
+            return False
+
+        label = config.metadata.label
+        # Parse quant_type parameters
+        match_result = re.match(r'^w(\d+)a(\d+)(c?8?)(s?)$', quant_type.value)
+        if not match_result:
+            raise ValueError(f"Invalid quant_type format: {quant_type.value}")
+        w_bit = int(match_result.group(1))
+        a_bit = int(match_result.group(2))
+        use_kv_cache = bool(match_result.group(3))
+        is_sparse = bool(match_result.group(4))
+
         """Check if the label matches the quantization parameters"""
         if label.get('w_bit') != w_bit:
             return False
@@ -123,18 +137,6 @@ class NaiveQuantizationApplication:
         if use_kv_cache ^ label.get('kv_cache', False):
             return False
         return True
-
-    def get_default_practice(self,
-                             prompt="No configuration found.",
-                             error_msg="The corresponding configuration is not currently supported"
-                             ) -> PracticeConfig:
-        user_input = input(
-            prompt +
-            " Default configuration will be used. (Enter y to continue, otherwise it will exit): ").strip().lower()[:3]
-        if user_input != 'y':
-            raise UnsupportedError(error_msg,
-                                   action="Please write your own configuration file and use via --config_path.")
-        return self.practice_manager.get_config_by_id(DEFAULT_PEDIGREE, DEFAULT_CONFIG_ID)
 
     def get_best_practice(self,
                           model_adapter: IModel,
@@ -159,68 +161,64 @@ class NaiveQuantizationApplication:
 
         # Handle unknown model
         if model_pedigree not in self.practice_manager:
-            model_pedigree = self.practice_manager.get_default_model_pedigree(model_type)
-            get_logger().warning(f"No matching configuration found for "
-                                 f"model_pedigree:{model_adapter.get_model_pedigree()}. "
-                                 f"use default model_pedigree:{model_pedigree} instead.")
+            raise ToDoError(f"model_pedigree {model_pedigree} does NOT exist",
+                            action="Please provide to support get best practice.")
 
-        # Handle quant_type matching
-        if quant_type is None:
-            quant_type = self.practice_manager.get_default_quant_type(model_type)
-            get_logger().warning(f"No quant_type or config_path provided. use default quant_type:{quant_type}")
-
-        config = self.get_config(model_pedigree, model_type, quant_type)
-        if config is not None:
-            return config
-
-        default_quant_type = self.practice_manager.get_default_quant_type(model_type)
-        if config is None and quant_type != default_quant_type:
-            user_input = input(f"quant_type:{quant_type} is not currently supported. "
-                               f"do you want use default quant_type:{default_quant_type}."
-                               "(Enter y to continue, otherwise it will exit): ").strip().lower()[:3]
+        config, tips = self.get_config(model_pedigree, model_type, quant_type)
+        if tips != "":
+            user_input = input(tips + "(Enter y to continue, otherwise it will exit): ").strip().lower()[:3]
             if user_input != 'y':
-                raise UnsupportedError(f"quant_type:{quant_type} is not currently supported.",
-                                       action="Please write your own configuration file and use via --config_path.")
-            get_logger().warning(f"Use Default quant_type: {default_quant_type}")
-            config = self.get_config(model_pedigree, model_type, default_quant_type)
-            if config is not None:
-                return config
-        # 推荐量化方式也没有，则采用默认量化方式（异常场景，正常不会进入）
-        return self.get_default_practice(prompt=f"No matching configuration found for model_type={model_type}.")
+                raise UnsupportedError(
+                    f"No best practice found for model_type={model_type} and quant_type={quant_type}",
+                    action="Please write your own configuration file and use via --config_path.")
+        return config
 
-    def get_config(self, model_pedigree, model_type, quant_type):
-        # Parse quant_type parameters
-        match_result = re.match(r'^w(\d+)a(\d+)(c?8?)(s?)$', quant_type.value)
-        if not match_result:
-            raise ValueError(f"Invalid quant_type format: {quant_type.value}")
-        w_bit = int(match_result.group(1))
-        a_bit = int(match_result.group(2))
-        use_kv_cache = bool(match_result.group(3))
-        is_sparse = bool(match_result.group(4))
+    def get_config(self, model_pedigree: str, model_type: str, quant_type: QuantType):
+        tips = ""
+        if quant_type is None:
+            quant_type = DEFAULT_QUANT_TYPE
+            tips = f"No quant_type or config_path provided. Default quant_type:{quant_type} will be used. "
+        # 场景1：【指定量化方式】在模型适配器的最佳实践目录搜索指定量化类型的最佳实践
         for config in self.practice_manager.iter_config(model_pedigree):
-            if config.metadata.verified_model_types and model_type not in config.metadata.verified_model_types:
+            if not self.check_config(config, model_type, quant_type):
                 continue
+            # 默认模型适配器（未知模型）
+            if model_pedigree == DEFAULT_PEDIGREE:
+                tips += f"No best practice found for model_type={model_type} and quant_type={quant_type}. "
+                tips += f"The default practice:{config.metadata.config_id} for {quant_type} will be used."
+            return config, tips
 
-            if not self.check_label(config.metadata.label, w_bit, a_bit, use_kv_cache, is_sparse):
+        tips += f"No best practice found for model_type={model_type} and quant_type={quant_type}. "
+        # 泛化匹配
+        # 场景2：【指定量化方式】在最佳实践的default目录搜索指定量化类型的最佳实践
+        if model_pedigree != DEFAULT_PEDIGREE:
+            for config in self.practice_manager.iter_config(DEFAULT_PEDIGREE):
+                if not self.check_config(config, model_type, quant_type):
+                    continue
+                tips += f"The default practice:{config.metadata.config_id} for {quant_type} will be used."
+                return config, tips
+
+        # 更改量化方式查找
+        if quant_type == DEFAULT_QUANT_TYPE:
+            raise UnsupportedError(f"Get best practice error", action="Please use the correct msmodelslim version.")
+        # 场景3：【默认量化方式】在模型适配器的最佳实践目录搜索默认量化类型的最佳实践
+        for config in self.practice_manager.iter_config(model_pedigree):
+            if not self.check_config(config, model_type, DEFAULT_QUANT_TYPE):
                 continue
+            if model_pedigree == DEFAULT_PEDIGREE:
+                tips += f"The default practice:{config.metadata.config_id} for {DEFAULT_QUANT_TYPE} will be used."
+            else:
+                tips += f"The best practice:{config.metadata.config_id} for {DEFAULT_QUANT_TYPE} will be used."
+            return config, tips
 
-            get_logger().info(f"Naive Quant apply config_id: {config.metadata.config_id}")
-            return config
-
-        default_model_pedigree = self.practice_manager.get_default_model_pedigree(model_type)
-        if model_pedigree != default_model_pedigree:
-            for config in self.practice_manager.iter_config(default_model_pedigree):
-                if config.metadata.verified_model_types and model_type not in config.metadata.verified_model_types:
+        # 场景4：【默认量化方式】在最佳实践的default目录搜索默认量化类型的最佳实践
+        if model_pedigree != DEFAULT_PEDIGREE:
+            for config in self.practice_manager.iter_config(DEFAULT_PEDIGREE):
+                if not self.check_config(config, model_type, DEFAULT_QUANT_TYPE):
                     continue
-
-                if not self.check_label(config.metadata.label, w_bit, a_bit, use_kv_cache, is_sparse):
-                    continue
-
-                get_logger().warning(
-                    f"Use Default quant_type, Naive Quant apply config_id: {config.metadata.config_id}")
-                return config
-
-        return None
+                tips += f"The default practice:{config.metadata.config_id} for {DEFAULT_QUANT_TYPE} will be used."
+                return config, tips
+        raise UnsupportedError(f"Get best practice error", action="Please use the correct msmodelslim version.")
 
     @exception_catcher
     def quant(self,

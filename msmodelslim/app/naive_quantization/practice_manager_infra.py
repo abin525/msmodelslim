@@ -19,9 +19,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from abc import ABC, abstractmethod
-from typing import Generator, Optional
+from typing import Generator
 
-from msmodelslim.core.const import QuantType
 from msmodelslim.core.practice import PracticeConfig
 
 
@@ -39,14 +38,4 @@ class PracticeManagerInfra(ABC):
     @abstractmethod
     def iter_config(self, model_pedigree) -> Generator[PracticeConfig, None, None]:
         """Iterate configurations by priority"""
-        raise NotImplementedError
-
-    @abstractmethod
-    def get_default_model_pedigree(self, model_type) -> str:
-        """get default model_pedigree by model_type"""
-        raise NotImplementedError
-
-    @abstractmethod
-    def get_default_quant_type(self, model_type) -> Optional[QuantType]:
-        """get default quant_type by model_type"""
         raise NotImplementedError
