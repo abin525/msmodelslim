@@ -84,13 +84,12 @@ class TestTypedFactory(unittest.TestCase):
                 self.args = args
                 self.kwargs = kwargs
 
-        def fake_load(group, plugin_type, base):
+        def fake_load(group, plugin_type):
             self.assertEqual("test.group", group)
             self.assertEqual("service_a", plugin_type)
-            self.assertIs(object, base)
             return ServiceA
 
-        with patch.object(typed_factory_module, "load_plugin_class", fake_load):
+        with patch.object(typed_factory_module, "load_plugin_component_class", fake_load):
             inst = factory.create(cfg, 1, flag=True)
 
         self.assertIsInstance(inst, ServiceA)
@@ -115,13 +114,12 @@ class TestTypedFactory(unittest.TestCase):
                 self.args = args
                 self.kwargs = kwargs
 
-        def fake_load(group, plugin_type, base):
+        def fake_load(group, plugin_type):
             self.assertEqual("test.group", group)
             self.assertEqual("service_b", plugin_type)
-            self.assertIs(object, base)
             return ServiceB
 
-        with patch.object(typed_factory_module, "load_plugin_class", fake_load):
+        with patch.object(typed_factory_module, "load_plugin_component_class", fake_load):
             inst = factory.create(cfg, "x", y=2)
 
         self.assertIsInstance(inst, ServiceB)
@@ -146,13 +144,12 @@ class TestTypedFactory(unittest.TestCase):
                 self.value = value
                 self.kwargs = kwargs
 
-        def fake_load(group, plugin_type, base):
+        def fake_load(group, plugin_type):
             self.assertEqual("test.group", group)
             self.assertEqual("service_c", plugin_type)
-            self.assertIs(object, base)
             return ServiceC
 
-        with patch.object(typed_factory_module, "load_plugin_class", fake_load):
+        with patch.object(typed_factory_module, "load_plugin_component_class", fake_load):
             inst = factory.create(cfg, extra="ok")
 
         self.assertIsInstance(inst, ServiceC)

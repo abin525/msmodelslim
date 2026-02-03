@@ -25,8 +25,7 @@ from msmodelslim.utils.plugin.typed_factory import TypedFactory
 
 from .base import BasePrecheckRule, BasePrecheckConfig
 
-PRECHECK_RULE_PLUGIN_PATH = "msmodelslim.precheck_rule.plugins"
-PRECHECK_CONFIG_PLUGIN_PATH = "msmodelslim.precheck_config.plugins"
+PRECHECK_PLUGIN_PATH = "msmodelslim.precheck_rule.plugins"
 
 
 class PrecheckerFactory:
@@ -35,7 +34,7 @@ class PrecheckerFactory:
     def __init__(self):
         """初始化预检查规则工厂，使用 TypedFactory 管理规则类的动态加载和实例化"""
         self._factory = TypedFactory[BasePrecheckRule](
-            entry_point_group=PRECHECK_RULE_PLUGIN_PATH,
+            entry_point_group=PRECHECK_PLUGIN_PATH,
             config_base_class=BasePrecheckConfig,
         )
     
@@ -43,7 +42,7 @@ class PrecheckerFactory:
     def get_supported_types(cls) -> List[str]:
         """获取支持的所有预检查类型"""
         try:
-            entry_points_list = get_entry_points(PRECHECK_CONFIG_PLUGIN_PATH)
+            entry_points_list = get_entry_points(PRECHECK_PLUGIN_PATH)
             return [ep.name for ep in entry_points_list]
         except Exception:
             get_logger().warning("Failed to get supported precheck types from entry_points")
