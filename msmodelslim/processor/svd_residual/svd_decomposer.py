@@ -20,9 +20,9 @@ See the Mulan PSL v2 for more details.
 
 import torch
 import torch.nn as nn
-from typing import Any, Optional
-from msmodelslim.utils.logging import get_logger
-from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError
+from typing import Any
+from msmodelslim.utils.config_map import ConfigSet
+from msmodelslim.utils.exception import SchemaValidateError
 
 
 class LayerSVDDecomposer:
@@ -52,22 +52,24 @@ class LayerSVDDecomposer:
         if not isinstance(self.config.rank, int) or self.config.rank <= 0:
             raise SchemaValidateError(f"rank参数必须为正整数，当前值：{self.config.rank}")
 
-    def decompose(self, request: Any) -> None:
+    def decompose(self, prefix: str, module: nn.Module) -> None:
         """
         核心方法：对指定模块内的Linear层执行SVD分解，并更新权重为残差
         Args:
-            request: 请求对象，需包含module字段（待分解的模型层，如Layer.0）
-        Raises:
-            UnexpectedError: 分解过程中出现异常时抛出
+            prefix: 模块前缀名称
+            module: 待分解的模块
         """
-        # 提取待处理模块
-        target_module = request.module
+
+        include = ConfigSet(self.config.include) if self.config.include else ConfigSet(["*"])
+        exclude = ConfigSet(self.config.exclude) if self.config.exclude else ConfigSet([])
 
         # 遍历模块内所有子模块，筛选Linear层处理
-        for name, submodule in target_module.named_modules():
-
-            # 仅处理Linear层（排除其他类型模块）
+        for name, submodule in module.named_modules(prefix=prefix):
             if not isinstance(submodule, nn.Linear):
+                continue
+            if name not in include:
+                continue
+            if name in exclude:
                 continue
 
             # ========== 步骤1：提取并预处理权重 ==========

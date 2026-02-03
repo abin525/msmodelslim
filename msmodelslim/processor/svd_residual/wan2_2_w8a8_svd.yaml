@@ -12,27 +12,39 @@ metadata:
     is_sparse: False
     kv_cache: False
 
+include_layer: &include_layer
+  - "*"
+exclude_layer: &exclude_layer
+  - "*blocks.0.*"
+  - "*blocks.1.*"
+  - "*blocks.2.*"
+  - "*blocks.3.*"
+  - "*blocks.4.*"
+
 spec:
   process:
+    - type: "iter_smooth"
+      alpha: 0.25
+      include: *include_layer
+      exclude: *exclude_layer
     - type: "svd_res"
       rank: 32  # 16/32/64
-      include:
-        - "*"
+      include: *include_layer
+      exclude: *exclude_layer
     - type: "linear_quant"
       qconfig:
         act:
-          scope: "per_token"   # default is per_tensor
-          dtype: "int8"        # default is int8
-          symmetric: True      # default is True
-          method: "minmax"      # default is minmax
+          scope: "per_token"     # default is per_tensor
+          dtype: "int8"          # default is int8
+          symmetric: True        # default is True
+          method: "minmax"       # default is minmax
         weight:
           scope: "per_channel"   # default is per_channel
-          dtype: "int8"        # default is int8
-          symmetric: True       # default is True
-          method: "minmax"      # default is minmax
-      include:
-        - "*"
-
+          dtype: "int8"          # default is int8
+          symmetric: True        # default is True
+          method: "minmax"       # default is minmax
+      include: *include_layer
+      exclude: *exclude_layer
   save:
     - type: "mindie_format_saver"
       part_file_size: 0
