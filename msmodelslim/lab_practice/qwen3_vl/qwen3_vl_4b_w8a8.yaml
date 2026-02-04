@@ -36,6 +36,11 @@ spec:
         - 'up-down'
       include:
         - "*"
+      exclude:
+        - "model.language_model.layers.0.*"
+        - "model.language_model.layers.1.*"
+        - "model.language_model.layers.26.*"
+        - "model.language_model.layers.27.*"
     - type: "linear_quant"
       qconfig: *default_w8a8
       include:
@@ -44,6 +49,10 @@ spec:
         - "model.language_model.layers.*.mlp.down_proj"
         - "*linear_fc2"
         - "*merger*"
+        - "model.language_model.layers.0.*"
+        - "model.language_model.layers.1.*"
+        - "model.language_model.layers.26.*"
+        - "model.language_model.layers.27.*"
   save:
     - type: "ascendv1_saver"
       part_file_size: 4  # 单位 GB；0 表示不分文件
