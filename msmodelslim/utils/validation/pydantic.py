@@ -25,7 +25,7 @@ Pydantic 特定的验证函数包装器。
 基于 value.py 中的通用验证函数进行包装。
 """
 
-from typing import Any, Union
+from typing import Any, List, Union
 
 from pydantic import ValidationInfo
 
@@ -34,6 +34,11 @@ from msmodelslim.utils.validation.value import (
     is_port as _is_port,
     greater_than_zero as _greater_than_zero,
     at_least_one_element as _at_least_one_element,
+    validate_normalized_value as _validate_normalized_value,
+    is_boolean as _is_boolean,
+    is_string_list as _is_string_list,
+    validate_str_length as _validate_str_length,
+    non_empty_string as _non_empty_string,
 )
 
 
@@ -158,3 +163,147 @@ def greater_than_zero(v: Any, info: Union[ValidationInfo, None] = None) -> Any:
         # 在 Pydantic v2 中，ValidationInfo 有 field_name 属性
         field_name = getattr(info, 'field_name', field_name) or field_name
     return _greater_than_zero(v, param_name=field_name)
+
+
+def validate_normalized_value(v: Any, info: Union[ValidationInfo, None] = None) -> float:
+    """
+    给 Pydantic AfterValidator 使用的归一化值校验包装。
+    自动从 ValidationInfo 获取字段名，然后调用通用的验证函数。
+    验证值必须是 float 或 None 类型，且在 (0, 1) 范围内。
+    
+    Args:
+        v: 要验证的归一化值
+        info: Pydantic ValidationInfo 对象，用于获取字段名（可选）
+        
+    Returns:
+        验证后的归一化值
+        
+    Example:
+        ```python
+        from pydantic import BaseModel, Field, AfterValidator
+        from typing import Annotated
+        
+        class Config(BaseModel):
+            threshold: Annotated[float, AfterValidator(validate_normalized_value)] = 0.5
+        ```
+    """
+    field_name = "value"
+    if info is not None:
+        field_name = getattr(info, 'field_name', field_name) or field_name
+    return _validate_normalized_value(v, param_name=field_name)
+
+
+def is_boolean(v: Any, info: Union[ValidationInfo, None] = None) -> bool:
+    """
+    给 Pydantic AfterValidator 使用的布尔类型校验包装。
+    自动从 ValidationInfo 获取字段名，然后调用通用的验证函数。
+    
+    Args:
+        v: 要验证的值
+        info: Pydantic ValidationInfo 对象，用于获取字段名（可选）
+        
+    Returns:
+        验证后的布尔值
+        
+    Example:
+        ```python
+        from pydantic import BaseModel, Field, AfterValidator
+        from typing import Annotated
+        
+        class Config(BaseModel):
+            enabled: Annotated[bool, AfterValidator(is_boolean)] = True
+        ```
+    """
+    field_name = "value"
+    if info is not None:
+        field_name = getattr(info, 'field_name', field_name) or field_name
+    return _is_boolean(v, param_name=field_name)
+
+
+def is_string_list(v: Any, info: Union[ValidationInfo, None] = None) -> List[str]:
+    """
+    给 Pydantic AfterValidator 使用的字符串列表校验包装。
+    自动从 ValidationInfo 获取字段名，然后调用通用的验证函数。
+    
+    Args:
+        v: 要验证的列表
+        info: Pydantic ValidationInfo 对象，用于获取字段名（可选）
+        
+    Returns:
+        验证后的字符串列表
+        
+    Example:
+        ```python
+        from pydantic import BaseModel, Field, AfterValidator
+        from typing import Annotated
+        
+        class Config(BaseModel):
+            tags: Annotated[list, AfterValidator(is_string_list)] = ["tag1", "tag2"]
+        ```
+    """
+    field_name = "value"
+    if info is not None:
+        field_name = getattr(info, 'field_name', field_name) or field_name
+    return _is_string_list(v, param_name=field_name)
+
+
+def validate_str_length(max_len: int = 100):
+    """
+    创建一个字符串长度验证器，用于 Pydantic AfterValidator。
+    自动从 ValidationInfo 获取字段名，然后调用通用的验证函数。
+    
+    Args:
+        max_len: 允许的最大长度，默认为 100
+        
+    Returns:
+        一个可用于 Pydantic AfterValidator 的验证函数
+        
+    Example:
+        ```python
+        from pydantic import BaseModel, AfterValidator
+        from typing import Annotated
+        from msmodelslim.utils.validation.pydantic import validate_str_length
+        
+        class Config(BaseModel):
+            # 使用默认最大长度 100
+            description: Annotated[str, AfterValidator(validate_str_length())] = "default"
+            
+            # 使用自定义最大长度
+            short_text: Annotated[str, AfterValidator(validate_str_length(max_len=100))] = ""
+        ```
+    """
+    def validator(v: str, info: Union[ValidationInfo, None] = None) -> str:
+        field_name = "string"
+        if info is not None:
+            field_name = getattr(info, 'field_name', field_name) or field_name
+        _validate_str_length(v, str_name=field_name, max_len=max_len)
+        return v
+    return validator
+
+
+def non_empty_string(v: str, info: Union[ValidationInfo, None] = None) -> str:
+    """
+    给 Pydantic AfterValidator 使用的非空字符串校验包装。
+    自动从 ValidationInfo 获取字段名，然后调用通用的验证函数。
+    验证字符串不能为 None 或空（去除空白后）。
+    
+    Args:
+        v: 要验证的字符串
+        info: Pydantic ValidationInfo 对象，用于获取字段名（可选）
+        
+    Returns:
+        验证后的非空字符串
+        
+    Example:
+        ```python
+        from pydantic import BaseModel, Field, AfterValidator
+        from typing import Annotated
+        
+        class Config(BaseModel):
+            name: Annotated[str, AfterValidator(non_empty_string)] = "default"
+        ```
+    """
+    field_name = "value"
+    if info is not None:
+        field_name = getattr(info, 'field_name', field_name) or field_name
+    return _non_empty_string(v, field_name=field_name)
