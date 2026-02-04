@@ -22,6 +22,24 @@ from msmodelslim.processor.anti_outlier.common import (
 from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
 
 
+def _get_hook_objs(module):
+    """从 module 的 _forward_pre_hooks 中取出 hook 实例（兼容不同 PyTorch 的存储格式）。"""
+    if not hasattr(module, "_forward_pre_hooks"):
+        return []
+    out = []
+    for h in module._forward_pre_hooks.values():
+        if isinstance(h, tuple):
+            for x in h:
+                if callable(x) and not isinstance(x, (bool, int, float)):
+                    out.append(x)
+                    break
+        elif hasattr(h, "hook") and callable(getattr(h, "hook")):
+            out.append(h.hook)
+        elif callable(h):
+            out.append(h)
+    return out
+
+
 class TestIterSmoothImplNonFusionLinear(unittest.TestCase):
     """Tests for iter_smooth_impl_non_fusion_linear (NonFusionSubgraph)."""
 
@@ -60,12 +78,7 @@ class TestIterSmoothImplNonFusionLinear(unittest.TestCase):
             self.assertIn("scales", call_args[1]["scales"])
 
         # Check pre_hooks registered (one NonFusionSmoothQuantHookIR per linear)
-        # PyTorch may store (priority, hook) or hook in _forward_pre_hooks.values()
-        raw_hooks = list(linear._forward_pre_hooks.values())
-        hook_objs = [
-            h[1] if isinstance(h, tuple) and len(h) == 2 else h
-            for h in raw_hooks
-        ]
+        hook_objs = _get_hook_objs(linear)
         ir_hooks = [h for h in hook_objs if isinstance(h, NonFusionSmoothQuantHookIR)]
         self.assertEqual(len(ir_hooks), 1)
         self.assertIsNotNone(ir_hooks[0].hook_handle)
@@ -84,13 +97,8 @@ class TestIterSmoothImplNonFusionLinear(unittest.TestCase):
             iter_smooth(subgraph, self.config, self.context)
             mock_fusion.assert_called_once()
 
-        raw_vals = lambda m: list(m._forward_pre_hooks.values())
-        hook_objs = lambda m: [
-            h[1] if isinstance(h, tuple) and len(h) == 2 else h
-            for h in raw_vals(m)
-        ]
         for linear in subgraph.linears:
-            ir_hooks = [h for h in hook_objs(linear) if isinstance(h, NonFusionSmoothQuantHookIR)]
+            ir_hooks = [h for h in _get_hook_objs(linear) if isinstance(h, NonFusionSmoothQuantHookIR)]
             self.assertEqual(len(ir_hooks), 1)
 
     def test_single_linear_forward_after_smooth(self):
