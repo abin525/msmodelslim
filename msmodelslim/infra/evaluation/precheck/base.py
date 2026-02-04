@@ -16,13 +16,14 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from abc import ABC, abstractmethod
-from typing import List, Optional
+from typing import List, Optional, Annotated
 
-from pydantic import Field
+from pydantic import Field, AfterValidator
 
 from msmodelslim.core.tune_strategy import EvaluateAccuracy
 from msmodelslim.utils.plugin import TypedConfig
 from msmodelslim.utils.security import build_safe_url, safe_post
+from msmodelslim.utils.validation.pydantic import greater_than_zero
 
 PRECHECK_CONFIG_PLUGIN_PATH = "msmodelslim.precheck_config.plugins"
 
@@ -31,8 +32,14 @@ PRECHECK_CONFIG_PLUGIN_PATH = "msmodelslim.precheck_config.plugins"
 class BasePrecheckConfig(TypedConfig):
     """预检查配置基类"""
     type: TypedConfig.TypeField  # 类型字段，用于插件注册
-    max_tokens: int = Field(default=512, gt=0, description="Maximum number of tokens to generate, must be greater than 0")
-    timeout: float = Field(default=60.0, gt=0.0, description="Request timeout in seconds for API calls, must be greater than 0")
+    max_tokens: Annotated[
+        int,
+        AfterValidator(greater_than_zero)
+    ] = Field(default=512, description="Maximum number of tokens to generate, must be greater than 0")
+    timeout: Annotated[
+        float,
+        AfterValidator(greater_than_zero)
+    ] = Field(default=60.0, description="Request timeout in seconds for API calls, must be greater than 0")
 
 
 class BasePrecheckRule(ABC):
