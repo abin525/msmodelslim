@@ -28,7 +28,6 @@ def deqscale2int64(scale: torch.Tensor) -> torch.Tensor:
     Interpret float32 deq_scale as int32 bit pattern and store as int64.
     The inference side can load as INT64 then cast back to float32 for faster weight loading.
     """
-    print("deqscale to int64")
     scale = scale.cpu().numpy()
     scale = np.frombuffer(scale.tobytes(), dtype=np.int32).astype(np.int64)
     return torch.tensor(scale)

@@ -17,6 +17,7 @@
 
 | 模型       | 原始浮点权重 | 量化方式 | 推理框架支持情况| 量化命令 |
 |------------|-------------|---------|----------------|---------|
+| Qwen3-VL-4B-Instruct | [Qwen3-VL-4B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct) | W8A8量化 | MindIE 预计3.0.RC1版本支持<br>vLLM Ascend v0.13.0及之后版本支持 | [W8A8量化](#qwen3-vl-4b-w8a8) |
 | Qwen3-VL-8B-Instruct | [Qwen3-VL-8B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct) | W8A8SC量化 | MindIE 预计3.0.RC1版本支持<br>vLLM Ascend 当前不支持 | [W8A8SC量化](#qwen3-vl-w8a8sc) |
 | Qwen3-VL-32B-Instruct | [Qwen3-VL-32B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-32B-Instruct) | W8A8量化 | MindIE 预计3.0.RC1版本支持<br>vLLM Ascend v0.13.0及之后版本支持 | [W8A8量化](#qwen3-vl-w8a8) |
 
@@ -30,7 +31,7 @@
   export PYTORCH_NPU_ALLOC_CONF=expandable_segments:False
   ```
 - 若加载自定义模型，调用`from_pretrained`函数时要指定`trust_remote_code=True`，让修改后的自定义代码文件能够正确地被加载（请确保加载的自定义代码文件的安全性）。
-  
+
 
 #### 1. Qwen3-VL系列
 ##### <span id="qwen3-vl-w8a8sc">1.1 Qwen3-VL-8B-Instruct W8A8SC量化 异常值抑制算法使用m2</span>
@@ -65,8 +66,8 @@ Atlas 300I DUO 使用以下方法稀疏量化
   ```
 
 ### 量化参数说明
-| 参数名 | 含义 | 默认值 | 使用方法 | 
-| ------ | ---- | --- | -------- | 
+| 参数名 | 含义 | 默认值 | 使用方法 |
+| ------ | ---- | --- | -------- |
 | model_path | 浮点权重路径 | 无默认值 | 必选参数；<br>输入原始浮点权重目录路径。 |
 | calib_images | 校准集图片路径 | ../calibImages | 可选参数；<br>输入校准数据集的目录路径。本示例中图片来源于公开数据集[COCO](https://cocodataset.org/#download)。 为保证量化精度需要根据示例扩充到30张图片。用户可根据实际场景替换为其他图片。|
 | save_directory | 量化权重路径 | 无默认值 | 必选参数；<br>输出量化权重路径。 |
@@ -88,6 +89,32 @@ Atlas 300I DUO 使用以下方法稀疏量化
 
 - 更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
   以及量化参数配置类 [Calibrator](../../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)。
+
+##### <span id="qwen3-vl-4b-w8a8">1.1.5 Qwen3-VL-4B-Instruct W8A8量化</span>
+
+该模型的量化已经集成至[一键量化](../../../docs/zh/feature_guide/quick_quantization/usage.md#参数说明)。使用 `model_type=Qwen3-VL-4B-Instruct`、`quant_type=w8a8` 即可。若需使用自定义配置（如指定保存选项），可通过 `config_path` 指定 [qwen3_vl_4b_w8a8.yaml](../../../lab_practice/qwen3_vl/qwen3_vl_4b_w8a8.yaml)。
+
+```shell
+msmodelslim quant \
+    --model_path /path/to/qwen3_vl_4b_float_weights \
+    --save_path /path/to/qwen3_vl_4b_quantized_weights \
+    --device npu \
+    --model_type Qwen3-VL-4B-Instruct \
+    --quant_type w8a8 \
+    --trust_remote_code True
+```
+
+使用自定义配置文件时（Ascend v1 保存格式）：
+
+```shell
+msmodelslim quant \
+    --model_path /path/to/qwen3_vl_4b_float_weights \
+    --save_path /path/to/qwen3_vl_4b_quantized_weights \
+    --device npu \
+    --model_type Qwen3-VL-4B-Instruct \
+    --config_path lab_practice/qwen3_vl/qwen3_vl_4b_w8a8.yaml \
+    --trust_remote_code True
+```
 
 ##### <span id="qwen3-vl-w8a8">1.2 Qwen3-VL-32B-Instruct W8A8量化</span>
 
