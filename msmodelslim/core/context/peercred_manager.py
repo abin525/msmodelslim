@@ -1,6 +1,7 @@
 import os
 import socket
 import struct
+import sys
 import tempfile
 import threading
 import time
@@ -10,11 +11,41 @@ import logging
 from typing import Any, Dict, Optional, Set, Tuple
 from multiprocessing import AuthenticationError, Process, util
 
+from msmodelslim.utils.exception import UnsupportedError
+
 
 logger = logging.getLogger(__name__)
 
 # Global registry for container types: name -> class
 _container_registry: Dict[str, type] = {}
+
+# Lazy platform check - only performed when SO_PEERCRED is actually used
+_platform_checked = False
+
+
+def _check_platform_support() -> None:
+    """Check if the current platform supports SO_PEERCRED.
+    
+    This function is called lazily - only when actual IPC communication
+    is attempted. Importing the module alone will not trigger this check.
+    
+    Raises:
+        UnsupportedError: If platform is not Linux (SO_PEERCRED is Linux-only)
+    """
+    global _platform_checked
+    if _platform_checked:
+        return
+    
+    if sys.platform != 'linux':
+        platform_name = 'Windows' if sys.platform == 'win32' else sys.platform
+        raise UnsupportedError(
+            f"Multi-process shared context is not supported on {platform_name}. "
+            f"The underlying mechanism relies on Linux-specific SO_PEERCRED for secure IPC.",
+            action="Please run the quantization task on a Linux system, "
+                   "or use single-process mode (LocalContextFactory) instead."
+        )
+    
+    _platform_checked = True
 
 
 def _ensure_factory_methods():
@@ -53,7 +84,11 @@ def get_peer_credentials(sock: socket.socket) -> Tuple[int, int, int]:
     """Extract peer process credentials from Unix socket using SO_PEERCRED.
     
     Requires Linux and appropriate permissions. Returns (pid, uid, gid).
+    
+    Raises:
+        UnsupportedError: If platform is not Linux
     """
+    _check_platform_support()
     creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, PEERCRED_STRUCT_SIZE)
     pid, uid, gid = struct.unpack('III', creds)
     return pid, uid, gid
@@ -113,12 +148,18 @@ class PeercredListener:
 
 
 class PeercredConnection:
-    """Thread-safe socket wrapper with framing protocol."""
+    """Thread-safe socket wrapper with framing protocol.
+    
+    Note: The lock protects against concurrent send/recv from multiple threads.
+    In typical usage (one connection per request), the lock is not needed,
+    but it's provided for safety in case of connection reuse.
+    """
     
     def __init__(self, sock: socket.socket, timeout: Optional[float] = CONNECTION_TIMEOUT):
         self._socket = sock
         self._socket.settimeout(timeout)
-        self._lock = threading.Lock()
+        self._send_lock = threading.Lock()
+        self._recv_lock = threading.Lock()
 
     def send(self, obj):
         """Send object using length-prefixed framing. Format: [4-byte size][data]"""
@@ -127,19 +168,22 @@ class PeercredConnection:
         if size > MAX_MESSAGE_SIZE:
             raise ValueError(f"Message size {size} exceeds maximum allowed {MAX_MESSAGE_SIZE}")
         size_bytes = struct.pack('!I', size)
-        self._socket.sendall(size_bytes + data)
+        with self._send_lock:
+            self._socket.sendall(size_bytes + data)
 
     def recv(self):
-        size_bytes = self._recvall(SIZE_HEADER_BYTES)
-        if not size_bytes:
-            raise EOFError()
-        size = struct.unpack('!I', size_bytes)[0]
-        if size > MAX_MESSAGE_SIZE:
-            raise ValueError(f"Message size {size} exceeds maximum allowed {MAX_MESSAGE_SIZE}")
-        data = self._recvall(size)
+        with self._recv_lock:
+            size_bytes = self._recvall(SIZE_HEADER_BYTES)
+            if not size_bytes:
+                raise EOFError()
+            size = struct.unpack('!I', size_bytes)[0]
+            if size > MAX_MESSAGE_SIZE:
+                raise ValueError(f"Message size {size} exceeds maximum allowed {MAX_MESSAGE_SIZE}")
+            data = self._recvall(size)
         return pickle.loads(data)
 
     def _recvall(self, n: int) -> bytes:
+        """Receive exactly n bytes. Must be called with _recv_lock held."""
         data = b''
         while len(data) < n:
             chunk = self._socket.recv(n - len(data))
@@ -150,6 +194,17 @@ class PeercredConnection:
 
     def close(self):
         self._socket.close()
+
+
+# Method whitelist for shared objects - prevents calling dangerous methods
+ALLOWED_METHODS = frozenset({
+    # dict-like methods
+    '__getitem__', '__setitem__', '__delitem__', '__contains__', '__len__',
+    '__repr__', '__str__',
+    'get', 'keys', 'values', 'items', 'update', 'pop', 'clear', 'setdefault',
+    # list-like methods (for future extension)
+    'append', 'extend', 'insert', 'remove', 'index', 'count',
+})
 
 
 @register_container('dict')
@@ -226,23 +281,28 @@ class PeercredProxy:
 
     def _call(self, method: str, *args, **kwargs):
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.connect(self.address)
-        conn = PeercredConnection(sock)
         try:
-            request = {
-                'obj_id': self.obj_id,
-                'obj_type': self.obj_type,
-                'method': method,
-                'args': args,
-                'kwargs': kwargs
-            }
-            conn.send(request)
-            result = conn.recv()
-            if isinstance(result, Exception):
-                raise result
-            return result
-        finally:
-            conn.close()
+            sock.connect(self.address)
+            conn = PeercredConnection(sock)
+            try:
+                request = {
+                    'obj_id': self.obj_id,
+                    'obj_type': self.obj_type,
+                    'method': method,
+                    'args': args,
+                    'kwargs': kwargs
+                }
+                conn.send(request)
+                result = conn.recv()
+                if isinstance(result, Exception):
+                    raise result
+                return result
+            finally:
+                conn.close()
+        except Exception:
+            # Ensure socket is closed even if connect() fails
+            sock.close()
+            raise
 
     def __getattr__(self, name: str):
         """Intercept any method call and forward to remote object.
@@ -291,16 +351,17 @@ class PeercredServer:
         # Registry maps (obj_type, obj_id) -> shared object instance
         self.registry: Dict[Tuple[str, str], Any] = {}
         self._listener = None
-        self._running = False
+        self._shutdown_event = threading.Event()
         self._lock = threading.Lock()
 
     def serve_forever(self):
         self._listener = PeercredListener(self.address, self.allowed_uids)
         self._listener.start()
-        self._running = True
+        # Set socket to non-blocking with timeout for clean shutdown
+        self._listener._socket.settimeout(1.0)
         logger.info(f"PeercredServer serving at {self.address}")
 
-        while self._running:
+        while not self._shutdown_event.is_set():
             try:
                 conn, (pid, uid, gid) = self._listener.accept()
                 handler = threading.Thread(
@@ -309,9 +370,16 @@ class PeercredServer:
                 )
                 handler.daemon = True
                 handler.start()
+            except socket.timeout:
+                # Normal timeout, check shutdown flag and continue
+                continue
+            except OSError as e:
+                # Socket closed during shutdown
+                if self._shutdown_event.is_set():
+                    break
+                logger.error(f"Error accepting connection: {e}")
             except Exception as e:
-                running = self._running
-                if running:
+                if not self._shutdown_event.is_set():
                     logger.error(f"Error accepting connection: {e}")
 
     def _handle_client(self, conn: PeercredConnection, pid: int, uid: int, gid: int):
@@ -360,14 +428,19 @@ class PeercredServer:
     def _handle_method_call(self, conn: PeercredConnection, request: Dict):
         """Dispatch method call to shared object via generic getattr.
         
-        This eliminates the need for hardcoded method handlers and enables
-        automatic support for all methods of wrapped objects.
+        Security: Only methods in ALLOWED_METHODS whitelist can be called.
+        This prevents calling dangerous methods like __reduce__, __class__, etc.
         """
         obj_id = request.get('obj_id')
         obj_type = request.get('obj_type', 'dict')
         method = request.get('method')
         args = request.get('args', ())
         kwargs = request.get('kwargs', {})
+
+        # Security: Check method whitelist
+        if method not in ALLOWED_METHODS:
+            conn.send(ValueError(f"Method '{method}' is not allowed. Allowed methods: {sorted(ALLOWED_METHODS)}"))
+            return
 
         with self._lock:
             obj = self.registry.get((obj_type, obj_id))
@@ -389,7 +462,8 @@ class PeercredServer:
             logger.warning(f"Failed to send error to client: {error}")
 
     def shutdown(self):
-        self._running = False
+        """Signal server to stop accepting connections and close listener."""
+        self._shutdown_event.set()
         if self._listener:
             self._listener.close()
 
@@ -419,6 +493,7 @@ class PeercredManager:
         self._process = None
         self._dict_counter = 0
         self._lock = threading.Lock()
+        self._shutdown_called = False  # Guard against multiple cleanup calls
 
     def _check_server_exists(self, address: str) -> bool:
         if not os.path.exists(address):
@@ -470,11 +545,30 @@ class PeercredManager:
         )
 
     def shutdown(self):
-        """显式关闭 manager：终止服务进程并删除 socket 文件。"""
+        """显式关闭 manager：终止服务进程并删除 socket 文件。
+        
+        Safe to call multiple times. Only server mode performs actual cleanup.
+        Client mode does nothing to avoid affecting the running server.
+        """
+        with self._lock:
+            if self._shutdown_called:
+                return
+            self._shutdown_called = True
+        
+        # Client mode should not terminate the server or delete socket
+        if self._is_client:
+            logger.debug("Client mode manager shutdown - no cleanup needed")
+            return
+            
         PeercredManager._finalize_manager(self._process, self.address)
 
     @staticmethod
     def _finalize_manager(process, address):
+        """Static cleanup method for use by Finalize and shutdown().
+        
+        Note: This method may be called multiple times (by shutdown() and Finalize),
+        but each operation is idempotent.
+        """
         if process is not None and process.is_alive():
             logger.info('Sending shutdown to manager')
             try:
@@ -485,7 +579,7 @@ class PeercredManager:
                     process.join()
             except Exception:
                 pass
-        if os.path.exists(address):
+        if address and os.path.exists(address):
             try:
                 os.unlink(address)
             except FileNotFoundError:
@@ -497,30 +591,36 @@ class PeercredManager:
         return self
 
     def __exit__(self, *args):
+        # shutdown() already handles server vs client mode properly
         self.shutdown()
 
     def _create_object(self, obj_type: str, *args, **kwargs) -> PeercredProxy:
         obj_id = f"{obj_type}_{os.getpid()}_{uuid.uuid4().hex[:8]}"
 
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.connect(self.address)
-        conn = PeercredConnection(sock)
         try:
-            conn.send({
-                'action': 'create',
-                'obj_id': obj_id,
-                'obj_type': obj_type,
-                'args': args,
-                'kwargs': kwargs
-            })
-            response = conn.recv()
+            sock.connect(self.address)
+            conn = PeercredConnection(sock)
+            try:
+                conn.send({
+                    'action': 'create',
+                    'obj_id': obj_id,
+                    'obj_type': obj_type,
+                    'args': args,
+                    'kwargs': kwargs
+                })
+                response = conn.recv()
 
-            if isinstance(response, Exception):
-                raise response
+                if isinstance(response, Exception):
+                    raise response
 
-            return PeercredProxy(self.address, obj_id, obj_type)
-        finally:
-            conn.close()
+                return PeercredProxy(self.address, obj_id, obj_type)
+            finally:
+                conn.close()
+        except Exception:
+            # Ensure socket is closed even if connect() fails
+            sock.close()
+            raise
 
     def dict(self, *args, **kwargs) -> PeercredProxy:
         return self._create_object('dict', *args, **kwargs)
