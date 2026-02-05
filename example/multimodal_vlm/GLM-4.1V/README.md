@@ -19,30 +19,27 @@
 
 ## 生成量化权重
 
-- 量化权重统一使用[quant_glm41v.py](./quant_glm41v.py)脚本生成，以下提供GLM-4.1V-9B-Thinking模型量化权重生成快速启动命令。
-
-## 使用示例
-- 如果需要使用NPU多卡量化，请先配置多卡环境变量（Atlas 300I Duo 系列产品不支持多卡量化）：
+- 量化权重统一使用[quant_glm41v.py](./quant_glm41v.py)脚本生成，在使用示例章节提供GLM-4.1V-9B-Thinking模型量化权重生成快速启动命令。
+- 如果需要使用NPU多卡量化，请先配置多卡环境变量（Atlas 300I DUO 系列产品不支持多卡量化）：
   ```shell
   export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
   export PYTORCH_NPU_ALLOC_CONF=expandable_segments:False
   ```
 - 若加载自定义模型，调用`from_pretrained`函数时要指定`trust_remote_code=True`，让修改后的自定义代码文件能够正确地被加载。（请确保加载的自定义代码文件的安全性）
-  
 
-### 1. GLM-4.1V系列
-#### <span id="glm-4.1v-w8a8sc">1.1 GLM-4.1V-9B-Thinking W8A8SC量化 异常值抑制算法使用m2</span>
+## 使用示例
+### GLM-4.1V系列
+#### <span id="glm-4.1v-w8a8sc">GLM-4.1V-9B-Thinking W8A8SC量化 异常值抑制算法使用m2</span>
 该示例在NPU上生成GLM-4.1V-9B-Thinking模型的量化权重。使用m2算法进行异常值抑制。
 
-请将{浮点权重路径}和{W8A8S量化权重路径}替换为用户实际路径。{校准集图片路径}默认为"../calibImages"，以当前"../calibImages"目录中2张图片为例，实际量化时为保证精度需要从COCO数据集中扩充到30张图片。此外，用户可根据实际场景替换为其他图片。
+请将{浮点权重路径}和{W8A8S量化权重路径}替换为用户实际路径。{校准集图片路径}默认为"../calibImages"，以当前"../calibImages"目录中2张图片作为校准集。部署量化权重时，如在使用场景精度出现明显掉点，用户可根据实际场景替换为其他图片（建议30张）。
 
-Atlas 300I DUO 使用以下方法稀疏量化
+Atlas 300I DUO 使用以下方法稀疏量化压缩（W8A8SC），需先执行稀疏，然后再执行压缩，且压缩功能只有 Atlas 300I DUO 设备支持。
 - 稀疏量化
   ```shell
   python quant_glm41v.py \
     --model_path {浮点权重路径} \
     --save_directory {W8A8S量化权重路径} \
-    --calib_images {校准集图片路径} \
     --w_bit 4 \
     --a_bit 8 \
     --device_type npu \
@@ -67,7 +64,7 @@ Atlas 300I DUO 使用以下方法稀疏量化
 | 参数名 | 含义 | 默认值 | 使用方法 | 
 | ------ | ---- | --- | -------- | 
 | model_path | 浮点权重路径 | 无默认值 | 必选参数；<br>输入原始浮点权重目录路径。 |
-| calib_images | 校准集图片路径 | ../calibImages | 可选参数；<br>输入校准数据集的目录路径。本示例中图片来源于公开数据集[COCO](https://cocodataset.org/#download)。 为保证量化精度需要根据示例扩充到30张图片。用户可根据实际场景替换为其他图片。|
+| calib_images | 校准集图片路径 | ../calibImages | 可选参数；<br>输入校准数据集的目录路径。本示例中图片来源于公开数据集[COCO](https://cocodataset.org/#download)。 如在使用场景精度出现明显掉点，用户可根据实际场景替换为其他图片（建议30张）。|
 | save_directory | 量化权重路径 | 无默认值 | 必选参数；<br>输出量化权重路径。 |
 | part_file_size | 量化权重文件大小，单位是GB | 默认为None时不限制单个权重文件大小，此时只生成一个量化权重文件。 | 可选参数；<br>生成量化权重文件大小，请用户自定义单个量化权重文件的大小上限。|
 | w_bit | 权重量化bit | 8 | 可选参数;<br>在GLM-4.1V-9B-Thinking量化场景下支持配置为4或8。|
