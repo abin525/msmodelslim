@@ -33,7 +33,7 @@ class LayerSVDDecomposer:
     并计算残差更新回原始weight中
     """
 
-    def __init__(self, config: Any):
+    def __init__(self, config: Any, include: ConfigSet, exclude: ConfigSet):
         """
         初始化分解器
         Args:
@@ -42,15 +42,19 @@ class LayerSVDDecomposer:
             SchemaValidateError: 配置中缺少rank参数或rank不合法时抛出
         """
         self.config = config
+        self.include = include
+        self.exclude = exclude
         # 校验核心配置参数
         self._validate_config()
 
     def _validate_config(self) -> None:
         """校验配置合法性（私有方法）"""
         if not hasattr(self.config, "rank"):
-            raise SchemaValidateError("SVD分解配置缺少必要参数：rank")
-        if not isinstance(self.config.rank, int) or self.config.rank <= 0:
-            raise SchemaValidateError(f"rank参数必须为正整数，当前值：{self.config.rank}")
+            raise SchemaValidateError("Missing required parameter: rank")
+        if not isinstance(self.config.rank, int):
+            raise SchemaValidateError(f"`rank` must be an integer, current type: {type(self.config.rank).__name__}")
+        if self.config.rank <= 0:
+            raise SchemaValidateError(f"`rank` must be positive, current value: {self.config.rank}")
 
     def decompose(self, prefix: str, module: nn.Module) -> None:
         """
@@ -60,16 +64,13 @@ class LayerSVDDecomposer:
             module: 待分解的模块
         """
 
-        include = ConfigSet(self.config.include) if self.config.include else ConfigSet(["*"])
-        exclude = ConfigSet(self.config.exclude) if self.config.exclude else ConfigSet([])
-
         # 遍历模块内所有子模块，筛选Linear层处理
         for name, submodule in module.named_modules(prefix=prefix):
             if not isinstance(submodule, nn.Linear):
                 continue
-            if name not in include:
+            if name not in self.include:
                 continue
-            if name in exclude:
+            if name in self.exclude:
                 continue
 
             # ========== 步骤1：提取并预处理权重 ==========

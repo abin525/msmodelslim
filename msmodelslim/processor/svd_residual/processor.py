@@ -63,7 +63,7 @@ class SVDResidualProcessor(AutoSessionProcessor):
         self.config = config
         self.include = ConfigSet(config.include)
         self.exclude = ConfigSet(config.exclude)
-        self.layer_svd_decomposer = LayerSVDDecomposer(self.config)
+        self.layer_svd_decomposer = LayerSVDDecomposer(self.config, self.include, self.exclude)
 
     def is_data_free(self) -> bool:
         """只处理低秩分解无需校准集"""

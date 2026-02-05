@@ -325,10 +325,16 @@ class Wan2Point2Adapter(BaseModelAdapter,
                          f"blocks.{layer_idx}.self_attn.k",
                          f"blocks.{layer_idx}.self_attn.v"]
             )
-            cross_attn_qkv_mapping_config = MappingConfig(
-                targets=[f"blocks.{layer_idx}.cross_attn.q",
-                         f"blocks.{layer_idx}.cross_attn.k",
-                         f"blocks.{layer_idx}.cross_attn.v"]
+            
+            # Cross-Attention Q 与 K/V 来源不同，分开统计其smooth scale
+            cross_attn_q_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.cross_attn.q"]
+            )
+            cross_attn_k_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.cross_attn.k"]
+            )
+            cross_attn_v_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.cross_attn.v"]
             )
 
             # Norm-Linear mappings
@@ -339,27 +345,53 @@ class Wan2Point2Adapter(BaseModelAdapter,
                 ),
                 AdapterConfig(
                     subgraph_type="norm-linear",
-                    mapping=cross_attn_qkv_mapping_config
+                    mapping=cross_attn_q_mapping_config
+                ),
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=cross_attn_k_mapping_config
+                ),
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=cross_attn_v_mapping_config
                 ),
             ])
 
-            # OV mappings (V -> O)
-            ov_self_mapping_config = MappingConfig(
-                source=f"blocks.{layer_idx}.self_attn.v",
+            # # OV mappings (V -> O)
+            # ov_self_mapping_config = MappingConfig(
+            #     source=f"blocks.{layer_idx}.self_attn.v",
+            #     targets=[f"blocks.{layer_idx}.self_attn.o"]
+            # )
+            # ov_cross_mapping_config = MappingConfig(
+            #     source=f"blocks.{layer_idx}.cross_attn.v",
+            #     targets=[f"blocks.{layer_idx}.cross_attn.o"]
+            # )
+            # adapter_config.extend([
+            #     AdapterConfig(
+            #         subgraph_type="ov",
+            #         mapping=ov_self_mapping_config
+            #     ),
+            #     AdapterConfig(
+            #         subgraph_type="ov",
+            #         mapping=ov_cross_mapping_config
+            #     ),
+            # ])
+
+            # O层 非融合
+            o_self_mapping_config = MappingConfig(
                 targets=[f"blocks.{layer_idx}.self_attn.o"]
             )
-            ov_cross_mapping_config = MappingConfig(
-                source=f"blocks.{layer_idx}.cross_attn.v",
+            o_cross_mapping_config = MappingConfig(
                 targets=[f"blocks.{layer_idx}.cross_attn.o"]
             )
             adapter_config.extend([
                 AdapterConfig(
-                    subgraph_type="ov",
-                    mapping=ov_self_mapping_config
+                    subgraph_type="norm-linear",
+                    mapping=o_self_mapping_config
                 ),
                 AdapterConfig(
-                    subgraph_type="ov",
-                    mapping=ov_cross_mapping_config
+                    subgraph_type="norm-linear",
+                    mapping=o_cross_mapping_config
                 ),
             ])
 
@@ -380,11 +412,11 @@ class Wan2Point2Adapter(BaseModelAdapter,
                 #     mapping=up_down_mapping_config
                 # )
                 AdapterConfig(
-                    subgraph_type="linear-linear",
+                    subgraph_type="norm-linear",
                     mapping=up_mapping_config
                 ),
                 AdapterConfig(
-                    subgraph_type="linear-linear",
+                    subgraph_type="norm-linear",
                     mapping=down_mapping_config
                 ),
             ])
