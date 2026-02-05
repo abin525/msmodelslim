@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from msmodelslim.core.context.interface import IContextFactory, IContext, INamespace
 
 from msmodelslim.utils.logging import get_logger
-from .peercred_manager import PeercredManager
+from .peercred_manager import PeercredManager, PeercredSharedDict
 
 
 __all__ = [
@@ -58,144 +58,6 @@ class Namespace(INamespace):
         return f"Namespace(state={self._state}, debug={self._debug})"
 
 
-class _ValidatedDictProxy:
-    """Wrapper around manager.dict() to enforce validation on writes.
-    
-    Security features:
-    - Type whitelist: Only allows safe types (basic types, dict, list, tuple, torch.Tensor)
-    - Nesting depth limit: Maximum 10 levels to prevent stack overflow
-    - Auto CPU conversion: Automatically moves device tensors to CPU with warning
-    """
-    
-    # Whitelist of allowed basic types
-    ALLOWED_BASIC_TYPES = (str, int, float, bool, bytes, type(None))
-    # Maximum nesting depth for collections
-    MAX_NESTING_DEPTH = 10
-    
-    def __init__(self, manager: PeercredManager, key_prefix: str = ""):
-        """Initialize validated dict proxy.
-        
-        Args:
-            manager: Multiprocessing manager instance
-            key_prefix: Prefix for error messages (e.g., "state", "debug")
-        """
-        self._dict = manager.dict()
-        self._key_prefix = key_prefix
-    
-    def _validate_and_process_value(self, value: Any, current_depth: int = 0, key_path: str = "") -> Any:
-        """Validate value against whitelist and process it for safe storage.
-        
-        Args:
-            value: The value to validate and process
-            current_depth: Current nesting depth (for recursion tracking)
-            key_path: Path to current key (for error messages)
-            
-        Returns:
-            Processed value (with tensors moved to CPU if needed)
-            
-        Raises:
-            ValueError: If nesting depth exceeds limit
-            TypeError: If value type is not in whitelist
-        """
-        # Check nesting depth
-        if current_depth > self.MAX_NESTING_DEPTH:
-            raise ValueError(
-                f"Nesting depth exceeds maximum allowed ({self.MAX_NESTING_DEPTH}) at '{key_path}'. "
-                "This prevents potential stack overflow and pickle bombs."
-            )
-        
-        # Check if it's a basic allowed type
-        if isinstance(value, self.ALLOWED_BASIC_TYPES):
-            return value
-        
-        # Check if it's a torch.Tensor
-        try:
-            import torch
-            if isinstance(value, torch.Tensor):
-                # Check if tensor is on CPU
-                if value.is_cuda or (hasattr(value, 'device') and value.device.type != 'cpu'):
-                    get_logger().warning(
-                        f"Tensor at '{key_path}' is on device '{value.device}'. "
-                        f"Automatically moving to CPU for shared storage. "
-                        f"Consider moving tensors to CPU before storing in shared namespace."
-                    )
-                    return value.cpu()
-                return value
-        except ImportError:
-            # torch not available, skip tensor check
-            pass
-        
-        # Check if it's a dict
-        if isinstance(value, dict):
-            processed_dict = {}
-            for k, v in value.items():
-                if not isinstance(k, str):
-                    raise TypeError(
-                        f"Dictionary keys must be strings, got {type(k).__name__} at '{key_path}'. "
-                        f"Only string keys are allowed in shared namespace."
-                    )
-                new_key_path = f"{key_path}.{k}" if key_path else k
-                processed_dict[k] = self._validate_and_process_value(v, current_depth + 1, new_key_path)
-            return processed_dict
-        
-        # Check if it's a list
-        if isinstance(value, list):
-            processed_list = []
-            for idx, item in enumerate(value):
-                new_key_path = f"{key_path}[{idx}]"
-                processed_list.append(self._validate_and_process_value(item, current_depth + 1, new_key_path))
-            return processed_list
-        
-        # Check if it's a tuple
-        if isinstance(value, tuple):
-            processed_items = []
-            for idx, item in enumerate(value):
-                new_key_path = f"{key_path}[{idx}]"
-                processed_items.append(self._validate_and_process_value(item, current_depth + 1, new_key_path))
-            return tuple(processed_items)
-        
-        # Type not in whitelist
-        raise TypeError(
-            f"Type '{type(value).__name__}' is not allowed in shared namespace at '{key_path}'. "
-            f"Allowed types: {', '.join(t.__name__ for t in self.ALLOWED_BASIC_TYPES)}, "
-            f"dict (string keys only), list, tuple, torch.Tensor (CPU only). "
-            f"This restriction prevents pickle deserialization vulnerabilities."
-        )
-    
-    def __setitem__(self, key: str, value: Any) -> None:
-        """Validate and set value."""
-        new_key_path = f"{self._key_prefix}.{key}" if self._key_prefix else key
-        processed_value = self._validate_and_process_value(value, current_depth=0, key_path=new_key_path)
-        self._dict[key] = processed_value
-    
-    def __getitem__(self, key: str) -> Any:
-        """Get value by key."""
-        return self._dict[key]
-    
-    def __contains__(self, key: str) -> bool:
-        """Check if key exists."""
-        return key in self._dict
-    
-    def get(self, key: str, default: Any = None) -> Any:
-        """Get value with default."""
-        return self._dict.get(key, default)
-    
-    def keys(self):
-        """Return all keys."""
-        return self._dict.keys()
-    
-    def values(self):
-        """Return all values."""
-        return self._dict.values()
-    
-    def items(self):
-        """Return all items."""
-        return self._dict.items()
-    
-    def __repr__(self) -> str:
-        return f"{self._key_prefix or 'ValidatedDict'}({dict(self._dict)})"
-
-
 class SharedNamespace(INamespace):
     """Shared namespace for multi-process scenarios.
     
@@ -219,16 +81,16 @@ class SharedNamespace(INamespace):
         Args:
             manager: Multiprocessing PeercredManager instance
         """
-        self._state = _ValidatedDictProxy(manager, key_prefix="state")
-        self._debug = _ValidatedDictProxy(manager, key_prefix="debug")
+        self._state = manager.dict()
+        self._debug = manager.dict()
 
     @property
-    def state(self) -> _ValidatedDictProxy:
+    def state(self) -> PeercredSharedDict:
         """Get the state dictionary with validation."""
         return self._state
 
     @property
-    def debug(self) -> _ValidatedDictProxy:
+    def debug(self) -> PeercredSharedDict:
         """Get the debug dictionary with validation."""
         return self._debug
     

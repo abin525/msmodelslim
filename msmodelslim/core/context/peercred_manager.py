@@ -625,12 +625,3 @@ class PeercredManager:
     def dict(self, *args, **kwargs) -> PeercredProxy:
         return self._create_object('dict', *args, **kwargs)
 
-
-
-
-
-def Manager(address: Optional[str] = None, allowed_uids: Optional[Set] = None) -> PeercredManager:
-    """Factory function to create and start a PeercredManager."""
-    m = PeercredManager(address=address, allowed_uids=allowed_uids)
-    m.start()
-    return m
