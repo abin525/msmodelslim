@@ -245,9 +245,8 @@ class Context(IContext):
 
     def create_namespace(self, key: str) -> Namespace:
         """Create a new namespace with the given key."""
-        if key in self._namespaces:
-            raise ValueError(f"Namespace '{key}' already exists")
-        self._namespaces[key] = Namespace()
+        if key not in self._namespaces:
+            self._namespaces[key] = Namespace()
         return self._namespaces[key]
 
     def get(self, key: str, default: Any = None) -> Any:
@@ -307,9 +306,8 @@ class SharedContext(Context):
 
     def create_namespace(self, key: str) -> SharedNamespace:
         """Create a new shared namespace with the given key."""
-        if key in self._namespaces:
-            raise ValueError(f"Namespace '{key}' already exists")
-        self._namespaces[key] = SharedNamespace(self._manager)
+        if key not in self._namespaces:
+            self._namespaces[key] = SharedNamespace(self._manager)
         return self._namespaces[key]
 
     def get_namespaces(self) -> Dict[str, SharedNamespace]:
