@@ -23,25 +23,32 @@ Post-process AscendV1 quantized weights: convert deq_scale from float32/bf16 to 
 can be used where int64 deq_scale is expected. Supports single-file and sharded layouts.
 """
 
-import json
-import os
-import sys
-import shutil
 import argparse
+import json
+import logging
+import os
+import shutil
+import sys
 import tempfile
 from collections import defaultdict
 from typing import Optional, Set
 
+import numpy as np
 import torch
 from safetensors.torch import load_file, save_file
 
-current_directory = os.path.dirname(os.path.abspath(__file__))
-repo_root = os.path.abspath(os.path.join(current_directory, "..", "..", ".."))
-sys.path.insert(0, repo_root)
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+logger = logging.getLogger(__name__)
 
-from example.common.security.path import get_valid_read_path, get_write_directory
-from msmodelslim import logger
-from msmodelslim.core.quant_service.modelslim_v1.save.utils.deqscale import deqscale2int64
+
+def _deqscale2int64(scale: torch.Tensor) -> torch.Tensor:
+    """
+    Interpret float32 deq_scale as int32 bit pattern and store as int64.
+    Same semantics as AscendV1 saver (non-bf16 path). No msmodelslim dependency.
+    """
+    scale = scale.cpu().numpy()
+    scale = np.frombuffer(scale.tobytes(), dtype=np.int32).astype(np.int64)
+    return torch.tensor(scale)
 
 ASCENDV1_DESC_JSON_NAME = "quant_model_description.json"
 ASCENDV1_SAFETENSORS_NAME = "quant_model_weights.safetensors"
@@ -102,11 +109,11 @@ def convert_tensor_if_needed(tensor: torch.Tensor, key: str, dry_run: bool, conv
         skipped.append(key)
         return tensor
     if tensor.dtype == torch.float32:
-        out = deqscale2int64(tensor)
+        out = _deqscale2int64(tensor)
         converted.append(key)
         return out
     if tensor.dtype == torch.bfloat16:
-        out = deqscale2int64(tensor.to(torch.float32))
+        out = _deqscale2int64(tensor.to(torch.float32))
         converted.append(key)
         return out
     skipped.append(key)
@@ -252,8 +259,13 @@ def copy_all_to_output(src_dir: str, dst_dir: str, weight_map: Optional[dict]):
 
 def main():
     args = parse_args()
-    model_path = get_valid_read_path(args.model_path, is_dir=True, check_user_stat=True)
-    output_dir = get_write_directory(args.output_dir or model_path, write_mode=0o750)
+    model_path = os.path.abspath(os.path.expanduser(args.model_path))
+    if not os.path.isdir(model_path):
+        logger.error("model_path is not a directory: %s", model_path)
+        sys.exit(1)
+    output_dir = os.path.abspath(os.path.expanduser(args.output_dir or model_path))
+    if output_dir != model_path and not args.dry_run:
+        os.makedirs(output_dir, 0o750)
 
     # When writing to a different dir, copy full layout first then convert in place under output_dir
     work_dir = model_path
