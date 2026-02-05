@@ -54,6 +54,8 @@ __all__ = [
     "FlatQuantOnlineWrapper",
     "FlatQuantOnlineHookIR",
     "NonFusionSmoothQuantWrapper",
+    "SVDResidualWrapper",
+    "SVDResidualHookIR",
 
     "int8_per_tensor_sym",
     "int8_per_channel_sym",
@@ -78,8 +80,6 @@ __all__ = [
     "float_per_tensor_sym",
     "PDMixState",
 
-    "SVDResidualWrapper",
-    "SVDResidualHookIR",
 ]
 
 from .activation import FakeQuantActivationPerHead
@@ -111,4 +111,4 @@ from .w8a8_pdmix import W8A8PDMixFakeQuantLinear, PDMixState
 from .w8a8_static import W8A8StaticFakeQuantLinear
 from .w8a16_static import W8A16StaticPerChannelFakeQuantLinear, W8A16StaticPerGroupFakeQuantLinear
 from .wrapper import WrapperIR, HookIR
-from .svdresidual import SVDResidualWrapper, SVDResidualHookIR
+from .svd_residual import SVDResidualWrapper, SVDResidualHookIR
