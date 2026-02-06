@@ -1,3 +1,23 @@
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
 import os
 import socket
 import struct
@@ -8,6 +28,7 @@ import time
 import uuid
 import pickle
 import logging
+from collections.abc import MutableMapping
 from typing import Any, Dict, Optional, Set, Tuple
 from multiprocessing import AuthenticationError, Process, util
 
@@ -185,7 +206,7 @@ ALLOWED_METHODS = frozenset({
 })
 
 
-class PeercredSharedDict:
+class PeercredSharedDict(MutableMapping):
     def __init__(self, *args, **kwargs):
         self._dict = dict(*args, **kwargs)
         self._lock = threading.Lock()
@@ -202,13 +223,17 @@ class PeercredSharedDict:
         with self._lock:
             del self._dict[key]
 
-    def __contains__(self, key):
+    def __iter__(self):
         with self._lock:
-            return key in self._dict
+            return iter(list(self._dict.keys()))
 
     def __len__(self):
         with self._lock:
             return len(self._dict)
+
+    def __contains__(self, key):
+        with self._lock:
+            return key in self._dict
 
     def get(self, key, default=None):
         with self._lock:

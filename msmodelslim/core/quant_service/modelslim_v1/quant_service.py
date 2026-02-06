@@ -33,8 +33,7 @@ from msmodelslim.model import IModel
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
-from msmodelslim.core.context.base import LocalContextFactory, SharedContextFactory
-from msmodelslim.core.context.interface import ContextManager
+from msmodelslim.core.context import LocalContextFactory, SharedContextFactory, ContextManager
 from .quant_config import ModelslimV1QuantConfig
 from ..interface import BaseQuantConfig
 

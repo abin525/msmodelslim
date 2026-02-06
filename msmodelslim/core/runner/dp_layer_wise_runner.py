@@ -35,7 +35,7 @@ from msmodelslim.utils.distributed import find_free_port, setup_distributed
 from msmodelslim.utils.logging import logger_setter, get_logger, set_logger_level
 from msmodelslim.core.runner.generated_runner import get_input_datas
 from msmodelslim.utils.exception import UnsupportedError
-from msmodelslim.core.context.interface import ContextManager, get_current_context
+from msmodelslim.core.context import ContextManager, get_current_context
 
 
 

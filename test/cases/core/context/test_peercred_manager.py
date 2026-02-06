@@ -1,13 +1,22 @@
-"""
-Peercred共享容器 - 多进程通信异常场景测试
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
 
-测试覆盖以下异常场景:
-1. 网络/连接异常 - 断连、超时、半开连接
-2. 并发竞态条件 - 死锁、资源争用、数据竞争
-3. 数据/序列化异常 - 恶意数据、超大消息、格式错误
-4. 权限/安全异常 - UID伪造、越权访问
-5. 资源限制 - 连接数上限、文件描述符耗尽
-6. 生命周期异常 - 重复关闭、提前释放、僵尸进程
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
 """
 
 import os
@@ -857,13 +866,3 @@ class TestIntegratedStress(unittest.TestCase):
                 self.assertGreater(total_results['writes'], 500)
                 self.assertGreater(total_results['reads'], 500)
 
-
-if __name__ == '__main__':
-    import logging
-    logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-    )
-    
-    # 运行测试
-    unittest.main(verbosity=2)

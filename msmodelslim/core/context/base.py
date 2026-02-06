@@ -1,11 +1,25 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
-"""
-Context module (minimal viable implementation).
 
-Context manages multiple namespaces in a dict-like manner.
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
 """
 from typing import Any, Dict, Iterable, Optional
+from collections.abc import MutableMapping
 
 import torch.multiprocessing as mp
 # from multiprocessing.managers import SyncManager
@@ -22,7 +36,6 @@ __all__ = [
     'SharedContext',
     'LocalContextFactory',
     'SharedContextFactory',
-    'SharedContextConfig',
     'Namespace',
     'SharedNamespace',
 ]
@@ -140,17 +153,6 @@ class Context(IContext):
 
     def __repr__(self) -> str:
         return f"Context(namespaces={list(self._namespaces.keys())})"
-
-
-@dataclass
-class SharedContextConfig:
-    """Configuration for SharedContext, used for multi-process reconnection."""
-    namespaces: Optional[Dict[str, SharedNamespace]] = None
-    address: Optional[str] = None
-
-    def __repr__(self) -> str:
-        # for security, hide the authkey
-        return f"SharedContextConfig(address={self.address!r}, authkey=<hidden>)"
 
 
 class SharedContext(Context):
