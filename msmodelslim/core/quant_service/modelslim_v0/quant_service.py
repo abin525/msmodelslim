@@ -191,7 +191,7 @@ class ModelslimV0QuantService(IQuantService):
         get_logger().info(f"==========QUANTIZATION: END==========")
 
 
-def get_modelslim_v0_plugin():
+def get_plugin():
     """
     获取 modelslim_v0 量化服务插件（返回配置类与组件类，由框架完成注册）。
     Returns:

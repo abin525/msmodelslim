@@ -81,11 +81,11 @@ def _plugin_type_from_config_class(config_class: Type[BaseModel], type_field: st
 
 def register_plugin(plugin_getter: Callable[[], Tuple[Type[BaseModel], Type]]) -> Tuple[Type[BaseModel], Type]:
     """
-    直接传入 get_xxx_plugin 函数完成注册。entry_point_group 与 plugin_type 从返回的
+    直接传入 get_plugin 函数完成注册。entry_point_group 与 plugin_type 从返回的
     配置类上读取（配置类须为 TypedConfig 子类且基类使用 @TypedConfig.plugin_entry 绑定）。
 
     Args:
-        plugin_getter: get_xxx_plugin 函数，无参，返回 (Config 类, 组件类)
+        plugin_getter: get_plugin 函数，无参，返回 (Config 类, 组件类)
 
     Returns:
         (config_class, component_class) 元组
@@ -134,10 +134,14 @@ def load_plugin_function(
             get_logger().debug("[plugin_utils] Load plugin %r from memory (group %r)", plugin_type, entry_point_group)
             return config_class, component_class
     # 从 entry_points 加载插件函数，由 register_plugin(getter) 从配置类读取 group/type 并注册
-    for entry in get_entry_points(entry_point_group):
-        if entry.name != plugin_type:
-            continue
-
+    # 同一 group 下同一 name 可能来自多个包，get_entry_points 会返回多个同名 entry，此处取第一个并告警
+    candidates = [e for e in get_entry_points(entry_point_group) if e.name == plugin_type]
+    if len(candidates) > 1:
+        get_logger().warning(
+            "[plugin_utils] Multiple packages register plugin name %r in group %r (count=%d), using first.",
+            plugin_type, entry_point_group, len(candidates),
+        )
+    for entry in candidates:
         def _load_and_register(ep=entry):
             plugin_func = ep.load()
             return register_plugin(plugin_func)

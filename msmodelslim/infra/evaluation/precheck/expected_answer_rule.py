@@ -177,7 +177,7 @@ class ExpectedAnswerRule(BasePrecheckRule):
         return None
 
 
-def get_expected_answer_plugin():
+def get_plugin():
     """
     获取 expected_answer 预检查插件（返回配置类与组件类，由框架完成注册）。
     Returns:

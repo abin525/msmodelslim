@@ -327,7 +327,7 @@ class GarbledTextRule(BasePrecheckRule):
         return None
 
 
-def get_garbled_text_plugin():
+def get_plugin():
     """
     获取 garbled_text 预检查插件（返回配置类与组件类，由框架完成注册）。
     Returns:
