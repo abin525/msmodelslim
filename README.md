@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="1.png" alt="msModelSlim Logo" width="200" />
+  <img src="logo.png" alt="msModelSlim Logo" width="200" />
 </p>
 
 <p align="center">
   <em>Simple, fast, and lean—msModelSlim is all you need.</em>
 </p>
 
-## 最新消息 🔥
+## 最新消息
 
 ### 2026年1月
 -  msModelSlim 支持 Qwen3-VL-32B-Instruct W8A8 量化
