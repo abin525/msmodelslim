@@ -17,6 +17,7 @@
 
 | 模型       | 原始浮点权重 | 量化方式 | 推理框架支持情况| 量化命令 |
 |------------|-------------|---------|----------------|---------|
+| Qwen3-VL-4B-Instruct | [Qwen3-VL-4B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct) | W8A8量化 | MindIE 预计3.0.RC1版本支持<br>vLLM Ascend v0.13.0及之后版本支持 | [W8A8量化](#qwen3-vl-4b-w8a8) |
 | Qwen3-VL-8B-Instruct | [Qwen3-VL-8B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct) | W8A8SC量化 | MindIE 预计3.0.RC1版本支持<br>vLLM Ascend 当前不支持 | [W8A8SC量化](#qwen3-vl-w8a8sc) |
 | Qwen3-VL-32B-Instruct | [Qwen3-VL-32B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-32B-Instruct) | W8A8量化 | MindIE 预计3.0.RC1版本支持<br>vLLM Ascend v0.13.0及之后版本支持 | [W8A8量化](#qwen3-vl-w8a8) |
 
@@ -30,7 +31,7 @@
   export PYTORCH_NPU_ALLOC_CONF=expandable_segments:False
   ```
 - 若加载自定义模型，调用`from_pretrained`函数时要指定`trust_remote_code=True`，让修改后的自定义代码文件能够正确地被加载（请确保加载的自定义代码文件的安全性）。
-  
+
 
 #### 1. Qwen3-VL系列
 ##### <span id="qwen3-vl-w8a8sc">1.1 Qwen3-VL-8B-Instruct W8A8SC量化 异常值抑制算法使用m2</span>
@@ -65,8 +66,8 @@ Atlas 300I DUO 使用以下方法稀疏量化
   ```
 
 ### 量化参数说明
-| 参数名 | 含义 | 默认值 | 使用方法 | 
-| ------ | ---- | --- | -------- | 
+| 参数名 | 含义 | 默认值 | 使用方法 |
+| ------ | ---- | --- | -------- |
 | model_path | 浮点权重路径 | 无默认值 | 必选参数；<br>输入原始浮点权重目录路径。 |
 | calib_images | 校准集图片路径 | ../calibImages | 可选参数；<br>输入校准数据集的目录路径。本示例中图片来源于公开数据集[COCO](https://cocodataset.org/#download)。 为保证量化精度需要根据示例扩充到30张图片。用户可根据实际场景替换为其他图片。|
 | save_directory | 量化权重路径 | 无默认值 | 必选参数；<br>输出量化权重路径。 |
@@ -89,6 +90,32 @@ Atlas 300I DUO 使用以下方法稀疏量化
 - 更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
   以及量化参数配置类 [Calibrator](../../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)。
 
+##### <span id="qwen3-vl-4b-w8a8">1.1.5 Qwen3-VL-4B-Instruct W8A8量化</span>
+
+该模型的量化已经集成至[一键量化](../../../docs/zh/feature_guide/quick_quantization/usage.md#参数说明)。使用 `model_type=Qwen3-VL-4B-Instruct`、`quant_type=w8a8` 即可。若需使用自定义配置（如指定保存选项），可通过 `config_path` 指定 [qwen3_vl_4b_w8a8.yaml](../../../lab_practice/qwen3_vl/qwen3_vl_4b_w8a8.yaml)。
+
+```shell
+msmodelslim quant \
+    --model_path /path/to/qwen3_vl_4b_float_weights \
+    --save_path /path/to/qwen3_vl_4b_quantized_weights \
+    --device npu \
+    --model_type Qwen3-VL-4B-Instruct \
+    --quant_type w8a8 \
+    --trust_remote_code True
+```
+
+使用自定义配置文件时（Ascend v1 保存格式）：
+
+```shell
+msmodelslim quant \
+    --model_path /path/to/qwen3_vl_4b_float_weights \
+    --save_path /path/to/qwen3_vl_4b_quantized_weights \
+    --device npu \
+    --model_type Qwen3-VL-4B-Instruct \
+    --config_path lab_practice/qwen3_vl/qwen3_vl_4b_w8a8.yaml \
+    --trust_remote_code True
+```
+
 ##### <span id="qwen3-vl-w8a8">1.2 Qwen3-VL-32B-Instruct W8A8量化</span>
 
 该模型的量化已经集成至[一键量化](../../../docs/zh/feature_guide/quick_quantization/usage.md#参数说明)。
@@ -102,3 +129,37 @@ msmodelslim quant \
     --quant_type w8a8 \
     --trust_remote_code True
 ```
+
+### deq_scale 转 int64 后处理（deqscale2int64.py）
+
+当模型默认 `torch_dtype` 为 bf16 时，AscendV1 保存器会将 `deq_scale` 以 float32 原样写入；若推理侧需要 int64 格式的 deq_scale（与算子适配），可使用本脚本对已保存的量化权重做后处理，将权重中的 deq_scale 从 float32/bf16 转为 int64（与 ascendv1 非 bf16 保存时的格式一致）。脚本不依赖 NPU，支持单文件与分片两种权重布局。
+
+**使用场景：**
+- 量化时使用 bf16 默认保存，希望得到 int64 格式的 deq_scale 以便在 MindIE / vLLM Ascend 等推理侧使用。
+- 对已有 AscendV1 量化目录做一次性转换，无需重新量化。
+
+**命令示例：**
+
+```shell
+# 进入示例目录（或在项目根目录下将下方路径改为 example/multimodal_vlm/Qwen3-VL/deqscale2int64.py）
+cd example/multimodal_vlm/Qwen3-VL
+
+# 原地转换（直接覆盖原权重目录中的 safetensors 文件）
+python deqscale2int64.py --model_path {量化权重目录路径}
+
+# 输出到新目录（保留原目录不变，并复制 config、描述文件等）
+python deqscale2int64.py --model_path {量化权重目录路径} --output_dir {输出目录路径}
+
+# 仅查看将转换的 key，不写文件
+python deqscale2int64.py --model_path {量化权重目录路径} --dry_run
+```
+
+**参数说明：**
+
+| 参数名 | 含义 | 默认值 | 说明 |
+|--------|------|--------|------|
+| model_path | 量化权重目录 | 必填 | 须包含 `quant_model_description.json` 以及 `quant_model_weights.safetensors`（单文件）或 `quant_model_weights.safetensors.index.json` + 分片文件。 |
+| output_dir | 输出目录 | 与 model_path 相同 | 不指定则原地覆盖；指定则先拷贝完整目录再在输出目录内做转换。 |
+| dry_run | 仅预览不写入 | False | 加 `--dry_run` 时只打印会被转换的 deq_scale key 及数量，不修改任何文件。 |
+
+脚本会优先根据 `quant_model_description.json` 中类型为 W8A8/W8A8_MIX 的 `.deq_scale` 键识别待转换项；若无描述或未匹配到，则按 key 名（含 `.deq_scale`）及 dtype（float32/bf16）识别。已是 int64 的 deq_scale 会跳过。
