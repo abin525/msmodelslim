@@ -107,7 +107,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
             calib_data: Calibration data (optional)
             device: Target device type
             master_port: Master port for distributed communication
-            context_config: Shared context configuration
+            shared_ctx: Shared context instance
         """
         try:
             with ContextManager(ctx=shared_ctx):
