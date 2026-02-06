@@ -272,23 +272,6 @@ class Qwen3VLModelAdapter(
                 "load_state_dict with strict=False: missing key(s) in state_dict: %s",
                 missing,
             )
-        # tie_embeddings = getattr(
-        #     self.config, "tie_word_embeddings", False
-        # ) or getattr(
-        #     getattr(self.config, "text_config", None),
-        #     "tie_word_embeddings",
-        #     False,
-        # )
-        # if tie_embeddings:
-        #     embed_tokens = model.model.language_model.embed_tokens
-        #     lm_head = model.lm_head
-        #     with torch.no_grad():
-        #         # Replace the Parameter object so lm_head has independent storage.
-        #         lm_head.weight = nn.Parameter(embed_tokens.weight.data.clone())
-        #     get_logger().info(
-        #         "tie_word_embeddings is True; shared weight deep-copied so lm_head "
-        #         "and embed_tokens are independent; both will be saved as separate weights."
-        #     )
 
         # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
         # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
