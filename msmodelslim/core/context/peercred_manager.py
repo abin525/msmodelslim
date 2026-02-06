@@ -48,28 +48,6 @@ def _check_platform_support() -> None:
     _platform_checked = True
 
 
-def _ensure_factory_methods():
-    if 'PeercredManager' not in globals():
-        return
-    PeercredManager = globals()['PeercredManager']
-    for name in _container_registry:
-        if not hasattr(PeercredManager, name):
-            def make_factory(n):
-                def factory(self, *args, **kwargs):
-                    return self._create_object(n, *args, **kwargs)
-                factory.__name__ = n
-                return factory
-            setattr(PeercredManager, name, make_factory(name))
-
-
-def register_container(name: str):
-    def decorator(cls: type) -> type:
-        _container_registry[name] = cls
-        _ensure_factory_methods()
-        return cls
-    return decorator
-
-
 # Protocol constants
 MAX_MESSAGE_SIZE = 4 * 1024 * 1024 * 1024  # 4GB max to prevent DoS
 PEERCRED_STRUCT_SIZE = 12  # sizeof(struct ucred) on Linux: pid_t + uid_t + gid_t
@@ -207,7 +185,6 @@ ALLOWED_METHODS = frozenset({
 })
 
 
-@register_container('dict')
 class PeercredSharedDict:
     def __init__(self, *args, **kwargs):
         self._dict = dict(*args, **kwargs)
@@ -266,6 +243,9 @@ class PeercredSharedDict:
             return repr(self._dict)
 
 
+_container_registry['dict'] = PeercredSharedDict
+
+
 class PeercredProxy:
     """Client-side proxy for remote shared objects.
     
@@ -322,10 +302,10 @@ class PeercredProxy:
         return self._call('__getitem__', key)
 
     def __setitem__(self, key, value):
-        self._call('__setitem__', key, value)
+        return self._call('__setitem__', key, value)
 
     def __delitem__(self, key):
-        self._call('__delitem__', key)
+        return self._call('__delitem__', key)
 
     def __contains__(self, key):
         return self._call('__contains__', key)
