@@ -1,12 +1,19 @@
+<p align="center">
+  <img src="1.jpg" alt="msModelSlim Logo" width="200" />
+</p>
 
+<p align="center">
+  <strong>msModelSlim</strong>
+</p>
 
-# msModelSlim
+<p align="center">
+  <em>Simple, fast, and lean—msModelSlim is all you need.</em>
+</p>
 
-
-## 最新消息
+## 最新消息 🔥
 
 ### 2026年1月
-- msModelSlim 支持 Qwen3-VL-32B-Instruct W8A8 量化
+-  msModelSlim 支持 Qwen3-VL-32B-Instruct W8A8 量化
 
 ### 2025年12月
 - msModelSlim 支持量化精度反馈自动调优，可根据精度需求自动搜索最优量化配置
