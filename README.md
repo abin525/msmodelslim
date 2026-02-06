@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="1.png" alt="msModelSlim Logo" width="200" />
+  <img src="logo.png" alt="msModelSlim Logo" width="200" />
 </p>
 
 <p align="center">
