@@ -213,7 +213,7 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         get_logger().info(f"==========QUANTIZATION: END==========")
 
 
-def get_multimodal_vlm_modelslim_v1_plugin():
+def get_plugin():
     """
     获取 multimodal_vlm_modelslim_v1 量化服务插件（返回配置类与组件类，由框架完成注册）。
     Returns:

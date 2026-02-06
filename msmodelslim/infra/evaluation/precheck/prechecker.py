@@ -68,7 +68,6 @@ class ModelOutputPrechecker:
         if configs:
             for config in configs:
                 try:
-                    # 将 BasePrecheckConfig 转换为字典
                     self.precheckers.append(self._factory.create(config))
                 except Exception as e:
                     get_logger().warning(f"Failed to create prechecker from config {config}: {e}. Skipping.")

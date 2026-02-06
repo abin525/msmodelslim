@@ -47,7 +47,14 @@ from msmodelslim.infra.evaluation.precheck.garbled_text_rule import (
     RepeatedPatternCheckItem,
     get_all_check_item_names,
 )
+from msmodelslim.infra.evaluation.precheck.base import BasePrecheckConfig
 from msmodelslim.core.tune_strategy import EvaluateAccuracy
+from typing import Literal
+
+
+class _InvalidTypePrecheckConfig(BasePrecheckConfig):
+    """单测用：不存在的插件类型，用于测试 create 失败时被跳过"""
+    type: Literal["invalid_type"] = "invalid_type"
 
 
 def _fake_load_plugin_function(entry_point_group: str, plugin_type: str):
@@ -89,11 +96,8 @@ class TestPrecheckerFactory:
     def test_create_return_expected_answer_rule_when_type_expected_answer(self, mock_load_plugin):
         """测试 create 在 type=expected_answer 时返回 ExpectedAnswerRule 并校验业务字段"""
         factory = PrecheckerFactory()
-        config_dict = {
-            "type": "expected_answer",
-            "test_cases": [{"What is 2+2?": "4"}],
-        }
-        rule = factory.create(config_dict)
+        config = ExpectedAnswerPrecheckConfig(test_cases=[{"What is 2+2?": "4"}])
+        rule = factory.create(config)
         assert isinstance(rule, ExpectedAnswerRule)
         assert len(rule.config.test_cases) == 1
         assert rule.config.test_cases[0].message == "What is 2+2?"
@@ -103,11 +107,8 @@ class TestPrecheckerFactory:
     def test_create_return_garbled_text_rule_when_type_garbled_text(self, mock_load_plugin):
         """测试 create 在 type=garbled_text 时返回 GarbledTextRule 并校验业务字段"""
         factory = PrecheckerFactory()
-        config_dict = {
-            "type": "garbled_text",
-            "test_cases": [{"message": "How are you?", "items": ["empty_text"]}],
-        }
-        rule = factory.create(config_dict)
+        config = GarbledTextPrecheckConfig(test_cases=[{"message": "How are you?", "items": ["empty_text"]}])
+        rule = factory.create(config)
         assert isinstance(rule, GarbledTextRule)
         assert len(rule.config.test_cases) == 1
 
@@ -117,8 +118,8 @@ class TestModelOutputPrechecker:
 
     @pytest.mark.parametrize("configs,expected_count", [
         (None, 0),
-        ([{"type": "expected_answer", "test_cases": [{"test": "answer"}]}], 1),
-        ([{"type": "invalid_type", "test_cases": []}], 0),
+        ([ExpectedAnswerPrecheckConfig(test_cases=[{"test": "answer"}])], 1),
+        ([_InvalidTypePrecheckConfig()], 0),
     ])
     @patch('msmodelslim.utils.plugin.plugin_utils.load_plugin_function', side_effect=_fake_load_plugin_function)
     def test_init_set_precheckers_count_when_config_none_valid_invalid(
@@ -144,7 +145,7 @@ class TestModelOutputPrechecker:
     def test_check_return_none_when_all_passed(self, mock_load_plugin, mock_test_chat):
         """测试所有预检查通过时返回 None"""
         mock_test_chat.return_value = "The answer is 4"
-        configs = [{"type": "expected_answer", "test_cases": [{"What is 2+2?": "4"}]}]
+        configs = [ExpectedAnswerPrecheckConfig(test_cases=[{"What is 2+2?": "4"}])]
         prechecker = ModelOutputPrechecker(configs=configs)
         result = prechecker.check(
             host="localhost", port=8000,
@@ -157,7 +158,7 @@ class TestModelOutputPrechecker:
     def test_check_return_failed_results_when_one_failed(self, mock_load_plugin, mock_test_chat):
         """测试一个预检查失败时返回失败结果列表"""
         mock_test_chat.return_value = "I don't know"
-        configs = [{"type": "expected_answer", "test_cases": [{"What is 2+2?": "4"}]}]
+        configs = [ExpectedAnswerPrecheckConfig(test_cases=[{"What is 2+2?": "4"}])]
         prechecker = ModelOutputPrechecker(configs=configs)
         result = prechecker.check(
             host="localhost", port=8000,
@@ -174,8 +175,8 @@ class TestModelOutputPrechecker:
         """测试多个预检查器中第一个失败时不执行后续预检查器"""
         mock_test_chat.return_value = "I don't know"
         configs = [
-            {"type": "expected_answer", "test_cases": [{"What is 2+2?": "4"}]},
-            {"type": "garbled_text", "test_cases": [{"message": "How are you?"}]},
+            ExpectedAnswerPrecheckConfig(test_cases=[{"What is 2+2?": "4"}]),
+            GarbledTextPrecheckConfig(test_cases=[{"message": "How are you?"}]),
         ]
         prechecker = ModelOutputPrechecker(configs=configs)
         result = prechecker.check(

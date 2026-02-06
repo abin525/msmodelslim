@@ -134,7 +134,7 @@ def is_demand_satisfied(
     return True
 
 
-def get_service_oriented_plugin():
+def get_plugin():
     """
     获取 service_oriented 评估服务插件（返回配置类与组件类，由框架完成注册）。
     Returns:

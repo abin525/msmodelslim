@@ -253,7 +253,7 @@ class StandingHighStrategy(BaseTuningStrategy, ITuningStrategy):
         get_logger().info("No disable layer can satisfy demand")
 
 
-def get_standing_high_plugin():
+def get_plugin():
     """
     获取 standing_high 策略插件（返回配置类与组件类，由框架完成注册）。
     Returns:
