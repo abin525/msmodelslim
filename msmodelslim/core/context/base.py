@@ -158,18 +158,15 @@ class SharedContext(Context):
 
     def __init__(self) -> None:
         # Do not call super().__init__() as we use shared namespaces from config
-        manager = PeercredManager()
-        manager.start()
-        self._manager = manager
-        self.address = manager.address
-        self._namespaces = manager.dict()
+        self._manager = PeercredManager()
+        self._manager.start()
+        self._address = self._manager.address
+        self._namespaces = self._manager.dict()
 
     def _ensure_manager(self) -> PeercredManager:
         """Lazy reconnect to manager when unpickled."""
         if self._manager is None:
-            if self.address is None:
-                raise ValueError("SharedContextConfig.address is required to reconnect manager")
-            self._manager = PeercredManager(address=self.address)
+            self._manager = PeercredManager(address=self._address)
         return self._manager
 
     def create_namespace(self, key: str) -> SharedNamespace:
