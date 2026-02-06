@@ -327,11 +327,6 @@ class ProductionWorkers:
 class TestNetworkFailureScenarios(unittest.TestCase):
     """网络故障场景测试"""
 
-    @classmethod
-    def setUpClass(cls):
-        # pass 
-        multiprocessing.set_start_method('spawn', force=False)
-
     def test_server_crash_during_operations(self):
         """测试服务器在操作期间崩溃的场景"""
         socket_path = tempfile.mktemp(suffix='.sock')
