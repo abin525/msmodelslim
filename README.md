@@ -3,10 +3,6 @@
 </p>
 
 <p align="center">
-  <strong>msModelSlim</strong>
-</p>
-
-<p align="center">
   <em>Simple, fast, and lean—msModelSlim is all you need.</em>
 </p>
 
