@@ -41,6 +41,8 @@ spec:
       include:
         - "*"
       exclude:
+        - "model.language_model.layers.0.*"
+        - "model.language_model.layers.1.*"
         - "model.language_model.layers.*.mlp.down_proj"
         - "*linear_fc2"
         - "*merger*"

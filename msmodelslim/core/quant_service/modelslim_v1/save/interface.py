@@ -35,4 +35,3 @@ class AscendV1SaveInterface(ABC):
 
     def ascendv1_save_module_preprocess(self, prefix: str, module: nn.Module, model: nn.Module) -> Optional[nn.Module]:
         pass
-        
