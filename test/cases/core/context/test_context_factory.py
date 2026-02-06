@@ -26,10 +26,9 @@ def test_context_factory_single_process():
         assert ctx_obj["Quarot"].debug["baz"] == 1
 
 
-def _debug_write_worker(config, start_event, payload):
+def _debug_write_worker(shared_ctx, start_event, payload):
     """Worker function to write data to shared namespace."""
-    ctx = SharedContextFactory.create_from_config(config)
-    with ContextManager(ctx=ctx):
+    with ContextManager(ctx=shared_ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
         for key, value in payload.items():
@@ -45,10 +44,9 @@ def _debug_write_worker(config, start_event, payload):
                     assert stored_value == value
 
 
-def _debug_read_worker(config, start_event, expected_values, tensor_keys, same_values):
+def _debug_read_worker(shared_ctx, start_event, expected_values, tensor_keys, same_values):
     """Worker function to read data from shared namespace."""
-    ctx = SharedContextFactory.create_from_config(config)
-    with ContextManager(ctx=ctx):
+    with ContextManager(ctx=shared_ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
         debug_namespace = ctx_obj["quarot"].debug
@@ -61,7 +59,7 @@ def _debug_read_worker(config, start_event, expected_values, tensor_keys, same_v
         assert ctx_obj["quarot"].debug.get("same_key") in same_values
 
 
-def _run_two_processes(config, target, args_a, args_b):
+def _run_two_processes(shared_ctx, target, args_a, args_b):
     """Helper to run two child processes with shared context."""
     mp = pytest.importorskip("torch.multiprocessing")
     ctx = mp.get_context("spawn") if hasattr(mp, "get_context") else mp
@@ -69,11 +67,11 @@ def _run_two_processes(config, target, args_a, args_b):
     start_event = ctx.Event()
     p1 = ctx.Process(
         target=target,
-        args=(config, start_event, *args_a),
+        args=(shared_ctx, start_event, *args_a),
     )
     p2 = ctx.Process(
         target=target,
-        args=(config, start_event, *args_b),
+        args=(shared_ctx, start_event, *args_b),
     )
     p1.start()
     p2.start()
@@ -93,17 +91,16 @@ def test_context_factory_multi_process_full_context():
     with ContextManager(ctx=parent_ctx):
         ctx_obj = get_current_context()
         ctx_obj.create_namespace("quarot")
-        config = ctx_obj.get_connection_info()
         tensor_a = torch.tensor([1, 2], device="cpu")
         tensor_b = torch.tensor([3, 4], device="cpu")
         _run_two_processes(
-            config,
+            parent_ctx,
             _debug_write_worker,
             ({"same_key": "value_a", "key_a": "value_a", "dict_a": {"k": "v"}, "tensor_a": tensor_a},),
             ({"same_key": "value_b", "key_b": "value_b", "dict_b": {"x": 1}, "tensor_b": tensor_b},),
         )
         _run_two_processes(
-            config,
+            parent_ctx,
             _debug_read_worker,
             ({"key_a": "value_a", "dict_a": {"k": "v"}, "tensor_a": tensor_a}, {"tensor_a"}, {"value_a", "value_b"}),
             ({"key_b": "value_b", "dict_b": {"x": 1}, "tensor_b": tensor_b}, {"tensor_b"}, {"value_a", "value_b"}),
@@ -123,10 +120,9 @@ def test_context_factory_multi_process_full_context():
 # ============================================================================
 
 
-def _create_namespace_worker(config, start_event, namespace_key, payload):
+def _create_namespace_worker(shared_ctx, start_event, namespace_key, payload):
     """Worker function to create namespace in child process."""
-    ctx = SharedContextFactory.create_from_config(config)
-    with ContextManager(ctx=ctx):
+    with ContextManager(ctx=shared_ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
         # Create new namespace in child process
@@ -147,10 +143,9 @@ def _create_namespace_worker(config, start_event, namespace_key, payload):
                 assert stored_state == value
 
 
-def _read_namespace_worker(config, start_event, namespace_key, expected_values, tensor_keys):
+def _read_namespace_worker(shared_ctx, start_event, namespace_key, expected_values, tensor_keys):
     """Worker function to read namespace created by another child process."""
-    ctx = SharedContextFactory.create_from_config(config)
-    with ContextManager(ctx=ctx):
+    with ContextManager(ctx=shared_ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
         # Access namespace created by another child process
@@ -179,14 +174,12 @@ def test_context_factory_multi_process_create_namespace():
     parent_ctx = factory.create()
     with ContextManager(ctx=parent_ctx):
         ctx_obj = get_current_context()
-        config = ctx_obj.get_connection_info()
-        
         tensor_a = torch.tensor([1, 2], device="cpu")
         tensor_b = torch.tensor([3, 4], device="cpu")
         
         # Test: child processes create namespace via reconnection
         _run_two_processes(
-            config,
+            parent_ctx,
             _create_namespace_worker,
             ("worker1_ns", {"key_a": "value_a", "dict_a": {"k": "v"}, "tensor_a": tensor_a}),
             ("worker2_ns", {"key_b": "value_b", "dict_b": {"x": 1}, "tensor_b": tensor_b}),
@@ -208,17 +201,16 @@ def test_context_factory_multi_process_create_namespace():
         
         # Test: another child process reads previously created namespace
         _run_two_processes(
-            config,
+            parent_ctx,
             _read_namespace_worker,
             ("worker1_ns", {"key_a": "value_a", "dict_a": {"k": "v"}, "tensor_a": tensor_a}, {"tensor_a"}),
             ("worker2_ns", {"key_b": "value_b", "dict_b": {"x": 1}, "tensor_b": tensor_b}, {"tensor_b"}),
         )
 
 
-def _child_create_then_read_worker(config, start_event, create_ns_key, read_ns_key, payload):
+def _child_create_then_read_worker(shared_ctx, start_event, create_ns_key, read_ns_key, payload):
     """Worker that creates a namespace then reads from another."""
-    ctx = SharedContextFactory.create_from_config(config)
-    with ContextManager(ctx=ctx):
+    with ContextManager(ctx=shared_ctx):
         ctx_obj = get_current_context()
         start_event.wait(timeout=10)
         
@@ -248,11 +240,9 @@ def test_context_factory_child_inherits_parent_namespaces():
         parent_ns.state["parent_marker"] = "parent_was_here"
         parent_ns.debug["count"] = 42
         
-        config = ctx_obj.get_connection_info()
-        
         # Children should inherit parent's namespace and can create their own
         _run_two_processes(
-            config,
+            parent_ctx,
             _child_create_then_read_worker,
             ("child1_ns", "child2_ns", {"data": "from_child1"}),
             ("child2_ns", "child1_ns", {"data": "from_child2"}),
