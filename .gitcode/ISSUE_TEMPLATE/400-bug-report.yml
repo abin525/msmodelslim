@@ -38,7 +38,7 @@ body:
     attributes:
       label: MsModelSlim 工具版本
       description: 请附上工具版本文本
-      placeholder: 例:commit 0c7ea0ee6bc0a0596e173815d0a16b97c11dd5e9 (通过git log命令查看)
+      placeholder: "例: commit 0c7ea0ee6bc0a0596e173815d0a16b97c11dd5e9 (通过git log命令查看)"
     validations:
       required: true
   - type: dropdown
@@ -55,7 +55,7 @@ body:
     attributes:
       label: MsModelSlim 执行命令
       description: 请附上执行命令文本
-      placeholder: 例: msmodelslim quant --model_path /home/Qwen3-8B --save_path /home/Qwen3-8B-W8A8 --device npu --config_path "/home/qwen3-w8a8.yaml" --trust_remote_code True --model_type Qwen3-8B
+      placeholder: "例: msmodelslim quant --model_path /home/Qwen3-8B --save_path /home/Qwen3-8B-W8A8 --device npu --config_path /home/qwen3-w8a8.yaml --trust_remote_code True --model_type Qwen3-8B"
     validations:
       required: true
   - type: textarea
