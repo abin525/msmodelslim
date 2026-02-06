@@ -156,39 +156,47 @@ class SharedContextConfig:
 class SharedContext(Context):
     """Shared context for multi-process scenarios using torch.multiprocessing."""
 
-    def __init__(
-        self,
-        config: SharedContextConfig,
-        manager: Optional[PeercredManager] = None,
-    ) -> None:
+    def __init__(self) -> None:
         # Do not call super().__init__() as we use shared namespaces from config
+        manager = PeercredManager()
+        manager.start()
         self._manager = manager
-        self._config = config
-        self._namespaces: Dict[str, SharedNamespace] = config.namespaces
+        self.address = manager.address
+        self._namespaces = manager.dict()
+
+    def _ensure_manager(self) -> PeercredManager:
+        """Lazy reconnect to manager when unpickled."""
+        if self._manager is None:
+            if self.address is None:
+                raise ValueError("SharedContextConfig.address is required to reconnect manager")
+            self._manager = PeercredManager(address=self.address)
+        return self._manager
 
     def create_namespace(self, key: str) -> SharedNamespace:
         """Create a new shared namespace with the given key."""
         if key not in self._namespaces:
-            self._namespaces[key] = SharedNamespace(self._manager)
+            manager = self._ensure_manager()
+            self._namespaces[key] = SharedNamespace(manager)
         return self._namespaces[key]
 
     def get_namespaces(self) -> Dict[str, SharedNamespace]:
         """Get all namespaces."""
-        return self._namespaces
-
-    def get_connection_info(self) -> SharedContextConfig:
-        """Get the connection info for child processes to reconnect.
-        
-        Returns:
-            SharedContextConfig: Configuration containing address and authkey for reconnection.
-        """
-        return self._config
+        return self._namespaces 
 
     def __getitem__(self, key: str) -> SharedNamespace:
         return self._namespaces[key]
 
     def __repr__(self) -> str:
         return f"SharedContext(namespaces={list(self._namespaces.keys())})"
+
+    def __getstate__(self) -> Dict[str, Any]:
+        state = self.__dict__.copy()
+        state['_manager'] = None
+        return state
+
+    def __setstate__(self, state: Dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self._manager = None
 
 
 class LocalContextFactory(IContextFactory):
@@ -206,17 +214,9 @@ class LocalContextFactory(IContextFactory):
 class SharedContextFactory(IContextFactory):
     """Stateless factory for creating SharedContext instances.
     
-    This factory is stateless and provides two creation methods:
-    - create(): For main process to create a new shared context.
-    - create_from_config(): For child process to reconnect to existing shared context.
-    
     Usage:
         # Main process: create new shared context
         ctx = SharedContextFactory().create()
-        config = ctx.get_connection_info()
-        
-        # Child process: reconnect using config
-        ctx = SharedContextFactory.create_from_config(config)
     """
 
     def create(self) -> SharedContext:
@@ -227,36 +227,4 @@ class SharedContextFactory(IContextFactory):
         Returns:
             SharedContext: A new shared context instance.
         """
-        manager = PeercredManager()
-        manager.start()
-        config = SharedContextConfig(
-            namespaces=manager.dict(),
-            address=manager.address,
-        )
-        return SharedContext(config=config, manager=manager)
-
-    @staticmethod
-    def create_from_config(config: SharedContextConfig) -> SharedContext:
-        """Reconnect to an existing SharedContext using config.
-        
-        Use this in child processes to reconnect to the parent's shared context.
-        This method is static as it requires no factory state.
-        
-        Note: This is implementation-specific and not part of IContextFactory interface,
-        as it only applies to multi-process scenarios.
-        
-        Args:
-            config: Configuration containing address and authkey for reconnection.
-            
-        Returns:
-            SharedContext: A shared context connected to the existing Manager.
-            
-        Raises:
-            ValueError: If config is missing address or authkey.
-        """
-        if config.address is None:
-            raise ValueError("config must contain valid address and authkey")
-        
-        manager = PeercredManager(address=config.address)
-        
-        return SharedContext(config=config, manager=manager)
+        return SharedContext()

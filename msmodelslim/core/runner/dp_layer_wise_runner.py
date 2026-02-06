@@ -35,9 +35,7 @@ from msmodelslim.utils.distributed import find_free_port, setup_distributed
 from msmodelslim.utils.logging import logger_setter, get_logger, set_logger_level
 from msmodelslim.core.runner.generated_runner import get_input_datas
 from msmodelslim.utils.exception import UnsupportedError
-from msmodelslim.core.context.base import SharedContextFactory
 from msmodelslim.core.context.interface import ContextManager, get_current_context
-from msmodelslim.core.context.base import SharedContextConfig
 
 
 
@@ -97,7 +95,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
     def distributed_worker(self, rank: int, world_size: int, device_indices: List[int],
                           model: Optional[nn.Module], calib_data: Optional[List[Any]], 
                           device: DeviceType, master_port: int = 29500,
-                          context_config: Optional[SharedContextConfig] = None):
+                          shared_ctx=None):
         """
         Worker function for distributed execution.
         
@@ -112,8 +110,6 @@ class DPLayerWiseRunner(LayerWiseRunner):
             context_config: Shared context configuration
         """
         try:
-            # Create shared context using connection info
-            shared_ctx = SharedContextFactory.create_from_config(context_config)
             with ContextManager(ctx=shared_ctx):
                 set_logger_level(msmodelslim_config.env_vars.log_level)
 
@@ -214,13 +210,11 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 )
             
             shared_ctx = get_current_context()
-            # Get connection info for child processes to reconnect
-            ctx_config = shared_ctx.get_connection_info()
 
             # Start distributed execution
             mp.spawn(
                 self.distributed_worker,
-                args=(world_size, device_indices, model, calib_data, device, master_port, ctx_config),
+                args=(world_size, device_indices, model, calib_data, device, master_port, shared_ctx),
                 nprocs=world_size,
                 join=True
             )
