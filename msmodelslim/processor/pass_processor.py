@@ -18,18 +18,21 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Any, Literal
+from typing import Any, Literal, Annotated
 
 import torch
 from torch import nn
+from pydantic import AfterValidator
 
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.validation.value import is_boolean
 
 
 class PassConfig(AutoProcessorConfig):
     type: Literal['pass'] = 'pass'
+    is_data_free: Annotated[bool, AfterValidator(is_boolean)] = False
 
 
 @QABCRegistry.register(dispatch_key=PassConfig, abc_class=AutoSessionProcessor)
@@ -39,4 +42,4 @@ class PassProcessor(AutoSessionProcessor):
         self.config = config
 
     def is_data_free(self) -> bool:
-        return False
+        return self.config.is_data_free
