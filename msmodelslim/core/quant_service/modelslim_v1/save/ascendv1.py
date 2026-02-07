@@ -613,6 +613,10 @@ class AscendV1Saver(AutoSaverProcessor):
         self.write_tensor(prefix + ".div.mul_scale", "FLOAT", module.scales)
         prefix = prefix + ".linear"
         self._process_module(prefix, wrapped_module)
+    
+    def on_svd_wrapper(self, prefix: str, module: qir.SVDResidualWrapper):
+        for name, param in module.named_parameters(recurse=False, prefix=prefix):
+            self.write_tensor(name, "FLOAT", param)
 
     def update_quant_type(self, quant_type: str):
         if quant_type not in self.QUANT_TYPE_PRIORITY:
