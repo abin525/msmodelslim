@@ -32,12 +32,10 @@ from tqdm import tqdm
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.security import get_valid_read_path, MAX_READ_FILE_SIZE_32G, json_safe_load
 
-# TODO: 根据实际的index.json文件修改 WEIGHT_SCALE_INV
+# TODO: 根据实际的index.json文件修改 WEIGHT_SCALE_INV；根据mtp层的实际前缀修改 MTP_PREFIX
 # WEIGHT_SCALE_INV = '.weight_scale_inv'
 WEIGHT_SCALE_INV = '.scale'
 HF_HOOK = '_hf_hook'
-
-LAYER_PREFIX = 'layers.43.'
 MTP_PREFIX = 'mtp.0.'
 
 
@@ -107,7 +105,7 @@ def get_inv_tensor(tensor_name, fp8_path, weight_map):
         return f.get_tensor(tensor_name + WEIGHT_SCALE_INV)
 
 
-def auto_convert_module_fp8_to_bf16(name: str, module: nn.Module, model_path: str):
+def auto_convert_module_fp8_to_bf16(name: str, module: nn.Module, model_path: str, mtp_layer_prefix: str = "model.layers.43."):
     weight_map = get_inv_weight_map(model_path)
 
     if not weight_map:
@@ -115,11 +113,11 @@ def auto_convert_module_fp8_to_bf16(name: str, module: nn.Module, model_path: st
 
     try:
         sub_weight_map = {
-            sub_name.replace(LAYER_PREFIX, MTP_PREFIX): weight_map[sub_name.replace(LAYER_PREFIX, MTP_PREFIX)]
+            sub_name.replace(mtp_layer_prefix, MTP_PREFIX): weight_map[sub_name.replace(mtp_layer_prefix, MTP_PREFIX)]
             for sub_name, _ in module.named_modules(prefix=name)
-            if sub_name.replace(LAYER_PREFIX, MTP_PREFIX) in weight_map
+            if sub_name.replace(mtp_layer_prefix, MTP_PREFIX) in weight_map
         }
-        convert_module_fp8_to_bf16(name, module, model_path, weight_map=sub_weight_map)
+        convert_module_fp8_to_bf16(name, module, model_path, weight_map=sub_weight_map, layer_prefix=mtp_layer_prefix)
     except KeyError:
         get_logger().warning(f'Safetensors files not match index.json, please check whether model is of bf16.')
         get_logger().warning(f'Skip fp8 to bf16.')
@@ -129,10 +127,11 @@ def auto_convert_module_fp8_to_bf16(name: str, module: nn.Module, model_path: st
 def convert_module_fp8_to_bf16(name: str,
                               module: nn.Module,
                               model_path: str,
-                              weight_map: Dict[str, str]):
+                              weight_map: Dict[str, str],
+                              mtp_layer_prefix: str):
     with tqdm(total=len(weight_map), desc='fp8 to bf16') as bar:
         for sub_name, module in module.named_modules(prefix=name):
-            sub_name = sub_name.replace(LAYER_PREFIX, MTP_PREFIX)
+            sub_name = sub_name.replace(mtp_layer_prefix, MTP_PREFIX)
             if sub_name not in weight_map:
                 continue
 

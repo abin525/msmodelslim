@@ -138,7 +138,7 @@ class MTPLayer(nn.Module):
         self.hc_head_scale = nn.Parameter(torch.empty(1))
 
 
-def get_mtp_layer(config, model_path, name):
+def get_mtp_layer(config, model_path, name, mtp_layer_prefix="model.layers.43."):
     get_logger().debug('Start to load mtp')
     mtp_layer = MTPLayer(config)
     mtp_safetensor = os.path.join(model_path, "model-00046-of-00046.safetensors")
@@ -158,7 +158,7 @@ def get_mtp_layer(config, model_path, name):
     mtp_layer.load_state_dict(new_state_dict)
     get_logger().debug('Success to load mtp')
 
-    auto_convert_module_fp8_to_bf16(name, mtp_layer, model_path)
+    auto_convert_module_fp8_to_bf16(name, mtp_layer, model_path, mtp_layer_prefix)
     get_logger().debug('Success to convert mtp_layer from fp8 to bf16')
     return mtp_layer
 

@@ -82,7 +82,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
         state_dict = self.get_state_dict(model)
         model.load_state_dict(state_dict)
-        auto_convert_module_fp8_to_bf16("", model, str(self.model_path))
+        auto_convert_module_fp8_to_bf16("", model, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
         model.eval()
         get_logger().info(f"Create model with {self.config.num_hidden_layers} layers successfully at first")
         return model
@@ -363,7 +363,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             mtp_decoder.get_submodule('enorm')
         except AttributeError:
             get_logger().info('Creating MTP layer')
-            mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, name=name)
+            mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, name=name, mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
             wrap_mtp_decoder(mtp_decoder=mtp_decoder, mtp_layer=mtp_layer)
             get_logger().info('Create MTP successfully')
 
@@ -385,7 +385,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 prefix = name if name != f"layers.{self.config.num_hidden_layers - 1}" else "mtp.0"
                 state_dict = self.get_state_dict(decoder, prefix=prefix)
                 decoder.load_state_dict(state_dict)
-                auto_convert_module_fp8_to_bf16(name, decoder, str(self.model_path))
+                auto_convert_module_fp8_to_bf16(name, decoder, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
                 decoder.eval()
                 module_list.append(decoder)
                 get_logger().info(f'Create decoder layer {idx} successfully')
