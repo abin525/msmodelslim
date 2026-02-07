@@ -102,7 +102,7 @@ class FlatFakeQuantLinear(nn.Module):
         return self.linear.weight
 
     @property
-    def bias(self) -> torch.Tensor | None:
+    def bias(self) -> Optional[torch.Tensor]:
         """获取当前层的偏置张量"""
         return self.linear.bias
 
@@ -117,10 +117,10 @@ class FlatFakeQuantLinear(nn.Module):
 
     def set_trans(
         self,
-        weight_in_trans: Any | None = None,
-        weight_out_trans: Any | None = None,
-        act_in_trans: Any | None = None,
-        save_trans: Any | None = None,
+        weight_in_trans: Optional[Any] = None,
+        weight_out_trans: Optional[Any] = None,
+        act_in_trans: Optional[Any] = None,
+        save_trans: Optional[Any] = None,
     ) -> None:
         """设置量化自适应变换矩阵，用于处理权重与激活的变换"""
         self.weight_in_trans = weight_in_trans
@@ -231,7 +231,7 @@ class FlatNormWrapper(nn.Module):
         return self.norm.weight
 
     @property
-    def bias(self) -> torch.Tensor | None:
+    def bias(self) -> Optional[torch.Tensor]:
         """获取归一化层的偏置张量"""
         return self.norm.bias
 
