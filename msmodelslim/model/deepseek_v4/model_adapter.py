@@ -554,6 +554,9 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         layer_idx = (self.config.num_hidden_layers - 1)
         right_rot[f"layers.{layer_idx}.h_proj"] = rot
         right_rot[f"layers.{layer_idx}.head"] = rot
+        # TODO: 为复用 embed
+        right_rot[f"layers.{layer_idx}.emb.tok_emb"] = rot
+        right_rot[f"layers.{layer_idx}.e_proj"] = rot
 
         left_rot[f"layers.{layer_idx}.e_proj"] = rot
         left_rot[f"layers.{layer_idx}.h_proj"] = rot
