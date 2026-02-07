@@ -126,9 +126,10 @@ class StructurePair(nn.Module):
 
         if mod == ForwardMode.EVAL:
             self._reparameterize_act_diag_scale()
-            self.linear_trans.to_eval_mode()
+            if self.linear_trans is not None:
+                self.linear_trans.to_eval_mode()
         elif mod == ForwardMode.CALIB:
-            if self.config.diag_init == "sq_style":
+            if self.config.diag_init == "sq_style" and self.linear_trans is not None:
                 self._init_diag_scale(diag_alpha=self.config.diag_alpha)
 
     def _call_method_on_modules(
@@ -331,9 +332,10 @@ class NormLinearPair(StructurePair):
 
         if mod == ForwardMode.EVAL:
             self._reparameterize_act_diag_scale()
-            self.linear_trans.to_eval_mode()
+            if self.linear_trans is not None:
+                self.linear_trans.to_eval_mode()
         elif mod == ForwardMode.CALIB:
-            if self.config.diag_init == "sq_style":
+            if self.config.diag_init == "sq_style" and self.linear_trans is not None:
                 self._init_diag_scale(diag_alpha=self.config.diag_alpha)
 
     def rollback_trans(self, pair_name: str) -> None:
