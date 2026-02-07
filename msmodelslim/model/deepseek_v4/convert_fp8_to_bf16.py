@@ -117,7 +117,7 @@ def auto_convert_module_fp8_to_bf16(name: str, module: nn.Module, model_path: st
             for sub_name, _ in module.named_modules(prefix=name)
             if sub_name.replace(mtp_layer_prefix, MTP_PREFIX) in weight_map
         }
-        convert_module_fp8_to_bf16(name, module, model_path, weight_map=sub_weight_map, layer_prefix=mtp_layer_prefix)
+        convert_module_fp8_to_bf16(name, module, model_path, weight_map=sub_weight_map, mtp_layer_prefix=mtp_layer_prefix)
     except KeyError:
         get_logger().warning(f'Safetensors files not match index.json, please check whether model is of bf16.')
         get_logger().warning(f'Skip fp8 to bf16.')
