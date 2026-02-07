@@ -56,6 +56,8 @@ class LayerTrainer:
     def train_layer(self, request, float_output):
         """训练单个层的量化参数，通过多次epoch优化损失"""
         nsamples = len(request.datas)
+        if self.config.nsamples is not None:
+            nsamples = min(nsamples, self.config.nsamples)
         device = next(request.module.parameters()).device.type
         params, trainable_params, need_train = get_trainable_parameters(request.module, self.config.flat_lr)
         if not need_train:
