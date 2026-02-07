@@ -162,6 +162,7 @@ class FlatQuantProcessor(AutoSessionProcessor):
         self.structure_config = adapter.get_flatquant_subgraph()
         self.float_output = None
         self.layer_trainer = LayerTrainer(self.config)
+        self._flatquant_rollback_names = set()
         
     def pre_run(self) -> None:
         """模型预处理阶段：设置为评估模式，冻结参数，执行全局量化插入并清空缓存"""
@@ -197,31 +198,33 @@ class FlatQuantProcessor(AutoSessionProcessor):
 
         self._rollback_trans(request.name, request.module)
         self.layer_quantizer.change_mode(ForwardMode.EVAL)
-        self.set_hook_ir(request.module)
+        self.set_hook_ir(request.module, prefix=request.name)
 
     def post_run(self) -> None:
         """模型最终处理：绑定权重以确保共享参数一致性，并清空缓存"""
         self.model.tie_weights()
 
     def _rollback_trans(self, prefix: str, module: nn.Module) -> None:
+        self._flatquant_rollback_names.clear()
         for name, submodule in module.named_modules(prefix=prefix):
             if not isinstance(submodule, FlatFakeQuantLinear):
                 continue
-            should_rollback = False
-            if name not in self.trans_include:
-                should_rollback = True
-
-            if name in self.trans_exclude:
-                should_rollback = True
-        
-            if should_rollback:
+            should_keep = name in self.trans_include and name not in self.trans_exclude
+            if not should_keep:
+                self._flatquant_rollback_names.add(name)
                 self.layer_quantizer.rollback_trans(pair_name=name)
 
     @torch.no_grad()
-    def set_hook_ir(self, block: torch.nn.Module) -> None:
+    def set_hook_ir(self, block: torch.nn.Module, prefix: str = "") -> None:
         """递归遍历模型模块，将FlatFakeQuantLinear替换为FlatQuantOnlineWrapper包装的IR层"""
         for name, child in list(block.named_children()):
+            full_name = f"{prefix}.{name}" if prefix else name
             if isinstance(child, FlatFakeQuantLinear):
+                if full_name in self._flatquant_rollback_names:
+                    linear = child.unwrapper()
+                    child.del_linear()
+                    block._modules[name] = linear
+                    continue
                 clip_ratio = child.act_quantizer.get_clip_ratio()
                 save_trans = None
 
@@ -237,7 +240,7 @@ class FlatQuantProcessor(AutoSessionProcessor):
                 child.del_norm()
                 block._modules[name] = norm
             else:
-                self.set_hook_ir(child)
+                self.set_hook_ir(child, prefix=full_name)
 
             utils.empty_cache()
             import gc
