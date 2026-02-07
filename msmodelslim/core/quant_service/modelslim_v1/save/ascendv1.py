@@ -33,6 +33,8 @@ from msmodelslim import logger, ir as qir
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.model import IModel
 from msmodelslim.processor.base import AutoSessionProcessor
+from msmodelslim.processor.flat_quant.flat_quant_utils.fake_clip_quantizer import asym_quant, sym_quant
+from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear import FlatFakeQuantLinear
 from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.exception import ToDoError, SchemaValidateError
 from msmodelslim.utils.security import safe_copy_file
@@ -81,6 +83,22 @@ def remove_quantization_config(output_path):
             json_safe_dump(config_data, config_file, indent=2, check_user_stat=True)
     except Exception as e:
         logger.warning(f"Failed to remove quantization_config in config.json!")
+
+def set_quantize_type(output_path, quant_type):
+    """
+    在config.json中写入quantize字段，便于推理侧识别量化类型。
+    @param output_path: 目标目录
+    @param quant_type: 量化类型（如W4A4_FLATQUANT_DYNAMIC）
+    """
+    config_file = os.path.join(output_path, "config.json")
+    if not os.path.exists(config_file):
+        return
+    try:
+        config_data = json_safe_load(config_file, check_user_stat=True)
+        config_data['quantize'] = quant_type.lower()
+        json_safe_dump(config_data, config_file, indent=2, check_user_stat=True)
+    except Exception:
+        logger.warning("Failed to update quantize field in config.json")
 
 
 class AscendV1Config(AutoSaverBaseConfig):
@@ -143,7 +161,8 @@ class AscendV1Saver(AutoSaverProcessor):
     # W4A8_DYNAMIC is hidden.
     QUANT_TYPE_PRIORITY = [
         'FLOAT', 'W16A16S', 'W8A8', 'W8A8_DYNAMIC', 'W8A8_MIX', 'W8A16',
-        'W4A4_DYNAMIC', 'WFP8AFP8_DYNAMIC', 'W8A8_MXFP8', 'W4A8_MXFP', 'W4A4_MXFP4'
+        'W4A4_DYNAMIC', 'W4A4_FLATQUANT_DYNAMIC',
+        'WFP8AFP8_DYNAMIC', 'W8A8_MXFP8', 'W4A8_MXFP', 'W4A4_MXFP4'
     ]
 
     def __init__(self, model: nn.Module, config: AscendV1Config, adapter: object, **kwargs: Dict[str, Any]):
@@ -188,6 +207,8 @@ class AscendV1Saver(AutoSaverProcessor):
                             action=f'Please implement IModel for saving')
         copy_files(self.adapter.model_path, self.config.save_directory)
         remove_quantization_config(self.config.save_directory)
+        if self.model_quant_type.endswith("_FLATQUANT_DYNAMIC"):
+            set_quantize_type(self.config.save_directory, self.model_quant_type)
 
         if isinstance(self.adapter, AscendV1SaveInterface):
             self.adapter.ascendv1_save_postprocess(self.model, self.config.save_directory)
@@ -512,27 +533,70 @@ class AscendV1Saver(AutoSaverProcessor):
             module: FlatQuantOnlineWrapper模块实例
         """
         wrapped_module = module.wrapped_module
-        original_write_tensor = self.write_tensor
-        self.desc_quant = ''
+        # Prevent extra "wrapped_module.*" entries from being exported by outer traversal.
+        self.processed_modules.add(wrapped_module)
+        desc_quant = ''
+        if isinstance(wrapped_module, FlatFakeQuantLinear):
+            desc_quant = self._get_flatquant_desc(wrapped_module)
+            self._save_flat_linear_weight(prefix, wrapped_module, desc_quant)
+        else:
+            # Fallback for non-FlatFakeQuantLinear wrappers.
+            original_write_tensor = self.write_tensor
 
-        def flat_write_tensor(prefix: str, desc: str, tensor: torch.Tensor):
-            # FlatQuant INT 量化命名格式为：WXAX_FLATQUANT_DYNAMIC; MXFP 量化命名格式为：WXAX_MXFP_FLATQUANT
-            if desc.endswith("_DYNAMIC"):
-                desc = desc.replace("_DYNAMIC", "_FLATQUANT_DYNAMIC")
-            else:
-                desc += '_FLATQUANT'
-            self.desc_quant = desc
-            original_write_tensor(prefix, desc, tensor)
-        
-        with patch.object(self, 'write_tensor', wraps=flat_write_tensor):
-            self._process_module(prefix, wrapped_module)
-        self.update_quant_type(self.desc_quant)
-        
-        if module.save_trans is not None:
-            save_trans = module.save_trans
-            for key, trans in save_trans.items():
-                self.write_tensor(f"{prefix}.{key}", self.desc_quant, trans)
-            self.write_tensor(f"{prefix}.clip_ratio", self.desc_quant, module.clip_factor)
+            def flat_write_tensor(prefix: str, desc: str, tensor: torch.Tensor):
+                # FlatQuant INT quant naming: WXAX_FLATQUANT_DYNAMIC; MXFP naming: WXAX_MXFP_FLATQUANT
+                if desc.endswith("_DYNAMIC"):
+                    desc = desc.replace("_DYNAMIC", "_FLATQUANT_DYNAMIC")
+                else:
+                    desc += '_FLATQUANT'
+                original_write_tensor(prefix, desc, tensor)
+            with patch.object(self, 'write_tensor', wraps=flat_write_tensor):
+                self._process_module(prefix, wrapped_module)
+            if hasattr(wrapped_module, "weight"):
+                desc_quant = "W4A4_FLATQUANT_DYNAMIC"
+
+        if desc_quant:
+            self.update_quant_type(desc_quant)
+
+        if module.save_trans is not None and desc_quant:
+            for key, trans in module.save_trans.items():
+                self.write_tensor(f"{prefix}.{key}", desc_quant, trans)
+        if module.clip_factor is not None and desc_quant:
+            self.write_tensor(f"{prefix}.clip_ratio", desc_quant, module.clip_factor)
+
+    def _get_flatquant_desc(self, module: FlatFakeQuantLinear) -> str:
+        """Infer modelslim flatquant description from fake-quant bit setting."""
+        w_bits = module.weight_quantizer.bits
+        a_bits = module.act_quantizer.bits
+        if w_bits == 4 and a_bits == 4:
+            return "W4A4_FLATQUANT_DYNAMIC"
+        return f"W{w_bits}A{a_bits}_FLATQUANT_DYNAMIC"
+
+    def _save_flat_linear_weight(self, prefix: str, module: FlatFakeQuantLinear, desc_quant: str):
+        """Export FlatFakeQuantLinear in w4a4.py-compatible format for vLLM-Ascend."""
+        weight = module.weight.data.to(torch.float32)
+        weight_scale, weight_offset = module.weight_quantizer.get_scale_zero(weight)
+        if module.weight_quantizer.sym:
+            quant_weight = sym_quant(
+                weight,
+                weight_scale,
+                module.weight_quantizer.bits,
+                module.weight_quantizer.is_signed
+            )[0]
+        else:
+            quant_weight = asym_quant(
+                weight,
+                weight_scale,
+                weight_offset,
+                module.weight_quantizer.bits,
+                module.weight_quantizer.is_signed
+            )[0]
+
+        self.write_tensor(prefix + ".weight", desc_quant, quant_weight.to(torch.int8))
+        self.write_tensor(prefix + ".weight_scale", desc_quant, weight_scale.to(torch.float32))
+        self.write_tensor(prefix + ".weight_offset", desc_quant, weight_offset.to(torch.float32))
+        if module.bias is not None:
+            self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
         
     def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
         wrapped_module = module.wrapped_module

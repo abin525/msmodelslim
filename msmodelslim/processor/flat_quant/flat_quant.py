@@ -227,17 +227,11 @@ class FlatQuantProcessor(AutoSessionProcessor):
 
                 if hasattr(child, "save_trans") and child.save_trans is not None:
                     save_trans = child.save_trans.get_save_params()
-
-                ori_linear: torch.nn.Linear = child.unwrapper()
-                child.del_linear()
-
-                if save_trans is None:
-                    block._modules[name] = ori_linear
-                else:
-                    hook_ir = qir.FlatQuantOnlineHookIR(clip_ratio, save_trans)
-                    hook_handle = ori_linear.register_forward_pre_hook(hook_ir)
-                    hook_ir.set_hook_handle(hook_handle)
-                    block._modules[name] = ori_linear
+                flat_ir = qir.FlatQuantOnlineWrapper(child)
+                if clip_ratio is not None:
+                    flat_ir._add_clip(clip_ratio)
+                flat_ir._add_flat(save_trans)
+                block._modules[name] = flat_ir
             elif isinstance(child, FlatNormWrapper):
                 norm: torch.nn.Module = child.unwrapper()
                 child.del_norm()

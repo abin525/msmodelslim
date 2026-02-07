@@ -66,30 +66,35 @@ class LayerTrainer:
         for epoch in range(self.config.epochs):
             mse = 0
             epoch_outputs = []
-            for j in range(nsamples // self.config.cali_bsz):
-                index = j * self.config.cali_bsz
-                
-                device_args = []
-                device_kwargs = {}
-                float_out = []
-                for i in range(index, index + self.config.cali_bsz):
-                    device_args.append(request.datas[i][0][0])
-                    float_out.append(float_output[i])
-                
-                float_out = torch.cat(float_out, dim=0)
-                device_args = move_tensors_to_device(torch.cat(device_args, dim=0)  , device)
-                device_kwargs = move_tensors_to_device(request.datas[index][1], device)   
-                
+            for index in range(0, nsamples, self.config.cali_bsz):
+                batch_end = min(index + self.config.cali_bsz, nsamples)
+                batch_loss = None
+                batch_cnt = 0
+
+                optimizer.zero_grad()
                 with self.config.traincast():
-                    quant_output = request.module(device_args, **device_kwargs)[0]
-                    loss = self.loss_fn(quant_output.to(device), float_out.to(device))
-                    mse += loss.detach().cpu().item()
-                    loss = loss / loss.clone().detach()
-                    optimizer.zero_grad()
-                    loss.backward()
-                    optimizer.step()
-                    scheduler.step()
-                    epoch_outputs.append(quant_output.detach().cpu())
+                    for i in range(index, batch_end):
+                        device_args = move_tensors_to_device(request.datas[i][0][0], device)
+                        device_kwargs = move_tensors_to_device(request.datas[i][1], device)
+                        quant_output = request.module(device_args, **device_kwargs)[0]
+                        # Forward output device may be changed by device alignment/offload hooks.
+                        # Align reference tensor to quant_output device to avoid mixed-device loss ops.
+                        float_out = move_tensors_to_device(float_output[i], quant_output.device)
+                        sample_loss = self.loss_fn(quant_output, float_out)
+                        batch_loss = sample_loss if batch_loss is None else (batch_loss + sample_loss)
+                        batch_cnt += 1
+                        epoch_outputs.append(quant_output.detach().cpu())
+
+                if batch_cnt == 0:
+                    continue
+
+                batch_loss = batch_loss / batch_cnt
+                mse += batch_loss.detach().cpu().item()
+                loss_denom = batch_loss.detach().clamp_min(1e-12)
+                loss = batch_loss / loss_denom
+                loss.backward()
+                optimizer.step()
+                scheduler.step()
 
             cur_lr = optimizer.state_dict()['param_groups'][0]['lr']
             get_logger().info(f"{request.name} epoch {epoch}, lr {cur_lr:.8f}, MSE loss: {mse:.8f}")

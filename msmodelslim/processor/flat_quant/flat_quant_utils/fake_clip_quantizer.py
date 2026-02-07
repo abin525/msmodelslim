@@ -207,6 +207,12 @@ class WeightQuantizer(torch.nn.Module):
         wmin *= self.sigmoid(self.clip_factor_w_min)
         return torch.clamp(weight, min=wmin, max=wmax)
 
+    def get_scale_zero(self, x):
+        """返回当前权重量化参数；若尚未初始化则基于输入权重计算。"""
+        if self.scale is None or self.zero is None:
+            self.find_params(x)
+        return self.scale, self.zero
+
     def find_params(self, x):
         """根据输入权重计算 scale 和 zero（支持 per-channel）"""
         if self.bits == 16 or not self.enable:
