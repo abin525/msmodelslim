@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 import torch
 import functools
+import math
 from torch import nn
 from typing import Union, Callable, List, Dict, Any
 from msmodelslim.utils.logging import get_logger
@@ -165,12 +166,8 @@ class StructurePair(nn.Module):
         根据前置模块形状创建变换矩阵（trans），用于量化插件。
         """
         pre_linear_module = self._get_pre_linear_module()
-        pre_dim_left, pre_dim_right = get_decompose_dim(pre_linear_module.weight.shape[0])
-        # NPU flat kernel约束：左/右维度需<=128，否则会触发 aclnnFlatQuant 参数错误。
-        if pre_dim_left > 128 or pre_dim_right > 128:
-            get_logger().warning(
-                f"Skip flat trans for {self.name}: left_dim={pre_dim_left}, right_dim={pre_dim_right} exceed 128."
-            )
+        pre_dim_left, pre_dim_right = self._choose_dims(pre_linear_module)
+        if pre_dim_left is None:
             self.linear_trans = None
             return
         self.linear_trans = GeneralMatrixTrans(
@@ -180,6 +177,48 @@ class StructurePair(nn.Module):
             diag_relu=self.config.diag_relu,
             tran_type=self.config.tran_type,
         )
+
+    def _choose_dims(self, pre_linear_module: nn.Linear, bound: int = 128) -> Union[tuple[int, int], tuple[None, None]]:
+        """优先使用 head_dim 等信息选取 <=bound 的分解，否则寻找受限因子。"""
+        out_dim = pre_linear_module.weight.shape[0]
+        candidates = []
+        head_dim = getattr(self.model_config, "head_dim", None)
+        if head_dim and out_dim % head_dim == 0:
+            candidates.append((head_dim, out_dim // head_dim))
+        # 默认 sqrt 分解
+        sqrt_l, sqrt_r = get_decompose_dim(out_dim)
+        candidates.append((sqrt_l, sqrt_r))
+        # 兜底：受限因子搜索
+        alt = self._find_bounded_factors(out_dim, bound=bound)
+        if alt[0] is not None:
+            candidates.append(alt)
+
+        for l, r in candidates:
+            if l <= bound and r <= bound:
+                return l, r
+
+        get_logger().warning(
+            f"Skip flat trans for {self.name}: no factorization <= {bound} (tried {candidates})."
+        )
+        return (None, None)
+
+    def _find_bounded_factors(self, n: int, bound: int = 128) -> Union[tuple[int, int], tuple[None, None]]:
+        """找一组不超过 bound 的因子，尽量平衡；找不到则返回 (None, None)。"""
+        best = (None, None)
+        best_diff = math.inf
+        for a in range(bound, 0, -1):
+            if n % a != 0:
+                continue
+            b = n // a
+            if b > bound:
+                continue
+            diff = abs(a - b)
+            if diff < best_diff:
+                best = (a, b)
+                best_diff = diff
+                if diff == 0:
+                    break
+        return best
 
     def _create_flatquant_linear(self) -> None:
         """
