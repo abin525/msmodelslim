@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 import os
 from collections import defaultdict
 from functools import lru_cache
-from typing import List, Any, Generator, Tuple, Dict, Optional
+from typing import List, Any, Generator, Tuple, Dict
 from unittest.mock import patch
 
 import torch
@@ -39,10 +39,7 @@ from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.graph import AdapterConfig, MappingConfig
-from msmodelslim.model.common.layer_wise_forward import (
-    generated_decoder_layer_visit_func,
-    TransformersForwardBreak,
-)
+from msmodelslim.model.common.layer_wise_forward import generated_decoder_layer_visit_func
 from msmodelslim.model.interface_hub import (
     IterSmoothInterface,
     FlexSmoothQuantInterface,
@@ -50,7 +47,6 @@ from msmodelslim.model.interface_hub import (
     QuaRotInterface
 )
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
-from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
 
@@ -287,25 +283,15 @@ class Qwen25OmniThinkerModelAdapter(
     def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
         """
         Generate model forward pipeline for calibration.
-
-        Design goal:
-        - Avoid re-implementing the original multimodal forward details (audio/vision fusion, RoPE, mask creation).
-        - Reuse the *original* `Qwen2_5OmniThinkerForConditionalGeneration.forward()` to prepare the **real**
-          inputs to the first decoder layer.
-        - Only keep the minimal layer-wise scheduling loop needed by `LayerWiseRunner`:
-          yield each decoder layer as a `ProcessRequest`, and propagate hidden_states between layers.
-
-        Approach:
-        - Register a `forward_pre_hook` on the first decoder layer (`model.model.layers[0]`).
-        - Run one partial forward of the original model; when the hook is triggered, capture `(args, kwargs)`
-          that are about to be passed into layer 0, then raise `TransformersForwardBreak` to stop execution.
-        - Iterate decoder layers with the captured kwargs, and update hidden_states after each layer.
-
-        Notes:
-        - This keeps adapter development simple: for new models, developers mostly care about
-          "do we have any special layer-to-layer operations?", rather than fully duplicating the upstream forward.
-        - For models with mixed attention types (e.g. full vs sliding window), we rebuild the causal masks
-          once from captured context and select the correct mask by `layer.attention_type`.
+        
+        This mimics Qwen2_5OmniThinkerForConditionalGeneration.forward() logic:
+            1. Extract text embeddings
+            2. Run audio encoder to get audio features  
+            3. Run vision encoder to get image/video features
+            4. Merge multimodal features into text embeddings (masked_scatter)
+            5. Compute 3D RoPE position encoding
+            6. Run each text decoder layer with proper inputs
+            7. Apply final layer norm and lm_head
         
         Args:
             model: The Qwen2.5-Omni thinker model
@@ -314,86 +300,192 @@ class Qwen25OmniThinkerModelAdapter(
         Yields:
             ProcessRequest with forward results
         """
-        # 1) Extract one sample for calibration
-        sample = inputs[0] if isinstance(inputs, list) else inputs
-
-        # 2) Run a partial upstream forward to capture the real input of decoder layer 0
-        first_block_input: Optional[Tuple[Tuple[Any, ...], Dict[str, Any]]] = None
-
-        def break_hook(_module: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
-            nonlocal first_block_input
-            first_block_input = (hook_args, hook_kwargs)
-            raise TransformersForwardBreak()
-
-        # layer list is under model.model.layers (Qwen2_5OmniThinkerTextModel.layers)
-        if not hasattr(model, "model") or not hasattr(model.model, "layers") or len(model.model.layers) == 0:
-            raise InvalidModelError(
-                "Qwen2.5-Omni thinker text layers not found on model.model.layers",
-                action="Please check the model class and adapter init_model implementation",
+        # 1. Extract first sample for calibration
+        if isinstance(inputs, list):
+            sample = inputs[0]
+        else:
+            sample = inputs
+        
+        # 2. Extract all inputs (following thinker.forward signature)
+        input_ids = sample.get('input_ids')
+        input_features = sample.get('input_features')
+        pixel_values = sample.get('pixel_values')
+        pixel_values_videos = sample.get('pixel_values_videos')
+        image_grid_thw = sample.get('image_grid_thw')
+        video_grid_thw = sample.get('video_grid_thw')
+        attention_mask = sample.get('attention_mask')
+        feature_attention_mask = sample.get('feature_attention_mask')
+        audio_feature_lengths = sample.get('audio_feature_lengths')
+        position_ids = sample.get('position_ids')
+        use_audio_in_video = sample.get('use_audio_in_video', False)
+        video_second_per_grid = sample.get('video_second_per_grid')
+        
+        # 3. Get text embeddings
+        inputs_embeds = model.get_input_embeddings()(input_ids)
+        
+        # 4. Process Audio Features
+        if input_features is not None:
+            # Preprocess input_features following get_audio_features logic
+            if feature_attention_mask is not None:
+                audio_feature_lengths = torch.sum(feature_attention_mask, dim=1)
+                # Permute and filter: (batch, mel_bins, seq_len) -> (mel_bins, total_valid_len)
+                input_features = input_features.permute(0, 2, 1)[feature_attention_mask.bool()].permute(1, 0)
+            # else: audio_feature_lengths uses value from sample (or None)
+            
+            # Calculate lengths after CNN (following get_audio_features logic)
+            # audio_feature_lengths should be set by now (either from mask or from sample)
+            feature_lens_for_calc = audio_feature_lengths if audio_feature_lengths is not None else (
+                feature_attention_mask.sum(-1) if feature_attention_mask is not None else None
             )
-
-        hook_handle = model.model.layers[0].register_forward_pre_hook(
-            break_hook, with_kwargs=True, prepend=True
+            if feature_lens_for_calc is None:
+                raise ValueError("Either audio_feature_lengths or feature_attention_mask must be provided for audio processing")
+            
+            audio_feat_lengths, audio_output_lengths = model.audio_tower._get_feat_extract_output_lengths(feature_lens_for_calc)
+            feature_lens = audio_feature_lengths if audio_feature_lengths is not None else feature_attention_mask.sum(-1)
+            
+            # Run audio encoder
+            audio_features = yield ProcessRequest(
+                name="audio_tower",
+                module=model.audio_tower,
+                args=(),
+                kwargs={
+                    'input_features': input_features,
+                    'feature_lens': feature_lens,
+                    'aftercnn_lens': audio_feat_lengths,
+                }
+            )
+            # Extract last_hidden_state from audio encoder output
+            audio_features = audio_features.last_hidden_state if hasattr(audio_features, 'last_hidden_state') else audio_features
+            
+            # Convert to proper device/dtype
+            audio_features = audio_features.to(inputs_embeds.device, inputs_embeds.dtype)
+            
+            # Get placeholder mask and merge
+            _, _, audio_mask = model.get_placeholder_mask(input_ids, inputs_embeds=inputs_embeds)
+            inputs_embeds = inputs_embeds.masked_scatter(audio_mask, audio_features)
+        
+        # 5. Process Image Features
+        if pixel_values is not None:
+            # Run vision encoder for images
+            image_embeds = yield ProcessRequest(
+                name="visual",
+                module=model.visual,
+                args=(pixel_values,),
+                kwargs={'grid_thw': image_grid_thw}
+            )
+            
+            # Convert to proper device/dtype
+            image_embeds = image_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
+            
+            # Get placeholder mask and merge
+            image_mask, _, _ = model.get_placeholder_mask(
+                input_ids, inputs_embeds=inputs_embeds, image_features=image_embeds
+            )
+            inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
+        
+        # 6. Process Video Features
+        if pixel_values_videos is not None:
+            # Run vision encoder for videos
+            video_embeds = yield ProcessRequest(
+                name="visual",
+                module=model.visual,
+                args=(pixel_values_videos,),
+                kwargs={'grid_thw': video_grid_thw}
+            )
+            
+            # Convert to proper device/dtype
+            video_embeds = video_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
+            
+            # Get placeholder mask and merge
+            _, video_mask, _ = model.get_placeholder_mask(
+                input_ids, inputs_embeds=inputs_embeds, video_features=video_embeds
+            )
+            inputs_embeds = inputs_embeds.masked_scatter(video_mask, video_embeds)
+        
+        # 7. Update audio_feature_lengths from mask if needed
+        # Note: audio_feature_lengths is already calculated in step 4 if input_features is not None
+        # Only calculate here if input_features is None (no audio processing in step 4)
+        if input_features is None:
+            if feature_attention_mask is not None:
+                audio_feature_lengths = torch.sum(feature_attention_mask, dim=1)
+            # else: audio_feature_lengths remains as from sample (or None)
+        
+        # 8. Compute 3D RoPE position IDs
+        if attention_mask is not None and position_ids is None:
+            # Compute position_ids using get_rope_index
+            delta0 = (1 - attention_mask).sum(dim=-1).unsqueeze(1)
+            position_ids, rope_deltas = model.get_rope_index(
+                input_ids,
+                image_grid_thw,
+                video_grid_thw,
+                attention_mask,
+                use_audio_in_video,
+                audio_feature_lengths,
+                video_second_per_grid,
+            )
+            rope_deltas = rope_deltas - delta0
+            model.rope_deltas = rope_deltas
+        
+        # Expand position_ids to 3D if needed (for mROPE)
+        if position_ids.ndim == 2:
+            position_ids = position_ids[None, ...].expand(3, position_ids.shape[0], -1)
+        
+        # Extract text position ids (for causal mask creation)
+        if position_ids.ndim == 3 and position_ids.shape[0] == 4:
+            text_position_ids = position_ids[0]
+            position_ids = position_ids[1:]
+        else:
+            text_position_ids = None
+        
+        # 9. Create cache_position
+        cache_position = torch.arange(
+            0, inputs_embeds.shape[1], device=inputs_embeds.device
         )
-
-        try:
-            if isinstance(sample, dict):
-                model(**sample)
-            else:
-                model(sample)
-        except TransformersForwardBreak:
-            pass
-        finally:
-            hook_handle.remove()
-
-        if first_block_input is None:
-            raise InvalidModelError(
-                "Cannot capture first decoder layer input via hook",
-                action="Please check model forward and input tensors",
-            )
-
-        # 3) Build causal masks mapping (needed for mixed attention types)
-        first_args, first_kwargs = first_block_input
-        # hidden_states before layer0
-        hidden_states = first_args[0]
-        raw_attention_mask = sample.get("attention_mask") if isinstance(sample, dict) else None
-
-        causal_mask_mapping: Optional[Dict[str, Any]] = None
-        if isinstance(raw_attention_mask, dict):
-            # already prepared by upstream (e.g. generate path)
-            causal_mask_mapping = raw_attention_mask
-        elif raw_attention_mask is not None:
-            # rebuild once using captured context; mirror Qwen2_5OmniThinkerTextModel.forward behavior
+        
+        # 10. Create 4D causal attention mask
+        # This follows Qwen2_5OmniThinkerTextModel.forward logic
+        if not isinstance(attention_mask, dict):
             mask_kwargs = {
                 "config": model.model.config,
-                "input_embeds": hidden_states,
-                "attention_mask": raw_attention_mask,
-                "cache_position": first_kwargs.get("cache_position"),
-                "past_key_values": first_kwargs.get("past_key_values"),
-                # Note: decoder layers receive text_position_ids here (may be None)
-                "position_ids": first_kwargs.get("position_ids"),
+                "input_embeds": inputs_embeds,
+                "attention_mask": attention_mask,
+                "cache_position": cache_position,
+                "past_key_values": None,
+                "position_ids": text_position_ids,
             }
-            causal_mask_mapping = {"full_attention": create_causal_mask(**mask_kwargs)}
-            if getattr(model.model, "has_sliding_layers", False):
+            causal_mask_mapping = {
+                "full_attention": create_causal_mask(**mask_kwargs),
+            }
+            # Add sliding window mask if needed
+            if model.model.has_sliding_layers:
                 causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(**mask_kwargs)
-
-        # 4) Iterate decoder layers in a layer-wise scheduling loop
-        # Reuse the upstream-prepared kwargs; only update attention_mask per layer if mapping is available.
-        common_kwargs = dict(first_kwargs)
-
-        for _layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
-            if causal_mask_mapping is not None and hasattr(layer, "attention_type"):
-                attn_type = getattr(layer, "attention_type")
-                if isinstance(attn_type, str) and attn_type in causal_mask_mapping:
-                    common_kwargs["attention_mask"] = causal_mask_mapping[attn_type]
-
-            layer_outputs = yield ProcessRequest(
+        else:
+            causal_mask_mapping = attention_mask
+        
+        # 11. Create position embeddings (shared across all layers)
+        position_embeddings = model.model.rotary_emb(inputs_embeds, position_ids)
+        
+        # 12. Process each decoder layer
+        hidden_states = inputs_embeds
+        for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
+            # Yield layer result
+            hidden_states = yield ProcessRequest(
                 name=name,
                 module=layer,
                 args=(hidden_states,),
-                kwargs=common_kwargs,
+                kwargs={
+                    'attention_mask': causal_mask_mapping[layer.attention_type],
+                    'position_ids': text_position_ids,
+                    'position_embeddings': position_embeddings,
+                    'past_key_values': None,
+                    'output_attentions': False,
+                    'use_cache': False,
+                    'cache_position': cache_position,
+                }
             )
-            hidden_states = layer_outputs[0] if isinstance(layer_outputs, tuple) else layer_outputs
+            # Extract hidden states from layer output
+            if isinstance(hidden_states, tuple):
+                hidden_states = hidden_states[0]
         
     def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
         """

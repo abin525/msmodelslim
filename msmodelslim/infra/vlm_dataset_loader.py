@@ -354,39 +354,31 @@ class VLMDatasetLoader(DatasetLoaderInfra):
             get_logger().warning(
                 f"Found multiple json/jsonl files in {directory}, using first one: {json_jsonl_files[0].name}"
             )
-
-        calib_data = []
         
         if json_jsonl_files:
             # Type 3 or 4: Has json/jsonl file
-            if audio_files or video_files:
-                raise InvalidDatasetError(
-                    f"Found audio or video files in {directory} with json/jsonl file",
-                    action="Currently, we only support images (.jpg/.jpeg/.png) when json/jsonl file exists."
-                )
             json_jsonl_file = json_jsonl_files[0]
             file_suffix = json_jsonl_file.suffix.lower()
             get_logger().info(f"Found json/jsonl file: {json_jsonl_file.name}, loading mixed/image-text dataset")
             return self._load_mixed_from_jsonl(json_jsonl_file, directory, image_files, file_suffix=file_suffix)
+        elif image_files:
+            # Type 2: Pure images, no json/jsonl
+            get_logger().info(f"No json/jsonl file found, using default text for {len(image_files)} images")
+            return self._load_images_with_default_text(image_files)
+        elif audio_files:
+            # Type 5: Pure audios, no json/jsonl
+            get_logger().info(f"No data file found, using default text for {len(audio_files)} audio")
+            return self._load_audio_with_default_text(audio_files)
+        elif video_files:
+            # Type 6: Pure videos, no json/jsonl
+            get_logger().info(f"No data file found, using default text for {len(video_files)} video")
+            return self._load_video_with_default_text(video_files)
         else:
-            if image_files:
-                # Type 2: Pure images, no json/jsonl
-                get_logger().info(f"No json/jsonl file found, using default text for {len(image_files)} images")
-                calib_data.extend(self._load_images_with_default_text(image_files))
-            if audio_files:
-                # Type 5: Pure audios, no json/jsonl
-                get_logger().info(f"No data file found, using default text for {len(audio_files)} audio")
-                calib_data.extend(self._load_audio_with_default_text(audio_files))
-            if video_files:
-                # Type 6: Pure videos, no json/jsonl
-                get_logger().info(f"No data file found, using default text for {len(video_files)} video")
-                calib_data.extend(self._load_video_with_default_text(video_files))
-        if not calib_data:
             raise InvalidDatasetError(
                 f"No images or audios or videos files found in directory: {directory}",
                 action="Ensure directory contains images (.jpg/.jpeg/.png) or audios (.wav) or videos (.mp4)"
-            )   
-        return calib_data
+            )
+    
     def _load_images_with_default_text(self, image_files: List[Path]) -> List[VlmCalibSample]:
         """
         Load images with default text prompt (Type 2).
