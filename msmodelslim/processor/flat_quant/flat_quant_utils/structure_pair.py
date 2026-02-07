@@ -165,6 +165,13 @@ class StructurePair(nn.Module):
         """
         pre_linear_module = self._get_pre_linear_module()
         pre_dim_left, pre_dim_right = get_decompose_dim(pre_linear_module.weight.shape[0])
+        # NPU flat kernel约束：左/右维度需<=128，否则会触发 aclnnFlatQuant 参数错误。
+        if pre_dim_left > 128 or pre_dim_right > 128:
+            get_logger().warning(
+                f"Skip flat trans for {self.name}: left_dim={pre_dim_left}, right_dim={pre_dim_right} exceed 128."
+            )
+            self.linear_trans = None
+            return
         self.linear_trans = GeneralMatrixTrans(
             pre_dim_left,
             pre_dim_right,
@@ -214,6 +221,8 @@ class StructurePair(nn.Module):
         """
         在 EVAL 模式下，将变换的对角缩放因子应用到原始权重。
         """
+        if self.linear_trans is None:
+            return
         if hasattr(self.linear_trans, 'diag_trans') and self.linear_trans.diag_trans is not None:
             pre_linear_name = self.source_modules
             pre_linear_module = get_module_by_name(self.model, pre_linear_name, prefix=self.prefix_name)
@@ -231,6 +240,8 @@ class StructurePair(nn.Module):
         """
         在 CALIB 模式下，基于输入和权重最大值初始化对角缩放因子。
         """
+        if self.linear_trans is None:
+            return
         if self.linear_trans.diag_trans is None:
             return
         pre_linear_name = self.source_modules
