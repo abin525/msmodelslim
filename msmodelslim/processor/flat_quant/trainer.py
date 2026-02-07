@@ -82,7 +82,8 @@ class LayerTrainer:
                         # Forward output device may be changed by device alignment/offload hooks.
                         # Align reference tensor to quant_output device to avoid mixed-device loss ops.
                         float_out = move_tensors_to_device(float_output[i], quant_output.device)
-                        sample_loss = self.loss_fn(quant_output, float_out)
+                        # CPU backend does not support BF16 MSE; compute loss in FP32 for stability.
+                        sample_loss = self.loss_fn(quant_output.float(), float_out.float())
                         batch_loss = sample_loss if batch_loss is None else (batch_loss + sample_loss)
                         batch_cnt += 1
                         epoch_outputs.append(quant_output.detach().cpu())
