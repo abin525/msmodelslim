@@ -179,28 +179,9 @@ class StructurePair(nn.Module):
         )
 
     def _choose_dims(self, pre_linear_module: nn.Linear, bound: int = 128) -> Union[tuple[int, int], tuple[None, None]]:
-        """优先使用 head_dim 等信息选取 <=bound 的分解，否则寻找受限因子。"""
+        """与旧版 FlatQuant 对齐：直接使用 get_decompose_dim 的分解结果。"""
         out_dim = pre_linear_module.weight.shape[0]
-        candidates = []
-        head_dim = getattr(self.model_config, "head_dim", None)
-        if head_dim and out_dim % head_dim == 0:
-            candidates.append((head_dim, out_dim // head_dim))
-        # 默认 sqrt 分解
-        sqrt_l, sqrt_r = get_decompose_dim(out_dim)
-        candidates.append((sqrt_l, sqrt_r))
-        # 兜底：受限因子搜索
-        alt = self._find_bounded_factors(out_dim, bound=bound)
-        if alt[0] is not None:
-            candidates.append(alt)
-
-        for l, r in candidates:
-            if l <= bound and r <= bound:
-                return l, r
-
-        get_logger().warning(
-            f"Skip flat trans for {self.name}: no factorization <= {bound} (tried {candidates})."
-        )
-        return (None, None)
+        return get_decompose_dim(out_dim)
 
     def _find_bounded_factors(self, n: int, bound: int = 128) -> Union[tuple[int, int], tuple[None, None]]:
         """找一组不超过 bound 的因子，尽量平衡；找不到则返回 (None, None)。"""

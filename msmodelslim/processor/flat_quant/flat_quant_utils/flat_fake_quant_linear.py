@@ -135,6 +135,8 @@ class FlatFakeQuantLinear(nn.Module):
     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
         """前向传播，根据当前模式选择原始、校准或评估路径"""
         if self._mode == ForwardMode.EVAL:
+            if self.act_in_trans is not None:
+                hidden_states = self.act_in_trans(hidden_states)
             hidden_states = self.act_quantizer(hidden_states)
             return F.linear(hidden_states, self.weight, self.bias)
         elif self._mode == ForwardMode.ORG:

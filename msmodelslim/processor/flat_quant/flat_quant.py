@@ -75,17 +75,17 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     w_groupsize: int = Field(default=-1, init=False, description="校准训练时权重量化的组大小（-1 表示按张量分组）")
     w_asym: bool = Field(default=False, init=False, description="校准训练时权重量化是否为非对称量化")
 
-    epochs: int = Field(default=10, init=True, description="校准训练的总轮数")
+    epochs: int = Field(default=15, init=True, description="校准训练的总轮数")
     nsamples: Optional[int] = Field(default=None, init=True, description="用于校准的样本数量")
-    cali_bsz: int = Field(default=4, init=True, description="校准阶段的批次大小")
-    flat_lr: float = Field(default=1e-3, init=False, description="FlatQuant 量化训练的学习率")
+    cali_bsz: int = Field(default=1, init=True, description="校准阶段的批次大小")
+    flat_lr: float = Field(default=5e-3, init=False, description="FlatQuant 量化训练的学习率")
     add_diag: bool = Field(default=True, init=False, description="是否启用对角缩放矩阵，用于全局缩放")
     lwc: bool = Field(default=True, init=False, description="是否启用权重校准（训练权重量化参数）")
     lac: bool = Field(default=True, init=False, description="是否启用激活校准（训练激活量化参数）")
-    diag_init: str = Field(default="one_style", init=False, description="对角缩放矩阵的初始化方式,支持sq_style以及one_style")
+    diag_init: str = Field(default="sq_style", init=False, description="对角缩放矩阵的初始化方式,支持sq_style以及one_style")
     diag_alpha: float = Field(default=0.3, init=False, description="对角线缩放参数，控制缩放强度")
-    warmup: bool = Field(default=True, init=False, description="是否启用训练预热机制，提升稳定性")
-    deactive_amp: bool = Field(default=True, init=False, description="是否禁用混合精度训练（用于调试）")
+    warmup: bool = Field(default=False, init=False, description="是否启用训练预热机制，提升稳定性")
+    deactive_amp: bool = Field(default=False, init=False, description="是否禁用混合精度训练（用于调试）")
     tran_type: str = Field(default="svd", init=False, description="变换矩阵实现方式：svd 表示基于 SVD 分解")
 
 

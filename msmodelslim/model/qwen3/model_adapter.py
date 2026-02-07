@@ -31,6 +31,7 @@ from msmodelslim.processor.quarot import (
     QuaRotInterface,
     LAOSOnlineRotationInterface
 )
+from msmodelslim.utils.security.model import SafeGenerator
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
@@ -103,8 +104,24 @@ class Qwen3ModelAdapter(TransformersModel,
     def get_model_pedigree(self) -> str:
         return 'qwen3'
 
+    def _load_model_eager(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
+        device_map = "auto" if device == DeviceType.NPU else "cpu"
+        # Align with legacy w4a4.py behavior.
+        self.config.use_cache = False
+        model = SafeGenerator.get_model_from_pretrained(
+            model_path=str(self.model_path),
+            device_map=device_map,
+            torch_dtype="auto",
+            low_cpu_mem_usage=True,
+            config=self.config,
+            trust_remote_code=self.trust_remote_code,
+            attn_implementation="eager",
+        )
+        self.config._attn_implementation = "eager"
+        return model
+
     def load_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
-        return self._load_model(device)
+        return self._load_model_eager(device)
 
     def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
         return self._get_tokenized_data(dataset, device)
@@ -118,7 +135,7 @@ class Qwen3ModelAdapter(TransformersModel,
                                               device=device)
 
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
-        return self._load_model(device)
+        return self._load_model_eager(device)
 
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         yield from generated_decoder_layer_visit_func(model)
