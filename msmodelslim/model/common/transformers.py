@@ -28,11 +28,12 @@ from transformers import PreTrainedTokenizerBase, PreTrainedModel, PretrainedCon
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.utils.exception import SchemaValidateError
+from msmodelslim.model.interface_hub import GlobalModelDtypeInterface
 from msmodelslim.utils.security.model import SafeGenerator
 from ..base import BaseModelAdapter
 
 
-class TransformersModel(BaseModelAdapter):
+class TransformersModel(BaseModelAdapter, GlobalModelDtypeInterface):
     """
     Transformers model which implements some basic attrs and methods for transformers model.
     You can reuse these basic attrs and methods to implement interface for your own model adapter.
@@ -60,6 +61,10 @@ class TransformersModel(BaseModelAdapter):
             m = {"float32": torch.float32, "float16": torch.float16, "bfloat16": torch.bfloat16}
             return m.get(dt, torch.float32)
         return torch.float32
+
+    def get_global_model_torch_dtype(self) -> torch.dtype:
+        """GlobalModelDtypeInterface: return global model torch dtype (delegate to get_global_torch_dtype)."""
+        return self.get_global_torch_dtype()
 
     def _enable_kv_cache(self, model: nn.Module, enable: bool):
         model.model.config.use_cache = enable
