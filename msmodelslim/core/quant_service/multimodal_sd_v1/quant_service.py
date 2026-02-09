@@ -179,25 +179,30 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
 
         models = model_adapter.init_model(device)
 
-        config_dump_data_dir = quant_config.spec.multimodal_sd_config.dump_config.dump_data_dir
-        if config_dump_data_dir:
-            base_dir = config_dump_data_dir
+        dump_config = quant_config.spec.multimodal_sd_config.dump_config
+        if dump_config.enable_dump:
+            config_dump_data_dir = dump_config.dump_data_dir
+            if config_dump_data_dir:
+                base_dir = config_dump_data_dir
+            else:
+                base_dir = save_path
+
+            pth_file_path_list = {}
+            for expert_name, _ in models.items():
+                pth_file_path_list[expert_name] = os.path.join(base_dir,
+                                                               f"calib_data_{model_adapter.model_args.task_config}_{expert_name}.pth")
+
+            calib_data = load_cached_data_for_models(
+                pth_file_path_list=pth_file_path_list,
+                generate_func=model_adapter.run_calib_inference,
+                models=models,
+                dump_config=dump_config
+            )
+
+            get_logger().info(f"prepare calib_data from {base_dir} success")
         else:
-            base_dir = save_path
-
-        pth_file_path_list = {}
-        for expert_name, _ in models.items():
-            pth_file_path_list[expert_name] = os.path.join(base_dir,
-                                                           f"calib_data_{model_adapter.model_args.task_config}_{expert_name}.pth")
-
-        calib_data = load_cached_data_for_models(
-            pth_file_path_list=pth_file_path_list,
-            generate_func=model_adapter.run_calib_inference,
-            models=models,
-            dump_config=quant_config.spec.multimodal_sd_config.dump_config
-        )
-
-        get_logger().info(f"prepare calib_data from {base_dir} success")
+            get_logger().info("enable_dump=False, skipping calibration data load/dump")
+            calib_data = {expert_name: None for expert_name in models}
 
         calib_data = to_device(calib_data, device.value)
         get_logger().info(f"==========QUANTIZATION: Run Quantization==========")
