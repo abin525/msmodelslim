@@ -162,7 +162,7 @@ class IContextFactory(ABC):
     """Abstract interface for context factory."""
 
     @abstractmethod
-    def create(self) -> IContext:
+    def create(self, is_distributed: bool = False) -> IContext:
         """Create an IContext instance."""
 
 
