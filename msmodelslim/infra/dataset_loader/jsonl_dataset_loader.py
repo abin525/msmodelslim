@@ -32,6 +32,9 @@ from .vlm_dataset_loader import VlmCalibSample
 
 
 def _non_empty_text(v: Any, hint: str) -> str:
+    """
+    Validate that a string is non-null and non-empty after stripping whitespace.
+    """
     if not isinstance(v, str) or not v.strip():
         raise InvalidDatasetError(
             f"{hint}: field 'text' must be a non-empty string",
@@ -100,8 +103,6 @@ class JsonlDatasetLoader:
         return resolved_path.name in {"index.json", "index.jsonl"}
 
     def load_data(self, resolved_path: Path, default_text: str) -> List[VlmCalibSample]:
-        _ = default_text  # not used here; index entries must provide explicit text
-
         resolved_path = Path(get_valid_read_path(str(resolved_path), is_dir=False, check_user_stat=True))
         base_dir = resolved_path.parent
 
@@ -160,7 +161,7 @@ class JsonlDatasetLoader:
         dataset: List[VlmCalibSample] = []
         for i, item in enumerate(entries, 1):
             hint = f"{resolved_path.name} entry {i}"
-            text = _non_empty_text(item.get("text"), hint)
+            text = _non_empty_text(item.get("text"), hint) if item.get("text") else default_text
             image = _resolve_media_path(
                 item.get("image"), base_dir, "image", self.supported_image_extensions, hint
             )
@@ -174,4 +175,3 @@ class JsonlDatasetLoader:
 
         get_logger().info("Loaded %d entries from %s", len(dataset), resolved_path)
         return dataset
-

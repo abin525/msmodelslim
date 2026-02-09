@@ -24,17 +24,6 @@ default_w8a8_dynamic: &default_w8a8_dynamic
 
 spec:
   process:
-    # - type: "iter_smooth"                  
-    #   alpha: 0.9  # 浮点数, > 0, 默认 0.9，平衡参数，控制激活和权重的相对重要性。
-    #   scale_min: 1e-5  # 浮点数, > 0, 默认 1e-5，缩放因子的下界，防止数值过小导致数值不稳定。
-    #   symmetric: True  # 使用is_shift=True时，应该将symmetric设置为False
-    #   enable_subgraph_type:
-    #     - 'norm-linear'
-    #     - 'linear-linear'
-    #     - 'ov'
-    #     - 'up-down'
-    #   include:                             
-    #     - "*"
     - type: "linear_quant"
       qconfig: *default_w8a8_dynamic
       include:
