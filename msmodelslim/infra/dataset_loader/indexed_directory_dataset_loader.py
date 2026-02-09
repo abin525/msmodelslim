@@ -63,7 +63,6 @@ class IndexedDirectoryDatasetLoader:
         return index_json.exists() or index_jsonl.exists()
 
     def load_data(self, resolved_path: Path, default_text: str) -> List[VlmCalibSample]:
-        _ = default_text  # not used; index entries must provide explicit text
         resolved_path = Path(get_valid_read_path(str(resolved_path), is_dir=True, check_user_stat=True))
 
         index_json = resolved_path / "index.json"
@@ -79,10 +78,3 @@ class IndexedDirectoryDatasetLoader:
             return self._json_loader.load_data(index_json, default_text=default_text)
         if index_jsonl.exists():
             return self._json_loader.load_data(index_jsonl, default_text=default_text)
-
-        # Should not happen if is_support() is respected
-        raise InvalidDatasetError(
-            f"No index.json or index.jsonl found in directory: {resolved_path}",
-            action="Please add index.json or index.jsonl.",
-        )
-
