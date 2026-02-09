@@ -37,7 +37,7 @@ from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.exception import ToDoError, SchemaValidateError
 from msmodelslim.utils.security import safe_copy_file
 from msmodelslim.utils.logging import logger_setter
-from .interface import AscendV1SaveInterface
+from .interface import AscendV1SaveInterface, AscendV1GlobalModelDtypeInterface
 from .saver import AutoSaverProcessor, AutoSaverBaseConfig
 from .utils.json import JsonWriter
 from .utils.pack import w4a8_pack_int4, process_scale
@@ -213,14 +213,17 @@ class AscendV1Saver(AutoSaverProcessor):
         return os.path.join(self.config.save_directory, f"rank_{dist.get_rank()}")
 
     def _resolve_is_bf16_from_adapter(self, adapter: object) -> bool:
-        """从 adapter 的 config 或 _resolve_torch_dtype 解析原始模型是否为 bfloat16，用于 deq_scale 是否转 int64。"""
-        if hasattr(adapter, "get_global_torch_dtype"):
+        """从 adapter 的 AscendV1GlobalModelDtypeInterface 或 config 解析原始模型是否为 bfloat16，用于 deq_scale 是否转 int64。"""
+        if isinstance(adapter, AscendV1GlobalModelDtypeInterface):
             try:
-                return adapter.get_global_torch_dtype() == torch.bfloat16
+                return adapter.get_global_model_torch_dtype() == torch.bfloat16
             except Exception as e:
-                logger.warning(f"Failed to resolve torch_dtype from adapter {adapter}, using False as default. Error: {e}")
-                return False
-        logger.warning(f"Can not resolve torch_dtype from model config, using False as default.")
+                logger.warning(
+                    "Failed to resolve torch_dtype from adapter %s, falling back to config. Error: %s",
+                    type(adapter).__name__,
+                    e,
+                )
+        logger.warning("Can not resolve torch_dtype from model config, using False as default.")
         return False
 
     def write_tensor(self, prefix: str, desc: str, tensor: torch.Tensor):

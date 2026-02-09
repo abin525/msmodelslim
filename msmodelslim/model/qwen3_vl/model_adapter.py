@@ -200,7 +200,7 @@ class Qwen3VLModelAdapter(
             "Initializing Qwen3-VL model with v1 framework (layer-wise loading)..."
         )
 
-        global_torch_dtype = self.get_global_torch_dtype()
+        global_torch_dtype = self.get_global_model_torch_dtype()
 
         # Save original layer count
         origin_layers = self.config.text_config.num_hidden_layers
