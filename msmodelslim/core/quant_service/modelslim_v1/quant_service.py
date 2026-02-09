@@ -33,7 +33,8 @@ from msmodelslim.model import IModel
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
-from msmodelslim.core.context import LocalContextFactory, SharedContextFactory, ContextManager
+from msmodelslim.core.context import ContextFactory, ContextManager
+from msmodelslim.core.context.interface import IContextFactory
 from .quant_config import ModelslimV1QuantConfig
 from ..interface import BaseQuantConfig
 
@@ -42,8 +43,8 @@ from ..interface import BaseQuantConfig
 class ModelslimV1QuantService(BaseQuantService):
     backend_name: str = "modelslim_v1"
 
-    def __init__(self, dataset_loader: DatasetLoaderInfra):
-        super().__init__(dataset_loader)
+    def __init__(self, dataset_loader: DatasetLoaderInfra, context_factory: IContextFactory = None):
+        super().__init__(dataset_loader, context_factory)
 
     @staticmethod
     def _choose_runner_type(quant_config: ModelslimV1QuantConfig,
@@ -145,16 +146,16 @@ class ModelslimV1QuantService(BaseQuantService):
         runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices)
         if runner_type == RunnerType.MODEL_WISE:
             runner = PPRunner(adapter=model_adapter)
-            ctx = LocalContextFactory().create()
+            ctx = self.context_factory.create()
         elif runner_type == RunnerType.LAYER_WISE:
             runner = LayerWiseRunner(adapter=model_adapter)
-            ctx = LocalContextFactory().create()
+            ctx = self.context_factory.create()
         elif runner_type == RunnerType.DP_LAYER_WISE:
             # Delayed import to avoid circular dependency
             from msmodelslim.core.runner.dp_layer_wise_runner import DPLayerWiseRunner
             runner = DPLayerWiseRunner(adapter=model_adapter)
             # DP runner needs SharedContext for multi-process communication
-            ctx = SharedContextFactory().create()
+            ctx = self.context_factory.create(is_distributed=True)
         else:
             raise UnsupportedError("Invalid runner type",
                                    action="Please use RunnerType.MODEL_WISE or RunnerType.LAYER_WISE")

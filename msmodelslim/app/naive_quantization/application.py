@@ -106,10 +106,12 @@ class NaiveQuantizationApplication:
             practice_manager: PracticeManagerInfra,
             quant_service: IQuantService,
             model_factory: IModelFactory,
+            context_factory: IContextFactory,
     ):
         self.practice_manager = practice_manager
         self.quant_service = quant_service
         self.model_factory = model_factory
+        self.context_factory = context_factory
 
     @staticmethod
     def check_label(label, w_bit, a_bit, use_kv_cache, is_sparse):
@@ -302,6 +304,7 @@ class NaiveQuantizationApplication:
             model_adapter=model_adapter,
             save_path=save_path,
             device=device_type,
-            device_indices=device_index
+            device_indices=device_index,
+            context_factory=self.context_factory,
         )
         get_logger().info(f"===========SUCCESS===========")
