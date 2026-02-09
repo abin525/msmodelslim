@@ -31,6 +31,7 @@ def _is_torch_tensor(value: Any) -> bool:
 
 def _validate_namespace_value(
     value: Any,
+    whitelist: List[type] = NAMESPACE_VALUE_WHITELIST,
     path: str = "value",
     depth: int = 1,
     max_depth: int = 10,
@@ -76,21 +77,18 @@ def _validate_namespace_value(
     )
 
 
-def validate_namespace_value(value: Any) -> None:
-    _validate_namespace_value(value)
-
-
 class ValidatedDict(IValidatedDict):
     def __init__(self, *args, **kwargs) -> None:
         self._dict = {}
         if args or kwargs:
             self.update(*args, **kwargs)
+        self.whitelist = NAMESPACE_VALUE_WHITELIST
 
     def __getitem__(self, key):
         return self._dict[key]
 
     def __setitem__(self, key, value) -> None:
-        _validate_namespace_value(value)
+        _validate_namespace_value(value, whitelist=self.whitelist)
         self._dict[key] = value
 
     def __delitem__(self, key) -> None:
@@ -120,11 +118,11 @@ class ValidatedDict(IValidatedDict):
     def update(self, *args, **kwargs) -> None:
         update_dict = dict(*args, **kwargs)
         for _, value in update_dict.items():
-            _validate_namespace_value(value)
+            _validate_namespace_value(value, whitelist=self.whitelist)
         self._dict.update(update_dict)
 
     def setdefault(self, key, default=None):
-        _validate_namespace_value(default)
+        _validate_namespace_value(default, whitelist=self.whitelist)
         return self._dict.setdefault(key, default)
 
     def pop(self, key, *args):

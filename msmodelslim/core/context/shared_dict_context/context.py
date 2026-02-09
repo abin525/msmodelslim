@@ -42,6 +42,7 @@ class SharedDictContext(LocalDictContext):
         self._manager.start()
         self._address = self._manager.address
         self._namespaces = self._manager.dict()
+        self._namespaces.whitelist.append(SharedNamespace)
 
     def _ensure_manager(self) -> PeercredManager:
         """Lazy reconnect to manager when unpickled."""
