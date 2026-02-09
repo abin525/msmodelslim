@@ -21,8 +21,7 @@ See the Mulan PSL v2 for more details.
 __all__ = [
     'Context',
     'SharedContext',
-    'LocalContextFactory',
-    'SharedContextFactory',
+    'ContextFactory',
     'Namespace',
     'SharedNamespace',
     'IContextFactory',
@@ -32,7 +31,8 @@ __all__ = [
     'get_current_context',
 ]
 
-from .local_dict_context.context import LocalDictContext, LocalContextFactory, Namespace
-from .shared_dict_context.context import SharedDictContext, SharedContextFactory, SharedNamespace
+from .local_dict_context.context import LocalDictContext, Namespace
+from .shared_dict_context.context import SharedDictContext,  SharedNamespace
 from .interface import IContextFactory, IContext, INamespace
 from .base import ContextManager, get_current_context
+from .context_factory import ContextFactory

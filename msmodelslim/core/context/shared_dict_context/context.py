@@ -73,7 +73,3 @@ class SharedDictContext(LocalDictContext):
         self.__dict__.update(state)
         self._manager = None
 
-
-class SharedContextFactory(IContextFactory):
-    def create(self) -> SharedDictContext:
-        return SharedDictContext()

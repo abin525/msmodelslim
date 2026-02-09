@@ -65,8 +65,3 @@ class LocalDictContext(IContext):
     def __repr__(self) -> str:
         return f"Context(namespaces={list(self._namespaces.keys())})"
 
-
-class LocalContextFactory(IContextFactory):
-    def create(self) -> LocalDictContext:
-        return LocalDictContext()
-
