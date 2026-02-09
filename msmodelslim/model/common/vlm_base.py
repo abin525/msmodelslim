@@ -28,11 +28,12 @@ from transformers import PreTrainedTokenizerBase, PreTrainedModel, PretrainedCon
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.utils.exception import SchemaValidateError
+from msmodelslim.model.interface_hub import GlobalModelDtypeInterface
 from msmodelslim.utils.security.model import SafeGenerator
 from ..base import BaseModelAdapter
 
 
-class VLMBaseModelAdapter(BaseModelAdapter):
+class VLMBaseModelAdapter(BaseModelAdapter, GlobalModelDtypeInterface):
     """
     VLM base model adapter providing basic attributes and methods for VLM models.
     To use, subclass and implement the required methods for your specific model.
@@ -44,10 +45,8 @@ class VLMBaseModelAdapter(BaseModelAdapter):
         self.model_pedigree = self._get_model_pedigree(self.model_type)
         self.model_type = self._get_model_type(self.model_type)
 
-    def get_global_torch_dtype(self) -> torch.dtype:
-        """
-        Resolve target torch dtype from config.
-        """
+    def get_global_model_torch_dtype(self) -> torch.dtype:
+        """GlobalModelDtypeInterface: return global model torch dtype (delegate to get_global_torch_dtype)."""
         dt = (
             getattr(self.config, "torch_dtype", None)
             or getattr(getattr(self.config, "text_config", None), "torch_dtype", None)
