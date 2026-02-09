@@ -207,10 +207,9 @@ class LegacyDirectoryDatasetLoader:
         ]
 
         if len(json_jsonl_files) > 1:
-            get_logger().warning(
-                "Found multiple json/jsonl files in %s, using first one: %s",
-                directory,
-                json_jsonl_files[0].name,
+            raise InvalidDatasetError(
+                f"Found multiple json/jsonl files in {directory}, using first one: {json_jsonl_files[0].name}",
+                action="Please provide only one json/jsonl file",
             )
 
         if json_jsonl_files:

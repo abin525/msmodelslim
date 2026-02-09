@@ -212,7 +212,7 @@ class Qwen25OmniThinkerModelAdapter(
         except ImportError as e:
             raise ImportError(
                 "Please install transformers with Qwen2.5-Omni support.",
-                action="pip install transformers>=4.57.0"
+                action="pip install transformers==4.57.3"
             ) from e
 
         get_logger().info("Initializing Qwen2.5-Omni model...")
