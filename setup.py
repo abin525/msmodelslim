@@ -76,6 +76,7 @@ setup(
         'msmodelslim.config': ['*'],
         'msmodelslim.lab_calib': ['**'],
         'msmodelslim.lab_practice': ['**'],
+        'msmodelslim.core.tune_strategy.common.config_initializer': ['*.yaml', '*.yml'],
     },
     data_files=[('', ['requirements.txt'])],
     license='Mulan PSL v2',
@@ -97,9 +98,11 @@ setup(
         "msmodelslim.model_adapter.plugins": model_adapter_plugins,
         "msmodelslim.strategy_config.plugins": [
             "standing_high=msmodelslim.core.tune_strategy.standing_high.strategy:StandingHighStrategyConfig",
+            "standing_high_with_experience=msmodelslim.core.tune_strategy.standing_high_with_experience.strategy:StandingHighWithExperienceStrategyConfig",
         ],
         "msmodelslim.strategy.plugins": [
             "standing_high=msmodelslim.core.tune_strategy.standing_high.strategy:StandingHighStrategy",
+            "standing_high_with_experience=msmodelslim.core.tune_strategy.standing_high_with_experience.strategy:StandingHighWithExperienceStrategy",
         ],
         "msmodelslim.evaluate_config.plugins": [
             "service_oriented=msmodelslim.infra.service_oriented_evaluate_service:ServiceOrientedEvaluateServiceConfig",
