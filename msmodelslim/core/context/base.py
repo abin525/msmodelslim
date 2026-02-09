@@ -21,9 +21,8 @@ See the Mulan PSL v2 for more details.
 from typing import Any, Callable, Optional
 from collections.abc import MutableMapping
 
-from msmodelslim.core.context.interface import IContext, INamespace
+from msmodelslim.core.context.interface import IContext, INamespace, IValidatedDict, NAMESPACE_VALUE_WHITELIST
 from msmodelslim.utils.exception import SchemaValidateError
-from msmodelslim.core.context.interface import NAMESPACE_VALUE_WHITELIST
 
 
 def _is_torch_tensor(value: Any) -> bool:
