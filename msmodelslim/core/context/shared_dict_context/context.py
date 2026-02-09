@@ -23,7 +23,7 @@ from typing import Any, Dict, Iterable
 from msmodelslim.core.context.base import BaseNamespace
 from msmodelslim.core.context.interface import IContextFactory, IContext
 from msmodelslim.core.context.local_dict_context.context import LocalDictContext
-from .peercred_manager import PeercredManager, PeercredSharedDict
+from .peercred_manager import PeercredManager, PeercredSharedDict, PeercredValidatedDict
 
 
 class SharedNamespace(BaseNamespace):

@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from msmodelslim.core.context.interface import IContextFactory
+from msmodelslim.core.context.interface import IContextFactory, IContext
 from msmodelslim.core.context.local_dict_context.context import LocalDictContext
 from msmodelslim.core.context.shared_dict_context.context import SharedDictContext
 
