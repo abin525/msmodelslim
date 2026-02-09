@@ -31,7 +31,7 @@ from msmodelslim.core.quant_service import KeyInfoPersistenceInfra
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
 from msmodelslim.model import IModel
 from msmodelslim.utils.cache import load_cached_data_for_models, to_device
-from msmodelslim.utils.exception import SchemaValidateError
+from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.core.context import IContextFactory, ContextManager
 from .pipeline_interface import MultimodalPipelineInterface
@@ -179,25 +179,40 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
 
         models = model_adapter.init_model(device)
 
-        config_dump_data_dir = quant_config.spec.multimodal_sd_config.dump_config.dump_data_dir
-        if config_dump_data_dir:
-            base_dir = config_dump_data_dir
+        dump_config = quant_config.spec.multimodal_sd_config.dump_config
+        if dump_config.enable_dump:
+            config_dump_data_dir = dump_config.dump_data_dir
+            if config_dump_data_dir:
+                base_dir = config_dump_data_dir
+            else:
+                base_dir = save_path
+
+            pth_file_path_list = {}
+            for expert_name, _ in models.items():
+                pth_file_path_list[expert_name] = os.path.join(base_dir,
+                                                               f"calib_data_{model_adapter.model_args.task_config}_{expert_name}.pth")
+
+            calib_data = load_cached_data_for_models(
+                pth_file_path_list=pth_file_path_list,
+                generate_func=model_adapter.run_calib_inference,
+                models=models,
+                dump_config=dump_config
+            )
+
+            get_logger().info(f"prepare calib_data from {base_dir} success")
         else:
-            base_dir = save_path
-
-        pth_file_path_list = {}
-        for expert_name, _ in models.items():
-            pth_file_path_list[expert_name] = os.path.join(base_dir,
-                                                           f"calib_data_{model_adapter.model_args.task_config}_{expert_name}.pth")
-
-        calib_data = load_cached_data_for_models(
-            pth_file_path_list=pth_file_path_list,
-            generate_func=model_adapter.run_calib_inference,
-            models=models,
-            dump_config=quant_config.spec.multimodal_sd_config.dump_config
-        )
-
-        get_logger().info(f"prepare calib_data from {base_dir} success")
+            tips = (
+                "当前配置下 enable_dump=False，不会进行校准数据的 load/dump。"
+                "请确认您的使用场景是否需要 dump 数据，仅纯动态量化场景不需要校准数据，涉及静态量化或离群值抑制需要校准数据，不需要请输入 y 继续"
+            )
+            user_input = input(tips + " (Enter y to continue, otherwise it will exit): ").strip().lower()[:3]
+            if user_input != 'y':
+                raise UnsupportedError(
+                    tips,
+                    action="若需 dump 校准数据，请在配置中设置 multimodal_sd_config.dump_config.enable_dump: True。",
+                )
+            get_logger().info("enable_dump=False, skipping calibration data load/dump")
+            calib_data = {expert_name: None for expert_name in models}
 
         calib_data = to_device(calib_data, device.value)
         get_logger().info(f"==========QUANTIZATION: Run Quantization==========")
