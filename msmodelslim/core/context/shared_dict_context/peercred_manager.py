@@ -34,7 +34,7 @@ from multiprocessing import Process, util
 from msmodelslim.utils.exception import EnvError, MisbehaviorError, SecurityError, SpecError, UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.core.context.base import ValidatedDict
-from msmodelslim.core.context.interface import 
+from msmodelslim.core.context.interface import IValidatedDict
 
 
 # Global registry for container types: name -> class
