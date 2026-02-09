@@ -18,9 +18,9 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, List
 from collections.abc import MutableMapping
-
+import torch
 from msmodelslim.core.context.interface import IContext, INamespace, IValidatedDict, NAMESPACE_VALUE_WHITELIST
 from msmodelslim.utils.exception import SchemaValidateError
 
@@ -51,22 +51,22 @@ def _validate_namespace_value(
 
     if isinstance(value, list):
         for idx, item in enumerate(value):
-            _validate_namespace_value(item, f"{path}[{idx}]", depth + 1, max_depth)
+            _validate_namespace_value(item, whitelist, f"{path}[{idx}]", depth + 1, max_depth)
         return
 
     if isinstance(value, tuple):
         for idx, item in enumerate(value):
-            _validate_namespace_value(item, f"{path}[{idx}]", depth + 1, max_depth)
+            _validate_namespace_value(item, whitelist, f"{path}[{idx}]", depth + 1, max_depth)
         return
 
     if isinstance(value, dict):
         for key, item in value.items():
-            _validate_namespace_value(key, f"{path}.key", depth + 1, max_depth)
-            _validate_namespace_value(item, f"{path}[{repr(key)}]", depth + 1, max_depth)
+            _validate_namespace_value(key, whitelist, f"{path}.key", depth + 1, max_depth)
+            _validate_namespace_value(item, whitelist, f"{path}[{repr(key)}]", depth + 1, max_depth)
         return
 
     primitive_types = tuple(
-        t for t in NAMESPACE_VALUE_WHITELIST if t not in (list, tuple, dict)
+        t for t in whitelist if t not in (list, tuple, dict)
     )
     if isinstance(value, primitive_types):
         return

@@ -215,9 +215,9 @@ ALLOWED_METHODS = frozenset({
 })
 
 
-class PeercredSharedDict(IValidatedDict):
+class PeercredSharedDict(MutableMapping):
     def __init__(self, *args, **kwargs):
-        self._dict = ValidatedDict(*args, **kwargs)
+        self._dict = dict(*args, **kwargs)
         self._lock = threading.Lock()
 
     def __getitem__(self, key):
@@ -277,7 +277,14 @@ class PeercredSharedDict(IValidatedDict):
             return repr(self._dict)
 
 
+class PeercredValidatedDict(PeercredSharedDict, IValidatedDict):
+    def __init__(self, *args, **kwargs):
+        self._dict = ValidatedDict(*args, **kwargs)
+        self._lock = threading.Lock()
+
+
 _container_registry['dict'] = PeercredSharedDict
+_container_registry['validated_dict'] = PeercredValidatedDict
 
 
 class PeercredProxy:
@@ -636,4 +643,7 @@ class PeercredManager:
 
     def dict(self, *args, **kwargs) -> PeercredProxy:
         return self._create_object('dict', *args, **kwargs)
+
+    def validated_dict(self, *args, **kwargs) -> PeercredProxy:
+        return self._create_object('validated_dict', *args, **kwargs)
 

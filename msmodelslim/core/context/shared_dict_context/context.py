@@ -23,13 +23,13 @@ from typing import Any, Dict, Iterable
 from msmodelslim.core.context.base import BaseNamespace
 from msmodelslim.core.context.interface import IContextFactory, IContext
 from msmodelslim.core.context.local_dict_context.context import LocalDictContext
-from .peercred_manager import PeercredManager, PeercredSharedDict, PeercredValidatedDict
+from .peercred_manager import PeercredManager, PeercredSharedDict
 
 
 class SharedNamespace(BaseNamespace):
     """Shared namespace for multi-process scenarios."""
     def __init__(self, manager: PeercredManager) -> None:
-        super().__init__(dict_factory=manager.dict)
+        super().__init__(dict_factory=manager.validated_dict)
 
     def __repr__(self) -> str:
         return f"SharedNamespace(state={self._state}, debug={self._debug})"
@@ -42,7 +42,6 @@ class SharedDictContext(LocalDictContext):
         self._manager.start()
         self._address = self._manager.address
         self._namespaces = self._manager.dict()
-        self._namespaces.whitelist.append(SharedNamespace)
 
     def _ensure_manager(self) -> PeercredManager:
         """Lazy reconnect to manager when unpickled."""
