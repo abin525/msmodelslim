@@ -47,6 +47,20 @@ class TransformersModel(BaseModelAdapter):
         self.model_pedigree = self._get_model_pedigree(self.model_type)
         self.model_type = self._get_model_type(self.model_type)
 
+    def get_global_torch_dtype(self) -> torch.dtype:
+        """
+        Resolve target torch dtype from config.
+        """
+        dt = getattr(self.config, "torch_dtype", None)
+        if dt is None:
+            return torch.float32
+        if isinstance(dt, torch.dtype):
+            return dt
+        if isinstance(dt, str):
+            m = {"float32": torch.float32, "float16": torch.float16, "bfloat16": torch.bfloat16}
+            return m.get(dt, torch.float32)
+        return torch.float32
+
     def _enable_kv_cache(self, model: nn.Module, enable: bool):
         model.model.config.use_cache = enable
 

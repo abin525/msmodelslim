@@ -161,7 +161,8 @@ class AscendV1Saver(AutoSaverProcessor):
         self.version = "1.0.0"
         self.model_quant_type = "Unknown"
         self.group_size = 0
-        self._is_bf16 = self._resolve_is_bf16_from_adapter(adapter)
+        # If global torch dtype is bfloat16, convert deq_scale to int64.
+        self._global_torch_dtype_is_bf16 = self._resolve_is_bf16_from_adapter(adapter)
 
     def support_distributed(self) -> bool:
         return True
@@ -213,20 +214,13 @@ class AscendV1Saver(AutoSaverProcessor):
 
     def _resolve_is_bf16_from_adapter(self, adapter: object) -> bool:
         """从 adapter 的 config 或 _resolve_torch_dtype 解析原始模型是否为 bfloat16，用于 deq_scale 是否转 int64。"""
-        if hasattr(adapter, "_resolve_torch_dtype"):
+        if hasattr(adapter, "get_global_torch_dtype"):
             try:
-                return adapter._resolve_torch_dtype() == torch.bfloat16
-            except Exception:
-                pass
-        config = getattr(adapter, "config", None)
-        if config is not None:
-            dt = getattr(config, "torch_dtype", None) or getattr(
-                getattr(config, "text_config", None), "torch_dtype", None
-            ) or getattr(getattr(config, "vision_config", None), "torch_dtype", None)
-            if isinstance(dt, torch.dtype):
-                return dt == torch.bfloat16
-            if isinstance(dt, str) and dt == "bfloat16":
-                return True
+                return adapter.get_global_torch_dtype() == torch.bfloat16
+            except Exception as e:
+                logger.warning(f"Failed to resolve torch_dtype from adapter {adapter}, using False as default. Error: {e}")
+                return False
+        logger.warning(f"Can not resolve torch_dtype from model config, using False as default.")
         return False
 
     def write_tensor(self, prefix: str, desc: str, tensor: torch.Tensor):
@@ -250,7 +244,7 @@ class AscendV1Saver(AutoSaverProcessor):
             correction = correction.unsqueeze(1) if deq_scale.ndim > 1 else correction
             quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(torch.int32)
             deq_scale_to_write = deqscale2int64_by_dtype(
-                deq_scale.to(torch.float32), getattr(self, "_is_bf16", False)
+                deq_scale.to(torch.float32), self._global_torch_dtype_is_bf16
             )
             self.write_tensor(prefix + ".weight", "W8A8", quant_weight.to(torch.int8))
             self.write_tensor(prefix + ".quant_bias", "W8A8", quant_bias.to(torch.int32))
@@ -315,7 +309,7 @@ class AscendV1Saver(AutoSaverProcessor):
             correction = correction.unsqueeze(1) if deq_scale.ndim > 1 else correction
             quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(torch.int32)
             deq_scale_to_write = deqscale2int64_by_dtype(
-                deq_scale.to(torch.float32), getattr(self, "_is_bf16", False)
+                deq_scale.to(torch.float32), self._global_torch_dtype_is_bf16
             )
             self.write_tensor(prefix + ".weight", "W8A8_MIX", quant_weight.to(torch.int8))
             self.write_tensor(prefix + ".quant_bias", "W8A8_MIX", quant_bias.to(torch.int32))

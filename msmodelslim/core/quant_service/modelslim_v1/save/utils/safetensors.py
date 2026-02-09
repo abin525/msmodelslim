@@ -110,7 +110,7 @@ class BufferedSafetensorsWriter(SafetensorsWriter):
                 t = t.contiguous()
             ptr = t.data_ptr()
             if ptr in seen_ptr:
-                self.logger.debug(
+                self.logger.warning(
                     "Saving %s as clone (shares storage with %s) so both keys exist for tie_word_embeddings.",
                     k, seen_ptr[ptr],
                 )
