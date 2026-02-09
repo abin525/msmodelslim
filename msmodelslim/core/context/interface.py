@@ -18,9 +18,73 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+import torch
 from abc import ABC, abstractmethod
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable
 from collections.abc import MutableMapping
+
+
+NAMESPACE_VALUE_WHITELIST = [
+    type(None),
+    bool,
+    int,
+    float,
+    str,
+    bytes,
+    list,
+    tuple,
+    dict,
+]
+
+
+class IValidatedDict(MutableMapping):
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+    def __getitem__(self, key):
+        pass
+
+    def __setitem__(self, key, value) -> None:
+       pass
+
+    def __delitem__(self, key) -> None:
+        pass
+
+    def __iter__(self):
+        pass
+
+    def __len__(self) -> int:
+        pass
+
+    def __contains__(self, key) -> bool:
+        pass
+
+    def get(self, key, default=None):
+        pass
+
+    def keys(self):
+        pass
+
+    def values(self):
+        pass
+
+    def items(self):
+        pass
+
+    def update(self, *args, **kwargs) -> None:
+        pass
+
+    def setdefault(self, key, default=None):
+        pass
+
+    def pop(self, key, *args):
+        pass
+
+    def clear(self) -> None:
+        pass
+
+    def __repr__(self) -> str:
+        pass
 
 
 class INamespace(ABC):
@@ -33,7 +97,7 @@ class INamespace(ABC):
 
     @property
     @abstractmethod
-    def state(self) -> MutableMapping:
+    def state(self) -> IValidatedDict:
         """Get the state dictionary.
         
         Returns:
@@ -42,7 +106,7 @@ class INamespace(ABC):
 
     @property
     @abstractmethod
-    def debug(self) -> MutableMapping:
+    def debug(self) -> IValidatedDict:
         """Get the debug dictionary.
         
         Returns:
@@ -102,35 +166,3 @@ class IContextFactory(ABC):
         """Create an IContext instance."""
 
 
-class ContextManager:
-    """Context lifecycle manager (context manager pattern)."""
-
-    _current: Optional[IContext] = None
-
-    def __init__(self, ctx: Optional[IContext] = None) -> None:
-        self._context = ctx
-        self._previous: Optional[IContext] = None
-
-    def __enter__(self) -> IContext:
-        """Enter the context and return the Context instance."""
-        if self._context is None:
-            raise RuntimeError("Context is required for ContextManager.")
-        self._previous = ContextManager._current
-        ContextManager._current = self._context
-        return self._context
-
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        """Exit the context."""
-        ContextManager._current = self._previous
-        self._context = None
-        self._previous = None
-
-    @classmethod
-    def get_current(cls) -> Optional[IContext]:
-        """Get the current context."""
-        return cls._current
-
-
-def get_current_context() -> Optional[IContext]:
-    """Get the current context."""
-    return ContextManager.get_current()

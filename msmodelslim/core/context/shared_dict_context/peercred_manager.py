@@ -33,6 +33,8 @@ from multiprocessing import Process, util
 
 from msmodelslim.utils.exception import EnvError, MisbehaviorError, SecurityError, SpecError, UnsupportedError
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.core.context.base import ValidatedDict
+from msmodelslim.core.context.interface import 
 
 
 # Global registry for container types: name -> class
@@ -213,9 +215,9 @@ ALLOWED_METHODS = frozenset({
 })
 
 
-class PeercredSharedDict(MutableMapping):
+class PeercredSharedDict(IValidatedDict):
     def __init__(self, *args, **kwargs):
-        self._dict = dict(*args, **kwargs)
+        self._dict = ValidatedDict(*args, **kwargs)
         self._lock = threading.Lock()
 
     def __getitem__(self, key):

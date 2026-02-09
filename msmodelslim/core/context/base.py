@@ -18,136 +18,174 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-from typing import Any, Dict, Iterable
+from typing import Any, Callable, Optional
+from collections.abc import MutableMapping
 
-from msmodelslim.core.context.interface import IContextFactory, IContext, INamespace
-from .peercred_manager import PeercredManager, PeercredSharedDict
-
-
-class Namespace(INamespace):
-    def __init__(self) -> None:
-        """Initialize namespace with state and debug dicts."""
-        self._state: Dict[str, Any] = {}
-        self._debug: Dict[str, Any] = {}
-
-    @property
-    def state(self) -> Dict[str, Any]:
-        """Get the state dictionary."""
-        return self._state
-
-    @property
-    def debug(self) -> Dict[str, Any]:
-        """Get the debug dictionary."""
-        return self._debug
-
-    def __repr__(self) -> str:
-        return f"Namespace(state={self._state}, debug={self._debug})"
+from msmodelslim.core.context.interface import IContext, INamespace
+from msmodelslim.utils.exception import SchemaValidateError
+from msmodelslim.core.context.interface import NAMESPACE_VALUE_WHITELIST
 
 
-class SharedNamespace(INamespace):
-    """Shared namespace for multi-process scenarios."""
-
-    def __init__(self, manager: PeercredManager) -> None:
-        self._state = manager.dict()
-        self._debug = manager.dict()
-
-    @property
-    def state(self) -> PeercredSharedDict:
-        """Get the state dictionary with validation."""
-        return self._state
-
-    @property
-    def debug(self) -> PeercredSharedDict:
-        """Get the debug dictionary with validation."""
-        return self._debug
-    
-    def __repr__(self) -> str:
-        return f"SharedNamespace(state={dict(self._state._dict)}, debug={dict(self._debug._dict)})"
+def _is_torch_tensor(value: Any) -> bool:
+    return isinstance(value, torch.Tensor)
 
 
+def _validate_namespace_value(
+    value: Any,
+    path: str = "value",
+    depth: int = 1,
+    max_depth: int = 10,
+) -> None:
+    if depth > max_depth:
+        raise SchemaValidateError(
+            f"Unsupported nesting depth at {path}: {depth}. "
+            f"Maximum allowed depth is {max_depth}."
+        )
+    if _is_torch_tensor(value):
+        if value.device.type != "cpu":
+            raise SchemaValidateError(
+                f"Unsupported torch.Tensor device at {path}: {value.device.type}. "
+                "Only cpu tensors are allowed."
+            )
+        return
 
-class Context(IContext):
-    def __init__(self) -> None:
-        self._namespaces: Dict[str, Namespace] = {}
+    if isinstance(value, list):
+        for idx, item in enumerate(value):
+            _validate_namespace_value(item, f"{path}[{idx}]", depth + 1, max_depth)
+        return
 
-    def create_namespace(self, key: str) -> Namespace:
-        if key not in self._namespaces:
-            self._namespaces[key] = Namespace()
-        return self._namespaces[key]
+    if isinstance(value, tuple):
+        for idx, item in enumerate(value):
+            _validate_namespace_value(item, f"{path}[{idx}]", depth + 1, max_depth)
+        return
 
-    def get(self, key: str, default: Any = None) -> Any:
-        return self._namespaces.get(key, default)
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _validate_namespace_value(key, f"{path}.key", depth + 1, max_depth)
+            _validate_namespace_value(item, f"{path}[{repr(key)}]", depth + 1, max_depth)
+        return
 
-    def delete(self, key: str) -> None:
-        self._namespaces.pop(key, None)
+    primitive_types = tuple(
+        t for t in NAMESPACE_VALUE_WHITELIST if t not in (list, tuple, dict)
+    )
+    if isinstance(value, primitive_types):
+        return
 
-    def keys(self) -> Iterable[str]:
-        return self._namespaces.keys()
+    raise SchemaValidateError(
+        f"Unsupported value type at {path}: {type(value)}. "
+        "Only Python basic types and cpu torch.Tensor are allowed."
+    )
 
-    def __getitem__(self, key: str) -> Namespace:
-        return self._namespaces[key]
 
-    def __delitem__(self, key: str) -> None:
-        del self._namespaces[key]
+def validate_namespace_value(value: Any) -> None:
+    _validate_namespace_value(value)
 
-    def __contains__(self, key: str) -> bool:
-        return key in self._namespaces
+
+class ValidatedDict(IValidatedDict):
+    def __init__(self, *args, **kwargs) -> None:
+        self._dict = {}
+        if args or kwargs:
+            self.update(*args, **kwargs)
+
+    def __getitem__(self, key):
+        return self._dict[key]
+
+    def __setitem__(self, key, value) -> None:
+        _validate_namespace_value(value)
+        self._dict[key] = value
+
+    def __delitem__(self, key) -> None:
+        del self._dict[key]
 
     def __iter__(self):
-        return iter(self._namespaces)
+        return iter(self._dict)
 
     def __len__(self) -> int:
-        return len(self._namespaces)
+        return len(self._dict)
+
+    def __contains__(self, key) -> bool:
+        return key in self._dict
+
+    def get(self, key, default=None):
+        return self._dict.get(key, default)
+
+    def keys(self):
+        return self._dict.keys()
+
+    def values(self):
+        return self._dict.values()
+
+    def items(self):
+        return self._dict.items()
+
+    def update(self, *args, **kwargs) -> None:
+        update_dict = dict(*args, **kwargs)
+        for _, value in update_dict.items():
+            _validate_namespace_value(value)
+        self._dict.update(update_dict)
+
+    def setdefault(self, key, default=None):
+        _validate_namespace_value(default)
+        return self._dict.setdefault(key, default)
+
+    def pop(self, key, *args):
+        return self._dict.pop(key, *args)
+
+    def clear(self) -> None:
+        self._dict.clear()
 
     def __repr__(self) -> str:
-        return f"Context(namespaces={list(self._namespaces.keys())})"
+        return repr(self._dict)
 
 
-class SharedContext(Context):
-    def __init__(self) -> None:
-        # Do not call super().__init__() as we use shared namespaces from config
-        self._manager = PeercredManager()
-        self._manager.start()
-        self._address = self._manager.address
-        self._namespaces = self._manager.dict()
+class BaseNamespace(INamespace):
+    def __init__(self, dict_factory: Optional[Callable[[], MutableMapping]] = None) -> None:
+        if dict_factory is None:
+            dict_factory = ValidatedDict
+        self._state = dict_factory()
+        self._debug = dict_factory()
 
-    def _ensure_manager(self) -> PeercredManager:
-        """Lazy reconnect to manager when unpickled."""
-        if self._manager is None:
-            self._manager = PeercredManager(address=self._address)
-        return self._manager
+    @property
+    def state(self) -> MutableMapping:
+        return self._state
 
-    def create_namespace(self, key: str) -> SharedNamespace:
-        if key not in self._namespaces:
-            manager = self._ensure_manager()
-            self._namespaces[key] = SharedNamespace(manager)
-        return self._namespaces[key]
-
-    def get_namespaces(self) -> Dict[str, SharedNamespace]:
-        return self._namespaces 
-
-    def __getitem__(self, key: str) -> SharedNamespace:
-        return self._namespaces[key]
+    @property
+    def debug(self) -> MutableMapping:
+        return self._debug
 
     def __repr__(self) -> str:
-        return f"SharedContext(namespaces={list(self._namespaces.keys())})"
-
-    def __getstate__(self) -> Dict[str, Any]:
-        state = self.__dict__.copy()
-        state['_manager'] = None
-        return state
-
-    def __setstate__(self, state: Dict[str, Any]) -> None:
-        self.__dict__.update(state)
-        self._manager = None
+        return f"{self.__class__.__name__}(state={self._state}, debug={self._debug})"
 
 
-class LocalContextFactory(IContextFactory):
-    def create(self) -> Context:
-        return Context()
+class ContextManager:
+    """Context lifecycle manager (context manager pattern)."""
+
+    _current: Optional[IContext] = None
+
+    def __init__(self, ctx: Optional[IContext] = None) -> None:
+        self._context = ctx
+        self._previous: Optional[IContext] = None
+
+    def __enter__(self) -> IContext:
+        """Enter the context and return the Context instance."""
+        if self._context is None:
+            raise RuntimeError("Context is required for ContextManager.")
+        self._previous = ContextManager._current
+        ContextManager._current = self._context
+        return self._context
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        """Exit the context."""
+        ContextManager._current = self._previous
+        self._context = None
+        self._previous = None
+
+    @classmethod
+    def get_current(cls) -> Optional[IContext]:
+        """Get the current context."""
+        return cls._current
 
 
-class SharedContextFactory(IContextFactory):
-
-    def create(self) -> SharedContext:
-        return SharedContext()
+def get_current_context() -> Optional[IContext]:
+    """Get the current context."""
+    return ContextManager.get_current()

@@ -31,5 +31,8 @@ __all__ = [
     'ContextManager',
     'get_current_context',
 ]
-from .base import Context, SharedContext, LocalContextFactory, SharedContextFactory, Namespace, SharedNamespace
-from .interface import IContextFactory, IContext, INamespace, ContextManager, get_current_context
+
+from .local_dict_context.context import LocalDictContext, LocalContextFactory, Namespace
+from .shared_dict_context.context import SharedDictContext, SharedContextFactory, SharedNamespace
+from .interface import IContextFactory, IContext, INamespace
+from .base import ContextManager, get_current_context
