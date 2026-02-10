@@ -325,12 +325,27 @@ class Qwen3VLMoeModelAdapter(
         image_grid_thw = sample['image_grid_thw']
 
         # Yield vision encoder result
-        image_embeds, deepstack_image_embeds = yield ProcessRequest(
+        vision_outputs = yield ProcessRequest(
             name="model.visual",
             module=model.model.visual,
             args=(pixel_values, image_grid_thw),
             kwargs={}
         )
+        if hasattr(vision_outputs, "pooler_output"):
+            image_embeds = vision_outputs.pooler_output
+        elif isinstance(vision_outputs, (list, tuple)):
+            # Backward compatibility: old implementation may return
+            # (image_embeds, deepstack_image_embeds). New flow ignores deepstack.
+            if (
+                len(vision_outputs) == 2
+                and torch.is_tensor(vision_outputs[0])
+                and isinstance(vision_outputs[1], (list, tuple))
+            ):
+                image_embeds = vision_outputs[0]
+            else:
+                image_embeds = vision_outputs
+        else:
+            image_embeds = vision_outputs
         
         # 3. Prepare inputs for text decoder
         input_ids = sample['input_ids']
@@ -350,12 +365,6 @@ class Qwen3VLMoeModelAdapter(
         image_mask = (input_ids == model.config.image_token_id).unsqueeze(-1).expand_as(inputs_embeds)
         inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds_cat)
         
-        # Prepare deepstack visual injection
-        # visual_pos_masks: 1D mask indicating which positions have visual tokens
-        # deepstack_visual_embeds: list of visual features for each deepstack layer
-        visual_pos_masks = image_mask[..., 0]  # Shape: (batch, seq_len)
-        # deepstack_image_embeds is already a list of tensors, one per layer
-        
         # Get cache_position for attention mask creation
         cache_position = torch.arange(
             0, inputs_embeds.shape[1], device=inputs_embeds.device
@@ -372,12 +381,15 @@ class Qwen3VLMoeModelAdapter(
         if position_ids.ndim == 2:
             position_ids = position_ids[None, ...].expand(3, position_ids.shape[0], -1)
         
-        # Extract text position ids
-        text_position_ids = position_ids[0]
+        if position_ids.ndim == 3 and position_ids.shape[0] == 4:
+            text_position_ids = position_ids[0]
+            position_ids = position_ids[1:]
+        else:
+            text_position_ids = position_ids[0]
         
         # CRITICAL: Convert 2D attention_mask to 4D causal mask
         # This is what Qwen3VLMoeTextModel.forward does internally
-        attention_mask = create_causal_mask(
+        causal_mask = create_causal_mask(
             config=model.config.text_config,
             input_embeds=inputs_embeds,
             attention_mask=attention_mask,
@@ -385,34 +397,32 @@ class Qwen3VLMoeModelAdapter(
             past_key_values=None,
             position_ids=text_position_ids,
         )
+
+        # Align with text model behavior for linear-attention layers.
+        linear_attn_mask = attention_mask
+        if cache_position[0] > 0 or (attention_mask is not None and torch.all(attention_mask == 1)):
+            linear_attn_mask = None
         
         # Create position embeddings (shared across layers)
         position_embeddings = model.model.language_model.rotary_emb(inputs_embeds, position_ids)
         
         # 4. Process each decoder layer
         hidden_states = inputs_embeds
-        for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
+        for name, layer in self.generate_decoder_layer(model):
+            layer_mask = linear_attn_mask if getattr(layer, "layer_type", None) == "linear_attention" else causal_mask
             # Yield layer result
             hidden_states = yield ProcessRequest(
                 name=name,
                 module=layer,
                 args=(hidden_states,),
                 kwargs={
-                    'attention_mask': attention_mask,
-                    'position_ids': text_position_ids,
+                    'attention_mask': layer_mask,
+                    'position_ids': position_ids,
                     'cache_position': cache_position,
                     'position_embeddings': position_embeddings,
                     'past_key_values': None,
-                    'use_cache': False,
                 }
             )
-            # CRITICAL: Inject deepstack visual features after specific layers
-            # This mimics Qwen3VLMoeTextModel.forward (lines 996-1001)
-            if deepstack_image_embeds is not None and layer_idx < len(deepstack_image_embeds):
-                # _deepstack_process: hidden_states[visual_pos_masks, :] += visual_embeds
-                visual_embeds = deepstack_image_embeds[layer_idx].to(hidden_states.device, hidden_states.dtype)
-                hidden_states = hidden_states.clone()
-                hidden_states[visual_pos_masks, :] = hidden_states[visual_pos_masks, :] + visual_embeds
 
     def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
         """
