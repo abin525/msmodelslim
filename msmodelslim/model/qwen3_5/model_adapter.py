@@ -237,53 +237,50 @@ class Qwen3_5ModelAdapter(
         Returns:
             Model with vision encoder + 1 decoder layer loaded, others on meta
         """
-
+    
+        get_logger().info("Initializing Qwen3-VL-MoE model with v1 framework (layer-wise loading)...")
         
-        with default_dtype(torch.bfloat16):
+        # Save original layer count
+        origin_layers = self.config.text_config.num_hidden_layers
+        get_logger().info(f"Model with {origin_layers} text layers + {self.config.vision_config.depth} vision layers")
         
-            get_logger().info("Initializing Qwen3-VL-MoE model with v1 framework (layer-wise loading)...")
-            
-            # Save original layer count
-            origin_layers = self.config.text_config.num_hidden_layers
-            get_logger().info(f"Model with {origin_layers} text layers + {self.config.vision_config.depth} vision layers")
-            
-            # Temporarily set to 1 layer for initialization
-            self.config.text_config.num_hidden_layers = 1
-            self.config.use_cache = False  # Disable cache to save memory
-            
-            # Validate model path
-            self.model_path = get_valid_read_path(str(self.model_path), is_dir=True, check_user_stat=True)
-            
-            # Load model with only 1 text decoder layer
-            # Vision encoder is fully loaded, text decoder has only 1 layer
-            get_logger().info("Loading vision encoder and first text decoder layer...")
-            model = self._create_model_instance(Qwen3_5MoeForConditionalGeneration)
+        # Temporarily set to 1 layer for initialization
+        self.config.text_config.num_hidden_layers = 1
+        self.config.use_cache = False  # Disable cache to save memory
+        
+        # Validate model path
+        self.model_path = get_valid_read_path(str(self.model_path), is_dir=True, check_user_stat=True)
+        
+        # Load model with only 1 text decoder layer
+        # Vision encoder is fully loaded, text decoder has only 1 layer
+        get_logger().info("Loading vision encoder and first text decoder layer...")
+        model = self._create_model_instance(Qwen3_5MoeForConditionalGeneration)
 
-            # Restore original layer count
-            self.config.text_config.num_hidden_layers = origin_layers
-            
-            # Ensure _attn_implementation is set for dynamically loaded layers
-            # This prevents KeyError when layers access ALL_ATTENTION_FUNCTIONS[config._attn_implementation]
-            self.config.text_config._attn_implementation = 'eager'
-            
-            # Load full state_dict for the first layer + vision encoder + lm_head
-            get_logger().info("Loading weights for vision encoder, first decoder layer, and lm_head...")
-            state_dict = self._get_state_dict(model)
-            model.load_state_dict(state_dict)
-            
-            # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
-            # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
-            # This must be done AFTER model is loaded
-            if hasattr(model.config.text_config, 'num_attention_heads'):
-                model.config.num_attention_heads = model.config.text_config.num_attention_heads
-                get_logger().info(f"Set model.config.num_attention_heads = {model.config.num_attention_heads}")
-            if hasattr(model.config.text_config, 'num_key_value_heads'):
-                model.config.num_key_value_heads = model.config.text_config.num_key_value_heads
-                get_logger().info(f"Set model.config.num_key_value_heads = {model.config.num_key_value_heads}")
-            
-            get_logger().info(f"Model initialized with {origin_layers} layers (1 loaded, others will be loaded on-demand)")
-            
-            return model
+        # Restore original layer count
+        self.config.text_config.num_hidden_layers = origin_layers
+        
+        # Ensure _attn_implementation is set for dynamically loaded layers
+        # This prevents KeyError when layers access ALL_ATTENTION_FUNCTIONS[config._attn_implementation]
+        self.config.text_config._attn_implementation = 'eager'
+        
+        # Load full state_dict for the first layer + vision encoder + lm_head
+        get_logger().info("Loading weights for vision encoder, first decoder layer, and lm_head...")
+        state_dict = self._get_state_dict(model)
+        model.load_state_dict(state_dict)
+        
+        # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
+        # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
+        # This must be done AFTER model is loaded
+        if hasattr(model.config.text_config, 'num_attention_heads'):
+            model.config.num_attention_heads = model.config.text_config.num_attention_heads
+            get_logger().info(f"Set model.config.num_attention_heads = {model.config.num_attention_heads}")
+        if hasattr(model.config.text_config, 'num_key_value_heads'):
+            model.config.num_key_value_heads = model.config.text_config.num_key_value_heads
+            get_logger().info(f"Set model.config.num_key_value_heads = {model.config.num_key_value_heads}")
+        
+        get_logger().info(f"Model initialized with {origin_layers} layers (1 loaded, others will be loaded on-demand)")
+        
+        return model
     
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         """
