@@ -291,10 +291,11 @@ def main():
 
     index_path = os.path.join(work_dir, ASCENDV1_SAFETENSORS_INDEX_NAME)
     single_path = os.path.join(work_dir, ASCENDV1_SAFETENSORS_NAME)
+    ret = False
     if os.path.isfile(index_path):
-        process_sharded(work_dir, work_dir, deq_scale_keys, args.dry_run, converted, skipped)
+        ret = process_sharded(work_dir, work_dir, deq_scale_keys, args.dry_run, converted, skipped)
     elif os.path.isfile(single_path):
-        process_single_file(work_dir, work_dir, deq_scale_keys, args.dry_run, converted, skipped)
+        ret = process_single_file(work_dir, work_dir, deq_scale_keys, args.dry_run, converted, skipped)
     else:
         logger.error(
             "Neither %s nor %s found in %s",
@@ -302,6 +303,9 @@ def main():
             ASCENDV1_SAFETENSORS_INDEX_NAME,
             work_dir,
         )
+        sys.exit(1)
+    if not ret:
+        logger.error("Processing failed (file missing or invalid).")
         sys.exit(1)
 
     if args.dry_run:
