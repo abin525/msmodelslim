@@ -55,7 +55,7 @@ from .moe_utils import Qwen3_5MoeExpertsWithMLP, convert_experts_to_mlp
 
 
 @logger_setter()
-class Qwen3VLMoeModelAdapter(
+class Qwen3_5ModelAdapter(
     VLMBaseModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
@@ -333,17 +333,6 @@ class Qwen3VLMoeModelAdapter(
         )
         if hasattr(vision_outputs, "pooler_output"):
             image_embeds = vision_outputs.pooler_output
-        elif isinstance(vision_outputs, (list, tuple)):
-            # Backward compatibility: old implementation may return
-            # (image_embeds, deepstack_image_embeds). New flow ignores deepstack.
-            if (
-                len(vision_outputs) == 2
-                and torch.is_tensor(vision_outputs[0])
-                and isinstance(vision_outputs[1], (list, tuple))
-            ):
-                image_embeds = vision_outputs[0]
-            else:
-                image_embeds = vision_outputs
         else:
             image_embeds = vision_outputs
         
@@ -547,7 +536,7 @@ class Qwen3VLMoeModelAdapter(
                 get_logger().debug(f"Layer {idx} already loaded")
                 if hasattr(decoder.mlp, 'experts') and not isinstance(decoder.mlp, Qwen3_5MoeExpertsWithMLP):
                     new_moe = convert_experts_to_mlp(decoder.mlp, self.config.text_config)
-                    decoder.mlp = new_moe
+                    decoder.mlp.experts = new_moe
                 return decoder
             except RuntimeError:
                 # Weight is on meta device, need to load
@@ -574,7 +563,7 @@ class Qwen3VLMoeModelAdapter(
             decoder.eval()
             if hasattr(decoder.mlp, 'experts') and not isinstance(decoder.mlp, Qwen3_5MoeExpertsWithMLP):
                 new_moe = convert_experts_to_mlp(decoder.mlp, self.config.text_config)
-                decoder.mlp = new_moe
+                decoder.mlp.experts = new_moe
             # Add layer to model's layer list
             module_list: nn.ModuleList = model.model.language_model.layers
             if len(module_list) <= idx:

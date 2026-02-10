@@ -29,15 +29,15 @@ This module provides v1 framework support for Qwen3-VL-MoE models with:
 """
 
 __all__ = [
-    'Qwen3VLMoeV1ModelAdapter',
-    'UnstackedQwen3VLMoeTextMLP',
-    'UnstackedQwen3VLMoeSparseMoeBlock',
-    'convert_qwen3_moe_to_linear',
+    'Qwen3_5ModelAdapter',
+    'Qwen3_5MoeExpertMLP',
+    'Qwen3_5MoeExpertsWithMLP',
+    'convert_experts_to_mlp',
 ]
 
-from .model_adapter import Qwen3VLMoeModelAdapter
+from .model_adapter import Qwen3_5ModelAdapter
 from .moe_utils import (
-    UnstackedQwen3VLMoeTextMLP,
-    UnstackedQwen3VLMoeSparseMoeBlock,
-    convert_qwen3_moe_to_linear,
+    Qwen3_5MoeExpertMLP,
+    Qwen3_5MoeExpertsWithMLP,
+    convert_experts_to_mlp,
 )
