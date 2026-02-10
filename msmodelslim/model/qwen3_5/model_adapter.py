@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 import gc
 import os
 from collections import defaultdict
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Any, Generator, Tuple, Dict
@@ -52,6 +53,17 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_512G
 
 from .moe_utils import Qwen3_5MoeExpertsWithMLP, convert_experts_to_mlp
+
+
+@contextmanager
+def default_dtype(dtype):
+    """自定义默认 dtype 上下文管理器"""
+    original_dtype = torch.get_default_dtype()
+    torch.set_default_dtype(dtype)
+    try:
+        yield
+    finally:
+        torch.set_default_dtype(original_dtype)
 
 
 @logger_setter()
@@ -211,60 +223,51 @@ class Qwen3_5ModelAdapter(
         """
 
         
+        with default_dtype(torch.bfloat16):
+        
+            get_logger().info("Initializing Qwen3-VL-MoE model with v1 framework (layer-wise loading)...")
+            
+            # Save original layer count
+            origin_layers = self.config.text_config.num_hidden_layers
+            get_logger().info(f"Model with {origin_layers} text layers + {self.config.vision_config.depth} vision layers")
+            
+            # Temporarily set to 1 layer for initialization
+            self.config.text_config.num_hidden_layers = 1
+            self.config.use_cache = False  # Disable cache to save memory
+            
+            # Validate model path
+            self.model_path = get_valid_read_path(str(self.model_path), is_dir=True, check_user_stat=True)
+            
+            # Load model with only 1 text decoder layer
+            # Vision encoder is fully loaded, text decoder has only 1 layer
+            get_logger().info("Loading vision encoder and first text decoder layer...")
+            model = self._create_model_instance(Qwen3_5MoeForConditionalGeneration)
 
-        
-        get_logger().info("Initializing Qwen3-VL-MoE model with v1 framework (layer-wise loading)...")
-        
-        # Save original layer count
-        origin_layers = self.config.text_config.num_hidden_layers
-        get_logger().info(f"Model with {origin_layers} text layers + {self.config.vision_config.depth} vision layers")
-        
-        # Temporarily set to 1 layer for initialization
-        self.config.text_config.num_hidden_layers = 1
-        self.config.use_cache = False  # Disable cache to save memory
-        
-        # Validate model path
-        self.model_path = get_valid_read_path(str(self.model_path), is_dir=True, check_user_stat=True)
-        
-        # Load model with only 1 text decoder layer
-        # Vision encoder is fully loaded, text decoder has only 1 layer
-        get_logger().info("Loading vision encoder and first text decoder layer...")
-        model = self._create_model_instance(Qwen3VLMoeForConditionalGeneration)
-
-        # Restore original layer count
-        self.config.text_config.num_hidden_layers = origin_layers
-        
-        # Ensure _attn_implementation is set for dynamically loaded layers
-        # This prevents KeyError when layers access ALL_ATTENTION_FUNCTIONS[config._attn_implementation]
-        self.config.text_config._attn_implementation = 'eager'
-        
-        # Load full state_dict for the first layer + vision encoder + lm_head
-        get_logger().info("Loading weights for vision encoder, first decoder layer, and lm_head...")
-        state_dict = self._get_state_dict(model)
-        model.load_state_dict(state_dict)
-        
-        # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
-        # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
-        # This must be done AFTER model is loaded
-        if hasattr(model.config.text_config, 'num_attention_heads'):
-            model.config.num_attention_heads = model.config.text_config.num_attention_heads
-            get_logger().info(f"Set model.config.num_attention_heads = {model.config.num_attention_heads}")
-        if hasattr(model.config.text_config, 'num_key_value_heads'):
-            model.config.num_key_value_heads = model.config.text_config.num_key_value_heads
-            get_logger().info(f"Set model.config.num_key_value_heads = {model.config.num_key_value_heads}")
-        
-        get_logger().info(f"Model initialized with {origin_layers} layers (1 loaded, others will be loaded on-demand)")
-        
-        # IMPORTANT: Convert layer 0 if it's a MoE layer
-        # Layer 0 is loaded in init_model, but other layers are loaded in _load_decoder_if_not_exist
-        # So we need to explicitly convert layer 0 here
-        if self._is_moe_layer(0):
-            get_logger().info("Layer 0 is a MoE layer, performing architecture adaptation...")
-            decoder_layer_0 = model.model.language_model.layers[0]
-            self._convert_single_moe_layer(decoder_layer_0, 0)
-            get_logger().info("Layer 0 architecture adaptation completed")
-        
-        return model
+            # Restore original layer count
+            self.config.text_config.num_hidden_layers = origin_layers
+            
+            # Ensure _attn_implementation is set for dynamically loaded layers
+            # This prevents KeyError when layers access ALL_ATTENTION_FUNCTIONS[config._attn_implementation]
+            self.config.text_config._attn_implementation = 'eager'
+            
+            # Load full state_dict for the first layer + vision encoder + lm_head
+            get_logger().info("Loading weights for vision encoder, first decoder layer, and lm_head...")
+            state_dict = self._get_state_dict(model)
+            model.load_state_dict(state_dict)
+            
+            # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
+            # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
+            # This must be done AFTER model is loaded
+            if hasattr(model.config.text_config, 'num_attention_heads'):
+                model.config.num_attention_heads = model.config.text_config.num_attention_heads
+                get_logger().info(f"Set model.config.num_attention_heads = {model.config.num_attention_heads}")
+            if hasattr(model.config.text_config, 'num_key_value_heads'):
+                model.config.num_key_value_heads = model.config.text_config.num_key_value_heads
+                get_logger().info(f"Set model.config.num_key_value_heads = {model.config.num_key_value_heads}")
+            
+            get_logger().info(f"Model initialized with {origin_layers} layers (1 loaded, others will be loaded on-demand)")
+            
+            return model
     
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         """
@@ -331,11 +334,9 @@ class Qwen3_5ModelAdapter(
             args=(pixel_values, image_grid_thw),
             kwargs={}
         )
-        if hasattr(vision_outputs, "pooler_output"):
-            image_embeds = vision_outputs.pooler_output
-        else:
-            image_embeds = vision_outputs
-        
+
+        image_embeds = vision_outputs['pooler_output']
+
         # 3. Prepare inputs for text decoder
         input_ids = sample['input_ids']
         attention_mask = sample['attention_mask']
@@ -526,43 +527,44 @@ class Qwen3_5ModelAdapter(
         Returns:
             Loaded decoder layer module
         """
-        try:
-            # Try to access the layer
-            decoder = model.get_submodule(name)
-            # Check if it's actually loaded (not on meta device)
+        with patch.object(nn.Linear, 'reset_parameters', lambda _self: None), default_dtype(torch.bfloat16):
             try:
-                _ = decoder.input_layernorm.weight.device
-                # If we can access the device, layer is loaded
-                get_logger().debug(f"Layer {idx} already loaded")
-                if hasattr(decoder.mlp, 'experts') and not isinstance(decoder.mlp, Qwen3_5MoeExpertsWithMLP):
-                    new_moe = convert_experts_to_mlp(decoder.mlp, self.config.text_config)
-                    decoder.mlp.experts = new_moe
-                return decoder
-            except RuntimeError:
-                # Weight is on meta device, need to load
+                # Try to access the layer
+                decoder = model.get_submodule(name)
+                # Check if it's actually loaded (not on meta device)
+                try:
+                    _ = decoder.input_layernorm.weight.device
+                    # If we can access the device, layer is loaded
+                    get_logger().debug(f"Layer {idx} already loaded")
+                    if hasattr(decoder.mlp, 'experts') and not isinstance(decoder.mlp, Qwen3_5MoeExpertsWithMLP):
+                        new_moe = convert_experts_to_mlp(decoder.mlp.experts, self.config.text_config)
+                        decoder.mlp.experts = new_moe
+                    return decoder
+                except RuntimeError:
+                    # Weight is on meta device, need to load
+                    pass
+            except AttributeError:
+                # Layer doesn't exist in the module list yet
                 pass
-        except AttributeError:
-            # Layer doesn't exist in the module list yet
-            pass
+            
+            get_logger().info(f"Loading decoder layer {idx}...")
+            
+            # Disable reset_parameters to avoid slow and unnecessary initialization
+            # We will load weights from safetensors immediately after
         
-        get_logger().info(f"Loading decoder layer {idx}...")
-        
-        # Disable reset_parameters to avoid slow and unnecessary initialization
-        # We will load weights from safetensors immediately after
-        with patch.object(nn.Linear, 'reset_parameters', lambda _self: None):
             get_logger().info(f'Creating decoder layer {idx} structure...')
             
             # Create layer structure (weights will be on meta or uninitialized)
-            module_list: nn.ModuleList = model.language_model.layers
+            module_list: nn.ModuleList = model.model.language_model.layers
             template_module = module_list[0]
-            decoder = template_module.__class__(config=self.config, layer_idx=idx)
+            decoder = template_module.__class__(config=self.config.text_config, layer_idx=idx)
             
             # Load weights from safetensors
             state_dict = self._get_state_dict(decoder, prefix=name)
             decoder.load_state_dict(state_dict)
             decoder.eval()
             if hasattr(decoder.mlp, 'experts') and not isinstance(decoder.mlp, Qwen3_5MoeExpertsWithMLP):
-                new_moe = convert_experts_to_mlp(decoder.mlp, self.config.text_config)
+                new_moe = convert_experts_to_mlp(decoder.mlp.experts, self.config.text_config)
                 decoder.mlp.experts = new_moe
             # Add layer to model's layer list
             module_list: nn.ModuleList = model.model.language_model.layers
@@ -572,14 +574,6 @@ class Qwen3_5ModelAdapter(
                 module_list[idx] = decoder
             
             get_logger().info(f'Decoder layer {idx} loaded successfully')
-        
-        # Perform architecture adaptation if needed
-        # MoE conversion is part of model architecture adaptation, not quantization strategy
-        # Similar to DeepSeek-V3's MTP layer wrapping in load_mtp_if_not_load
-        if self._is_moe_layer(idx):
-            get_logger().info(f"Layer {idx} is a MoE layer, performing architecture adaptation...")
-            self._convert_single_moe_layer(decoder, idx)
-            get_logger().info(f"Layer {idx} architecture adaptation completed")
         
         return decoder
     
