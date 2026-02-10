@@ -60,9 +60,14 @@ nav:
       - 概览: "zh/feature_guide/traditional_quantization_v0/README.md"
       - 传统模型量化: "zh/feature_guide/traditional_quantization_v0/traditional_quantization.md"
       - 大模型压缩: "zh/feature_guide/traditional_quantization_v0/foundation_model_compression.md"
+      - 大模型训练后量化 (V0): "zh/feature_guide/traditional_quantization_v0/foundation_model_quantization.md"
       - 模型剪枝与蒸馏: "zh/feature_guide/traditional_quantization_v0/pruning_and_distillation.md"
       - 多模态生成模型推理优化: "zh/feature_guide/traditional_quantization_v0/inference_optimization_for_multimodal_generative_model.md"
+      - 伪量化精度测试工具: "zh/feature_guide/traditional_quantization_v0/fake_quantization_accuracy_testing_tool.md"
       - 辅助工具与专项指导: "zh/feature_guide/traditional_quantization_v0/compression_utils.md"
+      - 权重转换工具 (V0): "zh/feature_guide/traditional_quantization_v0/convert_opensource_weights_to_msmodelslim_format.md"
+      - MindSpeed 适配器: "zh/feature_guide/traditional_quantization_v0/mindspeed_adapter.md"
+      - 稀疏加速训练: "zh/feature_guide/traditional_quantization_v0/sparse_acceleration_training.md"
       - 常见代码示例: "zh/feature_guide/traditional_quantization_v0/quantization_and_sparse_quantization_scenario_import_code_examples.md"
   - 五、开发者指南:
     - 模型接入指南: "zh/developer_guide/integrating_models.md"
@@ -142,6 +147,7 @@ markdown_extensions:
   - md_in_html
   - toc:
       permalink: true
+      slugify: !!python/name:pymdownx.slugs.uslugify
   - meta
 
 plugins:
