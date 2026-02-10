@@ -33,10 +33,9 @@ from typing import Optional
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 from transformers.cache_utils import Cache
-from .moe_utils import Qwen3_5MoeExpertsWithMLP
+from .moe_utils import Qwen3_5MoeSparseMoeBlockWithMLP
 
 # --- Reuse existing Qwen3.5 components ---
 from transformers.models.qwen3_5.modeling_qwen3_5 import (
@@ -45,57 +44,7 @@ from transformers.models.qwen3_5.modeling_qwen3_5 import (
     Qwen3_5RMSNorm,
     Qwen3_5TextRotaryEmbedding,
 )
-from transformers.models.qwen3_5_moe.modeling_qwen3_5_moe import (
-    Qwen3_5MoeTopKRouter,
-)
-
 logger = logging.getLogger(__name__)
-
-
-# ---------------------------------------------------------------------------
-# Sparse MoE Block (with unpacked experts, reusing TopKRouter and MLP)
-# ---------------------------------------------------------------------------
-class Qwen3_5MtpSparseMoeBlock(nn.Module):
-    """
-    Sparse Mixture of Experts block with:
-    - Qwen3_5MoeTopKRouter (reused from modeling_qwen3_5_moe)
-    - Unpacked experts (ModuleList of individual Qwen3_5MtpExpertMLP)
-    - Qwen3_5MLP as shared expert (reused from modeling_qwen3_5)
-    - Sigmoid gating for shared expert
-    """
-
-    def __init__(self, config):
-        super().__init__()
-        self.gate = Qwen3_5MoeTopKRouter(config)
-        # Reuse msmodelslim unpacked experts implementation.
-        self.experts = Qwen3_5MoeExpertsWithMLP(config)
-        self.shared_expert = Qwen3_5MLP(
-            config, intermediate_size=config.shared_expert_intermediate_size
-        )
-        self.shared_expert_gate = nn.Linear(config.hidden_size, 1, bias=False)
-
-    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
-        batch_size, sequence_length, hidden_dim = hidden_states.shape
-        hidden_states_reshaped = hidden_states.view(-1, hidden_dim)
-
-        # Shared expert
-        shared_expert_output = self.shared_expert(hidden_states_reshaped)
-
-        # Router selects top-k experts
-        _, routing_weights, selected_experts = self.gate(hidden_states_reshaped)
-
-        # Routed expert output
-        expert_output = self.experts(hidden_states_reshaped, selected_experts, routing_weights)
-
-        # Gated shared expert
-        shared_expert_output = (
-            torch.sigmoid(self.shared_expert_gate(hidden_states_reshaped)) * shared_expert_output
-        )
-
-        expert_output = expert_output + shared_expert_output
-        expert_output = expert_output.reshape(batch_size, sequence_length, hidden_dim)
-        return expert_output
-
 
 # ---------------------------------------------------------------------------
 # MTP Decoder Layer
@@ -117,7 +66,7 @@ class Qwen3_5MtpDecoderLayer(nn.Module):
         # Use MoE if config has experts, otherwise dense MLP
         use_moe = hasattr(config, "num_experts") and getattr(config, "num_experts", 0) > 0
         if use_moe:
-            self.mlp = Qwen3_5MtpSparseMoeBlock(config)
+            self.mlp = Qwen3_5MoeSparseMoeBlockWithMLP(config)
         else:
             self.mlp = Qwen3_5MLP(config, config.intermediate_size)
 
@@ -166,27 +115,22 @@ class Qwen3_5MtpDecoderLayer(nn.Module):
 # ---------------------------------------------------------------------------
 class Qwen3_5MultiTokenPredictor(nn.Module):
     """
-    Core MTP module that fuses base model hidden states with input embeddings,
-    passes through decoder layer(s), and produces hidden states for the LM head.
+    Core MTP module that fuses base model hidden states with input embeddings
+    provided by the backbone model, then passes through decoder layer(s).
 
     Architecture:
-        1. Embed input_ids via embed_tokens
-        2. Normalize embeddings and base hidden states separately (Qwen3_5RMSNorm)
-        3. Concatenate [norm_embedding, norm_hidden] -> shape (batch, seq, hidden*2)
-        4. Project via fc to hidden_size
-        5. Pass through MTP decoder layer(s) (full attention + MLP/MoE)
-        6. Apply final norm (Qwen3_5RMSNorm)
+        1. Normalize embeddings and base hidden states separately (Qwen3_5RMSNorm)
+        2. Concatenate [norm_embedding, norm_hidden] -> shape (batch, seq, hidden*2)
+        3. Project via fc to hidden_size
+        4. Pass through MTP decoder layer(s) (full attention + MLP/MoE)
+        5. Apply final norm (Qwen3_5RMSNorm)
     """
 
     def __init__(self, config):
         super().__init__()
         self.config = config
-        self.vocab_size = config.vocab_size
         self.hidden_size = config.hidden_size
         self.num_mtp_layers = getattr(config, "mtp_num_hidden_layers", 1)
-
-        # Embedding
-        self.embed_tokens = nn.Embedding(config.vocab_size, config.hidden_size)
 
         # Pre-fusion normalization (reuse Qwen3_5RMSNorm)
         self.pre_fc_norm_embedding = Qwen3_5RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
@@ -209,7 +153,6 @@ class Qwen3_5MultiTokenPredictor(nn.Module):
 
     def forward(
         self,
-        input_ids: torch.Tensor,
         hidden_states: torch.Tensor,
         attention_mask: Optional[torch.Tensor] = None,
         position_ids: Optional[torch.LongTensor] = None,
@@ -219,20 +162,19 @@ class Qwen3_5MultiTokenPredictor(nn.Module):
     ) -> torch.Tensor:
         """
         Args:
-            input_ids: (batch, seq_len) - input token IDs for embedding
             hidden_states: (batch, seq_len, hidden_size) - hidden states from the base model
             attention_mask: optional attention mask
             position_ids: optional position IDs (3D for mRoPE)
             past_key_values: optional cache for KV values
-            inputs_embeds: optional pre-computed embeddings (overrides input_ids)
+            inputs_embeds: backbone-provided embeddings, required
             cache_position: optional cache position indices
 
         Returns:
             hidden_states: (batch, seq_len, hidden_size)
         """
-        # Step 1: Get embeddings
+        # Step 1: Get embeddings from caller/backbone
         if inputs_embeds is None:
-            inputs_embeds = self.embed_tokens(input_ids)
+            raise ValueError("inputs_embeds must be provided for Qwen3_5MultiTokenPredictor")
 
         # Step 2: Normalize embedding and hidden states separately
         inputs_embeds = self.pre_fc_norm_embedding(inputs_embeds)
@@ -280,10 +222,10 @@ class Qwen3_5MultiTokenPredictor(nn.Module):
 # ---------------------------------------------------------------------------
 class Qwen3_5MtpForCausalLM(nn.Module):
     """
-    Qwen3.5 Multi-Token Prediction model with a language model head.
+    Qwen3.5 Multi-Token Prediction wrapper.
 
-    This wraps the MultiTokenPredictor with an LM head for next-token prediction.
-    Supports both dense and MoE configurations with unpacked weights.
+    This wrapper only keeps the MTP predictor and returns MTP hidden states.
+    Embedding table and LM head should be reused from the backbone model.
 
     Usage:
         config = Qwen3_5MoeTextConfig(...)  # or Qwen3_5TextConfig(...)
@@ -299,21 +241,8 @@ class Qwen3_5MtpForCausalLM(nn.Module):
         self.config = config
         self.mtp = Qwen3_5MultiTokenPredictor(config)
 
-        # LM head
-        if getattr(config, "tie_word_embeddings", False):
-            self.lm_head = None  # Will use embed_tokens weight
-        else:
-            self.lm_head = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
-
-    def get_lm_head_weight(self):
-        """Get the LM head weight, handling tied embeddings."""
-        if self.lm_head is not None:
-            return self.lm_head.weight
-        return self.mtp.embed_tokens.weight
-
     def forward(
         self,
-        input_ids: torch.Tensor,
         hidden_states: torch.Tensor,
         attention_mask: Optional[torch.Tensor] = None,
         position_ids: Optional[torch.LongTensor] = None,
@@ -322,10 +251,9 @@ class Qwen3_5MtpForCausalLM(nn.Module):
         cache_position: Optional[torch.LongTensor] = None,
     ) -> torch.Tensor:
         """
-        Forward pass through MTP predictor and LM head.
+        Forward pass through MTP predictor.
 
         Args:
-            input_ids: (batch, seq_len) - input token IDs
             hidden_states: (batch, seq_len, hidden_size) - base model hidden states
             attention_mask: optional attention mask
             position_ids: optional position IDs
@@ -334,10 +262,9 @@ class Qwen3_5MtpForCausalLM(nn.Module):
             cache_position: optional cache position indices
 
         Returns:
-            logits: (batch, seq_len, vocab_size)
+            hidden_states: (batch, seq_len, hidden_size)
         """
         hidden_states = self.mtp(
-            input_ids=input_ids,
             hidden_states=hidden_states,
             attention_mask=attention_mask,
             position_ids=position_ids,
@@ -346,26 +273,19 @@ class Qwen3_5MtpForCausalLM(nn.Module):
             cache_position=cache_position,
         )
 
-        # Apply LM head
-        lm_weight = self.get_lm_head_weight()
-        logits = F.linear(hidden_states, lm_weight)
-
-        return logits
+        return hidden_states
 
     def load_weights(self, weights: dict[str, torch.Tensor] | list[tuple[str, torch.Tensor]]):
         """
         Load weights from a checkpoint, handling:
         1. 'mtp.' prefix remapping
         2. Packed expert weight unpacking (3D tensors -> individual expert nn.Linear)
-        3. embed_tokens and lm_head weight sharing
 
         Args:
             weights: Either a dict of {name: tensor} or list of (name, tensor) pairs.
                      Weight names should be in the original checkpoint format, e.g.:
                      - 'mtp.layers.0.self_attn.q_proj.weight'
                      - 'mtp.layers.0.mlp.experts.gate_up_proj'
-                     - 'language_model.model.embed_tokens.weight'
-                     - 'lm_head.weight'
         """
         if isinstance(weights, dict):
             weight_items = weights.items()
@@ -412,10 +332,6 @@ class Qwen3_5MtpForCausalLM(nn.Module):
             param.data.copy_(loaded_weight)
             loaded_params.add(mapped_name)
 
-        # Handle tied embeddings
-        if self.lm_head is None and "mtp.embed_tokens.weight" in loaded_params:
-            loaded_params.add("lm_head_tied")
-
         logger.info(f"Loaded {len(loaded_params)} parameters for MTP model")
         return loaded_params
 
@@ -424,27 +340,15 @@ class Qwen3_5MtpForCausalLM(nn.Module):
         Remap checkpoint weight names to model parameter names.
 
         Checkpoint format -> Model format:
-            mtp.embed_tokens.weight -> mtp.embed_tokens.weight
             mtp.fc.weight -> mtp.fc.weight
             mtp.pre_fc_norm_embedding.weight -> mtp.pre_fc_norm_embedding.weight
             mtp.pre_fc_norm_hidden.weight -> mtp.pre_fc_norm_hidden.weight
             mtp.layers.0.* -> mtp.layers.0.*
             mtp.norm.weight -> mtp.norm.weight
-            language_model.model.embed_tokens.weight -> mtp.embed_tokens.weight
-            lm_head.weight -> lm_head.weight
         """
         if name.startswith("mtp."):
             # MTP weights map directly
             return name
-        elif "embed_tokens" in name:
-            # e.g. language_model.model.embed_tokens.weight -> mtp.embed_tokens.weight
-            return "mtp.embed_tokens.weight"
-        elif name == "lm_head.weight":
-            if self.lm_head is not None:
-                return "lm_head.weight"
-            else:
-                # Tied embeddings: lm_head uses embed_tokens weight
-                return "mtp.embed_tokens.weight"
         else:
             # Skip weights that don't belong to MTP
             return None

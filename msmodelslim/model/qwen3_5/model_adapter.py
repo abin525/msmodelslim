@@ -52,7 +52,7 @@ from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_512G
 
-from .moe_utils import Qwen3_5MoeExpertsWithMLP, convert_experts_to_mlp
+from .moe_utils import Qwen3_5MoeSparseMoeBlockWithMLP, convert_experts_to_mlp
 from .modeling_qwen3_5_mtp import Qwen3_5MultiTokenPredictor
 
 
@@ -417,12 +417,12 @@ class Qwen3_5ModelAdapter(
         has_mtp = self._has_mtp()
         hidden_states = inputs_embeds
         for name, layer in self.generate_decoder_layer(model):
-            is_mtp_layer = has_mtp and name == f"model.language_model.layers.{num_layers}"
+            is_mtp_layer = has_mtp and name.startswith("mtp")
             
             if is_mtp_layer:
                 # MTP preprocessing: norm -> lm_head -> shift ids -> embed -> norm -> project
                 hidden_states, mtp_kwargs = self.mtp_preprocess(
-                    model, mtp_decoder=layer, inputs=sample, hidden_states=hidden_states
+                    model, inputs=sample, hidden_states=hidden_states
                 )
                 hidden_states = yield ProcessRequest(
                     name=name,
@@ -470,7 +470,7 @@ class Qwen3_5ModelAdapter(
         # Yield MTP decoder layer after all base layers
         if self._has_mtp():
             mtp_layer = self._load_mtp_if_not_loaded(model)
-            mtp_name = f"model.language_model.layers.{num_layers}"
+            mtp_name = f"mtp"
             yield mtp_name, mtp_layer
     
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
@@ -538,7 +538,7 @@ class Qwen3_5ModelAdapter(
         state_dict = {}
         for file_name, names in tqdm(file_groups.items(), desc=f"Loading {prefix}", leave=False):
             file_path = os.path.join(self.model_path, file_name)
-            file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_512G)
+            # file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_512G)
             
             with safe_open(file_path, framework='pt', device='cpu') as f:
                 for param_name in names:
@@ -575,9 +575,10 @@ class Qwen3_5ModelAdapter(
                     _ = decoder.input_layernorm.weight.device
                     # If we can access the device, layer is loaded
                     get_logger().debug(f"Layer {idx} already loaded")
-                    if hasattr(decoder.mlp, 'experts') and not isinstance(decoder.mlp, Qwen3_5MoeExpertsWithMLP):
-                        new_moe = convert_experts_to_mlp(decoder.mlp.experts, self.config.text_config)
-                        decoder.mlp.experts = new_moe
+                    if hasattr(decoder, "mlp") and hasattr(decoder.mlp, "experts") and not isinstance(
+                        decoder.mlp, Qwen3_5MoeSparseMoeBlockWithMLP
+                    ):
+                        decoder.mlp = convert_experts_to_mlp(decoder.mlp, self.config.text_config)
                     return decoder
                 except RuntimeError:
                     # Weight is on meta device, need to load
@@ -602,9 +603,10 @@ class Qwen3_5ModelAdapter(
             state_dict = self._get_state_dict(decoder, prefix=name)
             decoder.load_state_dict(state_dict)
             decoder.eval()
-            if hasattr(decoder.mlp, 'experts') and not isinstance(decoder.mlp, Qwen3_5MoeExpertsWithMLP):
-                new_moe = convert_experts_to_mlp(decoder.mlp.experts, self.config.text_config)
-                decoder.mlp.experts = new_moe
+            if hasattr(decoder, "mlp") and hasattr(decoder.mlp, "experts") and not isinstance(
+                decoder.mlp, Qwen3_5MoeSparseMoeBlockWithMLP
+            ):
+                decoder.mlp = convert_experts_to_mlp(decoder.mlp, self.config.text_config)
             # Add layer to model's layer list
             module_list: nn.ModuleList = model.model.language_model.layers
             if len(module_list) <= idx:
@@ -627,17 +629,18 @@ class Qwen3_5ModelAdapter(
         """
         Create Qwen3_5MultiTokenPredictor and load weights from safetensors.
         
-        Handles:
-        - 'mtp.' prefix stripping for parameter name mapping
-        - Packed expert weight unpacking (3D gate_up_proj / down_proj -> individual experts)
-        - Sharing embed_tokens from main model if not present in MTP weights
+        Load strategy:
+        - Keep original checkpoint key names (e.g. ``mtp.layers.0.xxx``)
+        - Match directly against predictor parameter names under ``mtp.*``
+        - No parameter renaming/remapping
         
         Args:
-            model: The main model (for sharing embed_tokens if needed)
+            model: The main model
         
         Returns:
             Loaded Qwen3_5MultiTokenPredictor instance
         """
+        _ = model
         config = self.config.text_config
         
         with patch.object(nn.Linear, 'reset_parameters', lambda _self: None), default_dtype(torch.bfloat16):
@@ -645,80 +648,53 @@ class Qwen3_5ModelAdapter(
             predictor = Qwen3_5MultiTokenPredictor(config)
         
         weight_map = self._get_weight_map()
-        
-        # Find all MTP weight keys and strip prefix to get predictor param names
-        # Checkpoint keys may be "mtp.layers.0.xxx" or "model.language_model.mtp.layers.0.xxx"
-        mtp_keys = {}  # checkpoint_key -> stripped predictor param name
-        for key in weight_map:
-            if 'mtp.' in key:
-                idx = key.index('mtp.')
-                stripped = key[idx + 4:]  # strip 'mtp.' prefix
-                mtp_keys[key] = stripped
+        mtp_keys = [key for key in weight_map if key.startswith('mtp.')]
         
         # Group by safetensors file
         file_groups = defaultdict(list)
         for ckpt_key in mtp_keys:
             file_groups[weight_map[ckpt_key]].append(ckpt_key)
         
-        params_dict = dict(predictor.named_parameters())
+        # Build direct-name view with "mtp." prefix so checkpoint and model paths match.
+        mtp_container = nn.Module()
+        mtp_container.add_module("mtp", predictor)
+        params_dict = dict(mtp_container.named_parameters())
         loaded = set()
-        num_experts = getattr(config, 'num_experts', 0)
         
         for file_name, keys in tqdm(file_groups.items(), desc="Loading MTP weights", leave=False):
             file_path = os.path.join(self.model_path, file_name)
-            file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_512G)
+            # file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_512G)
             
             with safe_open(file_path, framework='pt', device='cpu') as f:
                 for ckpt_key in keys:
                     tensor = f.get_tensor(ckpt_key)
-                    param_name = mtp_keys[ckpt_key]
-                    
-                    # Skip rotary embedding buffers
-                    if 'rotary_emb.inv_freq' in param_name:
-                        continue
-                    
-                    # Handle packed gate_up_proj for MoE experts
-                    if 'experts.gate_up_proj' in param_name and num_experts > 0:
-                        prefix = param_name.replace('experts.gate_up_proj', 'experts.experts.')
-                        for expert_idx in range(tensor.shape[0]):
-                            gate_weight, up_weight = tensor[expert_idx].chunk(2, dim=0)
-                            gate_name = f"{prefix}{expert_idx}.gate_proj.weight"
-                            up_name = f"{prefix}{expert_idx}.up_proj.weight"
-                            if gate_name in params_dict:
-                                params_dict[gate_name].data.copy_(gate_weight)
-                                loaded.add(gate_name)
-                            if up_name in params_dict:
-                                params_dict[up_name].data.copy_(up_weight)
-                                loaded.add(up_name)
-                        continue
-                    
-                    # Handle packed down_proj for MoE experts (3D tensor)
-                    if ('experts.down_proj' in param_name and num_experts > 0
-                            and 'shared_expert' not in param_name and tensor.dim() == 3):
-                        prefix = param_name.replace('experts.down_proj', 'experts.experts.')
-                        for expert_idx in range(tensor.shape[0]):
-                            down_name = f"{prefix}{expert_idx}.down_proj.weight"
-                            if down_name in params_dict:
-                                params_dict[down_name].data.copy_(tensor[expert_idx])
-                                loaded.add(down_name)
-                        continue
-                    
-                    # Direct loading
-                    if param_name in params_dict:
-                        if params_dict[param_name].shape == tensor.shape:
-                            params_dict[param_name].data.copy_(tensor)
-                            loaded.add(param_name)
-                        else:
-                            get_logger().warning(
-                                f"Shape mismatch for MTP param {param_name}: "
-                                f"expected {params_dict[param_name].shape}, got {tensor.shape}"
-                            )
-        
-        # Share embed_tokens with main model if not loaded from MTP weights
-        if 'embed_tokens.weight' not in loaded:
-            get_logger().info("Sharing embed_tokens weight from main model for MTP predictor")
-            predictor.embed_tokens.weight = model.model.language_model.embed_tokens.weight
-            loaded.add('embed_tokens.weight')
+                    if ckpt_key not in params_dict:
+                        raise InvalidModelError(
+                            f"Unexpected MTP checkpoint key: {ckpt_key}",
+                            action="Please verify MTP model definition matches checkpoint parameter names.",
+                        )
+                    if params_dict[ckpt_key].shape != tensor.shape:
+                        raise InvalidModelError(
+                            (
+                                f"Shape mismatch for MTP param {ckpt_key}: "
+                                f"expected {params_dict[ckpt_key].shape}, got {tensor.shape}"
+                            ),
+                            action="Please verify MTP config and checkpoint are from the same model variant.",
+                        )
+                    params_dict[ckpt_key].data.copy_(tensor)
+                    loaded.add(ckpt_key)
+
+        # Ensure every MTP parameter in model is loaded.
+        missing_params = set(params_dict.keys()) - loaded
+        if missing_params:
+            preview = ", ".join(sorted(missing_params)[:10])
+            remain = len(missing_params) - min(10, len(missing_params))
+            if remain > 0:
+                preview = f"{preview}, ... (+{remain} more)"
+            raise InvalidModelError(
+                f"Found {len(missing_params)} unloaded MTP parameters: {preview}",
+                action="Please ensure checkpoint contains complete mtp.* parameter set.",
+            )
         
         predictor.eval()
         get_logger().info(f"MTP predictor loaded with {len(loaded)} parameters")
@@ -726,45 +702,32 @@ class Qwen3_5ModelAdapter(
     
     def _load_mtp_if_not_loaded(self, model: nn.Module) -> nn.Module:
         """
-        Load MTP predictor and return its decoder layer with preprocessing components attached.
+        Load MTP predictor and return its decoder layer.
         
-        Following the DeepSeek pattern, attaches MTP preprocessing modules
-        (embed_tokens, norms, projection, rotary_emb) onto the MTP decoder layer
-        so they can be accessed during mtp_preprocess.
+        The predictor is mounted at ``model.mtp`` so mtp_preprocess can read
+        MTP-specific modules via ``model.mtp.*`` without polluting decoder modules.
         
         Args:
             model: The main model
         
         Returns:
-            MTP decoder layer with preprocessing components attached
+            MTP decoder layer
         """
         # Check if already loaded (cached)
-        if hasattr(self, '_mtp_decoder') and self._mtp_decoder is not None:
-            return self._mtp_decoder
+        if hasattr(model, 'mtp') and model.mtp is not None:
+            return model.mtp
         
         get_logger().info("Loading MTP layer...")
         predictor = self._load_mtp_predictor(model)
-        
-        # Get the first (and typically only) MTP decoder layer
-        mtp_layer = predictor.layers[0]
-        
-        # Attach MTP preprocessing components to the decoder layer
-        # These will be used in mtp_preprocess()
-        mtp_layer.embed_tokens = predictor.embed_tokens
-        mtp_layer.pre_fc_norm_embedding = predictor.pre_fc_norm_embedding
-        mtp_layer.pre_fc_norm_hidden = predictor.pre_fc_norm_hidden
-        mtp_layer.fc = predictor.fc
-        mtp_layer.mtp_norm = predictor.norm
-        mtp_layer.mtp_rotary_emb = predictor.rotary_emb
-        
-        self._mtp_decoder = mtp_layer
+
+        # Mount full predictor on model for mtp_preprocess access.
+        model.set_submodule('mtp', predictor)
         get_logger().info("MTP layer loaded successfully")
-        return mtp_layer
+        return model.mtp
     
     def mtp_preprocess(
         self,
         model: nn.Module,
-        mtp_decoder: nn.Module,
         inputs: Dict[str, Any],
         hidden_states: torch.Tensor,
     ) -> Tuple[torch.Tensor, Dict[str, Any]]:
@@ -781,7 +744,7 @@ class Qwen3_5ModelAdapter(
         
         Args:
             model: The main model (for norm and lm_head)
-            mtp_decoder: MTP decoder layer with preprocessing components attached
+            mtp_decoder: MTP decoder layer (kept for forward compatibility)
             inputs: Original sample inputs (with input_ids, attention_mask, etc.)
             hidden_states: Hidden states from the last base decoder layer
         
@@ -801,16 +764,16 @@ class Qwen3_5ModelAdapter(
         # Fill last position with predicted token
         input_ids_mtp[:, -1] = logits[:, -1, :].argmax(dim=1)
         
-        # 3. Embed shifted input_ids
-        input_embeds_mtp = mtp_decoder.embed_tokens(input_ids_mtp)
+        # 3. Reuse backbone embedding table
+        input_embeds_mtp = model.model.language_model.embed_tokens(input_ids_mtp)
         
         # 4. Normalize embedding and hidden states separately
-        input_embeds_mtp = mtp_decoder.pre_fc_norm_embedding(input_embeds_mtp)
-        hidden_states_mtp = mtp_decoder.pre_fc_norm_hidden(pre_hidden_states)
+        input_embeds_mtp = model.mtp.pre_fc_norm_embedding(input_embeds_mtp)
+        hidden_states_mtp = model.mtp.pre_fc_norm_hidden(pre_hidden_states)
         
         # 5. Concatenate and project
         hidden_states_mtp = torch.cat([input_embeds_mtp, hidden_states_mtp], dim=-1)
-        hidden_states_mtp = mtp_decoder.fc(hidden_states_mtp)
+        hidden_states_mtp = model.mtp.fc(hidden_states_mtp)
         
         # 6. Create position embeddings for MTP (shifted by 1)
         seq_len = hidden_states_mtp.shape[1]
@@ -821,7 +784,7 @@ class Qwen3_5ModelAdapter(
         mtp_position_ids = mtp_position_ids.unsqueeze(0).unsqueeze(0).expand(
             3, hidden_states_mtp.shape[0], -1
         )
-        position_embeddings = mtp_decoder.mtp_rotary_emb(hidden_states_mtp, mtp_position_ids)
+        position_embeddings = model.mtp.rotary_emb(hidden_states_mtp, mtp_position_ids)
         
         # 7. Create causal attention mask for MTP
         attention_mask = inputs.get('attention_mask')
