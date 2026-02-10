@@ -53,6 +53,22 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_512G
 
 from .moe_utils import Qwen3_5MoeExpertsWithMLP, convert_experts_to_mlp
+from .modeling_qwen3_5_mtp import Qwen3_5MultiTokenPredictor
+
+
+def remove_zero_and_shift(matrix):
+    """Remove first padding-zero per row and shift left, appending 0 at end.
+    
+    Used in MTP to shift input_ids for next-token prediction.
+    Reference: deepseek_v3/mtp_quant_module.py
+    """
+    n, m = matrix.shape
+    zero_pos = (matrix == 0).int().argmax(dim=1)
+    col_indices = torch.arange(m, device=matrix.device).expand(n, -1)
+    mask = (col_indices != zero_pos.unsqueeze(1))
+    filtered = matrix[mask].view(n, m - 1)
+    result = torch.cat([filtered, torch.zeros(n, 1, device=matrix.device)], dim=1)
+    return result.to(matrix)
 
 
 @contextmanager
@@ -397,22 +413,38 @@ class Qwen3_5ModelAdapter(
         position_embeddings = model.model.language_model.rotary_emb(inputs_embeds, position_ids)
         
         # 4. Process each decoder layer
+        num_layers = self.config.text_config.num_hidden_layers
+        has_mtp = self._has_mtp()
         hidden_states = inputs_embeds
         for name, layer in self.generate_decoder_layer(model):
-            layer_mask = linear_attn_mask if getattr(layer, "layer_type", None) == "linear_attention" else causal_mask
-            # Yield layer result
-            hidden_states = yield ProcessRequest(
-                name=name,
-                module=layer,
-                args=(hidden_states,),
-                kwargs={
-                    'attention_mask': layer_mask,
-                    'position_ids': position_ids,
-                    'cache_position': cache_position,
-                    'position_embeddings': position_embeddings,
-                    'past_key_values': None,
-                }
-            )
+            is_mtp_layer = has_mtp and name == f"model.language_model.layers.{num_layers}"
+            
+            if is_mtp_layer:
+                # MTP preprocessing: norm -> lm_head -> shift ids -> embed -> norm -> project
+                hidden_states, mtp_kwargs = self.mtp_preprocess(
+                    model, mtp_decoder=layer, inputs=sample, hidden_states=hidden_states
+                )
+                hidden_states = yield ProcessRequest(
+                    name=name,
+                    module=layer,
+                    args=(hidden_states,),
+                    kwargs=mtp_kwargs
+                )
+            else:
+                layer_mask = linear_attn_mask if getattr(layer, "layer_type", None) == "linear_attention" else causal_mask
+                # Yield layer result
+                hidden_states = yield ProcessRequest(
+                    name=name,
+                    module=layer,
+                    args=(hidden_states,),
+                    kwargs={
+                        'attention_mask': layer_mask,
+                        'position_ids': position_ids,
+                        'cache_position': cache_position,
+                        'position_embeddings': position_embeddings,
+                        'past_key_values': None,
+                    }
+                )
 
     def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
         """
@@ -420,6 +452,7 @@ class Qwen3_5ModelAdapter(
         
         Similar to DeepSeekV3's approach but for Qwen3-VL-MoE.
         Each layer is loaded from safetensors file, and MoE layers are converted immediately.
+        After all base layers, yields the MTP decoder layer if present.
         
         Yields:
             (layer_name, layer_module) tuples
@@ -433,6 +466,12 @@ class Qwen3_5ModelAdapter(
             layer = self._load_decoder_if_not_exist(model, name, layer_idx)
             
             yield name, layer
+        
+        # Yield MTP decoder layer after all base layers
+        if self._has_mtp():
+            mtp_layer = self._load_mtp_if_not_loaded(model)
+            mtp_name = f"model.language_model.layers.{num_layers}"
+            yield mtp_name, mtp_layer
     
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         """
@@ -576,4 +615,236 @@ class Qwen3_5ModelAdapter(
             get_logger().info(f'Decoder layer {idx} loaded successfully')
         
         return decoder
+    
+    # ===== MTP (Multi-Token Prediction) support =====
+    
+    def _has_mtp(self) -> bool:
+        """Check if the model checkpoint contains MTP weights."""
+        weight_map = self._get_weight_map()
+        return any('mtp.' in k for k in weight_map)
+    
+    def _load_mtp_predictor(self, model: nn.Module) -> 'Qwen3_5MultiTokenPredictor':
+        """
+        Create Qwen3_5MultiTokenPredictor and load weights from safetensors.
+        
+        Handles:
+        - 'mtp.' prefix stripping for parameter name mapping
+        - Packed expert weight unpacking (3D gate_up_proj / down_proj -> individual experts)
+        - Sharing embed_tokens from main model if not present in MTP weights
+        
+        Args:
+            model: The main model (for sharing embed_tokens if needed)
+        
+        Returns:
+            Loaded Qwen3_5MultiTokenPredictor instance
+        """
+        config = self.config.text_config
+        
+        with patch.object(nn.Linear, 'reset_parameters', lambda _self: None), default_dtype(torch.bfloat16):
+            get_logger().info("Creating MTP predictor...")
+            predictor = Qwen3_5MultiTokenPredictor(config)
+        
+        weight_map = self._get_weight_map()
+        
+        # Find all MTP weight keys and strip prefix to get predictor param names
+        # Checkpoint keys may be "mtp.layers.0.xxx" or "model.language_model.mtp.layers.0.xxx"
+        mtp_keys = {}  # checkpoint_key -> stripped predictor param name
+        for key in weight_map:
+            if 'mtp.' in key:
+                idx = key.index('mtp.')
+                stripped = key[idx + 4:]  # strip 'mtp.' prefix
+                mtp_keys[key] = stripped
+        
+        # Group by safetensors file
+        file_groups = defaultdict(list)
+        for ckpt_key in mtp_keys:
+            file_groups[weight_map[ckpt_key]].append(ckpt_key)
+        
+        params_dict = dict(predictor.named_parameters())
+        loaded = set()
+        num_experts = getattr(config, 'num_experts', 0)
+        
+        for file_name, keys in tqdm(file_groups.items(), desc="Loading MTP weights", leave=False):
+            file_path = os.path.join(self.model_path, file_name)
+            file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_512G)
+            
+            with safe_open(file_path, framework='pt', device='cpu') as f:
+                for ckpt_key in keys:
+                    tensor = f.get_tensor(ckpt_key)
+                    param_name = mtp_keys[ckpt_key]
+                    
+                    # Skip rotary embedding buffers
+                    if 'rotary_emb.inv_freq' in param_name:
+                        continue
+                    
+                    # Handle packed gate_up_proj for MoE experts
+                    if 'experts.gate_up_proj' in param_name and num_experts > 0:
+                        prefix = param_name.replace('experts.gate_up_proj', 'experts.experts.')
+                        for expert_idx in range(tensor.shape[0]):
+                            gate_weight, up_weight = tensor[expert_idx].chunk(2, dim=0)
+                            gate_name = f"{prefix}{expert_idx}.gate_proj.weight"
+                            up_name = f"{prefix}{expert_idx}.up_proj.weight"
+                            if gate_name in params_dict:
+                                params_dict[gate_name].data.copy_(gate_weight)
+                                loaded.add(gate_name)
+                            if up_name in params_dict:
+                                params_dict[up_name].data.copy_(up_weight)
+                                loaded.add(up_name)
+                        continue
+                    
+                    # Handle packed down_proj for MoE experts (3D tensor)
+                    if ('experts.down_proj' in param_name and num_experts > 0
+                            and 'shared_expert' not in param_name and tensor.dim() == 3):
+                        prefix = param_name.replace('experts.down_proj', 'experts.experts.')
+                        for expert_idx in range(tensor.shape[0]):
+                            down_name = f"{prefix}{expert_idx}.down_proj.weight"
+                            if down_name in params_dict:
+                                params_dict[down_name].data.copy_(tensor[expert_idx])
+                                loaded.add(down_name)
+                        continue
+                    
+                    # Direct loading
+                    if param_name in params_dict:
+                        if params_dict[param_name].shape == tensor.shape:
+                            params_dict[param_name].data.copy_(tensor)
+                            loaded.add(param_name)
+                        else:
+                            get_logger().warning(
+                                f"Shape mismatch for MTP param {param_name}: "
+                                f"expected {params_dict[param_name].shape}, got {tensor.shape}"
+                            )
+        
+        # Share embed_tokens with main model if not loaded from MTP weights
+        if 'embed_tokens.weight' not in loaded:
+            get_logger().info("Sharing embed_tokens weight from main model for MTP predictor")
+            predictor.embed_tokens.weight = model.model.language_model.embed_tokens.weight
+            loaded.add('embed_tokens.weight')
+        
+        predictor.eval()
+        get_logger().info(f"MTP predictor loaded with {len(loaded)} parameters")
+        return predictor
+    
+    def _load_mtp_if_not_loaded(self, model: nn.Module) -> nn.Module:
+        """
+        Load MTP predictor and return its decoder layer with preprocessing components attached.
+        
+        Following the DeepSeek pattern, attaches MTP preprocessing modules
+        (embed_tokens, norms, projection, rotary_emb) onto the MTP decoder layer
+        so they can be accessed during mtp_preprocess.
+        
+        Args:
+            model: The main model
+        
+        Returns:
+            MTP decoder layer with preprocessing components attached
+        """
+        # Check if already loaded (cached)
+        if hasattr(self, '_mtp_decoder') and self._mtp_decoder is not None:
+            return self._mtp_decoder
+        
+        get_logger().info("Loading MTP layer...")
+        predictor = self._load_mtp_predictor(model)
+        
+        # Get the first (and typically only) MTP decoder layer
+        mtp_layer = predictor.layers[0]
+        
+        # Attach MTP preprocessing components to the decoder layer
+        # These will be used in mtp_preprocess()
+        mtp_layer.embed_tokens = predictor.embed_tokens
+        mtp_layer.pre_fc_norm_embedding = predictor.pre_fc_norm_embedding
+        mtp_layer.pre_fc_norm_hidden = predictor.pre_fc_norm_hidden
+        mtp_layer.fc = predictor.fc
+        mtp_layer.mtp_norm = predictor.norm
+        mtp_layer.mtp_rotary_emb = predictor.rotary_emb
+        
+        self._mtp_decoder = mtp_layer
+        get_logger().info("MTP layer loaded successfully")
+        return mtp_layer
+    
+    def mtp_preprocess(
+        self,
+        model: nn.Module,
+        mtp_decoder: nn.Module,
+        inputs: Dict[str, Any],
+        hidden_states: torch.Tensor,
+    ) -> Tuple[torch.Tensor, Dict[str, Any]]:
+        """
+        Preprocess inputs for MTP decoder layer.
+        
+        Following the DeepSeek MTP pattern:
+        1. Apply final norm + lm_head to get next-token logits
+        2. Shift input_ids for next-token prediction
+        3. Embed shifted input_ids
+        4. Normalize embeddings and hidden states separately
+        5. Concatenate and project to hidden_size
+        6. Create position embeddings and attention mask for MTP layer
+        
+        Args:
+            model: The main model (for norm and lm_head)
+            mtp_decoder: MTP decoder layer with preprocessing components attached
+            inputs: Original sample inputs (with input_ids, attention_mask, etc.)
+            hidden_states: Hidden states from the last base decoder layer
+        
+        Returns:
+            (mtp_hidden_states, kwargs_dict) for the MTP decoder layer forward
+        """
+        pre_hidden_states = hidden_states
+        
+        # 1. Norm + LM head to get logits for next-token prediction
+        normed_hidden = model.model.language_model.norm(pre_hidden_states)
+        logits = model.lm_head(normed_hidden).float()
+        
+        # 2. Shift input_ids: remove first padding zero and shift left
+        input_ids = inputs['input_ids']
+        input_ids_mtp = remove_zero_and_shift(input_ids)
+        
+        # Fill last position with predicted token
+        input_ids_mtp[:, -1] = logits[:, -1, :].argmax(dim=1)
+        
+        # 3. Embed shifted input_ids
+        input_embeds_mtp = mtp_decoder.embed_tokens(input_ids_mtp)
+        
+        # 4. Normalize embedding and hidden states separately
+        input_embeds_mtp = mtp_decoder.pre_fc_norm_embedding(input_embeds_mtp)
+        hidden_states_mtp = mtp_decoder.pre_fc_norm_hidden(pre_hidden_states)
+        
+        # 5. Concatenate and project
+        hidden_states_mtp = torch.cat([input_embeds_mtp, hidden_states_mtp], dim=-1)
+        hidden_states_mtp = mtp_decoder.fc(hidden_states_mtp)
+        
+        # 6. Create position embeddings for MTP (shifted by 1)
+        seq_len = hidden_states_mtp.shape[1]
+        mtp_position_ids = torch.arange(
+            1, seq_len + 1, dtype=torch.long, device=hidden_states_mtp.device
+        )
+        # Expand to 3D for mRoPE: (3, batch, seq_len)
+        mtp_position_ids = mtp_position_ids.unsqueeze(0).unsqueeze(0).expand(
+            3, hidden_states_mtp.shape[0], -1
+        )
+        position_embeddings = mtp_decoder.mtp_rotary_emb(hidden_states_mtp, mtp_position_ids)
+        
+        # 7. Create causal attention mask for MTP
+        attention_mask = inputs.get('attention_mask')
+        mtp_cache_position = torch.arange(0, seq_len, device=hidden_states_mtp.device)
+        
+        # Use text_position_ids (2D) for causal mask creation
+        text_position_ids = mtp_position_ids[0]  # (batch, seq_len)
+        causal_mask = create_causal_mask(
+            config=self.config.text_config,
+            input_embeds=hidden_states_mtp,
+            attention_mask=attention_mask,
+            cache_position=mtp_cache_position,
+            past_key_values=None,
+            position_ids=text_position_ids,
+        )
+        
+        kwargs = {
+            'attention_mask': causal_mask,
+            'position_ids': mtp_position_ids,
+            'cache_position': mtp_cache_position,
+            'position_embeddings': position_embeddings,
+            'past_key_values': None,
+        }
+        
+        return hidden_states_mtp, kwargs
     
