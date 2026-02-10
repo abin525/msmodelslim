@@ -169,7 +169,6 @@ class GLM5ModelAdapter(TransformersModel,
 
         attention_mask = inputs['attention_mask'] if isinstance(inputs, dict) else inputs[1]
 
-        # transformers==4.48.2
         from transformers.modeling_attn_mask_utils import _prepare_4d_causal_attention_mask
 
         attention_mask_mtp = _prepare_4d_causal_attention_mask(
