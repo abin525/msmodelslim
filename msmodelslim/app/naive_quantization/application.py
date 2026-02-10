@@ -305,7 +305,6 @@ class NaiveQuantizationApplication:
             model_adapter=model_adapter,
             save_path=save_path,
             device=device_type,
-            device_indices=device_index,
-            context_factory=self.context_factory,
+            device_indices=device_index
         )
         get_logger().info(f"===========SUCCESS===========")
