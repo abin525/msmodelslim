@@ -436,7 +436,7 @@ def test_shared_namespace_nested_structures():
 def test_shared_namespace_state_rejects_non_whitelist_custom_type():
     """Test state rejects non-whitelist custom class instances."""
     factory = ContextFactory()
-    ctx = factory.create(is_distributed=True)
+    ctx = factory.create(is_distributed=False)
 
     with ContextManager(ctx=ctx):
         ns = ctx.create_namespace("test")
@@ -447,7 +447,7 @@ def test_shared_namespace_state_rejects_non_whitelist_custom_type():
 def test_shared_namespace_debug_rejects_non_whitelist_custom_type():
     """Test debug rejects non-whitelist custom class instances."""
     factory = ContextFactory()
-    ctx = factory.create(is_distributed=True)
+    ctx = factory.create(is_distributed=False)
 
     with ContextManager(ctx=ctx):
         ns = ctx.create_namespace("test")
