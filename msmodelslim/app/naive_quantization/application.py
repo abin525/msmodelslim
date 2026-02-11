@@ -39,6 +39,7 @@ from msmodelslim.utils.validation.conversion import (
     convert_to_readable_dir
 )
 from msmodelslim.utils.validation.value import validate_str_length
+from msmodelslim.core.context import IContextFactory
 from .model_info_interface import ModelInfoInterface
 from .practice_manager_infra import PracticeManagerInfra
 
@@ -106,10 +107,12 @@ class NaiveQuantizationApplication:
             practice_manager: PracticeManagerInfra,
             quant_service: IQuantService,
             model_factory: IModelFactory,
+            context_factory: IContextFactory,
     ):
         self.practice_manager = practice_manager
         self.quant_service = quant_service
         self.model_factory = model_factory
+        self.context_factory = context_factory
 
     @staticmethod
     def check_label(label, w_bit, a_bit, use_kv_cache, is_sparse):

@@ -24,6 +24,7 @@ from typing import Optional, List
 
 from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
 from msmodelslim.core.const import DeviceType
+from msmodelslim.core.context.interface import IContextFactory
 from .interface import IQuantService, BaseQuantConfig
 from msmodelslim.model import IModel
 
@@ -31,8 +32,9 @@ from msmodelslim.model import IModel
 class BaseQuantService(IQuantService):
     backend_name: str = "Unknown"
 
-    def __init__(self, dataset_loader: DatasetLoaderInfra):
+    def __init__(self, dataset_loader: DatasetLoaderInfra, context_factory: IContextFactory):
         self.dataset_loader = dataset_loader
+        self.context_factory = context_factory
 
     @abstractmethod
     def quantize(self,
