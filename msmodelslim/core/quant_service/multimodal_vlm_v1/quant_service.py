@@ -25,13 +25,13 @@ from typing import Optional, Literal, Any, List
 import torch
 
 from msmodelslim.core.const import RunnerType, DeviceType
-from msmodelslim.core.context.interface import IContextFactory
 from msmodelslim.core.quant_service import DatasetLoaderInfra
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
+from msmodelslim.core.context import ContextManager, IContextFactory
 from .quant_config import MultimodalVLMModelslimV1QuantConfig
 from ..interface import BaseQuantConfig, IQuantService, QuantServiceConfig
 
@@ -205,16 +205,16 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
                 f"runner for multimodal_vlm_modelslim_v1 is not layer_wise, will be converted to layer_wise.")
 
         runner = LayerWiseRunner(adapter=model_adapter)
-
+        ctx = self.context_factory.create()
         get_logger().info(f"Created runner LayerWiseRunner successfully")
+        with ContextManager(ctx=ctx):
+            # Add all processors
+            for process_cfg in final_process_cfg:
+                runner.add_processor(processor_cfg=process_cfg)
 
-        # Add all processors
-        for process_cfg in final_process_cfg:
-            runner.add_processor(processor_cfg=process_cfg)
-
-        # Run quantization
-        runner.run(calib_data=dataset, device=device)
-        get_logger().info(f"==========QUANTIZATION: END==========")
+            # Run quantization
+            runner.run(calib_data=dataset, device=device)
+            get_logger().info(f"==========QUANTIZATION: END==========")
 
 
 def get_plugin():
