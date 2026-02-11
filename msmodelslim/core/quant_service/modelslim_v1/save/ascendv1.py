@@ -506,7 +506,7 @@ class AscendV1Saver(AutoSaverProcessor):
             module: RotationWrapper模块实例
         """
         self.quarot_info = module.rotation_info
-        self.safetensors_writer.write(f"{prefix}.heads_rotation", self.quarot_info.heads_rotation.clone())
+        self.write_tensor(f"{prefix}.heads_rotation", "FLOAT", self.quarot_info.heads_rotation.clone())
 
     def on_kronecker_rotation_wrapper(self, prefix: str, module: qir.QuarotOnlineKroneckerRotationWrapper):
         """
@@ -519,8 +519,16 @@ class AscendV1Saver(AutoSaverProcessor):
             module: KroneckerRotationWrapper模块实例
         """
         self.quarot_info = module.rotation_info
-        self.safetensors_writer.write(f"{prefix}.kronecker_rotation_m", self.quarot_info.kronecker_rotation_m.clone())
-        self.safetensors_writer.write(f"{prefix}.kronecker_rotation_n", self.quarot_info.kronecker_rotation_n.clone())
+        self.write_tensor(
+            f"{prefix}.kronecker_rotation_m",
+            "FLOAT",
+            self.quarot_info.kronecker_rotation_m.clone()
+        )
+        self.write_tensor(
+            f"{prefix}.kronecker_rotation_n",
+            "FLOAT",
+            self.quarot_info.kronecker_rotation_n.clone()
+        )
 
     def on_flat_clip_wrapper(self, prefix: str, module: qir.FlatQuantOnlineWrapper):
         """
