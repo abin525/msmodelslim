@@ -18,7 +18,8 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-from typing import Any, Callable, Optional, List
+from typing import Any, Callable, Optional
+from collections.abc import Sequence
 from collections.abc import MutableMapping
 import torch
 from msmodelslim.core.context.interface import IContext, INamespace, IValidatedDict, NAMESPACE_VALUE_WHITELIST
@@ -31,7 +32,7 @@ def _is_torch_tensor(value: Any) -> bool:
 
 def _validate_namespace_value(
     value: Any,
-    whitelist: List[type] = NAMESPACE_VALUE_WHITELIST,
+    whitelist: Sequence[type] = NAMESPACE_VALUE_WHITELIST,
     path: str = "value",
     depth: int = 1,
     max_depth: int = 10,

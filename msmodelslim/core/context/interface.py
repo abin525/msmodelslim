@@ -23,19 +23,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Iterable
 from collections.abc import MutableMapping
 
-
-NAMESPACE_VALUE_WHITELIST = [
-    type(None),
-    bool,
-    int,
-    float,
-    str,
-    bytes,
-    list,
-    tuple,
-    dict,
-]
-
+from msmodelslim.core.context.constants import NAMESPACE_VALUE_WHITELIST
 
 class IValidatedDict(MutableMapping):
     def __init__(self, *args, **kwargs) -> None:
