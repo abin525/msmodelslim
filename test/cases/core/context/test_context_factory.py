@@ -24,6 +24,14 @@ from collections.abc import MutableMapping
 
 from msmodelslim.core.context.context_factory import ContextFactory
 from msmodelslim.core.context.base import ContextManager, get_current_context
+from msmodelslim.utils.exception import SchemaValidateError
+
+
+class CustomInvalidType:
+    """Custom class used to validate non-whitelist type rejection."""
+
+    def __init__(self, name: str = "invalid") -> None:
+        self.name = name
 
 
 def test_context_factory_single_process():
@@ -243,6 +251,20 @@ def _child_create_then_read_worker(shared_ctx, start_event, create_ns_key, read_
             assert parent_data == "parent_was_here"
 
 
+def _invalid_type_write_worker(shared_ctx, start_event, namespace_key, target_attr, result_queue):
+    """Worker function to validate invalid type rejection on state/debug."""
+    with ContextManager(ctx=shared_ctx):
+        ctx_obj = get_current_context()
+        start_event.wait(timeout=10)
+        ns = ctx_obj.create_namespace(namespace_key)
+        try:
+            getattr(ns, target_attr)["invalid"] = CustomInvalidType(target_attr)
+        except SchemaValidateError as exc:
+            result_queue.put((target_attr, True, str(exc)))
+        else:
+            result_queue.put((target_attr, False, ""))
+
+
 def test_context_factory_child_inherits_parent_namespaces():
     """Test that child processes inherit namespaces created by parent."""
     factory = ContextFactory()
@@ -268,6 +290,46 @@ def test_context_factory_child_inherits_parent_namespaces():
         assert "child2_ns" in ctx_obj
         assert ctx_obj["child1_ns"].state["marker"] == "created_by_child1_ns"
         assert ctx_obj["child2_ns"].state["marker"] == "created_by_child2_ns"
+
+
+def test_context_factory_multi_process_rejects_non_whitelist_custom_type():
+    """Test both state/debug reject custom invalid type in multi-process."""
+    mp = pytest.importorskip("torch.multiprocessing")
+    mp_ctx = mp.get_context("spawn") if hasattr(mp, "get_context") else mp
+    factory = ContextFactory()
+    parent_ctx = factory.create(is_distributed=True)
+    with ContextManager(ctx=parent_ctx):
+        ctx_obj = get_current_context()
+        ctx_obj.create_namespace("invalid_type_ns")
+
+        start_event = mp_ctx.Event()
+        result_queue = mp_ctx.Queue()
+        p_state = mp_ctx.Process(
+            target=_invalid_type_write_worker,
+            args=(parent_ctx, start_event, "invalid_type_ns", "state", result_queue),
+        )
+        p_debug = mp_ctx.Process(
+            target=_invalid_type_write_worker,
+            args=(parent_ctx, start_event, "invalid_type_ns", "debug", result_queue),
+        )
+
+        p_state.start()
+        p_debug.start()
+        start_event.set()
+        p_state.join(timeout=30)
+        p_debug.join(timeout=30)
+
+        assert p_state.exitcode == 0
+        assert p_debug.exitcode == 0
+
+        results = {}
+        for _ in range(2):
+            target_attr, rejected, message = result_queue.get(timeout=5)
+            results[target_attr] = (target_attr, rejected, message)
+        assert results["state"][1] is True
+        assert "Unsupported value type" in results["state"][2]
+        assert results["debug"][1] is True
+        assert "Unsupported value type" in results["debug"][2]
 
 
 # ============================================================================
@@ -369,3 +431,25 @@ def test_shared_namespace_nested_structures():
         assert result["config"]["learning_rate"] == 0.001
         assert result["config"]["layers"] == [64, 128, 256]
         assert torch.allclose(result["tensors"]["weights"], data["tensors"]["weights"])
+
+
+def test_shared_namespace_state_rejects_non_whitelist_custom_type():
+    """Test state rejects non-whitelist custom class instances."""
+    factory = ContextFactory()
+    ctx = factory.create(is_distributed=True)
+
+    with ContextManager(ctx=ctx):
+        ns = ctx.create_namespace("test")
+        with pytest.raises(SchemaValidateError, match="Unsupported value type"):
+            ns.state["invalid"] = CustomInvalidType("state")
+
+
+def test_shared_namespace_debug_rejects_non_whitelist_custom_type():
+    """Test debug rejects non-whitelist custom class instances."""
+    factory = ContextFactory()
+    ctx = factory.create(is_distributed=True)
+
+    with ContextManager(ctx=ctx):
+        ns = ctx.create_namespace("test")
+        with pytest.raises(SchemaValidateError, match="Unsupported value type"):
+            ns.debug["invalid"] = CustomInvalidType("debug")
