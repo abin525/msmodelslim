@@ -25,6 +25,7 @@ from typing import Optional, Literal, Any, List
 import torch
 
 from msmodelslim.core.const import RunnerType, DeviceType
+from msmodelslim.core.context.interface import IContextFactory
 from msmodelslim.core.quant_service import DatasetLoaderInfra
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
@@ -62,6 +63,7 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
     def __init__(self,
                  quant_service_config: MultimodalVLMModelslimV1QuantServiceConfig,
                  dataset_loader: DatasetLoaderInfra,
+                 context_factory: Optional[IContextFactory] = None,
                  **kwargs):
         """
         Initialize multimodal VLM quantization service.
@@ -69,9 +71,11 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         Args:
             quant_service_config: MultimodalVLMModelslimV1QuantServiceConfig.
             dataset_loader: DatasetLoaderInfra（用于加载数据集）.
+            context_factory: Optional context factory for dependency injection.
         """
         self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
+        self.context_factory = context_factory
 
     @staticmethod
     def _choose_runner_type(quant_config: MultimodalVLMModelslimV1QuantConfig,

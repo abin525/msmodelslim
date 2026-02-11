@@ -32,6 +32,8 @@ from msmodelslim.model import IModel
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
+from msmodelslim.core.context import ContextFactory, ContextManager
+from msmodelslim.core.context.interface import IContextFactory
 from .quant_config import ModelslimV1QuantConfig
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
 
@@ -49,9 +51,11 @@ class ModelslimV1QuantService(IQuantService):
     def __init__(self,
                  quant_service_config: ModelslimV1QuantServiceConfig,
                  dataset_loader: DatasetLoaderInfra,
+                 context_factory: IContextFactory,
                  **kwargs):
         self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
+        self.context_factory = context_factory
 
     @staticmethod
     def _choose_runner_type(quant_config: ModelslimV1QuantConfig,
@@ -153,23 +157,27 @@ class ModelslimV1QuantService(IQuantService):
         runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices)
         if runner_type == RunnerType.MODEL_WISE:
             runner = PPRunner(adapter=model_adapter)
+            ctx = self.context_factory.create() if self.context_factory else None
         elif runner_type == RunnerType.LAYER_WISE:
             runner = LayerWiseRunner(adapter=model_adapter)
+            ctx = self.context_factory.create() if self.context_factory else None
         elif runner_type == RunnerType.DP_LAYER_WISE:
-            # 延迟导入以避免循环依赖
+            # Delayed import to avoid circular dependency
             from msmodelslim.core.runner.dp_layer_wise_runner import DPLayerWiseRunner
             runner = DPLayerWiseRunner(adapter=model_adapter)
+            # DP runner needs SharedContext for multi-process communication
+            ctx = self.context_factory.create(is_distributed=True) if self.context_factory else None
         else:
             raise UnsupportedError("Invalid runner type",
                                    action="Please use RunnerType.MODEL_WISE or RunnerType.LAYER_WISE")
+        with ContextManager(ctx=ctx):
+            get_logger().info(f"Create runner {runner_type} success")
 
-        get_logger().info(f"Create runner {runner_type} success")
+            for process_cfg in final_process_cfg:
+                runner.add_processor(processor_cfg=process_cfg)
 
-        for process_cfg in final_process_cfg:
-            runner.add_processor(processor_cfg=process_cfg)
-
-        runner.run(calib_data=dataset, device=device, device_indices=device_indices)
-        get_logger().info(f"==========QUANTIZATION: END==========")
+            runner.run(calib_data=dataset, device=device, device_indices=device_indices)
+            get_logger().info(f"==========QUANTIZATION: END==========")
 
 
 def get_plugin():
@@ -179,3 +187,4 @@ def get_plugin():
         (ModelslimV1QuantServiceConfig, ModelslimV1QuantService) 元组
     """
     return ModelslimV1QuantServiceConfig, ModelslimV1QuantService
+

@@ -31,6 +31,7 @@ from msmodelslim.model import IModel
 from msmodelslim.utils.cache import load_cached_data_for_models, to_device
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.core.context import IContextFactory
 from .pipeline_interface import MultimodalPipelineInterface
 from .quant_config import MultimodalSDModelslimV1QuantConfig, MultiExpertQuantConfig
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
@@ -49,9 +50,11 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
     def __init__(self,
                  quant_service_config: MultimodalSDModelslimV1QuantServiceConfig,
                  dataset_loader: DatasetLoaderInfra,
+                 context_factory: IContextFactory,
                  **kwargs):
         self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
+        self.context_factory = context_factory
 
     def quantize(
             self,

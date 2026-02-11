@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Optional, Any, List, Dict, Literal
 
 from msmodelslim.core.const import DeviceType
+from msmodelslim.core.context.interface import IContextFactory
 from msmodelslim.utils.logging import logger_setter
 from msmodelslim.utils.plugin.plugin_utils import load_plugin_config_class
 from msmodelslim.utils.plugin.typed_factory import TypedFactory
@@ -51,6 +52,7 @@ class QuantServiceProxy(IQuantService):
             quant_service_config: QuantServiceProxyConfig,
             dataset_loader: DatasetLoaderInfra,
             vlm_dataset_loader: Optional[DatasetLoaderInfra] = None,
+            context_factory: IContextFactory = None,
             **kwargs,
     ):
         """QuantServiceConfig 与 dataset_loader、vlm_dataset_loader 分开传入。"""
@@ -58,6 +60,7 @@ class QuantServiceProxy(IQuantService):
         self.dataset_loader = dataset_loader
         self.vlm_dataset_loader = vlm_dataset_loader
         self._service_cache: Dict[str, IQuantService] = {}
+        self.context_factory = context_factory
 
     def quantize(
             self,
@@ -73,7 +76,9 @@ class QuantServiceProxy(IQuantService):
             backend_config_class = load_plugin_config_class(QUANT_SERVICE_PLUGIN_GROUP, api_version)
             backend_config = backend_config_class(apiversion=api_version)
             self._service_cache[api_version] = _QUANT_SERVICE_FACTORY.create(
-                backend_config, dataset_loader=dataset_loader
+                backend_config,
+                dataset_loader=dataset_loader,
+                context_factory=self.context_factory,
             )
         quant_service = self._service_cache[api_version]
         quant_service.quantize(
