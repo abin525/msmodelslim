@@ -29,6 +29,7 @@ from msmodelslim.core.quant_service.interface import BaseQuantConfig
 from msmodelslim.core.const import DeviceType
 from msmodelslim.utils.exception import EnvError
 from msmodelslim.utils.logging import logger_setter, get_logger
+from msmodelslim.core.context.interface import IContextFactory
 
 _QUANT_SERVICE_PLUGINS: Dict[str, Type[BaseQuantService]] = {}
 _FAILED_PLUGINS: Dict[str, str] = {}  # 记录加载失败的插件及其错误信息
@@ -37,8 +38,8 @@ _FAILED_PLUGINS: Dict[str, str] = {}  # 记录加载失败的插件及其错误�
 @logger_setter(prefix='msmodelslim.core.quant_service.proxy')  # use 4-level path: msmodelslim.core.quant_service.proxy
 class QuantServiceProxy(BaseQuantService):
 
-    def __init__(self, dataset_loader: DatasetLoaderInfra, vlm_dataset_loader: DatasetLoaderInfra):
-        super().__init__(dataset_loader)
+    def __init__(self, dataset_loader: DatasetLoaderInfra, vlm_dataset_loader: DatasetLoaderInfra, context_factory: IContextFactory = None):
+        super().__init__(dataset_loader, context_factory)
         self.quant_service: Optional[BaseQuantService] = None
         self.vlm_dataset_loader = vlm_dataset_loader
 
@@ -55,7 +56,7 @@ class QuantServiceProxy(BaseQuantService):
         # Determine the appropriate dataset loader based on apiversion
         self._set_dataset_loader_for_service(quant_config.apiversion)
 
-        self.quant_service = load_quant_service_cls(quant_config.apiversion)(self.dataset_loader)
+        self.quant_service = load_quant_service_cls(quant_config.apiversion)(self.dataset_loader, self.context_factory)
         self.quant_service.quantize(
             quant_config=quant_config,
             model_adapter=model_adapter,
