@@ -6,6 +6,7 @@
 This file is part of the MindStudio project.
 Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 Copyright (c) 2025 GLM5 & ZhipuAI team
+Copyright (c) 2023 DeepSeek
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -19,7 +20,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-
+# modified from DeepSeek-V3.2-Exp/inference/model.py
 import math
 from dataclasses import dataclass
 from typing import Tuple, Optional, Literal
