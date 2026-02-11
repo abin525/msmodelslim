@@ -349,7 +349,7 @@ class Qwen25VLModelAdapter(
                     'position_ids': position_ids,
                     'cache_position': cache_position,
                     'position_embeddings': position_embeddings,
-                    'past_key_values': None,
+                    'past_key_value': past_key_values,
                     'use_cache': False,
                 }
             )
