@@ -63,7 +63,7 @@ from msmodelslim.model.kimi_k2_5.kimi_k25_processor import KimiK25Processor  # �
 from msmodelslim.model.kimi_k2_5.kimi_k25_vision_processing import KimiK25VisionProcessor
 from msmodelslim.model.kimi_k2_5.tokenization_kimi import TikTokenTokenizer           # 替换为实际 tokenizer 路径
 
-from .convert_fp8_to_bf16 import auto_convert_module_fp8_to_bf16
+# from .convert_fp8_to_bf16 import auto_convert_module_fp8_to_bf16
 
 from msmodelslim.utils.security.model import SafeGenerator
 from contextlib import contextmanager
