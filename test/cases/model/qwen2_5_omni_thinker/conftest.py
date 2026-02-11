@@ -90,6 +90,19 @@ def _setup_mock_modules():
             sys.modules["transformers.models.qwen2_5_omni.modeling_qwen2_5_omni"]
         )
 
+    if "transformers.masking_utils" not in sys.modules:
+        _original_modules["transformers.masking_utils"] = None
+        masking_utils_module = types.ModuleType("transformers.masking_utils")
+        masking_utils_module.create_causal_mask = MagicMock()
+        masking_utils_module.create_sliding_window_causal_mask = MagicMock()
+        sys.modules["transformers.masking_utils"] = masking_utils_module
+        setattr(transformers_module, "masking_utils", masking_utils_module)
+        _created_modules["transformers.masking_utils"] = masking_utils_module
+    else:
+        _original_modules["transformers.masking_utils"] = sys.modules[
+            "transformers.masking_utils"
+        ]
+
     if "qwen_omni_utils" not in sys.modules:
         _original_modules["qwen_omni_utils"] = None
         qwen_omni_utils = types.ModuleType("qwen_omni_utils")
