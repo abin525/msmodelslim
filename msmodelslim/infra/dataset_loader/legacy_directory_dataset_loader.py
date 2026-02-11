@@ -107,10 +107,17 @@ class LegacyDirectoryDatasetLoader:
 
         def _push_item(item: object, line_num_hint: str) -> bool:
             if isinstance(item, str):
-                dataset.append(VlmCalibSample(text=item, image=None))
+                # plain string is stripped, empty/whitespace-only is skipped.
+                entry, _, _ = self._handle_plain_string(item, line_num_hint)
+                if entry is None:
+                    return False
+                dataset.append(entry)
                 return True
             if isinstance(item, dict) and "text" in item:
-                dataset.append(VlmCalibSample(text=item["text"], image=None))
+                text_val = self._get_text_with_warning(item, line_num_hint, None)
+                if text_val is None:
+                    return False
+                dataset.append(VlmCalibSample(text=text_val, image=None))
                 return True
             get_logger().warning(
                 "%s: Invalid format (expected string or dict with 'text'), skipping",
