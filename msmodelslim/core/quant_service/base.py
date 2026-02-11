@@ -32,7 +32,7 @@ from msmodelslim.model import IModel
 class BaseQuantService(IQuantService):
     backend_name: str = "Unknown"
 
-    def __init__(self, dataset_loader: DatasetLoaderInfra, context_factory: IContextFactory = None):
+    def __init__(self, dataset_loader: DatasetLoaderInfra, context_factory: IContextFactory):
         self.dataset_loader = dataset_loader
         self.context_factory = context_factory
 

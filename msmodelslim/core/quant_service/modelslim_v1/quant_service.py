@@ -43,7 +43,7 @@ from ..interface import BaseQuantConfig
 class ModelslimV1QuantService(BaseQuantService):
     backend_name: str = "modelslim_v1"
 
-    def __init__(self, dataset_loader: DatasetLoaderInfra, context_factory: IContextFactory = None):
+    def __init__(self, dataset_loader: DatasetLoaderInfra, context_factory: IContextFactory):
         super().__init__(dataset_loader, context_factory)
 
     @staticmethod

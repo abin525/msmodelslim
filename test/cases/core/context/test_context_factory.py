@@ -20,20 +20,21 @@ See the Mulan PSL v2 for more details.
 """
 
 import pytest
+from collections.abc import MutableMapping
 
-from msmodelslim.core.context.base import LocalContextFactory, SharedContextFactory, Namespace
-from msmodelslim.core.context.interface import ContextManager, get_current_context
+from msmodelslim.core.context.context_factory import ContextFactory
+from msmodelslim.core.context.base import ContextManager, get_current_context
 
 
 def test_context_factory_single_process():
     """Test local context factory for single-process scenarios."""
-    factory = LocalContextFactory()
-    ctx = factory.create()
+    factory = ContextFactory()
+    ctx = factory.create(is_distributed=False)
     with ContextManager(ctx=ctx):
         ctx_obj = get_current_context()
         ctx_obj.create_namespace("Quarot")
-        assert isinstance(ctx_obj["Quarot"].state, dict)
-        assert isinstance(ctx_obj["Quarot"].debug, dict)
+        assert isinstance(ctx_obj["Quarot"].state, MutableMapping)
+        assert isinstance(ctx_obj["Quarot"].debug, MutableMapping)
         ctx_obj["Quarot"].state["foo"] = "bar"
         ctx_obj["Quarot"].debug["baz"] = 1
         assert ctx_obj["Quarot"].state["foo"] == "bar"
@@ -100,8 +101,8 @@ def _run_two_processes(shared_ctx, target, args_a, args_b):
 def test_context_factory_multi_process_full_context():
     """Test multi-process read/write with parent-created namespace."""
     torch = pytest.importorskip("torch")
-    factory = SharedContextFactory()
-    parent_ctx = factory.create()
+    factory = ContextFactory()
+    parent_ctx = factory.create(is_distributed=True)
     with ContextManager(ctx=parent_ctx):
         ctx_obj = get_current_context()
         ctx_obj.create_namespace("quarot")
@@ -184,8 +185,8 @@ def test_context_factory_multi_process_create_namespace():
     3. Data written by one child is visible to other children
     """
     torch = pytest.importorskip("torch")
-    factory = SharedContextFactory()
-    parent_ctx = factory.create()
+    factory = ContextFactory()
+    parent_ctx = factory.create(is_distributed=True)
     with ContextManager(ctx=parent_ctx):
         ctx_obj = get_current_context()
         tensor_a = torch.tensor([1, 2], device="cpu")
@@ -244,8 +245,8 @@ def _child_create_then_read_worker(shared_ctx, start_event, create_ns_key, read_
 
 def test_context_factory_child_inherits_parent_namespaces():
     """Test that child processes inherit namespaces created by parent."""
-    factory = SharedContextFactory()
-    parent_ctx = factory.create()
+    factory = ContextFactory()
+    parent_ctx = factory.create(is_distributed=True)
     with ContextManager(ctx=parent_ctx):
         ctx_obj = get_current_context()
         
@@ -276,8 +277,8 @@ def test_context_factory_child_inherits_parent_namespaces():
 
 def test_shared_namespace_basic_types():
     """Test that basic types work in shared namespace."""
-    factory = SharedContextFactory()
-    ctx = factory.create()
+    factory = ContextFactory()
+    ctx = factory.create(is_distributed=True)
     
     with ContextManager(ctx=ctx):
         ns = ctx.create_namespace("test")
@@ -300,8 +301,8 @@ def test_shared_namespace_basic_types():
 
 def test_shared_namespace_collections():
     """Test that dict, list, tuple work in shared namespace."""
-    factory = SharedContextFactory()
-    ctx = factory.create()
+    factory = ContextFactory()
+    ctx = factory.create(is_distributed=True)
     
     with ContextManager(ctx=ctx):
         ns = ctx.create_namespace("test")
@@ -322,8 +323,8 @@ def test_shared_namespace_collections():
 def test_shared_namespace_tensors():
     """Test that tensors work in shared namespace."""
     torch = pytest.importorskip("torch")
-    factory = SharedContextFactory()
-    ctx = factory.create()
+    factory = ContextFactory()
+    ctx = factory.create(is_distributed=True)
     
     with ContextManager(ctx=ctx):
         ns = ctx.create_namespace("test")
@@ -339,8 +340,8 @@ def test_shared_namespace_tensors():
 def test_shared_namespace_nested_structures():
     """Test nested data structures with tensors in shared namespace."""
     torch = pytest.importorskip("torch")
-    factory = SharedContextFactory()
-    ctx = factory.create()
+    factory = ContextFactory()
+    ctx = factory.create(is_distributed=True)
     
     with ContextManager(ctx=ctx):
         ns = ctx.create_namespace("test")
