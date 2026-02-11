@@ -24,6 +24,7 @@ from enum import Enum
 class DeviceType(str, Enum):
     NPU = "npu"  # 昇腾NPU
     CPU = "cpu"  # CPU
+    AUTO = "auto"
 
 
 class QuantType(str, Enum):

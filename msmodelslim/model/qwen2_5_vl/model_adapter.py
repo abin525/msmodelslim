@@ -324,8 +324,9 @@ class Qwen25VLModelAdapter(
         # Expand position_ids if needed (3D format for mROPE)
         if position_ids.ndim == 2:
             position_ids = position_ids[None, ...].expand(3, position_ids.shape[0], -1)
-
-        past_key_values = None 
+    
+        from transformers.cache_utils import DynamicCache
+        past_key_values = DynamicCache()
         output_attentions = self.config.output_attentions
         
         causal_mask = model.model._update_causal_mask(
@@ -349,7 +350,7 @@ class Qwen25VLModelAdapter(
                     'position_ids': position_ids,
                     'cache_position': cache_position,
                     'position_embeddings': position_embeddings,
-                    'past_key_values': None,
+                    'past_key_value': past_key_values,
                     'use_cache': False,
                 }
             )
