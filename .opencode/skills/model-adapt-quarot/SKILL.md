@@ -1,0 +1,237 @@
+---
+name: model-adapt-quarot
+description: 
+  为已有基础适配器的LLM/VLM模型添加QuaRot旋转量化算法支持。
+  包含数学等价性分析、旋转方案设计、复杂情况（concat/split）处理。
+  
+  支持的模型类型：
+  - LLM（Decoder-only语言模型）
+  - VLM（视觉语言模型，仅LLM部分）
+  
+  不支持的模型类型：
+  - 多模态生成模型（图像/视频/语音生成）
+  - 非transformers架构的模型
+  - 具有特殊非线性结构的模型
+  
+  前置要求：
+  1. 已完成基础适配器（使用model-adapt skill）
+  2. 已通过model-adapt-verify验证基础适配器
+  3. 理解QuaRot数学原理和等价性分析
+  
+  使用场景：
+  1. 用户已有基础模型适配器，需要添加QuaRot支持
+  2. 模型存在线性层输出concat或split的特殊结构
+  3. 需要理解QuaRot数学原理并设计旋转方案
+  
+  触发条件：
+  - "添加QuaRot支持"
+  - "QuaRot适配"
+  - "旋转量化"
+  - "数学等价性"
+  - "concat split 旋转"
+  - 任何与QuaRot算法适配相关的需求
+---
+
+# QuaRot 旋转量化适配器扩展 Skill
+
+## 模型类型支持声明
+
+本Skill**仅支持**已验证的LLM和VLM基础适配器：
+
+### ✅ 支持的模型
+- **LLM**: Qwen、Llama、Mistral、DeepSeek等Decoder-only模型
+- **VLM**: Qwen-VL、LLaVA等（仅LLM部分）
+
+### ❌ 不支持的模型
+- **多模态生成模型**: 图像/视频/语音生成模型
+- **具有特殊非线性结构的模型**: 如自定义激活、复杂分支结构
+- **未验证的基础适配器**: 必须先通过model-adapt-verify验证
+
+### 前置要求
+
+使用本Skill前必须完成：
+1. ✅ 基础模型适配器（使用 `model-adapt` Skill创建）
+2. ✅ **通过model-adapt-verify验证**（非常重要！）
+3. ✅ 模型能通过基础W8A8量化
+4. ✅ 理解QuaRot数学原理
+
+## 核心原理
+
+### 什么是QuaRot？
+
+QuaRot通过**Hadamard旋转**将激活值的离群值分散到所有通道，使激活值分布更适合量化。
+
+### 数学等价性
+
+旋转操作在数学上保持前向传播的等价性：
+
+```
+Y = X · W
+Y' = (X · Q) · (Q^T · W) = X · (Q · Q^T) · W = X · W = Y
+```
+
+其中Q是正交矩阵（Hadamard矩阵），满足 Q · Q^T = I
+
+### 左右旋转
+
+- **右旋转** (Right Rotation): 应用于输入通道
+  - 权重: W' = W · Q^T
+  - 激活: X' = X · Q
+
+- **左旋转** (Left Rotation): 应用于输出通道
+  - 权重: W' = Q · W
+  - 激活: X' = Q^T · X
+
+## 实现流程
+
+### Step 1: 等价性分析
+
+在实现旋转前，必须**确认模型结构是否适合旋转**：
+
+#### 1.1 识别关键路径
+
+绘制模型的计算图，标记：
+- 线性层 (Linear)
+- 归一化层 (LayerNorm/RMSNorm)
+- 激活函数 (GELU/SiLU等)
+- 特殊操作 (concat, split, reshape)
+
+#### 1.2 检查等价性条件
+
+对于每个线性层，检查：
+
+| 情况 | 是否可旋转 | 处理方式 |
+|------|-----------|---------|
+| 普通Linear (Y=XW) | ✓ | 标准左右旋转 |
+| Linear + LayerNorm | ✓ | LayerNorm fuse后旋转 |
+| Linear + 激活函数 | ✓ | 在激活前旋转 |
+| concat输入 (Y=[X1,X2]W) | ✓ | block_diag旋转矩阵 |
+| split输出 (Y1,Y2=XW) | ✓ | 分段旋转矩阵 |
+| 非线性reshape | ✗ | 需特殊处理或跳过 |
+
+### Step 2: 设计旋转方案
+
+#### 2.1 确定旋转对
+
+使用RotatePair定义旋转关系：
+
+```python
+RotatePair(
+    left_rot={"output_linear": rot_matrix},
+    right_rot={"input_linear": rot_matrix}
+)
+```
+
+#### 2.2 处理特殊结构
+
+**情况1: Concat输入**
+
+```python
+# Z = concat(X, Y) @ W
+# 旋转后: Z = concat(X@Q, Y@Q) @ (Q^T @ W)
+# 使用block_diag
+right_rot["linear"] = torch.block_diag(rot, rot)
+```
+
+**情况2: Split输出**
+
+```python
+# K, V = split(X @ W)
+# 分段旋转：key用identity，value用rot_uv
+left_rot["kv_b_proj"] = [
+    torch.eye(key_dim),
+    rot_uv
+]
+```
+
+## 需要实现的接口
+
+### QuaRotInterface
+
+| 方法 | 用途 | 复杂度 |
+|------|------|--------|
+| `get_ln_fuse_map` | LayerNorm融合映射 | 中 |
+| `get_bake_names` | 烘焙权重名称 | 低 |
+| `get_rotate_map` | 旋转映射配置 | 高 |
+
+## 实现步骤
+
+### 步骤1: 继承QuaRotInterface
+
+```python
+from msmodelslim.model.interface_hub import QuaRotInterface
+
+class MyModelAdapter(TransformersModel,
+                     ModelSlimPipelineInterfaceV1,
+                     QuaRotInterface):
+    pass
+```
+
+### 步骤2: 实现get_ln_fuse_map
+
+```python
+def get_ln_fuse_map(self):
+    ln_linear_map = {}
+    for layer_idx in range(self.config.num_hidden_layers):
+        ln_linear_map[f"layers.{layer_idx}.input_layernorm"] = [
+            f"layers.{layer_idx}.self_attn.q_proj",
+            f"layers.{layer_idx}.self_attn.k_proj",
+            f"layers.{layer_idx}.self_attn.v_proj",
+        ]
+        ln_linear_map[f"layers.{layer_idx}.post_attention_layernorm"] = [
+            f"layers.{layer_idx}.mlp.gate_proj",
+            f"layers.{layer_idx}.mlp.up_proj",
+        ]
+    ln_linear_map["model.norm"] = ["lm_head"]
+    return {}, ln_linear_map
+```
+
+### 步骤3: 实现get_rotate_map
+
+参考 [references/rotate_map_example.py](references/rotate_map_example.py)
+
+### 步骤4: 实现get_bake_names
+
+```python
+def get_bake_names(self):
+    return [], []
+```
+
+### 步骤5: 测试QuaRot
+
+```yaml
+apiversion: modelslim_v1
+spec:
+  process:
+    - type: "quarot"
+      block_size: 128
+      include: ["*"]
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "per_token"
+          dtype: "int8"
+        weight:
+          scope: "per_channel"
+          dtype: "int8"
+```
+
+## 参考示例
+
+- [references/basic_example.py](references/basic_example.py) - 标准Decoder架构
+- [references/concat_split_example.py](references/concat_split_example.py) - Concat/Split处理
+- [references/deepseek_quarot_example.py](references/deepseek_quarot_example.py) - DeepSeek V3 MLA架构
+
+## 常见问题
+
+### Q: 如何选择block_size？
+
+A: 默认128，必须是head_dim的约数。
+
+### Q: 旋转后精度反而下降？
+
+A: 检查左右旋转是否搞反，concat/split是否正确处理。
+
+### Q: 多模态生成模型能用吗？
+
+A: **不能**。QuaRot需要严格的数学等价性，多模态生成模型的复杂结构难以保证等价性。
