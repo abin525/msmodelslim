@@ -4,8 +4,8 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
-Copyright (c) 2023 DeepSeek
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+Copyright (c) 2025 GLM5 & ZhipuAI team
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -19,7 +19,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-# modified from DeepSeek-V3.2-Exp/inference/model.py
+
 import math
 from dataclasses import dataclass
 from typing import Tuple, Optional, Literal
@@ -836,7 +836,7 @@ class Block(nn.Module):
         return x, residual
 
 
-class DeepSeekModel(nn.Module):
+class GLMMOEModel(nn.Module):
     """
     Transformer model with positional embeddings, multiple layers, and output projection.
 
@@ -911,7 +911,7 @@ class Transformer(nn.Module):
             args (ModelArgs): Model arguments containing transformer parameters.
         """
         super().__init__()
-        self.model = DeepSeekModel(args)
+        self.model = GLMMOEModel(args)
         self.lm_head = nn.Linear(args.hidden_size, args.vocab_size, dtype=torch.float32, bias=False)
         self.register_buffer("freqs_cis", precompute_freqs_cis(args), persistent=False)
 
