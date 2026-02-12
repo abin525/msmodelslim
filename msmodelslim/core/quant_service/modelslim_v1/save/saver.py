@@ -111,6 +111,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
             nn.Linear: self.on_float_linear,
             nn.Module: self.on_float_module,
             qir.FakeQuantDynamicCache: self.on_dynamic_cache,
+            qir.FakeQuantDynamicCacheFP8: self.on_dynamic_cache_fp8,
             qir.FakeQuantActivationPerHead: self.on_activation_per_head,
             qir.FakeQuantActivationPerToken: self.on_activation_per_token,
             qir.W16A16sLinear: self.on_w16a16s,
@@ -230,6 +231,9 @@ class AutoSaverProcessor(AutoSessionProcessor):
 
     def on_dynamic_cache(self, prefix: str, module: qir.FakeQuantDynamicCache):
         raise NotImplementedError(f"You should implement the on_dynamic_cache method for {self.__class__.__name__}")
+    
+    def on_dynamic_cache_fp8(self, prefix: str, module: qir.FakeQuantDynamicCacheFP8):
+        raise NotImplementedError(f"You should implement the on_dynamic_cache_fp8 method for {self.__class__.__name__}")
     
     def on_activation_per_head(self, prefix: str, module: qir.FakeQuantActivationPerHead):
         raise NotImplementedError(

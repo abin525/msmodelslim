@@ -49,6 +49,9 @@ def parse_device_string(device_str: str) -> Tuple[DeviceType, Optional[List[int]
     device_str = device_str.strip()
     if not device_str:
         raise SchemaValidateError("device string cannot be empty")
+    
+    if device_str == DeviceType.AUTO.value:
+        return DeviceType.AUTO, None
 
     # Split by colon to separate device type and indices
     parts = device_str.split(':', 1)

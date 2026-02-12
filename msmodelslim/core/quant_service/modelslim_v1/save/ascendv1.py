@@ -466,6 +466,31 @@ class AscendV1Saver(AutoSaverProcessor):
             raise ValueError(f"Unknown dynamic cache prefix: {prefix}")
         self.json_append['kv_cache_type'] = "C8"
         self.json_append['kv_quant_type'] = "C8"
+    
+    def on_dynamic_cache_fp8(self, prefix: str, module: Any):
+        prefix_list = prefix.split(".")
+        prefix_no_last = '.'.join(prefix_list[:-1]) 
+        
+        current_module_name = prefix_list[-1]
+
+        if "key_states" in current_module_name:
+            target_prefix = prefix_no_last + ".k_proj"
+            self.write_tensor(target_prefix + ".kv_cache_scale", "C8_FP", module.kv_cache_scale)
+            if hasattr(module, 'kv_cache_offset') and module.kv_cache_offset is not None:
+                self.write_tensor(target_prefix + ".kv_cache_offset", "C8_FP", module.kv_cache_offset)
+        
+        elif "value_states" in current_module_name:
+            target_prefix = prefix_no_last + ".v_proj"
+            self.write_tensor(target_prefix + ".kv_cache_scale", "C8_FP", module.kv_cache_scale)
+            if hasattr(module, 'kv_cache_offset') and module.kv_cache_offset is not None:
+                self.write_tensor(target_prefix + ".kv_cache_offset", "C8_FP", module.kv_cache_offset)
+        
+        else:
+            logger.warning(f"Unknown FP8 cache prefix: {prefix}, saving as is.")
+            self.write_tensor(prefix + ".kv_cache_scale", "C8_FP", module.kv_cache_scale)
+
+        self.json_append['kv_cache_type'] = "C8_FP"
+        self.json_append['kv_quant_type'] = "C8_FP"
 
     def on_w16a16s(self, prefix: str, module: qir.W16A16sLinear):
         self.update_quant_type("W16A16S")
