@@ -125,9 +125,14 @@ def mock_model_class():
     mock_model.model.has_sliding_layers = False
     
     mock_cls.from_pretrained = MagicMock(return_value=mock_model)
-    
-    with patch('transformers.Qwen2_5OmniThinkerForConditionalGeneration',
-               mock_cls):
+
+    # 使用 create=True，避免目标属性在 transformers 中不存在时抛出 AttributeError，
+    # 这样即使 conftest 尚未打补丁也可以正常创建该属性供 UT 使用。
+    with patch(
+        "transformers.Qwen2_5OmniThinkerForConditionalGeneration",
+        mock_cls,
+        create=True,
+    ):
         yield mock_cls
 
 
