@@ -17,16 +17,16 @@ Qwen3.5 是 Qwen 系列最新的旗舰**多模态**模型，采用了 **MoE (Mix
 ### 2.1 核心量化技术
 *   **离群值抑制 (Outlier Suppression)**：针对 MoE 结构中激活值波动大的问题，引入平滑技术（如 IterSmooth/FlexSmooth），有效平抑激活峰值，避免量化精度崩塌。
 *   **动态量化 (Dynamic Quantization)**：对 MoE 的专家网络（Experts）采用 Per-Token 的动态量化策略，自适应处理不同 Token 的分布差异，最大程度保留专家能力。
-*   **多模态精度保护**：Vision Encoder 及图文融合层（Fusion）保持 **FP16/BF16**，确保视觉特征输入的准确性。
+*   **多模态精度保护**：Vision Encoder 及图文融合层（Fusion）保持 **BF16/BF16**，确保视觉特征输入的准确性。
 
 ### 2.2 结构化量化策略
 结合 `qwen3_5-w8a8.yaml` 配置，我们的具体策略如下：
 *   **Attention 层**：
-    *   **Self-Attention**：Q/K/V 投影层采用 **W8A8** 量化；Output 投影层 (`o_proj`) 保留 **FP16** 以保护精度。
-    *   **Linear-Attention**：作为 Self-Attention 的交替变体，为保证长序列建模精度，整体保留 **FP16**。
+    *   **Self-Attention**：Q/K/V 投影层采用 **W8A8** 量化；Output 投影层 (`o_proj`) 保留 **BF16** 以保护精度。
+    *   **Linear-Attention**：作为 Self-Attention 的交替变体，为保证长序列建模精度，整体保留 **BF16**。
 *   **MoE 层**：
     *   **Experts**：通过“解包重构”将 3D 融合权重拆解为标准 Linear 层，并应用 **W8A8 动态量化**。
-    *   **Router/Shared Expert**：保留 FP16 或视配置而定。
+    *   **Router/Shared Expert**：保留 BF16 或视配置而定。
 
 ### 2.3 结构与策略示意图
 
@@ -34,14 +34,14 @@ Qwen3.5 是 Qwen 系列最新的旗舰**多模态**模型，采用了 **MoE (Mix
 graph TD
     subgraph Inputs ["Multimodal Inputs"]
         direction TB
-        Img([Image Input])
+        Img([Vision Input])
         Txt([Text Input])
     end
 
-    subgraph Vision_Stage ["Vision Stage (FP16)"]
+    subgraph Vision_Stage ["Vision Stage (BF16)"]
         direction TB
         Img --> VisEnc[Vision Encoder]
-        VisEnc --> Fusion[Fusion Layer]
+        VisEnc --> Fusion["masked_scatter"]
         Txt --> Fusion
     end
 
@@ -50,7 +50,7 @@ graph TD
     subgraph Attention_Block ["Attention Block (Hybrid)"]
         direction TB
         SA["Self-Attention Layer<br/>(W8A8)"]
-        LA["Linear-Attention Layer<br/>(FP16)"]
+        LA["Linear-Attention Layer<br/>(BF16)"]
     end
 
     Attention_Block --> MoE_Block
@@ -58,7 +58,7 @@ graph TD
     subgraph MoE_Block ["MoE Block"]
         direction TB
         Router[Router] --> Experts["Experts MLP <br/> (Dynamic W8A8)"]
-        Shared["Shared Expert <br/> (FP16)"]
+        Shared["Shared Expert <br/> (BF16)"]
     end
 
     MoE_Block --> Output([Next Layer])
