@@ -39,6 +39,7 @@ from msmodelslim.utils.validation.conversion import (
     convert_to_readable_dir
 )
 from msmodelslim.utils.validation.value import validate_str_length
+from msmodelslim.core.context import IContextFactory
 from .model_info_interface import ModelInfoInterface
 from .practice_manager_infra import PracticeManagerInfra
 
@@ -105,7 +106,7 @@ class NaiveQuantizationApplication:
             self,
             practice_manager: PracticeManagerInfra,
             quant_service: IQuantService,
-            model_factory: IModelFactory,
+            model_factory: IModelFactory
     ):
         self.practice_manager = practice_manager
         self.quant_service = quant_service
