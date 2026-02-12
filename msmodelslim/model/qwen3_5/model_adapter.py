@@ -485,10 +485,10 @@ class Qwen3_5ModelAdapter(
                                self.config.text_config.full_attention_interval):
             # Norm-Linear融合的映射配置：输入层归一化到QKV投影
             norm_linear_mapping_config = MappingConfig(
-                source=f"model.layers.{layer_idx}.input_layernorm",  # 第一个LayerNorm
-                targets=[f"model.layers.{layer_idx}.self_attn.k_proj",
-                         f"model.layers.{layer_idx}.self_attn.q_proj",
-                         f"model.layers.{layer_idx}.self_attn.v_proj"]  # 注意力层的QKV投影
+                source=f"model.language_model.layers.{layer_idx}.input_layernorm",  # 第一个LayerNorm
+                targets=[f"model.language_model.layers.{layer_idx}.self_attn.k_proj",
+                         f"model.language_model.layers.{layer_idx}.self_attn.q_proj",
+                         f"model.language_model.layers.{layer_idx}.self_attn.v_proj"]  # 注意力层的QKV投影
             )
 
             # 为当前layer添加配置
