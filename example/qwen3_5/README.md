@@ -33,23 +33,25 @@ Qwen3.5 是 Qwen 系列最新的旗舰模型，采用了 **MoE (Mixture of Exper
 graph TD
     Input([Input Tokens]) --> LayerSel{Layer Type?}
     
-    subgraph Attention_Block [Attention Block]
+    subgraph Attention_Block ["Attention Block"]
         direction TB
-        LayerSel -- "Self-Attention Layer" --> SA_QKV[Q/K/V Proj <br/> (W8A8)]
+        LayerSel -- "Self-Attention Layer" --> SA_QKV["Q/K/V Proj <br/> (W8A8)"]
         SA_QKV --> SA_Core[Attention Op]
-        SA_Core --> SA_O[Output Proj <br/> (FP16)]
+        SA_Core --> SA_O["Output Proj <br/> (FP16)"]
         
-        LayerSel -- "Linear-Attention Layer" --> LA[Linear Attention <br/> (FP16/BF16)]
+        LayerSel -- "Linear-Attention Layer" --> LA["Linear Attention <br/> (FP16/BF16)"]
     end
     
-    SA_O --> MoE_Block
-    LA --> MoE_Block
+    SA_O --> Router
+    SA_O --> Shared
+    LA --> Router
+    LA --> Shared
     
-    subgraph MoE_Block [MoE Block]
+    subgraph MoE_Block ["MoE Block"]
         direction TB
         Router[Router] --> Experts
-        Experts[Experts MLP <br/> (Dynamic W8A8)]
-        Shared[Shared Expert <br/> (FP16)]
+        Experts["Experts MLP <br/> (Dynamic W8A8)"]
+        Shared["Shared Expert <br/> (FP16)"]
     end
     
     Experts --> Output([Next Layer])
