@@ -36,6 +36,7 @@ from transformers import AutoProcessor
 from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
+from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
 from msmodelslim.core.graph import AdapterConfig, MappingConfig
 from msmodelslim.model.common.layer_wise_forward import (
     generated_decoder_layer_visit_func,
@@ -65,8 +66,11 @@ from msmodelslim.model.kimi_k2_5.tokenization_kimi import TikTokenTokenizer     
 
 # from .convert_fp8_to_bf16 import auto_convert_module_fp8_to_bf16
 
+from transformers.modeling_attn_mask_utils import _prepare_4d_causal_attention_mask
+
 from msmodelslim.utils.security.model import SafeGenerator
 from contextlib import contextmanager
+import traceback
 
 @contextmanager
 def default_dtype(dtype):
@@ -159,10 +163,11 @@ class KimiK25ModelAdapter(
             }]
 
             # End-to-end processing: tokenize + vision encoding
-            inputs = self._processor.apply_chat_template(
+            inputs = self._processor(
                 messages=messages,
                 return_tensors="pt"
             )  # Returns BatchFeature
+            
 
             # Collect required tensors and move to device
             processed_item = self._collect_inputs_to_device(
@@ -173,18 +178,13 @@ class KimiK25ModelAdapter(
                     "pixel_values",
                     "grid_thws",  # Kimi2.5 uses 'grid_thws' (plural)
                     "attention_mask",
-                    "position_ids",
-                    "past_key_values",
-                    "inputs_embeds",
-                    "use_cache",
-                    "output_attentions",
-                    "output_hidden_states",
-                    "return_dict",
                 ],
                 defaults={}
             )
             processed_data.append(processed_item)
 
+        get_logger().info(f"processed_data >>>")
+        get_logger().info(processed_data)
         get_logger().info(f"Processed {len(processed_data)} Kimi2.5 multimodal samples")
         return processed_data
 
@@ -243,6 +243,7 @@ class KimiK25ModelAdapter(
                                                                 trust_remote_code=self.trust_remote_code,
                                                                 device_map="cpu",
                                                                 torch_dtype="auto",
+                                                                low_cpu_mem_usage=False,
                                                                 attn_implementation='eager')
             # --------------------------------------------------------------------
 
@@ -310,13 +311,50 @@ class KimiK25ModelAdapter(
             name="vision_tower", module=model.vision_tower, args=(), kwargs={}
         )
 
+        get_logger().info("Processing mm_projector encoder...")
+        yield ProcessRequest(
+            name="mm_projector", module=model.mm_projector, args=(), kwargs={}
+        )
+
         # 2. Process text decoder layers one by one using standard visit function
         get_logger().info("Processing text decoder layers...")
         yield from generated_decoder_layer_visit_func(
             model, transformer_blocks=self.generate_decoder_layer(model)
         )
 # =================================
+    
+    def log_model_device_info(self, model, prefix="model"):
+        """Log device info for all model parameters and buffers"""
+        device_info = {}
+        
+        # Check parameters
+        for name, param in model.named_parameters():
+            device = str(param.device)
+            device_info.setdefault(device, []).append(f"param:{name}")
+        
+        # Check buffers (like running_mean in BatchNorm)
+        for name, buffer in model.named_buffers():
+            device = str(buffer.device)
+            device_info.setdefault(device, []).append(f"buffer:{name}")
+        
+        get_logger().info(f"{prefix} device distribution:")
+        for device, items in device_info.items():
+            get_logger().info(f"  {device}: {len(items)} tensors")
 
+
+    def log_tensor_devices(self, name: str, tensor):
+        """Log device of a tensor or list of tensors"""
+        if tensor is None:
+            get_logger().info(f"{name}: None")
+        elif isinstance(tensor, torch.Tensor):
+            get_logger().info(f"{name}: shape={tensor.shape}, dtype={tensor.dtype}, device={tensor.device}")
+        elif isinstance(tensor, (list, tuple)) and len(tensor) > 0:
+            if isinstance(tensor[0], torch.Tensor):
+                get_logger().info(f"{name}: list of {len(tensor)} tensors, first: shape={tensor[0].shape}, dtype={tensor[0].dtype}, device={tensor[0].device}")
+            else:
+                get_logger().info(f"{name}: list with non-tensor elements")
+        else:
+            get_logger().info(f"{name}: type={type(tensor)}")
 
 # 1.handle daraset中的default是什么
 
@@ -325,23 +363,35 @@ class KimiK25ModelAdapter(
         self, model: nn.Module, inputs: Any
     ) -> Generator[ProcessRequest, Any, None]:
         """
-        Generate model forward pipeline for calibration.
+        Generate forward pipeline for Kimi2.5 (Llava-style) multimodal model calibration.
 
-        This is more complex as we need to:
-            1. Run vision encoder to get image features
-            2. Merge image features into text embeddings
-            3. Run each text decoder layer with proper inputs
+        This function replicates the exact fusion logic in Kimi2.5's forward:
+        - Extract image features via vision_tower
+        - Project via mm_projector (if exists)
+        - Merge into text embeddings using _merge_input_ids_with_image_features
+        - Run language model layers with correct attention_mask & position_ids
+
+        Assumptions for calibration:
+        - No labels (labels=None)
+        - No past_key_values (prefill-only)
+        - Input is a single sample or first of batch
 
         Args:
-            model: The model
-            inputs: Preprocessed data from handle_dataset
+            model: Full Kimi2.5 model (with vision_tower, mm_projector, language_model)
+            inputs: Dict containing "input_ids", "pixel_values", "grid_thws", "attention_mask"
 
         Yields:
-            ProcessRequest with forward results
+            ProcessRequest for vision_tower, mm_projector, and each decoder layer.
         """
+        get_logger().info("=== generate_model_forward 被调用 ===")
+        get_logger().info("调用栈:\n")
+        get_logger().info(traceback.format_stack())
         # For multimodal models, forward is more complex
         # We need to handle the vision-language fusion
 
+        # get_logger().info("=" * 50)
+        # self.log_model_device_info(model, "Kimi2.5")
+        # get_logger().info("=" * 50)
         # 1. Extract first sample for calibration
         # 1. 提取校准样本
         if isinstance(inputs, list):
@@ -353,116 +403,125 @@ class KimiK25ModelAdapter(
         # 根据inputs中不为None的字段，明确视觉部分的输入参数
         # 具体的实现逻辑，请参考原模型定义
         # 2. Vision encoder forward
-        pixel_values = sample["pixel_values"]
-        image_grid_thw = sample["grid_thws"]
-
-        # Yield视觉部分的处理结果
-        # Yield vision encoder result
-        image_embeds, deepstack_image_embeds = yield ProcessRequest(
-            name="model.visual",
-            module=model.visual,
-            args=(pixel_values, image_grid_thw),
-            kwargs={},
-        )
-
-        # 3. Prepare inputs for text decoder
         input_ids = sample["input_ids"]
-        attention_mask = sample["attention_mask"]
+        attention_mask = sample.get("attention_mask", None)
+        pixel_values = sample.get("pixel_values", None)
+        grid_thws = sample.get("grid_thws", None)
 
-        # Get input embeddings
-        inputs_embeds = model.model.language_model.embed_tokens(input_ids)
+        get_logger().info(f"model >>>")
+        get_logger().info(model)
+        # get_logger().info(f"sample >>> {sample}")
+        inputs_embeds = model.language_model.model.embed_tokens(input_ids)
+        
+        get_logger().info(f"inputs_embeds >>> {inputs_embeds}")
+        print("model attributes:", [attr for attr in dir(model) if 'vision' in attr or 'tower' in attr])
 
-        # CRITICAL: Merge visual features into text embeddings
-        # This mimics Qwen3VLModel.forward (lines 1320-1358)
-        if isinstance(image_embeds, (list, tuple)):
-            image_embeds_cat = torch.cat(image_embeds, dim=0).to(
-                inputs_embeds.device, inputs_embeds.dtype
-            )
+        get_logger().info(f"before pixel_values dtype: {pixel_values.dtype}")
+        get_logger().info(f"before vision_tower weight dtype: {model.vision_tower.patch_embed.proj.weight.dtype}")
+
+        target_dtype = model.vision_tower.patch_embed.proj.weight.dtype
+        pixel_values = pixel_values.to(target_dtype)
+        get_logger().info(f"after pixel_values dtype: {pixel_values.dtype}")
+        get_logger().info(f"after vision_tower weight dtype: {model.vision_tower.patch_embed.proj.weight.dtype}")
+
+
+
+        get_logger().info("=" * 50)
+        # 在处理输入后
+        self.log_tensor_devices("input_ids", input_ids)
+        self.log_tensor_devices("pixel_values", pixel_values)
+        self.log_tensor_devices("grid_thws", grid_thws)
+        self.log_tensor_devices("attention_mask", attention_mask)
+
+        # 在 vision_tower 调用前
+        self.log_tensor_devices("pixel_values (before vision_tower)", pixel_values)
+        get_logger().info(f"vision_tower weight device: {model.vision_tower.patch_embed.proj.weight.device}")
+
+        # 在 language_model 处理前
+        self.log_tensor_devices("inputs_embeds", inputs_embeds)
+        get_logger().info(f"language_model.embed_tokens weight device: {model.language_model.model.embed_tokens.weight.device}")
+        get_logger().info("=" * 50)
+
+        if pixel_values is None or len(pixel_values) == 0 or input_ids.shape[1] == 1:
+            
+            position_ids = torch.arange(
+                input_ids.shape[1], device=input_ids.device
+            ).unsqueeze(0).expand_as(input_ids)
+            if attention_mask is None:
+                attention_mask = torch.ones_like(input_ids)
+        
         else:
-            image_embeds_cat = image_embeds.to(
-                inputs_embeds.device, inputs_embeds.dtype
+            image_features = yield ProcessRequest(
+                name="vision_tower",
+                module=model.vision_tower,
+                args=(pixel_values,),
+                kwargs={"grid_thws": grid_thws} if grid_thws is not None else {},
             )
 
-        # Get image token mask for fusion
-        image_mask = (
-            (input_ids == model.config.image_token_id)
-            .unsqueeze(-1)
-            .expand_as(inputs_embeds)
+            # --- 3. Optional multimodal projector ---
+            if model.mm_projector is not None:
+                image_features = yield ProcessRequest(
+                    name="mm_projector",
+                    module=model.mm_projector,
+                    args=(image_features, ),
+                    kwargs={},
+                )
+
+            get_logger().info("after mm_projector")
+            # Ensure consistent dtype
+            inputs_embeds = inputs_embeds.to(image_features[0].dtype)
+
+            merged_result = model._merge_input_ids_with_image_features(
+                image_features=image_features,
+                inputs_embeds=inputs_embeds,
+                input_ids=input_ids,
+                attention_mask=attention_mask if attention_mask is not None else torch.ones_like(input_ids),
+                labels=None,
+            )
+            inputs_embeds, attention_mask, _, position_ids = merged_result
+            get_logger().info(f"merged_result >>>")
+            get_logger().info(merged_result)
+
+            get_logger().info(f"inputs_embeds >>>")
+            get_logger().info(inputs_embeds)
+            get_logger().info(f"inputs_embeds dtype >>> {inputs_embeds.dtype}")
+
+        get_logger().info("Before attention_mask_4d")
+        attention_mask_4d = _prepare_4d_causal_attention_mask(
+            attention_mask,
+            (inputs_embeds.shape[0], inputs_embeds.shape[1]),
+            inputs_embeds,
+            past_key_values_length=0,
         )
-        inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds_cat)
+        get_logger().info("after attention_mask_4d")
+        # for name, layer in self.generate_decoder_layer(model):
+        #     # Check if all submodules are on same device
+        #     devices = {str(p.device) for p in layer.parameters()}
+        #     get_logger().info(f"Layer {name} devices: {devices}")
+            
+        #     if len(devices) > 1:
+        #         get_logger().warning(f"Layer {name} has mixed devices!")
 
-        # Prepare deepstack visual injection
-        # visual_pos_masks: 1D mask indicating which positions have visual tokens
-        # deepstack_visual_embeds: list of visual features for each deepstack layer
-        visual_pos_masks = image_mask[..., 0]  # Shape: (batch, seq_len)
-        # deepstack_image_embeds is already a list of tensors, one per layer
-
-        # Get cache_position for attention mask creation
-        cache_position = torch.arange(
-            0, inputs_embeds.shape[1], device=inputs_embeds.device
-        )
-
-        # Get position ids
-        position_ids, rope_deltas = model.model.get_rope_index(
-            input_ids=input_ids,
-            image_grid_thw=image_grid_thw,
-            attention_mask=attention_mask,
-        )
-
-        # Expand position_ids if needed (3D format for mROPE)
-        if position_ids.ndim == 2:
-            position_ids = position_ids[None, ...].expand(3, position_ids.shape[0], -1)
-
-        # Extract text position ids
-        text_position_ids = position_ids[0]
-
-        # CRITICAL: Convert 2D attention_mask to 4D causal mask
-        # This is what Qwen3VLTextModel.forward does internally
-        attention_mask = create_causal_mask(
-            config=model.config.text_config,
-            input_embeds=inputs_embeds,
-            attention_mask=attention_mask,
-            cache_position=cache_position,
-            past_key_values=None,
-            position_ids=text_position_ids,
-        )
-
-        # Create position embeddings (shared across layers)
-        position_embeddings = model.model.language_model.rotary_emb(
-            inputs_embeds, position_ids
-        )
-
-        # 4. Process each decoder layer
         hidden_states = inputs_embeds
-        for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
-
+        get_logger().info("Before generate_decoder_layer")
+        for name, layer in self.generate_decoder_layer(model):
+            devices = {str(p.device) for p in layer.parameters()} 
+            get_logger().info(f"Layer {name} devices: {devices}")
+            get_logger().info(f"Processing layer: {name}")
             hidden_states = yield ProcessRequest(
                 name=name,
                 module=layer,
                 args=(hidden_states,),
                 kwargs={
-                    "attention_mask": attention_mask,
-                    "position_ids": text_position_ids,
-                    "cache_position": cache_position,
-                    "position_embeddings": position_embeddings,
-                    "past_key_values": None,
+                    "attention_mask": attention_mask_4d,
+                    "position_ids": position_ids,
+                    "past_key_value": None,
+                    "output_attentions": False,
                     "use_cache": False,
                 },
             )
-
-            # CRITICAL: Inject deepstack visual features after specific layers
-            # This mimics Qwen3VLTextModel.forward (lines 996-1001)
-            if deepstack_image_embeds is not None and layer_idx < len(
-                deepstack_image_embeds
-            ):
-                # _deepstack_process: hidden_states[visual_pos_masks, :] += visual_embeds
-                visual_embeds = deepstack_image_embeds[layer_idx].to(
-                    hidden_states.device, hidden_states.dtype
-                )
-                hidden_states = hidden_states.clone()
-                hidden_states[visual_pos_masks, :] = (
-                    hidden_states[visual_pos_masks, :] + visual_embeds
-                )
+            if isinstance(hidden_states, tuple):
+                hidden_states = hidden_states[0]
 #  ----------
 
 
@@ -499,75 +558,60 @@ class KimiK25ModelAdapter(
         get_logger().info(f"KV cache {'enabled' if need_kv_cache else 'disabled'}")
 
 
-#  ---------- 暂时不需要 ---
+
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
-        """
-        Get adapter config for subgraph-based anti-outlier processing (iter_smooth).
-
-        Defines the subgraph structure for norm-linear, ov, and other fusions.
-        Based on qwen3vl.py implementation but adapted for Qwen3-VL model.
-
-        Includes both vision encoder and text decoder layers.
-        """
         adapter_config = []
-
-        # Text decoder layers
-        for layer_idx in range(self.config.text_config.num_hidden_layers):
-            # Norm-Linear: input_layernorm -> QKV
-            input_layernorm_mapping_config = MappingConfig(
-                source=f"model.language_model.layers.{layer_idx}.input_layernorm",
-                targets=[
-                    f"model.language_model.layers.{layer_idx}.self_attn.q_proj",
-                    f"model.language_model.layers.{layer_idx}.self_attn.k_proj",
-                    f"model.language_model.layers.{layer_idx}.self_attn.v_proj",
-                ],
+        # mtp layer does not apply smooth due to the compatible with pre-refactor
+        for layer_idx in range(self.config.text_config.num_hidden_layers - 1):
+            # OKV_b融合的映射配置：o_proj -> kv_b_proj
+            okv_b_mapping_config = MappingConfig(
+                source=f"model.language_model.model.layers.{layer_idx}.self_attn.kv_b_proj",  # KV_b投影层
+                targets=[f"model.language_model.model..layers.{layer_idx}.self_attn.o_proj"]  # 输出投影层
             )
 
-            post_atten_layernorm_mapping_config = MappingConfig(
-                source=f"model.language_model.layers.{layer_idx}.post_attention_layernorm",  # 第二个LayerNorm
-                targets=[
-                    f"model.language_model.layers.{layer_idx}.mlp.gate_proj",
-                    f"model.language_model.layers.{layer_idx}.mlp.up_proj",
-                ],  # MLP层的门控和上投影
+            # Norm-Linear融合的映射配置1：q_a_proj, kv_a_proj_with_mqa -> input_layernorm
+            norm_linear_mapping_config1 = MappingConfig(
+                source=f"model.language_model.model..layers.{layer_idx}.input_layernorm",  # 第一个LayerNorm
+                targets=[f"model.language_model.model..layers.{layer_idx}.self_attn.q_a_proj",
+                         f"model.language_model.model..layers.{layer_idx}.self_attn.kv_a_proj_with_mqa"]  # 注意力层的Q_a,KV_a投影
             )
 
-            # OV fusion: V -> O
-            ov_mapping_config = MappingConfig(
-                source=f"model.language_model.layers.{layer_idx}.self_attn.v_proj",
-                targets=[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"],
+            # Norm-Linear融合的映射配置2：q_b_proj -> q_a_layernorm
+            norm_linear_mapping_config2 = MappingConfig(
+                source=f"model.language_model.model.layers.{layer_idx}.self_attn.q_a_layernorm",  # q_a_layernorm
+                targets=[f"model.language_model.model.layers.{layer_idx}.self_attn.q_b_proj"]  # q_b投影
             )
 
-            up_down_mapping_config = MappingConfig(
-                source=f"model.language_model.layers.{layer_idx}.mlp.up_proj",  # 上投影层
-                targets=[
-                    f"model.language_model.layers.{layer_idx}.mlp.down_proj"
-                ],  # 下投影层
-            )
-
-            adapter_config.extend(
-                [
-                    AdapterConfig(
-                        subgraph_type="norm-linear",
-                        mapping=input_layernorm_mapping_config,
+            # 为当前layer添加4个配置
+            adapter_config.extend([
+                AdapterConfig(
+                    subgraph_type="ov",
+                    mapping=okv_b_mapping_config,
+                    extra_config={
+                        'group_method': 'max'   
+                    },
+                    fusion=FusionConfig(
+                        fusion_type="kv",
+                        num_attention_heads=self.config.text_config.num_attention_heads,
+                        num_key_value_heads=self.config.text_config.num_key_value_heads,
+                        custom_config={
+                            'qk_nope_head_dim': self.config.text_config.qk_nope_head_dim,
+                            'v_head_dim': self.config.text_config.v_head_dim,
+                        }
                     ),
-                    AdapterConfig(
-                        subgraph_type="norm-linear",
-                        mapping=post_atten_layernorm_mapping_config,
-                    ),
-                    AdapterConfig(
-                        subgraph_type="ov",
-                        mapping=ov_mapping_config,
-                        extra_config={
-                            "group_method": "max",
-                        },
-                    ),
-                    AdapterConfig(
-                        subgraph_type="up-down", mapping=up_down_mapping_config
-                    ),
-                ]
-            )
+                ),
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=norm_linear_mapping_config1
+                ),
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=norm_linear_mapping_config2
+                ),
+            ])
 
         return adapter_config
+
 
 
     def get_ln_fuse_map(self):
