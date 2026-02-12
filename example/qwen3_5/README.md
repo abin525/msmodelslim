@@ -28,15 +28,21 @@ Qwen3.5-MoE 是新一代多模态模型，整体结构融合了类似 Qwen3-Next
 
 ```mermaid
 flowchart LR
-    A[Qwen3.5-MoE Checkpoint] --> B[Layer-wise Load]
-    B --> C{结构识别}
-    C -->|self_attn 可量化线性层| D[W8A8 + Outlier Smooth]
-    C -->|mlp.experts| E[3D权重解包 + Dynamic W8A8]
-    C -->|linear_attention| F[保持FP16/BF16]
-    C -->|多模态视觉链路| H[保持FP16/BF16]
-    C -->|MTP分支| I[仅结构适配/不量化]
-    D --> G[导出量化权重]
-    E --> G
+    V[Visual Encoder\n(多模态入口)] --> FUSION[Vision-Text Fusion]
+    T[Text Tokens] --> FUSION
+    FUSION --> B0[Decoder Block i]
+
+    B0 --> SEL{Attention Type}
+    SEL -->|self_attention| SAQKV[self_attn q/k/v linear\nW8A8]
+    SEL -->|linear_attention| LA[linear_attention\nFP16/BF16]
+    SAQKV --> AO[self_attn o_proj\nFP16/BF16]
+    LA --> AO
+    AO --> MOE[MoE Experts Linear\nW8A8]
+    MOE --> B1[Decoder Block i+1]
+    B1 --> MTP[MTP Branch\n(结构适配)]
+
+    classDef q fill:#e8f3ff,stroke:#1f78d1,stroke-width:1.5px,color:#083b66;
+    class SAQKV,MOE q;
 ```
 
 ## 第三章：权重生成流程（命令行）
