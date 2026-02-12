@@ -31,6 +31,7 @@ from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
+from msmodelslim.core.context import ContextManager, IContextFactory
 from .quant_config import MultimodalVLMModelslimV1QuantConfig
 from ..interface import BaseQuantConfig, IQuantService, QuantServiceConfig
 
@@ -62,6 +63,7 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
     def __init__(self,
                  quant_service_config: MultimodalVLMModelslimV1QuantServiceConfig,
                  dataset_loader: DatasetLoaderInfra,
+                 context_factory: Optional[IContextFactory] = None,
                  **kwargs):
         """
         Initialize multimodal VLM quantization service.
@@ -69,9 +71,11 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         Args:
             quant_service_config: MultimodalVLMModelslimV1QuantServiceConfig.
             dataset_loader: DatasetLoaderInfra（用于加载数据集）.
+            context_factory: Optional context factory for dependency injection.
         """
         self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
+        self.context_factory = context_factory
 
     @staticmethod
     def _choose_runner_type(quant_config: MultimodalVLMModelslimV1QuantConfig,
@@ -201,16 +205,16 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
                 f"runner for multimodal_vlm_modelslim_v1 is not layer_wise, will be converted to layer_wise.")
 
         runner = LayerWiseRunner(adapter=model_adapter)
-
+        ctx = self.context_factory.create()
         get_logger().info(f"Created runner LayerWiseRunner successfully")
+        with ContextManager(ctx=ctx):
+            # Add all processors
+            for process_cfg in final_process_cfg:
+                runner.add_processor(processor_cfg=process_cfg)
 
-        # Add all processors
-        for process_cfg in final_process_cfg:
-            runner.add_processor(processor_cfg=process_cfg)
-
-        # Run quantization
-        runner.run(calib_data=dataset, device=device)
-        get_logger().info(f"==========QUANTIZATION: END==========")
+            # Run quantization
+            runner.run(calib_data=dataset, device=device)
+            get_logger().info(f"==========QUANTIZATION: END==========")
 
 
 def get_plugin():
