@@ -6,6 +6,7 @@
 
   # **msModelSlim**
   #### 昇腾模型压缩工具
+  <img src="docs/assets/modelslim_slogan.png" alt="ModelSlim Slogan" width="340" />
   <!-- 用分隔线替代背景 -->
   ---
 

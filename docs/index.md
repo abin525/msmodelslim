@@ -1,15 +1,5 @@
 <p align="center">
-  <svg width="600" height="120" viewBox="0 0 600 120" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="logoGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-        <stop offset="0%" style="stop-color:#008080;stop-opacity:1" />
-        <stop offset="100%" style="stop-color:#48D1CC;stop-opacity:1" />
-      </linearGradient>
-    </defs>
-    <rect width="600" height="120" rx="15" fill="none" />
-    <text x="50%" y="65" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="64" font-weight="800" fill="url(#logoGrad)" text-anchor="middle" dominant-baseline="middle" letter-spacing="2">ModelSlim</text>
-    <path d="M150 95 L450 95" stroke="url(#logoGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="10,20" />
-  </svg>
+  <img src="assets/modelslim_slogan.png" alt="ModelSlim Slogan" width="340" />
 </p>
 
 # 欢迎来到 msModelSlim 
