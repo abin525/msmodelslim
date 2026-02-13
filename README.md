@@ -3,12 +3,9 @@
 <div align="center">
   <br />
   <br />
-
-  # **msModelSlim**
-  #### 昇腾模型压缩工具
   <img src="docs/assets/modelslim_slogan.png" alt="ModelSlim Slogan" width="340" />
+  <h4>昇腾模型压缩工具</h4>
   <!-- 用分隔线替代背景 -->
-  ---
 
 [![Release](https://img.shields.io/badge/dynamic/json?logo=gitcode&label=release&logoColor=blue&color=green&query=$.name&url=https://gitcode.com/api/v5/repos/Ascend/msmodelslim/releases/latest)](https://gitcode.com/Ascend/msmodelslim/releases)<br>
 [![Forks](https://img.shields.io/badge/dynamic/json?logo=forgejo&label=forks&logoColor=blue&color=blue&query=$.forks_count&url=https://gitcode.com/api/v5/repos/Ascend/msmodelslim?)](https://gitcode.com/Ascend/msmodelslim/members)
