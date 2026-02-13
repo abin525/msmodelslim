@@ -80,13 +80,15 @@ class LayerSVDDecomposer:
             original_device = raw_weight.device  # 记录原设备
 
             # 权重预处理：转CPU+Float32（SVD对Float32支持最好）
-            weight_cpu_float = raw_weight.float().cpu()
+            # weight_cpu_float = raw_weight.float().cpu()
+            weight_cpu_float = raw_weight.float()
 
             # ========== 步骤2：执行低秩SVD分解 ==========
             rank = self.config.rank
             # 使用svd_lowrank加速（适合大矩阵低秩分解），q指定目标秩（svd_lowrank存在随机性）
             # 返回值：U [out_dim, rank], S [rank], V [in_dim, rank]
-            U, S, V = torch.svd_lowrank(weight_cpu_float, q=rank)
+            with torch.amp.autocast(device_type=weight_cpu_float.device.type, enabled=False):
+                U, S, V = torch.svd_lowrank(weight_cpu_float, q=rank)
             # svd对大矩阵效率低，先用svd_lowrank打通流程
             # U, S, V = torch.svd(weight_cpu_float)
             L1 = U[:, :rank] * S[:rank]
