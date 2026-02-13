@@ -19,20 +19,33 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from pathlib import Path
-from typing import List, Any, Generator
+from typing import List, Any, Generator, Optional
 
 import torch.nn as nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
-from msmodelslim.model.common.layer_wise_forward import transformers_generated_forward_func, \
-    generated_decoder_layer_visit_func
+from msmodelslim.model.common.layer_wise_forward import (
+    transformers_generated_forward_func,
+    generated_decoder_layer_visit_func,
+)
+from msmodelslim.model.common.model_structure_retriever import (
+    collect_shared_input_modules,
+    is_layernorm
+)
+from msmodelslim.model.common.dummy_input_forward import llm_dummy_forward
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.exception_decorator import exception_handler
 from msmodelslim.utils.logging import logger_setter, get_logger
 from ..common.transformers import TransformersModel
-from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV0, ModelSlimPipelineInterfaceV1, \
-    AnalyzePipelineInterface
+from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
+from ..interface_hub import (
+    ModelInfoInterface,
+    ModelSlimPipelineInterfaceV0,
+    ModelSlimPipelineInterfaceV1,
+    AnalyzePipelineInterface,
+)
+
 
 
 @logger_setter()
@@ -60,6 +73,11 @@ class DefaultModelAdapter(TransformersModel,
                                ms_err_cls=InvalidModelError,
                                action='Please ensure default model adapter match your model'):
             super().__init__(model_type, model_path, trust_remote_code)
+        self._model: Optional[nn.Module] = None
+
+    def set_model(self, model: nn.Module) -> None:
+        """由 Processor 在 pre_run 时调用，注入当前运行的模型，供 get_adapter_config_for_subgraph 使用。"""
+        self._model = model
 
     def get_model_type(self) -> str:
         get_logger().warning(f"You are using default get_model_type, "
@@ -141,3 +159,51 @@ class DefaultModelAdapter(TransformersModel,
                                ms_err_cls=InvalidModelError,
                                action='Please ensure default model adapter match your model'):
             return self._enable_kv_cache(model, need_kv_cache)
+    
+    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
+        """通过 set_model() 注入的模型做一次 hook 检测，返回子图 AdapterConfig 列表。"""
+        model = self._model
+        if model is None:
+            get_logger().warning(
+                "DefaultModelAdapter.get_adapter_config_for_subgraph: 未设置 model，返回空列表。"
+                "请在调用前由 Processor 调用 adapter.set_model(model)。"
+            )
+            return []
+        try:
+            input_to_linear, output_to_layernorm = collect_shared_input_modules(model, llm_dummy_forward)
+            subgraphs_list: List[AdapterConfig] = []
+            for input_tensor, consumer_modules in input_to_linear.items():
+                producer = output_to_layernorm.get(input_tensor)
+                if producer is None:
+                    continue
+                source_name = producer.name
+                target_names = [m.name for m in consumer_modules]
+
+                if is_layernorm(producer):
+                    subgraphs_list.append(
+                        AdapterConfig(
+                            subgraph_type="norm-linear",
+                            mapping=MappingConfig(source=source_name, targets=target_names),
+                        )
+                    )
+                elif isinstance(producer, nn.Linear) and "o_proj" in target_names[0]:
+                    subgraphs_list.append(
+                        AdapterConfig(
+                            subgraph_type="ov",
+                            mapping=MappingConfig(source=source_name, targets=target_names),
+                            extra_config={"group_method": "max"},
+                        )
+                    )
+                else:
+                    subgraphs_list.append(
+                        AdapterConfig(
+                            subgraph_type="linear-linear",
+                            mapping=MappingConfig(source=source_name, targets=target_names),
+                        )
+                    )
+            return subgraphs_list
+        except Exception as e:  # noqa: BLE001
+            get_logger().warning(
+                "DefaultModelAdapter auto-detect subgraph structure failed: %s, returning empty config.", e
+            )
+            return []
