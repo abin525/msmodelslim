@@ -2,9 +2,9 @@
 
 我们已经在量化工具中完成对新模型 **Qwen3.5-MoE (Multimodal)** 的适配，重点覆盖文本主干的可量化子结构；同时兼容其多模态链路与 MTP 分支的加载/前向流程。下面用三节快速介绍这次工作。
 
-## 第一章：Qwen3.5 模型特点
+## Qwen3.5 MoE模型简介
 
-Qwen3.5 是 Qwen 系列最新的旗舰**多模态**模型，采用了 **MoE (Mixture of Experts)** 架构，在保持极强模型能力的同时显著降低了推理成本。其核心架构特点包括：
+Qwen3.5 MoE是 Qwen 系列最新的旗舰**多模态**模型，采用了 **MoE (Mixture of Experts)** 架构，在保持极强模型能力的同时显著降低了推理成本。其核心架构特点包括：
 1.  **原生多模态能力**：集成了高性能 Vision Encoder，支持图像与文本的深度融合理解。
 2.  **混合注意力机制**：模型在 Decoder 层中交替使用 **Self-Attention** (标准自注意力) 和 **Linear-Attention** (线性注意力)，在捕捉长距离依赖与降低计算复杂度之间取得了极佳平衡。
 3.  **MTP (Multi-Token Prediction)**：引入了多 Token 预测分支，提升了生成的连贯性与推断速度。
@@ -72,13 +72,13 @@ graph TD
 
 ## 第三章：权重生成流程
 
-使用 `msmodelslim` 命令行工具即可一键生成量化权重。只需指定模型路径、输出路径及配置文件 `qwen3_5-w8a8.yaml`。
+使用 `msmodelslim` 命令行工具即可一键生成量化权重。
 
 ```bash
 msmodelslim quant \
   --model_path /path/to/qwen3_5_float \
   --save_path /path/to/qwen3_5_w8a8 \
-  --model_type Qwen3.5 \
-  --config_path ./lab_practice/qwen3_5/qwen3_5-w8a8.yaml \
+  --model_type Qwen3.5-plus \
+  --quant_type w8a8 \
   --trust_remote_code True
 ```

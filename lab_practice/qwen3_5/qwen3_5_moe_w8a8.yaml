@@ -4,7 +4,8 @@ metadata:
   config_id: qwen3_vl_moe_w8a8
   score: 90
   verified_model_types:
-    - Qwen3-VL-235B-A22B
+    - Qwen3.5-plus
+    - Qwen3.5-35B-A3B-Instruct
   label:
     w_bit: 8
     a_bit: 8
