@@ -38,10 +38,6 @@ MindStudio ModelSlim（昇腾模型压缩工具，msModelSlim），一个以加�
 
 ### 2025年10月
 - msModelSlim 支持 Qwen3-235B-A22B W4A8、Qwen3-30B-A3B W4A8 量化。vLLM Ascend已支持量化模型推理部署 部署指导
-- msModelSlim 支持 DeepSeek-V3.2-Exp W8A8 量化，单卡64G显存，100G内存即可执行
-- msModelSlim 现已解决Qwen3-235B-A22B在W8A8量化下频繁出现"游戏副本"等异常token的问题 Qwen3-MoE 量化推荐实践
-- msModelSlim 支持DeepSeek R1 W4A8 per-channel 量化【Prototype】
-- msModelSlim 支持大模型量化敏感层分析
 
 ### 2025年9月
 - msModelSlim 支持 DeepSeek-V3.2-Exp W8A8 量化，单卡64G显存，100G内存即可执行
