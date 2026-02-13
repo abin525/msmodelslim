@@ -27,10 +27,12 @@ __all__ = [
     "WeightPerChannelSsz",
     "ActPerTensorHistogram",
     "MXWeightPerBlockMinmax",
-    "MXActPerBlockMinmax"
+    "MXActPerBlockMinmax",
+    "MXWeightDualScaleMinmax",
+    "MXActDualScaleMinmax"
 ]
 
 from .impl.histogram import ActPerTensorHistogram
-from .impl.minmax import ActPerTokenMinmax, ActPerTensorMinmax, WeightPerChannelMinmax, ActPDMixMinmax, \
-    MXActPerBlockMinmax, MXWeightPerBlockMinmax
+from .impl.minmax import ActPerTokenMinmax, ActPerTensorMinmax, WeightPerChannelMinmax, ActPDMixMinmax
+from .impl.grps import MXWeightDualScaleMinmax, MXActDualScaleMinmax
 from .impl.ssz import WeightPerChannelSsz

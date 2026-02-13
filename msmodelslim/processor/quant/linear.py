@@ -73,7 +73,7 @@ class LinearQuantProcessor(AutoSessionProcessor):
             return True
         elif (
             self.config.qconfig.act.dtype in [QDType.MXFP8, QDType.MXFP4]
-            and self.config.qconfig.act.scope == QScope.PER_BLOCK
+            and self.config.qconfig.act.scope in [QScope.PER_BLOCK, QScope.DUAL_SCALE]
         ):
             return True
         else:

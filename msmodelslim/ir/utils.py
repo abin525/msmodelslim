@@ -26,8 +26,10 @@ Internal Methods:
 """
 
 import torch
+from contextlib import contextmanager
 from msmodelslim.utils.exception import SchemaValidateError
 
+FP4_MAX_NORMAL = 6.0
 
 def reshape_to_blocks(a, axes, block_size):
     if axes is None:
@@ -101,3 +103,18 @@ def undo_reshape_to_blocks(a, padded_shape, orig_shape, axes):
         # Remove extra dimension
         a = torch.squeeze(a, dim=axis + 1)
     return a
+
+
+@contextmanager
+def with_blocks(tensor: torch.Tensor, axes: list, block_size: int):
+    """
+    Context manager to reshape tensor into blocks, yield the reshaped tensor,
+    and automatically undo the reshape after the block.
+    """
+    # Step 1: reshape to blocks
+    x, axes_, orig_shape, padded_shape = reshape_to_blocks(tensor, axes, block_size)
+
+    try:
+        yield x
+    finally:
+        x = undo_reshape_to_blocks(x, padded_shape, orig_shape, axes)

@@ -308,7 +308,7 @@ class LayerTrainer:
     def train_layer(self, training_data: LayerTrainingData, logger):
         """Train a single layer."""
         params, trainable_params, need_train = get_trainable_parameters(training_data.layer, self.config.flat_lr)
-        
+        breakpoint()
         if not need_train:
             return convert_outputs_to_inputs(training_data.fp_outs)
             

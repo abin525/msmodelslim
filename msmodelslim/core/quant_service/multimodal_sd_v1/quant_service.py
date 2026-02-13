@@ -147,7 +147,7 @@ class MultimodalSDModelslimV1QuantService(BaseQuantService):
         for expert_name, _ in models.items():
             pth_file_path_list[expert_name] = os.path.join(base_dir,
                 f"calib_data_{model_adapter.model_args.task_config}_{expert_name}.pth")
-
+        # breakpoint()
         calib_data = load_cached_data_for_models(
             pth_file_path_list=pth_file_path_list,
             generate_func=model_adapter.run_calib_inference,
