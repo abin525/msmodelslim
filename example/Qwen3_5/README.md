@@ -2,14 +2,18 @@
 
 ## 模型介绍
 
-**Qwen3.5-plus** 是 Qwen 系列最新的旗舰**多模态**模型，采用 **MoE (Mixture of Experts)** 架构，在保持极强模型能力的同时显著降低推理成本。核心架构特点包括：原生多模态能力（Vision Encoder + 图文融合）、混合注意力机制（Self-Attention 与 Linear-Attention 交替）、MTP 多 Token 预测分支、以及高性能 MoE 专家路由与共享专家机制。
+**Qwen3.5-plus** 是 Qwen 系列最新的旗舰**多模态**模型，采用 **MoE (Mixture of Experts)** 架构，在保持极强模型能力的同时显著降低推理成本。核心架构特点包括：原生多模态能力（Vision Encoder + 图文融合）、混合注意力机制（常规 Attention 与 Linear-Attention 交替）、MTP 多 Token 预测分支、以及高性能 MoE 专家路由与共享专家机制。
 
 ## 使用前准备
 - 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide.md)。
-- transformers 版本需要配置安装 5.2.0 及其之后的版本
-    git clone https://github.com/huggingface/transformers.git
-    cd transformers
-    pip install .
+- transformers 版本需要配置安装 5.2.0 版本。
+
+  transformers 5.2.0版本尚未构建，可先源码安装：
+  ```shell
+  git clone https://github.com/huggingface/transformers.git
+  cd transformers
+  pip install .
+  ```
 
 ## 昇腾AI处理器支持情况
 
