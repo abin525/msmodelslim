@@ -31,6 +31,7 @@ from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import Calibrator, QuantConfig
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import safe_copy_file
+from msmodelslim.core.context.interface import IContextFactory
 from .pipeline_interface import PipelineInterface
 from .quant_config import ModelslimV0QuantConfig
 from ..dataset_loader_infra import DatasetLoaderInfra
@@ -68,9 +69,11 @@ class ModelslimV0QuantService(IQuantService):
     def __init__(self,
                  quant_service_config: ModelslimV0QuantServiceConfig,
                  dataset_loader: DatasetLoaderInfra,
+                 context_factory: IContextFactory,
                  **kwargs):
         self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
+        self.context_factory = context_factory
 
     def quantize(
             self,
