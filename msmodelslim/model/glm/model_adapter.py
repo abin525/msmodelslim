@@ -118,3 +118,4 @@ class GLM45ModelAdapter(TransformersModel, ModelSlimPipelineInterfaceV1, IterSmo
                 AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping),
             ])
         return adapter_config
+        
