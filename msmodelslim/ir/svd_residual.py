@@ -33,7 +33,9 @@ class SVDResidualWrapper(WrapperIR):
     """
     def __init__(
             self,
-            module: nn.Module
+            module: nn.Module,
+            svd_lowrank_left: torch.Tensor,
+            svd_lowrank_right: torch.Tensor
     ):
         """
         初始化FlatQuantOnlineWrapper包装器。
@@ -44,20 +46,14 @@ class SVDResidualWrapper(WrapperIR):
             rotation_info: 旋转矩阵信息
         """
         super().__init__(module)
-        # TODO: 需确认，这个参数在description json中为大写，是否可行？
-        self.L1 = None
-        self.L2 = None
+        self.svd_lowrank_left = nn.Parameter(svd_lowrank_left, requires_grad=False)
+        self.svd_lowrank_right = nn.Parameter(svd_lowrank_right, requires_grad=False)
     
     @staticmethod
     def is_atomic() -> bool:
         """该 IR 需要递归处理内部模块，因此返回 ``False``。"""
-        return False
-
-    def _add_L1(self, L1: torch.Tensor):
-        self.L1 = nn.Parameter(L1, requires_grad=False)
-
-    def _add_L2(self, L2: torch.Tensor):
-        self.L2 = nn.Parameter(L2, requires_grad=False)
+        return True
+        # return False
 
 
 class SVDResidualHookIR(HookIR):
@@ -65,7 +61,7 @@ class SVDResidualHookIR(HookIR):
     该类实现了HookIR抽象基类，将hook信息转换为SVDResidualWrapper。
     """
 
-    def __init__(self, L1, L2):
+    def __init__(self, svd_lowrank_left: torch.Tensor, svd_lowrank_right: torch.Tensor):
         """
         初始化SVDResidualHookIR。
         
@@ -73,8 +69,8 @@ class SVDResidualHookIR(HookIR):
             
         """
         super().__init__()
-        self.L1 = L1
-        self.L2 = L2
+        self.svd_lowrank_left = svd_lowrank_left
+        self.svd_lowrank_right = svd_lowrank_right
 
     def __call__(
             self,
@@ -105,7 +101,4 @@ class SVDResidualHookIR(HookIR):
             SVDResidualWrapper实例
         """
         self.remove_hook()
-        svd_ir = SVDResidualWrapper(module)
-        svd_ir._add_L1(self.L1)
-        svd_ir._add_L2(self.L2)
-        return svd_ir
+        return SVDResidualWrapper(module, self.svd_lowrank_left, self.svd_lowrank_right)
