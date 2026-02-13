@@ -23,11 +23,13 @@
 
 ## 四、工具与生态适配
 
-- [辅助工具与专项指导](compression_utils.md)
-  - 包含量化权重格式说明与 MindSpeed 适配器。
+- [量化权重格式说明](quantized_weight_format.md)
+  - 包含量化权重与描述文件格式、反量化公式及 KV Cache 量化说明。
+- [MindSpeed适配器](mindspeed_adapter.md)
+  - 包含 MindSpeed-LLM 模型量化适配流程与示例。
 - [伪量化精度测试工具](fake_quantization_accuracy_testing_tool.md)
   - 包含 Precision Tool 使用方式与测试流程。
 - [多模态生成模型推理优化](inference_optimization_for_multimodal_generative_model.md)
   - 包含 DiT 缓存优化与自适应采样优化流程。
-- [常见代码示例](quantization_and_sparse_quantization_scenario_import_code_examples.md)
+- [量化代码示例](quantization_and_sparse_quantization_scenario_import_code_examples.md)
   - 包含常见量化/稀疏量化场景导入代码样例。

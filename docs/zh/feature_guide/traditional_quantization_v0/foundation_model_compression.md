@@ -148,7 +148,7 @@ calibrator.save('./quant_weight', save_type=[ 'numpy', 'safe_tensor'])      #使
 print('Save quant weight success!')
 ```
 
-    - W8A16或W4A16 per_channel量化场景导入的样例代码如下，MinMax算法、HQQ算法、GPTQ算法、AWQ算法以及w4a16 per-group量化场景导入的代码样例请参考w8a16或w4a16量化场景。
+W8A16或W4A16 per_channel量化场景导入的样例代码如下，MinMax算法、HQQ算法、GPTQ算法、AWQ算法以及w4a16 per-group量化场景导入的代码样例请参考w8a16或w4a16量化场景。
 ```
 # 导入相关依赖
 import torch
