@@ -330,12 +330,16 @@ class Wan2Point2Adapter(BaseModelAdapter,
             cross_attn_q_mapping_config = MappingConfig(
                 targets=[f"blocks.{layer_idx}.cross_attn.q"]
             )
-            cross_attn_k_mapping_config = MappingConfig(
-                targets=[f"blocks.{layer_idx}.cross_attn.k"]
+            cross_attn_kv_mapping_config = MappingConfig(
+                targets=[f"blocks.{layer_idx}.cross_attn.k",
+                         f"blocks.{layer_idx}.cross_attn.v"]
             )
-            cross_attn_v_mapping_config = MappingConfig(
-                targets=[f"blocks.{layer_idx}.cross_attn.v"]
-            )
+            # cross_attn_k_mapping_config = MappingConfig(
+            #     targets=[f"blocks.{layer_idx}.cross_attn.k"]
+            # )
+            # cross_attn_v_mapping_config = MappingConfig(
+            #     targets=[f"blocks.{layer_idx}.cross_attn.v"]
+            # )
 
             # Norm-Linear mappings
             adapter_config.extend([
@@ -349,12 +353,16 @@ class Wan2Point2Adapter(BaseModelAdapter,
                 ),
                 AdapterConfig(
                     subgraph_type="norm-linear",
-                    mapping=cross_attn_k_mapping_config
+                    mapping=cross_attn_kv_mapping_config
                 ),
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=cross_attn_v_mapping_config
-                ),
+                # AdapterConfig(
+                #     subgraph_type="norm-linear",
+                #     mapping=cross_attn_k_mapping_config
+                # ),
+                # AdapterConfig(
+                #     subgraph_type="norm-linear",
+                #     mapping=cross_attn_v_mapping_config
+                # ),
             ])
 
             # # OV mappings (V -> O)
