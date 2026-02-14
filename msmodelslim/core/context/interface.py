@@ -45,23 +45,24 @@ class IValidatedDict(MutableMapping):
     Max depth is 10. If the depth is greater than 10, a SchemaValidateError will be raised.
     If the value is a torch.Tensor, it must be on cpu. If not, a SchemaValidateError will be raised.
     """
-
+    @abstractmethod
     def __getitem__(self, key):
         pass
 
+    @abstractmethod
     def __setitem__(self, key, value) -> None:
        pass
 
+    @abstractmethod
     def __delitem__(self, key) -> None:
         pass
 
+    @abstractmethod
     def __iter__(self):
         pass
 
+    @abstractmethod
     def __len__(self) -> int:
-        pass
-
-    def __contains__(self, key) -> bool:
         pass
 
 
