@@ -729,82 +729,67 @@ class Qwen3_5ModelAdapter(
         hidden_states: torch.Tensor,
     ) -> Tuple[torch.Tensor, Dict[str, Any]]:
         """
-        Preprocess inputs for MTP decoder layer.
-        
-        Following the DeepSeek MTP pattern:
-        1. Apply final norm + lm_head to get next-token logits
-        2. Shift input_ids for next-token prediction
-        3. Embed shifted input_ids
-        4. Normalize embeddings and hidden states separately
-        5. Concatenate and project to hidden_size
-        6. Create position embeddings and attention mask for MTP layer
-        
-        Args:
-            model: The main model (for norm and lm_head)
-            mtp_decoder: MTP decoder layer (kept for forward compatibility)
-            inputs: Original sample inputs (with input_ids, attention_mask, etc.)
-            hidden_states: Hidden states from the last base decoder layer
-        
-        Returns:
-            (mtp_hidden_states, kwargs_dict) for the MTP decoder layer forward
+        Preprocess inputs for MTP: only the extra work not done inside
+        Qwen3_5MultiTokenPredictor.forward.
+
+        Forward already does: pre_fc_norm_embedding, pre_fc_norm_hidden,
+        cat, fc, rotary_emb, layers, norm. So here we only:
+        1. Backbone norm + lm_head -> logits (for last-token prediction)
+        2. Shift input_ids and fill last position with predicted token
+        3. embed_tokens -> inputs_embeds for MTP
+        4. Build position_ids, cache_position, causal mask for MTP
+
+        Returns (base_hidden_states, kwargs) so that MTP.forward receives
+        hidden_states and inputs_embeds and performs fusion + layers itself.
         """
-        pre_hidden_states = hidden_states
-        
-        # 1. Norm + LM head to get logits for next-token prediction
-        normed_hidden = model.model.language_model.norm(pre_hidden_states)
-        logits = model.lm_head(normed_hidden).float()
-        
-        # 2. Shift input_ids: remove first padding zero and shift left
-        input_ids = inputs['input_ids']
+        def wrap_device(module: nn.Module):
+            def auto_module(arg):
+                module.to('npu')
+                result = module(arg.to('npu'))
+                module.to('cpu')
+                return result
+            return auto_module
+
+        pre_hidden_states = hidden_states.to('npu')
+
+        # 1. Norm + LM head only for next-token prediction (last position)
+        normed_hidden = wrap_device(model.model.language_model.norm)(pre_hidden_states)
+        logits = wrap_device(model.lm_head)(normed_hidden).float()
+
+        # 2. Shift input_ids and set last position to predicted token
+        input_ids = inputs['input_ids'].to('npu')
         input_ids_mtp = remove_zero_and_shift(input_ids)
-        
-        # Fill last position with predicted token
         input_ids_mtp[:, -1] = logits[:, -1, :].argmax(dim=1)
-        
-        # 3. Reuse backbone embedding table
-        input_embeds_mtp = model.model.language_model.embed_tokens(input_ids_mtp)
-        
-        # 4. Normalize embedding and hidden states separately
-        input_embeds_mtp = model.mtp.pre_fc_norm_embedding(input_embeds_mtp)
-        hidden_states_mtp = model.mtp.pre_fc_norm_hidden(pre_hidden_states)
-        
-        # 5. Concatenate and project
-        hidden_states_mtp = torch.cat([input_embeds_mtp, hidden_states_mtp], dim=-1)
-        hidden_states_mtp = model.mtp.fc(hidden_states_mtp)
-        
-        # 6. Create position embeddings for MTP (shifted by 1)
-        seq_len = hidden_states_mtp.shape[1]
+
+        # 3. Embed; MTP.forward will do norm/cat/fc/rotary_emb itself
+        input_embeds_mtp = wrap_device(model.model.language_model.embed_tokens)(input_ids_mtp)
+        seq_len = input_embeds_mtp.shape[1]
+
+        # 4. MTP position_ids (1..seq_len), cache_position, causal mask
         mtp_position_ids = torch.arange(
-            1, seq_len + 1, dtype=torch.long, device=hidden_states_mtp.device
+            1, seq_len + 1, dtype=torch.long, device=input_embeds_mtp.device
         )
-        # Expand to 3D for mRoPE: (3, batch, seq_len)
         mtp_position_ids = mtp_position_ids.unsqueeze(0).unsqueeze(0).expand(
-            3, hidden_states_mtp.shape[0], -1
+            3, input_embeds_mtp.shape[0], -1
         )
-        position_embeddings = model.mtp.rotary_emb(hidden_states_mtp, mtp_position_ids)
-        
-        # 7. Create causal attention mask for MTP
-        attention_mask = inputs.get('attention_mask')
-        mtp_cache_position = torch.arange(0, seq_len, device=hidden_states_mtp.device)
-        
-        # Use text_position_ids (2D) for causal mask creation
-        text_position_ids = mtp_position_ids[0]  # (batch, seq_len)
+        mtp_cache_position = torch.arange(0, seq_len, device=input_embeds_mtp.device)
+        text_position_ids = mtp_position_ids[0]
+        attention_mask = inputs.get('attention_mask').to('npu')
         causal_mask = create_causal_mask(
             config=self.config.text_config,
-            input_embeds=hidden_states_mtp,
+            input_embeds=input_embeds_mtp,
             attention_mask=attention_mask,
             cache_position=mtp_cache_position,
             past_key_values=None,
             position_ids=text_position_ids,
         )
-        
+
         kwargs = {
+            'inputs_embeds': input_embeds_mtp,
             'attention_mask': causal_mask,
             'position_ids': mtp_position_ids,
             'cache_position': mtp_cache_position,
-            'position_embeddings': position_embeddings,
             'past_key_values': None,
         }
-        
-        return hidden_states_mtp, kwargs
+        return pre_hidden_states, kwargs
     
