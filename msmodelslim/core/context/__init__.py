@@ -33,7 +33,6 @@ __all__ = [
 ]
 
 from .local_dict_context.context import LocalDictContext, Namespace
-from .interface import IContextFactory, IContext, INamespace
-from .base import ContextManager, get_current_context
+from .interface import IContextFactory, IContext, INamespace, ContextManager, get_current_context
 from .context_factory import ContextFactory
 
