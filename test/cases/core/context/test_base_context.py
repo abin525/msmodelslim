@@ -23,7 +23,7 @@ import pytest
 from collections.abc import MutableMapping
 
 from msmodelslim.core.context.context_factory import ContextFactory
-from msmodelslim.core.context.base import ContextManager, get_current_context
+from msmodelslim.core.context import ContextManager, get_current_context
 from msmodelslim.utils.exception import SchemaValidateError
 
 
