@@ -25,7 +25,7 @@ from collections.abc import MutableMapping
 import torch
 from msmodelslim.core.context.interface import IContext, INamespace, IValidatedDict
 from msmodelslim.utils.exception import SchemaValidateError
-from msmodelslim.core.context.constants import NAMESPACE_VALUE_WHITELIST
+from msmodelslim.core.context.interface import NAMESPACE_VALUE_WHITELIST
 
 def _is_torch_tensor(value: Any) -> bool:
     return isinstance(value, torch.Tensor)
