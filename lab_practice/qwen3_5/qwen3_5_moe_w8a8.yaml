@@ -30,11 +30,17 @@ spec:
       configs:
         - type: "linear_quant"
           qconfig: *default_w8a8_dynamic
-          include: ["*self_attn*"]
-          exclude: ["*self_attn.o_proj*"]
+          include: 
+            - "*self_attn*"
+          exclude: 
+            - "*self_attn.o_proj*"
+            - "mtp*"
         - type: "linear_quant"
           qconfig: *default_w8a8_dynamic
-          include: ["*mlp.experts*"]
+          include: 
+            - "*mlp.experts*"
+          exclude:
+            - "mtp*"
   save:
     - type: "ascendv1_saver"
       part_file_size: 4
