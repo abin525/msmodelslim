@@ -4,7 +4,7 @@ metadata:
   config_id: Qwen3_5_moe_w8a8
   score: 90
   verified_model_types:
-    - Qwen3.5-plus
+    - Qwen3.5-397B-A17B
   label:
     w_bit: 8
     a_bit: 8

@@ -24,7 +24,7 @@
 
 | 模型系列 | 模型版本 | HuggingFace链接                                                 | W8A8 | W8A16 | W4A8 | W4A16 | W4A4  | 稀疏量化 | KV Cache | Attention | 量化命令                                          |
 |---------|---------|---------------------------------------------------------------|-----|-----|-----|--------|------|---------|----------|-----------|-----------------------------------------------|
-| **Qwen3.5** | Qwen3.5 | 暂无   | ✅ |  |    |        |   |  |   |   | [W8A8](#qwen35-plus-w8a8量化)|
+| **Qwen3.5-397B-A17B** | Qwen3.5 | 暂无   | ✅ |  |    |        |   |  |   |   | [W8A8](#Qwen3.5-397B-A17B-w8a8)|
 
 **说明：**
 - ✅ 表示该量化策略已通过 msModelSlim 官方验证，功能完整、性能稳定，建议优先采用。
@@ -37,11 +37,11 @@
 
 - 请将{MODEL_PATH}替换为用户实际浮点权重路径，{SAVE_PATH}替换为量化权重保存路径。
 
-#### 1. Qwen3.5
-##### <span id="qwen35-plus-w8a8量化">Qwen3.5 W8A8量化</span>
+#### 1. Qwen3.5-397B-A17B
+##### <span id="Qwen3.5-397B-A17B-w8a8">Qwen3.5-397B-A17B W8A8量化</span>
 
 该模型的量化已集成至[一键量化](../../docs/zh/feature_guide/quick_quantization/usage.md)。
 
   ```shell
-  msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device npu --model_type Qwen3.5-plus --quant_type w8a8 --trust_remote_code True
+  msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device npu --model_type Qwen3.5-397B-A17B --quant_type w8a8 --trust_remote_code True
   ```
