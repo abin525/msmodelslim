@@ -49,7 +49,7 @@ graph LR
 
     subgraph Attention_Block ["Attention Block (Hybrid)"]
         direction LR
-        SA["Self-Attention Layer<br/>(W8A8)"]
+        SA["Self-Attention Layer<br/>(Dynamic W8A8)"]
         LA["Linear-Attention Layer<br/>(BF16)"]
     end
 
