@@ -8,7 +8,7 @@
 - 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide.md)。
 - transformers 版本需要配置安装 5.2.0 版本。
 
-  transformers 5.2.0版本尚未构建，可先源码安装：
+  若transformers 5.2.0版本尚未构建，可先源码安装：
   ```shell
   git clone https://github.com/huggingface/transformers.git
   git checkout b2028e775a52bf57ac2b6bd71b49ce61fa3adde6
@@ -24,7 +24,7 @@
 
 | 模型系列 | 模型版本 | HuggingFace链接                                                 | W8A8 | W8A16 | W4A8 | W4A16 | W4A4  | 稀疏量化 | KV Cache | Attention | 量化命令                                          |
 |---------|---------|---------------------------------------------------------------|-----|-----|-----|--------|------|---------|----------|-----------|-----------------------------------------------|
-| **Qwen3.5-397B-A17B** | Qwen3.5 | 暂无   | ✅ |  |    |        |   |  |   |   | [W8A8](#Qwen3.5-397B-A17B-w8a8)|
+| **Qwen3.5-397B-A17B** | Qwen3.5 | [Qwen3.5-397B-A17B](https://huggingface.co/Qwen/Qwen3.5-397B-A17B)   | ✅ |  |    |        |   |  |   |   | [W8A8](#Qwen3.5-397B-A17B-w8a8)|
 
 **说明：**
 - ✅ 表示该量化策略已通过 msModelSlim 官方验证，功能完整、性能稳定，建议优先采用。
