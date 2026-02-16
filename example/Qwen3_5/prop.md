@@ -31,15 +31,15 @@ Qwen3.5 MoE是 Qwen 系列最新的旗舰**多模态**模型，采用了 **MoE (
 ### 2.3 结构与策略示意图
 
 ```mermaid
-graph TD
+graph LR
     subgraph Inputs ["Multimodal Inputs"]
-        direction TB
+        direction LR
         Img([Vision Input])
         Txt([Text Input])
     end
 
     subgraph Vision_Stage ["Vision Stage (BF16)"]
-        direction TB
+        direction LR
         Img --> VisEnc[Vision Encoder]
         VisEnc --> Fusion["masked_scatter"]
         Txt --> Fusion
@@ -48,7 +48,7 @@ graph TD
     Fusion --> Attention_Block
 
     subgraph Attention_Block ["Attention Block (Hybrid)"]
-        direction TB
+        direction LR
         SA["Self-Attention Layer<br/>(W8A8)"]
         LA["Linear-Attention Layer<br/>(BF16)"]
     end
@@ -56,7 +56,7 @@ graph TD
     Attention_Block --> MoE_Block
 
     subgraph MoE_Block ["MoE Block"]
-        direction TB
+        direction LR
         Router[Router] --> Experts["Experts MLP <br/> (Dynamic W8A8)"]
         Shared["Shared Expert <br/> (BF16)"]
     end
