@@ -124,7 +124,7 @@ class Qwen3_5ModelAdapter(
 
     def get_model_pedigree(self) -> str:
         """Return model pedigree for best practice matching"""
-        return 'qwen3_vl_moe'
+        return 'qwen3_5_moe'
     
     def get_model_type(self) -> str:
         """Return model type"""
