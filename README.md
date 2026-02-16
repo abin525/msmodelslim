@@ -5,7 +5,7 @@
 
 ## 最新消息
 ### 2026年2月
-- msModelSlim 支持 Qwen3.5 W8A8 量化
+- msModelSlim 支持 Qwen3.5-397B-A17B W8A8 量化
 
 ### 2026年1月
 - msModelSlim 支持 Qwen3-VL-32B-Instruct W8A8 量化
