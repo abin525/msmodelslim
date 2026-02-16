@@ -11,6 +11,7 @@
   transformers 5.2.0版本尚未构建，可先源码安装：
   ```shell
   git clone https://github.com/huggingface/transformers.git
+  git checkout b2028e775a52bf57ac2b6bd71b49ce61fa3adde6
   cd transformers
   pip install .
   ```
