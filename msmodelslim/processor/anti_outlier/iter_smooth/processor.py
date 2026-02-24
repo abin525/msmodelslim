@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 
 from typing import Callable, Any, Literal, Annotated, Optional, List, Dict
+from types import SimpleNamespace
 
 import torch.distributed as dist
 import torch.nn as nn
@@ -33,9 +34,9 @@ from msmodelslim.ir.rms_norm import RMSNorm
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
 from msmodelslim.utils.distributed import DistHelper
-from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
+from ..default.model_adapter import get_adapter_config_for_subgraph as default_get_adapter_config
 from msmodelslim.ir.qal.qtypes import NonFusionSubgraph
 from msmodelslim.utils.validation.value import validate_normalized_value, is_boolean, is_string_list
 
@@ -155,6 +156,14 @@ class IterSmoothProcessor(BaseSmoothProcessor):
             get_logger().warning(
                 f"Detected asymmetric IterSmooth; currently only supports {supported_types} subgraph types"
             )
+
+    def pre_run(self) -> None:
+        if isinstance(self.adapter, IterSmoothInterface):
+            super().pre_run()  # 正常走 smooth_base 的 pre_run
+        else:
+            fallback = SimpleNamespace(_model=self.model)
+            self.global_adapter_config = default_get_adapter_config(fallback)
+            self._validate_parameters()
 
     def support_distributed(self) -> bool:
         return True
@@ -288,8 +297,9 @@ class IterSmoothProcessor(BaseSmoothProcessor):
     def _validate_adapter_interface(self, adapter: object) -> None:
         """Validate that the adapter implements IterSmoothInterface."""
         if not isinstance(adapter, IterSmoothInterface):
-            raise UnsupportedError(
-                f'{adapter.__class__.__name__} does not implement IterSmoothInterface',
-                action=f'Please ensure {adapter.__class__.__name__} inherits from IterSmoothInterface '
-                       f'and implements the methods defined by the interface'
+            get_logger().warning(
+                '%s does not implement IterSmoothInterface. Fallback to default model adapter logic (hook-based auto-detect). '
+                'To use model-specific config, ensure %s inherits from IterSmoothInterface and implements the methods defined by the interface',
+                adapter.__class__.__name__,
+                adapter.__class__.__name__
             )
