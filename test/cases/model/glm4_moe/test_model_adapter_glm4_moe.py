@@ -59,17 +59,18 @@ class TestGLM4MoeModelAdapter(unittest.TestCase):
 
             self.assertEqual(result, self.model_type)
 
-    def test_get_model_pedigree_when_called_then_return_glm4_7(self):
-        """测试get_model_pedigree方法：应返回'glm4_7'"""
+    def test_get_model_pedigree_when_called_then_return_glm4_moe(self):
+        """测试get_model_pedigree方法：应返回'glm4_moe'"""
         with patch('msmodelslim.model.glm4_moe.model_adapter.TransformersModel.__init__', return_value=None):
             adapter = GLM4MoeModelAdapter(
                 model_type=self.model_type,
-                model_path=self.model_path
+                model_path=self.model_path,
+                trust_remote_code=self.trust_remote_code
             )
 
             result = adapter.get_model_pedigree()
 
-            self.assertEqual(result, 'glm4_7')
+            self.assertEqual(result, 'glm4_moe')
 
     def test_handle_dataset_when_called_then_return_tokenized_data(self):
         """测试handle_dataset方法：应返回tokenized数据"""

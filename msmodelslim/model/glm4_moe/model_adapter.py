@@ -53,7 +53,7 @@ class GLM4MoeModelAdapter(
         return self.model_type
 
     def get_model_pedigree(self) -> str:
-        return 'glm4_7'
+        return 'glm4_moe'
 
     def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:  # 描述校准集转化为批量输入
         return self._get_tokenized_data(dataset, device)  # TransformersModel已基于Transformers模型特点给出默认实现
