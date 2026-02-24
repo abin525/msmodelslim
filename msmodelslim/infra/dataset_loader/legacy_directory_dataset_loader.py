@@ -34,7 +34,6 @@ from .vlm_dataset_loader import VlmCalibSample
 class LegacyDirectoryDatasetLoader:
     """
     LegacyDirectoryDatasetLoader
-
     Supported inputs (same as legacy):
     1) Pure text: .json/.jsonl file
     - jsonl line: "text" or {"text": "..."}
@@ -42,7 +41,6 @@ class LegacyDirectoryDatasetLoader:
     2) Pure images (default_text): directory with images, no json/jsonl
     3) Images + custom text: directory with images + single json/jsonl
     4) Mixed: directory with images + json/jsonl containing mixed text-only and image+text entries
-
     Notes:
     - This loader intentionally keeps the legacy "best effort" behavior:
     - invalid lines/items are skipped with warnings (instead of failing fast)

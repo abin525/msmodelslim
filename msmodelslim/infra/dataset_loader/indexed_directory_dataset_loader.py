@@ -33,14 +33,11 @@ from .vlm_dataset_loader import VlmCalibSample
 class IndexedDirectoryDatasetLoader:
     """
     IndexedDirectoryDatasetLoader
-
     Supports:
     - dataset_name is a directory that contains exactly one of:
     - index.json
     - index.jsonl
-
     If both exist, raise error (strict).
-
     Loading is delegated to JsonlDatasetLoader for strict parsing.
     """
     def __init__(

@@ -33,7 +33,6 @@ from msmodelslim.utils.security import get_valid_read_path
 @dataclass
 class VlmCalibSample:
     """Calibration sample for multimodal VLM."""
-
     text: str
     image: Optional[str] = None
     audio: Optional[str] = None

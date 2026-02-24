@@ -79,10 +79,8 @@ def _resolve_media_path(
 class JsonlDatasetLoader:
     """
     JsonlDatasetLoader
-
     Supports:
     - dataset_name is an index.json or index.jsonl file (exact filename)
-
     Behavior:
     - Strict: each entry must be a JSON object containing at least "text".
     - Optional fields: image/audio/video. If present, paths must exist and file suffix must be supported.
