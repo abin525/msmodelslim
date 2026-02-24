@@ -19,19 +19,55 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from abc import ABC, abstractmethod
-
-from pydantic import BaseModel
+from typing import List, Optional
 
 from msmodelslim.core.practice import PracticeConfig
 from msmodelslim.core.tune_strategy import EvaluateResult
 
 
-class TuningHistory(BaseModel):
-    practice: PracticeConfig
-    evaluation: EvaluateResult
+class TuningHistoryInfra(ABC):
+    """
+    Abstract interface for tuning history operations.
+    Provides methods for history process management.
+    """
+    
+    @abstractmethod
+    def append_history(self, practice: PracticeConfig, evaluation: EvaluateResult) -> None:
+        """
+        Append a history record to the database.
+        
+        Args:
+            practice: PracticeConfig, the practice config
+            evaluation: EvaluateResult, the evaluation result
+        """
+        ...
+    
+    @abstractmethod
+    def clear_records(self) -> None:
+        """
+        Clear history records (history.yaml and practice config files), but preserve accuracy cache.
+        This is a dangerous operation and should be called explicitly.
+        """
+        ...
 
 
 class TuningHistoryManagerInfra(ABC):
+    """
+    Abstract interface for loading tuning history.
+    """
+    
     @abstractmethod
-    def append_history(self, database: str, history: TuningHistory) -> None:
+    def load_history(self, database: str) -> TuningHistoryInfra:
+        """
+        Load tuning history from the specified database path.
+        
+        Args:
+            database: str, the path to the history database directory
+            
+        Returns:
+            TuningHistoryInfra: The tuning history instance
+            
+        Raises:
+            RuntimeError: If failed to create or load history
+        """
         ...
