@@ -116,6 +116,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
             qir.W16A16sLinear: self.on_w16a16s,
             qir.QuarotOnlineHeadRotationWrapper: self.on_rotation_wrapper,
             qir.QuarotOnlineKroneckerRotationWrapper: self.on_kronecker_rotation_wrapper,
+            qir.QuaRotExtraInfoWrapperIR: self.on_quarot_extra_info_wrapper,
             qir.OnlineRotationWrapper: self.on_online_rotation_wrapper,
             qir.WFP8AFP8DynamicPerChannelFakeQuantLinear: self.on_wfp8afp8_dynamic_per_channel,
             qir.FlatQuantOnlineWrapper: self.on_flat_clip_wrapper,
@@ -268,6 +269,14 @@ class AutoSaverProcessor(AutoSessionProcessor):
         """
         # 只处理被包装的模块，旋转矩阵由全局逻辑处理
         self._process_module(prefix, module.wrapped_module)
+
+    def on_quarot_extra_info_wrapper(self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR):
+        """
+        处理 QuaRot 额外信息（全局旋转矩阵等）的导出。
+        子类应实现：将 rotation_info 写入独立 safetensors，并在 JSON 中写入 optional.quarot.global_rotation 路径。
+        """
+        raise NotImplementedError(
+            f"You should implement the on_quarot_extra_info_wrapper method for {self.__class__.__name__}")
 
     def on_flat_clip_wrapper(self, prefix: str, module: qir.FlatQuantOnlineWrapper):
         """
