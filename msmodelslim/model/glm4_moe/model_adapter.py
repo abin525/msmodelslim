@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 """
 参考 https://www.modelscope.cn/models/Eco-Tech/GLM-4.7-W8A8 中采用V0框架的量化方法，
 可以发现GLM4.7 MOE采用的模型适配器与Qwen3 MOE实现一致，因此GLM-4.7 MOE 按V1框架实现的模型适配器与qwen_moe/model_adapter.py 一致
@@ -107,13 +108,13 @@ class GLM4MoeModelAdapter(
         return adapter_config
 
     def get_ln_fuse_map(self):
-        return {}, qwen3_moe_get_ln_fuse_map(self.config)
+        return {}, glm4_moe_get_ln_fuse_map(self.config)
 
     def get_bake_names(self):
         return [], []
 
     def get_rotate_map(self, block_size):
-        pre_run, rot_pairs, _, _ = qwen3_moe_get_rotate_map(self.config, block_size)
+        pre_run, rot_pairs, _, _ = glm4_moe_get_rotate_map(self.config, block_size)
         return [pre_run], [pair for pair in rot_pairs.values()]
 
     def _load_tokenizer(self, trust_remote_code=False) -> PreTrainedTokenizerBase:
@@ -123,7 +124,7 @@ class GLM4MoeModelAdapter(
             trust_remote_code=trust_remote_code)
 
 
-def qwen3_moe_get_ln_fuse_map(config):
+def glm4_moe_get_ln_fuse_map(config):
     # for quarot rotate interface
     ln_linear_map = {}
     for layer_idx in range(config.num_hidden_layers):
@@ -147,7 +148,7 @@ def qwen3_moe_get_ln_fuse_map(config):
     return ln_linear_map
 
 
-def qwen3_moe_get_rotate_map(config, block_size):
+def glm4_moe_get_rotate_map(config, block_size):
     rot = QuaRotInterface.get_rotate_command(
         size=config.hidden_size,
         mode=QuaRotInterface.QuaRotMode.HADAMARD,
