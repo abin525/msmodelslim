@@ -212,6 +212,7 @@ class DistributedAscendV1Saver(AscendV1Saver):
         self.json_writer.write("model_quant_type", self.model_quant_type)
         self.json_writer.write("metadata", self.metadata)
         self.json_writer.write("group_size", self.group_size)
+        self.json_writer.write("optional", {scope: scope_info.model_dump_json() for scope, scope_info in self.json_optional_infos.items()})
 
         self.json_writer.close()
         self.safetensors_writer.close()
