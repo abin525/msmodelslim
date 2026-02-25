@@ -27,14 +27,14 @@ import torch.nn as nn
 from pydantic import field_validator
 
 import msmodelslim.ir as qir
-from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
-from .quarot_interface import QuaRotInterface, RotSide, get_rotate_command
 from .laos_online import LAOSOnlineRotationProcessor
+from .quarot_interface import QuaRotInterface, RotSide, get_rotate_command
 from ..common.quarot_utils import fuse_ln_linear, rotate_linear, is_power_of_two, bake_mean_into_linear
 
 
@@ -105,7 +105,8 @@ class QuaRotProcessor(AutoSessionProcessor):
             global_rotation = first_cmd.rot.detach().clone()
             rotation_info = qir.QuarotOfflineRotationInfo(global_rotation=global_rotation)
             hook_ir = qir.QuaRotExtraInfoHookIR(rotation_info)
-            hook_handle = self.model.register_forward_pre_hook(hook_ir)
+            sub_module = self.model.get_submodule(first_cmd.target)
+            hook_handle = sub_module.register_forward_pre_hook(hook_ir)
             hook_ir.set_hook_handle(hook_handle)
             get_logger().info("Injected QuaRotExtraInfoHookIR for optional.quarot.global_rotation export")
         elif self.config.export_extra_info and not pre_run_commands:
