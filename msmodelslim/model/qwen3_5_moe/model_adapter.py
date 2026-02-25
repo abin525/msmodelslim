@@ -254,9 +254,9 @@ class Qwen3_5ModelAdapter(
         # Load model with only 1 text decoder layer
         # Vision encoder is fully loaded, text decoder has only 1 layer
         get_logger().info("Loading vision encoder and first text decoder layer...")
-        if self.config.architecture == "Qwen3_5MoeForConditionalGeneration":
+        if self.config.architectures[0] == "Qwen3_5MoeForConditionalGeneration":
             model = self._create_model_instance(Qwen3_5MoeForConditionalGeneration)
-        elif self.config.architecture == "Qwen3_5ForConditionalGeneration":
+        elif self.config.architectures[0] == "Qwen3_5ForConditionalGeneration":
             model = self._create_model_instance(Qwen3_5ForConditionalGeneration)
         else:
             raise ValueError(f"Invalid model architecture: {self.config.architecture}")
