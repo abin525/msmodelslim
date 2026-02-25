@@ -558,15 +558,15 @@ multimodal_vlm_modelslim_v1是专门为多模态视觉语言模型（VLM）设�
 
 **适用模型类型**:
 
+- Qwen2.5-Omni系列：Qwen2.5-Omni-7B 等多模态端到端模型（文本/图像/音频/视频）
 - Qwen3-VL-MoE系列：Qwen3-VL-235B-A22B、Qwen3-VL-30B-A3B等多模态模型
 - 其他多模态VLM模型：待后续逐步支持
 
 **配置特点**:
 
-- 支持`dataset`字段配置校准数据集，可以是仅包含图像目录路径或包含JSON/JSONL文件（用于描述每个图像的自定义文本prompt）的图像目录路径
-- 支持`default_text`字段配置模型自定义文本prompt
-- 默认使用layer_wise（逐层量化）模式，针对大规模多模态模型优化
-- 继承modelslim_v1的所有处理器和保存器配置
+- 支持`dataset`字段配置校准数据集，支持三种使用方式：方式一 index.json/index.jsonl（推荐，支持多模态）、方式二 纯图像目录（后续不再演进）、方式三 图像目录+单个 json/jsonl（后续不再演进），详见下方 [dataset - 校准数据路径配置](#dataset---校准数据路径配置)
+- 支持`default_text`字段配置默认文本 prompt（方式二必填；方式一在条目缺 text 字段时使用）
+- 默认使用 layer_wise（逐层量化）模式，针对大规模多模态模型优化
 
 #### runner - 量化调度器类型
 
@@ -602,55 +602,85 @@ spec:
 
 **类型**: `string`
 
-**支持的格式**:
+支持以下三种使用方式。`dataset` 可配置为**短名称**（在 lab_calib 等 dataset_dir 下查找）、**绝对路径**或**相对路径**。
 
-| 格式类型                             | 说明 | 示例 |
-|----------------------------------|------|------|
-| 短名称                              | lab_calib目录下的数据集名称 | `"calibImages"` |
-| 纯图像目录                            | 包含图像文件的目录路径（支持相对路径和绝对路径） | `"/path/to/images"` 或 `"./images"` |
-| 包含JSON/JSONL文件描述自定义文本prompt的图像目录 | 包含图像文件和JSON/JSONL文件（用于描述每个图像的自定义文本prompt）的目录路径（支持相对路径和绝对路径） | `"/path/to/images"` 或 `"./images"` |
+---
 
-**JSON/JSONL文件格式说明**:
+**方式一：index.json / index.jsonl（推荐）**
 
-JSON文件的整个文件必须是一个合法的JSON值（通常是数组或对象）；示例格式如下：
+指向 **index.json** 或 **index.jsonl** 文件，或指向**仅包含一个 index.json 或 index.jsonl** 的目录。支持多模态（图像、音频、视频），格式规范，后续功能会在此方式上演进。
 
+- 每条为 JSON 对象，**至少包含 `text`**（非空字符串）；缺省时使用配置中的 `default_text`。
+- 可选字段（若提供则路径必须存在）：`image`（.jpg/.jpeg/.png）、`audio`（.wav/.mp3）、`video`（.mp4）；路径相对 index 文件所在目录。
+
+目录示例：
+```
+calib_dir/
+├── index.jsonl
+├── img1.jpg
+├── img2.png
+└── a.wav
+```
+
+index.jsonl 示例：
 ```json
-[
-  {"image": "/path/to/image1.jpg", "text": "Describe this image."},
-  {"image": "/path/to/image2.jpg", "text": "What is in this picture?"}
-]
+{"image": "img1.jpg", "text": "Describe this image."}
+{"image": "img2.jpg", "audio": "a.wav", "text": "What is in this picture?"}
 ```
 
-JSONL文件的每行是一个独立、完整的JSON值，不能跨行，不能有逗号或方括号包裹整体；示例格式如下：
+配置示例：`dataset: "/path/to/calib_dir"` 或 `dataset: "/path/to/index.jsonl"` 或短名称解析到上述路径。
 
+---
+
+**方式二：纯图像目录**
+
+目录内仅包含图像文件，无 .json/.jsonl。所有图像使用配置中的 `default_text` 作为统一文本 prompt。
+
+**说明**：此方式后续不再演进，新场景请使用方式一。
+
+目录示例：
+```
+calibImages/
+├── img1.jpg
+├── img2.png
+└── img3.jpeg
+```
+
+配置示例：
+```yaml
+spec:
+  dataset: "calibImages"   # 或绝对/相对路径
+  default_text: "Describe this image in detail."
+```
+
+---
+
+**方式三：图像目录 + 单个 .json/.jsonl（任意文件名）**
+
+目录内包含图像及**一个**任意文件名的 .json 或 .jsonl 文件（文件名不为 index.json/index.jsonl），用于为每张图指定自定义文本。仅支持图像字段，不支持 audio/video。
+
+**说明**：此方式后续不再演进，新场景请使用方式一。
+
+目录示例：
+```
+calibImages/
+├── img1.jpg
+├── img2.png
+├── img3.jpeg
+└── calib_data.jsonl
+```
+
+calib_data.jsonl 示例：
 ```json
-{"image": "/path/to/image1.jpg", "text": "Describe this image."}
-{"image": "/path/to/image2.jpg", "text": "What is in this picture?"}
+{"image": "img1.jpg", "text": "What objects are in this image?"}
+{"image": "img2.png", "text": "Describe the scene."}
 ```
 
-字段说明：
-- `image`: 图像文件路径（必需）
-- `text`: 文本prompt，即提示文本（非空字符串）
-
-**示例**:
-
-```yaml
-spec:
-  dataset: "calibImages"       # 使用lab_calib目录下的短名称数据集
-```
-...
-```yaml
-spec:
-  dataset: "/path/to/images"   # 使用绝对路径的图像目录
-```
-...
-```yaml
-spec:
-  dataset: "/path/to/images_with_json"  # 使用包含JSON/JSONL描述文件的图像目录
-```
+配置示例：`dataset: "calibImages"` 或对应路径。
 
 #### 使用示例
 
+- Qwen2.5-Omni模型W8A8量化：[qwen2_5_omni_thinker_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/lab_practice/qwen2_5_omni_thinker/qwen2_5_omni_thinker_w8a8.yaml)
 - Qwen3-VL-MoE模型W8A8混合量化：[qwen3_vl_moe_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/lab_practice/qwen3_vl_moe/qwen3_vl_moe_w8a8.yaml)
 
 ### modelslim_v0 配置说明 {#modelslim_v0-配置说明}
