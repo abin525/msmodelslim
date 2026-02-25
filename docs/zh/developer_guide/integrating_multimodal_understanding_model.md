@@ -386,17 +386,12 @@ def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[Pro
     
     with torch.no_grad():
         # 一次性运行整个视觉部分
-        image_embeds, deepstack_image_embeds = model.model.visual(
-            pixel_values, grid_thw=image_grid_thw
+        image_embeds, deepstack_image_embeds = yield ProcessRequest(
+            name="model.visual",
+            module=model.model.visual,
+            args=(pixel_values, image_grid_thw),
+            kwargs={},
         )
-    
-    # Yield视觉部分的处理结果
-    yield ProcessRequest(
-        name="model.visual",
-        module=model.model.visual,
-        args=(pixel_values, image_grid_thw),
-        kwargs={}
-    )
     
     # ========== 阶段2: 构建语言模型输入（融合视觉特征） ==========
     # 根据inputs中不为None的字段，明确语言部分的输入参数
@@ -428,35 +423,25 @@ def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[Pro
     for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
         with torch.no_grad():
             # 前向传播
-            hidden_states = layer(
-                hidden_states,
-                attention_mask=attention_mask,
-                position_ids=text_position_ids,
-                cache_position=cache_position,
-                position_embeddings=position_embeddings,
-                past_key_values=None,
-                use_cache=False,
+            hidden_states = yield ProcessRequest(
+                name=name,
+                module=layer,
+                args=(hidden_states,),
+                kwargs={
+                    'attention_mask': attention_mask,
+                    'position_ids': text_position_ids,
+                    'cache_position': cache_position,
+                    'position_embeddings': position_embeddings,
+                    'past_key_values': None,
+                    'use_cache': False,
+                },
             )
             
             # DeepStack注入（如果该层需要）
             """
             DeepStack注入的实现
             """
-        
-        # Yield当前层处理结果
-        yield ProcessRequest(
-            name=name,
-            module=layer,
-            args=(hidden_states,),
-            kwargs={
-                'attention_mask': attention_mask,
-                'position_ids': text_position_ids,
-                'cache_position': cache_position,
-                'position_embeddings': position_embeddings,
-                'past_key_values': None,
-                'use_cache': False,
-            }
-        )
+
 ```
 
 ### 4. 注册模型名
