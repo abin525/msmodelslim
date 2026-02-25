@@ -36,7 +36,7 @@ from msmodelslim.processor.base import AutoSessionProcessor
 from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.exception import ToDoError, SchemaValidateError
 from msmodelslim.utils.logging import logger_setter
-from msmodelslim.utils.security import safe_copy_file
+from msmodelslim.utils.security import safe_copy_file, get_write_directory
 from .interface import AscendV1SaveInterface, AscendV1GlobalModelDtypeInterface
 from .saver import AutoSaverProcessor, AutoSaverBaseConfig, _convert_hookir_to_wrapper
 from .utils.deqscale import deqscale2int64_by_dtype
@@ -156,6 +156,7 @@ class AscendV1Saver(AutoSaverProcessor):
         self.metadata = dict()
         self.json_optional_infos: Dict[str, BaseModel] = dict()
         self.save_directory = self.get_rank_save_directory() if dist.is_initialized() else config.save_directory
+        self.optional_save_directory = get_write_directory(os.path.join(self.save_directory, "optional"))
         self.json_writer = JsonWriter(self.save_directory, ASCENDV1_DESC_JSON_NAME)
         self.safetensors_writer = self.get_safetensors_writer(config)
         self.dist_helper: Optional[DistHelper] = None
@@ -538,11 +539,13 @@ class AscendV1Saver(AutoSaverProcessor):
         """
         offline_info: qir.QuarotOfflineRotationInfo = module.rotation_info
         scope = "quarot"
-        scope_tensor_file_path = f"optional/{scope}.safetensors"
+        scope_tensor_file_name = f"{scope}.safetensors"
+        scope_tensor_file_path = os.path.join(self.optional_save_directory, scope_tensor_file_name)
+        relative_file_path = os.path.relpath(scope_tensor_file_path, self.save_directory)
         writer = SafetensorsWriter(logger=logger, file_path=scope_tensor_file_path)
         writer.write("global_rotation", offline_info.global_rotation)
         writer.close()
-        scope_info = QuaRotOptionalScopeInfo(rotation_map={"global_rotation": scope_tensor_file_path})
+        scope_info = QuaRotOptionalScopeInfo(rotation_map={"global_rotation": relative_file_path})
         self.json_optional_infos.setdefault(scope, scope_info)
 
     def on_flat_clip_wrapper(self, prefix: str, module: qir.FlatQuantOnlineWrapper):
