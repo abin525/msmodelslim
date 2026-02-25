@@ -18,7 +18,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Optional, Literal
+from typing import List, Optional, Literal, Tuple
 
 from msmodelslim.utils.seed import seed_all
 from pydantic import Field, ConfigDict
@@ -29,9 +29,13 @@ import msmodelslim.ir as qir
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
-# from msmodelslim.processor.svd_residual.svd_decomposer import LayerSVDDecomposer
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.logging import get_logger, logger_setter
+
+# 常量定义
+DEFAULT_SEED = 42
+SVD_LOWRANK_LEFT_PARAM_NAME = "svd_lowrank_left"
+SVD_LOWRANK_RIGHT_PARAM_NAME = "svd_lowrank_right"
 
 
 class SVDResidualProcessorConfig(AutoProcessorConfig):
@@ -44,27 +48,29 @@ class SVDResidualProcessorConfig(AutoProcessorConfig):
 
 
 def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
-    unmatched_keys = config_set.unmatched_keys()
-    unmatched_keys = list(filter(lambda x: x != "*", unmatched_keys))
+    """警告未匹配的模式"""
+    unmatched_keys = [key for key in config_set.unmatched_keys() if key != "*"]
     if unmatched_keys:
         get_logger().warning(
-            f"These {name} patterns are not matched any module, please ensure this is as expected: {unmatched_keys}")
+            f"These {name} patterns are not matched any module, please ensure this is as expected: {unmatched_keys}"
+        )
 
 
 @QABCRegistry.register(dispatch_key=SVDResidualProcessorConfig, abc_class=AutoSessionProcessor)
 @logger_setter(prefix="msmodelslim.processor.svd_residual")
 class SVDResidualProcessor(AutoSessionProcessor):
+    """SVD残差处理器：对Linear层进行低秩分解，将权重替换为残差"""
+
     def __init__(
-            self,
-            model: nn.Module,
-            config: SVDResidualProcessorConfig,
-            adapter: Optional[object] = None,
+        self,
+        model: nn.Module,
+        config: SVDResidualProcessorConfig,
+        adapter: Optional[object] = None,
     ):
         super().__init__(model)
         self.config = config
         self.include = ConfigSet(config.include)
         self.exclude = ConfigSet(config.exclude)
-        # self.layer_svd_decomposer = LayerSVDDecomposer(self.config, self.include, self.exclude)
 
     def is_data_free(self) -> bool:
         """只处理低秩分解无需校准集"""
@@ -75,7 +81,7 @@ class SVDResidualProcessor(AutoSessionProcessor):
         _warning_unmatched_pattern("exclude", self.exclude)
 
     def process(self, request: BatchProcessRequest) -> None:
-        # self.layer_svd_decomposer.decompose(request.name, request.module)
+        """处理请求：对模块执行SVD分解"""
         self.decompose(request.name, request.module)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
@@ -83,86 +89,128 @@ class SVDResidualProcessor(AutoSessionProcessor):
 
     def decompose(self, prefix: str, module: nn.Module) -> None:
         """
-        核心方法：对指定模块内的Linear层执行SVD分解，并更新权重为残差
+        对指定模块内的Linear层执行SVD分解，并更新权重为残差
+
         Args:
             prefix: 模块前缀名称
             module: 待分解的模块
         """
+        seed_all(seed=DEFAULT_SEED, mode=True)
 
-        # set seed
-        common_seed = 42
-        seed_all(seed=common_seed, mode=True)
-
-        # 遍历模块内所有子模块，筛选Linear层处理
         for name, submodule in module.named_modules(prefix=prefix):
-            if not isinstance(submodule, nn.Linear):
-                continue
-            if name not in self.include:
-                continue
-            if name in self.exclude:
-                continue
+            if self._should_process_module(name, submodule):
+                self._decompose_linear_layer(submodule)
 
-            # ========== 步骤1：提取并预处理权重 ==========
-            # 原权重可能为BFloat16/NPU张量，需转到CPU Float32保证SVD兼容性
-            raw_weight = submodule.weight
-            original_dtype = raw_weight.dtype  # 记录原数据类型
-            original_device = raw_weight.device  # 记录原设备
+    def _should_process_module(self, name: str, submodule: nn.Module) -> bool:
+        """判断是否应该处理该模块"""
+        if not isinstance(submodule, nn.Linear):
+            return False
+        if name not in self.include:
+            return False
+        if name in self.exclude:
+            return False
+        return True
 
-            # 权重预处理：转CPU+Float32（SVD对Float32支持最好）
-            # weight_cpu_float = raw_weight.float().cpu()
-            weight_cpu_float = raw_weight.float()
+    def _decompose_linear_layer(self, linear_layer: nn.Linear) -> None:
+        """
+        对单个Linear层执行SVD分解
 
-            # ========== 步骤2：执行低秩SVD分解 ==========
-            rank = self.config.rank
-            # 使用svd_lowrank加速（适合大矩阵低秩分解），q指定目标秩（svd_lowrank存在随机性）
-            # 返回值：U [out_dim, rank], S [rank], V [in_dim, rank]
-            with torch.amp.autocast(device_type=weight_cpu_float.device.type, enabled=False):
-                U, S, V = torch.svd_lowrank(weight_cpu_float, q=rank)
-            # svd对大矩阵效率低，先用svd_lowrank打通流程
-            # U, S, V = torch.svd(weight_cpu_float)
-            L1 = U[:, :rank] * S[:rank]
-            L2 = V[:, :rank].t()
+        Args:
+            linear_layer: 待分解的Linear层
+        """
+        # 提取权重并记录原始属性
+        original_weight = linear_layer.weight
+        original_dtype = original_weight.dtype
+        original_device = original_weight.device
 
-            # ========== 步骤3：计算重构矩阵和残差 ==========
-            # 1. 计算重构矩阵 L1L2 = US @ V^T（与原权重维度一致）
-            l1l2_recon = L1 @ L2
-            # 2. 将重构矩阵转回原设备和原数据类型，保证计算一致性
-            l1l2_recon = l1l2_recon.to(device=original_device, dtype=original_dtype)
-            # 3. 计算残差 r = 原始权重 - 重构矩阵
-            residual = raw_weight - l1l2_recon
-            # 4. 将残差更新回原始weight参数（更新data属性，避免替换Parameter）
-            submodule.weight.data = residual
+        # 执行SVD分解
+        svd_lowrank_left, svd_lowrank_right = self._perform_svd_decomposition(original_weight)
 
-            # ========== 步骤4：恢复L1/L2数据类型和设备 ==========
-            # 将分解后的矩阵转回原设备和原数据类型，保证后续推理兼容性
-            L1 = L1.to(device=original_device, dtype=original_dtype)
-            L2 = L2.to(device=original_device, dtype=original_dtype)
+        # 计算重构矩阵：reconstructed = svd_lowrank_left @ svd_lowrank_right
+        reconstructed = svd_lowrank_left @ svd_lowrank_right
+        reconstructed = reconstructed.to(device=original_device, dtype=original_dtype)
 
-            # ========== 步骤5：注册L1/L2为模块可保存参数 ==========
-            if not hasattr(submodule, "L1"):
-                submodule.register_parameter("L1", nn.Parameter(L1, requires_grad=False))
-            else:
-                submodule.L1.data = L1  # 已有参数时直接更新数据
+        # 计算残差并更新权重：residual = original_weight - reconstructed
+        residual = original_weight - reconstructed
+        linear_layer.weight.data = residual
 
-            if not hasattr(submodule, "L2"):
-                submodule.register_parameter("L2", nn.Parameter(L2, requires_grad=False))
-            else:
-                submodule.L2.data = L2  # 已有参数时直接更新数据
+        # 注册svd_lowrank_left和svd_lowrank_right参数
+        svd_lowrank_left = svd_lowrank_left.to(device=original_device, dtype=original_dtype)
+        svd_lowrank_right = svd_lowrank_right.to(device=original_device, dtype=original_dtype)
+
+        # 注册或更新svd_lowrank_left参数
+        if hasattr(linear_layer, SVD_LOWRANK_LEFT_PARAM_NAME):
+            param = getattr(linear_layer, SVD_LOWRANK_LEFT_PARAM_NAME)
+            param.data = svd_lowrank_left
+        else:
+            linear_layer.register_parameter(
+                SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(svd_lowrank_left, requires_grad=False)
+            )
+
+        # 注册或更新svd_lowrank_right参数
+        if hasattr(linear_layer, SVD_LOWRANK_RIGHT_PARAM_NAME):
+            param = getattr(linear_layer, SVD_LOWRANK_RIGHT_PARAM_NAME)
+            param.data = svd_lowrank_right
+        else:
+            linear_layer.register_parameter(
+                SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(svd_lowrank_right, requires_grad=False)
+            )
+
+    def _perform_svd_decomposition(self, weight: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """
+        执行SVD低秩分解
+
+        Args:
+            weight: 权重张量
+
+        Returns:
+            (svd_lowrank_left, svd_lowrank_right): 分解后的两个低秩矩阵
+                - svd_lowrank_left: 左矩阵 (U * S)
+                - svd_lowrank_right: 右矩阵 (V^T)
+        """
+        # 转换为Float32以确保SVD计算的稳定性
+        weight_float = weight.float()
+        rank = self.config.rank
+
+        # 使用svd_lowrank进行低秩分解（适合大矩阵）
+        # 返回值：U [out_dim, rank], S [rank], V [in_dim, rank]
+        with torch.amp.autocast(device_type=weight_float.device.type, enabled=False):
+            U, S, V = torch.svd_lowrank(weight_float, q=rank)
+
+        # 构建低秩矩阵：svd_lowrank_left = U * S, svd_lowrank_right = V^T
+        svd_lowrank_left = U[:, :rank] * S[:rank]
+        svd_lowrank_right = V[:, :rank].t()
+
+        return svd_lowrank_left, svd_lowrank_right
 
     @torch.no_grad()
     def set_hook_ir(self, block: torch.nn.Module) -> None:
-        for name, child in list(block.named_children()):
+        """
+        为已分解的Linear层设置前向钩子
+
+        Args:
+            block: 待处理的模块块
+        """
+        for _, child in list(block.named_children()):
             if isinstance(child, nn.Linear):
-                # 仅当同时存在有效 L1、L2 时才注册 hook
-                L1 = getattr(child, "L1", None)
-                L2 = getattr(child, "L2", None)
-                if L1 is None or L2 is None:
-                    continue
-
-                hook_ir = qir.SVDResidualHookIR(L1, L2)
-                hook_handle = child.register_forward_pre_hook(hook_ir)
-                hook_ir.set_hook_handle(hook_handle)
-
-                block._modules[name] = child
+                self._register_hook_for_linear(child)
             else:
                 self.set_hook_ir(child)
+
+    def _register_hook_for_linear(self, linear_layer: nn.Linear) -> None:
+        """
+        为Linear层注册SVD残差钩子
+
+        Args:
+            linear_layer: Linear层
+        """
+        svd_lowrank_left = getattr(linear_layer, SVD_LOWRANK_LEFT_PARAM_NAME, None)
+        svd_lowrank_right = getattr(linear_layer, SVD_LOWRANK_RIGHT_PARAM_NAME, None)
+
+        # 仅当同时存在有效的svd_lowrank_left和svd_lowrank_right时才注册hook
+        if svd_lowrank_left is None or svd_lowrank_right is None:
+            return
+
+        hook_ir = qir.SVDResidualHookIR(svd_lowrank_left, svd_lowrank_right)
+        hook_handle = linear_layer.register_forward_pre_hook(hook_ir)
+        hook_ir.set_hook_handle(hook_handle)
