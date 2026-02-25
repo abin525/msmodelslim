@@ -40,7 +40,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 from .ascendv1 import AscendV1Saver, AscendV1Config, ASCENDV1_DESC_JSON_NAME, copy_files, remove_quantization_config
 from .interface import AscendV1SaveInterface
 from .utils.json import JsonWriter
-
+from .saver import _convert_hookir_to_wrapper
 
 class DistributedAscendV1Config(AscendV1Config):
     """
@@ -199,6 +199,7 @@ class DistributedAscendV1Saver(AscendV1Saver):
 
     def post_run(self) -> None:
 
+        _convert_hookir_to_wrapper(self.model)
         for name, sub_module in self.model.named_modules(memo=self.processed_modules):
             self.on_float_module(name, sub_module)
 

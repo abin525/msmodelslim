@@ -38,7 +38,7 @@ from msmodelslim.utils.exception import ToDoError, SchemaValidateError
 from msmodelslim.utils.logging import logger_setter
 from msmodelslim.utils.security import safe_copy_file
 from .interface import AscendV1SaveInterface, AscendV1GlobalModelDtypeInterface
-from .saver import AutoSaverProcessor, AutoSaverBaseConfig
+from .saver import AutoSaverProcessor, AutoSaverBaseConfig, _convert_hookir_to_wrapper
 from .utils.deqscale import deqscale2int64_by_dtype
 from .utils.json import JsonWriter
 from .utils.pack import w4a8_pack_int4, process_scale
@@ -173,6 +173,7 @@ class AscendV1Saver(AutoSaverProcessor):
 
     def post_run(self) -> None:
 
+        _convert_hookir_to_wrapper(self.model)
         for name, sub_module in self.model.named_modules(memo=self.processed_modules):
             self.on_float_module(name, sub_module)
 
