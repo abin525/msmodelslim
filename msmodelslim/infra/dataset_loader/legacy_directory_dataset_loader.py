@@ -28,10 +28,11 @@ from msmodelslim.utils.exception import InvalidDatasetError
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.security import get_valid_read_path
 
+from .base_dataset_loader import BaseDatasetLoader
 from .vlm_dataset_loader import VlmCalibSample
 
 
-class LegacyDirectoryDatasetLoader:
+class LegacyDirectoryDatasetLoader(BaseDatasetLoader):
     """
     LegacyDirectoryDatasetLoader
 
@@ -48,18 +49,22 @@ class LegacyDirectoryDatasetLoader:
     - invalid lines/items are skipped with warnings (instead of failing fast)
     - images not referenced in json/jsonl are appended with default_text
     """
-    def __init__(self, supported_image_extensions: Set[str], default_text: str):
-        self.supported_image_extensions = supported_image_extensions
+    SUPPORTED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+
+    def __init__(
+        self,
+        default_text: Optional[str] = None,
+    ):
+        super().__init__(default_text=default_text)
+        self.supported_image_extensions = self.SUPPORTED_IMAGE_EXTENSIONS
         self.supported_description_file_extensions = {".json", ".jsonl"}
-        self.default_text = default_text
 
     def is_support(self, resolved_path: Path) -> bool:
         if resolved_path.is_dir():
             return True
         return resolved_path.is_file() and resolved_path.suffix.lower() in self.supported_description_file_extensions
 
-    def load_data(self, resolved_path: Path, default_text: str) -> List[VlmCalibSample]:
-        self.default_text = default_text
+    def load_data(self, resolved_path: Path) -> List[VlmCalibSample]:
 
         # Dispatch based on type
         if resolved_path.is_dir():
@@ -215,7 +220,7 @@ class LegacyDirectoryDatasetLoader:
 
         if len(json_jsonl_files) > 1:
             raise InvalidDatasetError(
-                f"Found multiple json/jsonl files in {directory}, using first one: {json_jsonl_files[0].name}",
+                f"Found multiple json/jsonl files in {directory}",
                 action="Please provide only one json/jsonl file",
             )
 
