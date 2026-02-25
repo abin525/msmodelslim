@@ -97,6 +97,8 @@ class AutoSaverProcessor(AutoSessionProcessor):
         self.processed_modules: Set[nn.Module] = set()
         self.process_map: Dict[Type[nn.Module], Callable[[str, nn.Module], None]] = {
             qir.W8A8StaticFakeQuantLinear: self.on_w8a8_static,
+            qir.W8A16StaticPerChannelFakeQuantLinear: self.on_w8a16_static_per_channel,
+            qir.W8A16StaticPerGroupFakeQuantLinear: self.on_w8a16_static_per_group,
             qir.W8A8DynamicPerChannelFakeQuantLinear: self.on_w8a8_dynamic_per_channel,
             qir.W8A8PDMixFakeQuantLinear: self.on_w8a8_pd_mix,
             qir.W8A8DynamicPerGroupFakeQuantLinear: self.on_w8a8_dynamic_per_group,
@@ -117,6 +119,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
             qir.OnlineRotationWrapper: self.on_online_rotation_wrapper,
             qir.WFP8AFP8DynamicPerChannelFakeQuantLinear: self.on_wfp8afp8_dynamic_per_channel,
             qir.FlatQuantOnlineWrapper: self.on_flat_clip_wrapper,
+            qir.NonFusionSmoothQuantWrapper: self.on_non_fusion_smooth_quant_wrapper,
         }
 
     def support_distributed(self) -> bool:
@@ -173,6 +176,12 @@ class AutoSaverProcessor(AutoSessionProcessor):
 
     def on_w8a8_static(self, prefix: str, module: qir.W8A8StaticFakeQuantLinear):
         raise NotImplementedError(f"You should implement the on_w8a8_static method for {self.__class__.__name__}")
+
+    def on_w8a16_static_per_channel(self, prefix: str, module: qir.W8A16StaticPerChannelFakeQuantLinear):
+        raise NotImplementedError(f"You should implement the on_w8a16_static_per_channel method for {self.__class__.__name__}")
+
+    def on_w8a16_static_per_group(self, prefix: str, module: qir.W8A16StaticPerGroupFakeQuantLinear):
+        raise NotImplementedError(f"You should implement the on_w8a16_static_per_group method for {self.__class__.__name__}")
 
     def on_w8a8_dynamic_per_channel(self, prefix: str, module: qir.W8A8DynamicPerChannelFakeQuantLinear):
         raise NotImplementedError(
@@ -271,6 +280,15 @@ class AutoSaverProcessor(AutoSessionProcessor):
             module: FlatQuantOnlineWrapper模块实例
         """
         self._process_module(prefix, module.wrapped_module)
+    
+    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
+        """
+        Args:
+            prefix: 模块名称前缀
+            module: NonFusionSmoothQuantWrapper模块实例
+        """
+        raise NotImplementedError(
+            f"You should implement the on_non_fusion_smooth_quant_wrapper method for {self.__class__.__name__}")
 
     def on_wrapper_ir(self, prefix: str, module: qir.WrapperIR):
         """
