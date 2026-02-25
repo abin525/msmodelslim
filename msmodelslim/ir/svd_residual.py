@@ -23,80 +23,118 @@ from typing import Any, Tuple
 
 import torch
 from torch import nn
+import torch.nn.functional as F
 
 from .wrapper import WrapperIR, HookIR
 
 
 class SVDResidualWrapper(WrapperIR):
-    """    
-    该类继承自WrapperIR，包装AutoFakeQuantLinear实例
     """
-    def __init__(
-            self,
-            module: nn.Module,
-            svd_lowrank_left: torch.Tensor,
-            svd_lowrank_right: torch.Tensor
-    ):
+    SVD残差包装器：包装Linear层，存储SVD分解后的低秩矩阵
+
+    该类继承自WrapperIR，用于包装已进行SVD分解的Linear层，
+    存储分解后的左矩阵(svd_lowrank_left)和右矩阵(svd_lowrank_right)。
+    """
+
+    def __init__(self, module: nn.Module, svd_lowrank_left: torch.Tensor, svd_lowrank_right: torch.Tensor):
         """
-        初始化FlatQuantOnlineWrapper包装器。
-        
+        初始化SVD残差包装器
+
         Args:
-            module: 被包装的AutoFakeQuantLinear实例
-            layer_name: 层名称，用于保存时标识
-            rotation_info: 旋转矩阵信息
+            module: 被包装的Linear层模块
+            svd_lowrank_left: SVD分解的左矩阵 (U * S)
+            svd_lowrank_right: SVD分解的右矩阵 (V^T)
         """
         super().__init__(module)
         self.svd_lowrank_left = nn.Parameter(svd_lowrank_left, requires_grad=False)
         self.svd_lowrank_right = nn.Parameter(svd_lowrank_right, requires_grad=False)
-    
+
     @staticmethod
     def is_atomic() -> bool:
-        """该 IR 需要递归处理内部模块，因此返回 ``False``。"""
+        """
+        判断该IR是否为原子模块
+
+        Returns:
+            True: 该IR是原子模块，不需要递归处理内部模块
+        """
         return True
-        # return False
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        前向传播
+
+        Args:
+            x: 输入张量
+
+        Returns:
+            加上SVD低秩残差后的输出张量
+        """
+        # wrapped_module 的权重已经被替换为残差：
+        #   residual = original_weight - (U S V^T)
+        residual_out = self.wrapped_module(x)
+
+        # 利用低秩矩阵重构出的近似权重：
+        #   lowrank_weight = U S V^T
+        lowrank_weight = self.svd_lowrank_left @ self.svd_lowrank_right  # [out_features, in_features]
+        lowrank_out = F.linear(x, lowrank_weight, bias=None)
+
+        # 两部分相加，相当于使用近似的原始权重：
+        #   original_weight = residual + U S V^T
+        return residual_out + lowrank_out
 
 
 class SVDResidualHookIR(HookIR):
     """
-    该类实现了HookIR抽象基类，将hook信息转换为SVDResidualWrapper。
+    SVD残差钩子IR：将hook信息转换为SVDResidualWrapper
+
+    该类实现了HookIR抽象基类，用于在模型前向传播时
+    将Linear层包装为SVDResidualWrapper。
     """
 
     def __init__(self, svd_lowrank_left: torch.Tensor, svd_lowrank_right: torch.Tensor):
         """
-        初始化SVDResidualHookIR。
-        
+        初始化SVDResidualHookIR
+
         Args:
-            
+            svd_lowrank_left: SVD分解的左矩阵 (U * S)
+            svd_lowrank_right: SVD分解的右矩阵 (V^T)
         """
         super().__init__()
         self.svd_lowrank_left = svd_lowrank_left
         self.svd_lowrank_right = svd_lowrank_right
 
     def __call__(
-            self,
-            module: nn.Module,
-            args: Tuple[Any, ...],
+        self,
+        module: nn.Module,
+        args: Tuple[Any, ...],
     ) -> Tuple[Any, ...]:
         """
-        实现Callable接口，作为hook函数被调用。
-        
+        实现Callable接口，作为hook函数被调用
+
+        当前实现直接返回输入，不做任何修改。
+        实际的SVD重构计算在SVDResidualWrapper中完成。
+
         Args:
             module: 被hook的模块
-            args: 模块的输入
-            
+            args: 模块的输入元组
+
         Returns:
-            处理后的输入
+            处理后的输入元组（当前实现直接返回原输入）
         """
-        x = args[0]
-        return x
+        # 当前实现不修改输入，直接返回
+        # SVD重构计算在wrapper_module中完成
+        return args
 
     def wrapper_module(self, module: nn.Module) -> WrapperIR:
         """
-        实现HookIR抽象方法，返回SVDResidualWrapper。
-        
+        实现HookIR抽象方法，返回SVDResidualWrapper
+
+        将Linear层包装为SVDResidualWrapper，以便在前向传播时
+        使用SVD分解的低秩矩阵进行权重重构。
+
         Args:
-            module: 要包装的模块
-            
+            module: 要包装的Linear层模块
+
         Returns:
             SVDResidualWrapper实例
         """

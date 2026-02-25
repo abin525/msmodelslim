@@ -385,29 +385,37 @@ class MindIEFormatSaver(AutoSaverProcessor):
         self._process_module(prefix, wrapped_module)
 
     def on_svd_wrapper(self, prefix: str, module: qir.SVDResidualWrapper):
+        """
+        处理 SVDResidualWrapper 类型的模块。
+
+        保存 svd_lowrank_left、svd_lowrank_right 参数，并在JSON中添加相应的描述。
+
+        Args:
+            prefix: 模块名称前缀
+            module: SVDResidualWrapper 模块实例
+        """
         wrapped_module = module.wrapped_module
         for name, param in module.named_parameters(recurse=False, prefix=prefix):
-            # name = name.replace("svd_lowrank_left", "L1").replace("svd_lowrank_right", "L2")
             self.write_tensor(name, "FLOAT", param)
         original_write_tensor = self.write_tensor
-        self.desc_quant = ''
+        self.desc_quant = ""
+
         def svd_write_tensor(prefix: str, desc: str, tensor: torch.Tensor):
-            # FlatQuant INT 量化命名格式为：WXAX_FLATQUANT_DYNAMIC; MXFP 量化命名格式为：WXAX_MXFP_FLATQUANT
+            # 对非 FLOAT 类型（量化权重）追加 SVD 标记
             if desc == "FLOAT":
                 pass
             else:
                 if desc.endswith("_DYNAMIC"):
                     desc = desc.replace("_DYNAMIC", "_SVD_DYNAMIC")
                 else:
-                    desc += '_SVD'
+                    desc += "_SVD"
                 self.desc_quant = desc
             original_write_tensor(prefix, desc, tensor)
-        with patch.object(self, 'write_tensor', wraps=svd_write_tensor):
+
+        with patch.object(self, "write_tensor", wraps=svd_write_tensor):
             self._process_module(prefix, wrapped_module)
 
         if self.desc_quant:
             if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
                 self.json_append[ValidJsonExt.JSON_APPEND] = dict()
-            self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = self.desc_quant
-        # for name, param in module.named_parameters(recurse=False, prefix=prefix):
-        #     self.write_tensor(name, "FLOAT", param)
+            self.json_append[ValidJsonExt.JSON_APPEND]["model_quant_type"] = self.desc_quant
