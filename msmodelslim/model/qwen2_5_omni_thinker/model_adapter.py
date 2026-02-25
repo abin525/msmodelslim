@@ -3,7 +3,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -102,6 +102,9 @@ class Qwen25OmniThinkerModelAdapter(
             image_path = item.image
             audio_path = item.audio
             video_path = item.video
+            if text is None or image_path is None or audio_path is None or video_path is None:
+                get_logger().warning(f"Sample {item} is missing text, image, audio, or video, skipping...")
+                continue
             # -------- build multimodal content --------
             if text and image_path is None and audio_path is None and video_path is None:
                 content = text
@@ -197,6 +200,12 @@ class Qwen25OmniThinkerModelAdapter(
 
             processed_data.append(processed_item)
 
+        if len(processed_data) == 0:
+            raise ValueError(
+                "No valid multimodal samples found in dataset for Qwen2.5 Omni. "
+                "Qwen2.5 Omni currently requires four modalities (text, image, audio, video) for calibration."
+            )
+
         get_logger().info(
             f"Processed {len(processed_data)} Qwen2.5-Omni multimodal samples"
         )
@@ -250,8 +259,8 @@ class Qwen25OmniThinkerModelAdapter(
         Uses the common layer-wise visit function for consistent behavior.
         
         Processing order:
-            1. Visual encoder (model.visual) - processed as a whole
-            2. Audio encoder (model.visual) - processed as a whole
+            1. Audio encoder (model.visual) - processed as a whole
+            2. Visual encoder (model.visual) - processed as a whole
             3. Text decoder layers (model.language_model.layers[0..N]) - loaded on-demand
         
         Yields:
@@ -266,14 +275,22 @@ class Qwen25OmniThinkerModelAdapter(
         )
 
         # 2. Visual Encoder (Includes Merger inside)
-        get_logger().info("Processing vision encoder...")
+        get_logger().info("Processing image vision encoder...")
         yield ProcessRequest(
             name="visual",
             module=model.visual,
             args=(), kwargs={}
         )
 
-        # 3. Text Decoder
+        # 3. Visual Encoder (Includes Merger inside)
+        get_logger().info("Processing video vision encoder...")
+        yield ProcessRequest(
+            name="visual",
+            module=model.visual,
+            args=(), kwargs={}
+        )
+
+        # 4. Text Decoder
         get_logger().info("Processing text decoder layers...")
         yield from generated_decoder_layer_visit_func(
             model, 
@@ -300,11 +317,8 @@ class Qwen25OmniThinkerModelAdapter(
         Yields:
             ProcessRequest with forward results
         """
-        # 1. Extract first sample for calibration
-        if isinstance(inputs, list):
-            sample = inputs[0]
-        else:
-            sample = inputs
+        # 1. Initialize sample
+        sample = inputs
         
         # 2. Extract all inputs (following thinker.forward signature)
         input_ids = sample.get('input_ids')
@@ -355,7 +369,10 @@ class Qwen25OmniThinkerModelAdapter(
                 }
             )
             # Extract last_hidden_state from audio encoder output
-            audio_features = audio_features.last_hidden_state if hasattr(audio_features, 'last_hidden_state') else audio_features
+            if isinstance(audio_features, dict):
+                audio_features = audio_features.get('last_hidden_state', audio_features)
+            elif hasattr(audio_features, 'last_hidden_state'):
+                audio_features = audio_features.last_hidden_state
             
             # Convert to proper device/dtype
             audio_features = audio_features.to(inputs_embeds.device, inputs_embeds.dtype)
