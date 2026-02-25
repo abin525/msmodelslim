@@ -540,7 +540,7 @@ class Qwen3_5ModelAdapter(
         state_dict = {}
         for file_name, names in tqdm(file_groups.items(), desc=f"Loading {prefix}", leave=False):
             file_path = os.path.join(self.model_path, file_name)
-            # file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_512G)
+            file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_512G)
             
             with safe_open(file_path, framework='pt', device='cpu') as f:
                 for param_name in names:
@@ -665,7 +665,7 @@ class Qwen3_5ModelAdapter(
         
         for file_name, keys in tqdm(file_groups.items(), desc="Loading MTP weights", leave=False):
             file_path = os.path.join(self.model_path, file_name)
-            # file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_512G)
+            file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_512G)
             
             with safe_open(file_path, framework='pt', device='cpu') as f:
                 for ckpt_key in keys:
