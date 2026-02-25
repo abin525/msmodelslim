@@ -259,7 +259,8 @@ class Qwen3_5ModelAdapter(
         elif self.config.architectures[0] == "Qwen3_5ForConditionalGeneration":
             model = self._create_model_instance(Qwen3_5ForConditionalGeneration)
         else:
-            raise ValueError(f"Invalid model architecture: {self.config.architecture}")
+            raise InvalidModelError(f"Invalid model architecture: {self.config.architecture}", 
+                                    action="Please verify the model architecture is correct.")
 
         # Restore original layer count
         self.config.text_config.num_hidden_layers = origin_layers
