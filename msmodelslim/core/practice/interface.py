@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from dataclasses import field
-from typing import List
+from typing import Dict, List
 
 from pydantic import Field, BaseModel
 
@@ -36,6 +36,9 @@ class Metadata(BaseModel):
     label: dict = Field(default_factory=dict)
     # verified model types, e.g., ['LLaMa3.1-70B', 'Qwen2.5-72B']
     verified_model_types: List[str] = field(default_factory=list)
+    # verified_scenario: Dict[model_type, List[List[tags]]]
+    # key: model_type; value: list of scenarios, each scenario is a list of tags (e.g. ["MindIE","Ascend_910B2"], ["vLLM","Ascend_910C"])
+    verified_scenario: Dict[str, List[List[str]]] = Field(default_factory=dict)
 
 
 class PracticeConfig(BaseQuantConfig):
