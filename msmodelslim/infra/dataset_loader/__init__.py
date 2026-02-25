@@ -19,6 +19,7 @@ See the Mulan PSL v2 for more details.
 """
 
 from .vlm_dataset_loader import VlmCalibSample, VLMDatasetLoader
+from .base_dataset_loader import BaseDatasetLoader
 from .jsonl_dataset_loader import JsonlDatasetLoader
 from .indexed_directory_dataset_loader import IndexedDirectoryDatasetLoader
 from .legacy_directory_dataset_loader import LegacyDirectoryDatasetLoader
@@ -26,6 +27,7 @@ from .legacy_directory_dataset_loader import LegacyDirectoryDatasetLoader
 __all__ = [
     "VlmCalibSample",
     "VLMDatasetLoader",
+    "BaseDatasetLoader",
     "JsonlDatasetLoader",
     "IndexedDirectoryDatasetLoader",
     "LegacyDirectoryDatasetLoader",

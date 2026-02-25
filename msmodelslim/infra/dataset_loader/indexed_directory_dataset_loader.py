@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Set
+from typing import List, Optional, Set
 
 from msmodelslim.utils.exception import InvalidDatasetError
 from msmodelslim.utils.security import get_valid_read_path
@@ -30,26 +30,25 @@ from .jsonl_dataset_loader import JsonlDatasetLoader
 from .vlm_dataset_loader import VlmCalibSample
 
 
-class IndexedDirectoryDatasetLoader:
+class IndexedDirectoryDatasetLoader(JsonlDatasetLoader):
     """
     IndexedDirectoryDatasetLoader
+
     Supports:
     - dataset_name is a directory that contains exactly one of:
     - index.json
     - index.jsonl
+
     If both exist, raise error (strict).
-    Loading is delegated to JsonlDatasetLoader for strict parsing.
+
+    Loading reuses JsonlDatasetLoader parsing through inheritance.
     """
     def __init__(
         self,
-        supported_image_extensions: Set[str],
-        supported_audio_extensions: Set[str],
-        supported_video_extensions: Set[str],
+        default_text: Optional[str] = None,
     ):
-        self._json_loader = JsonlDatasetLoader(
-            supported_image_extensions=supported_image_extensions,
-            supported_audio_extensions=supported_audio_extensions,
-            supported_video_extensions=supported_video_extensions,
+        super().__init__(
+            default_text=default_text,
         )
 
     def is_support(self, resolved_path: Path) -> bool:
@@ -59,7 +58,7 @@ class IndexedDirectoryDatasetLoader:
         index_jsonl = resolved_path / "index.jsonl"
         return index_json.exists() or index_jsonl.exists()
 
-    def load_data(self, resolved_path: Path, default_text: str) -> List[VlmCalibSample]:
+    def load_data(self, resolved_path: Path) -> List[VlmCalibSample]:
         resolved_path = Path(get_valid_read_path(str(resolved_path), is_dir=True, check_user_stat=True))
 
         index_json = resolved_path / "index.json"
@@ -72,6 +71,11 @@ class IndexedDirectoryDatasetLoader:
             )
 
         if index_json.exists():
-            return self._json_loader.load_data(index_json, default_text=default_text)
+            return super().load_data(index_json)
         if index_jsonl.exists():
-            return self._json_loader.load_data(index_jsonl, default_text=default_text)
+            return super().load_data(index_jsonl)
+
+        raise InvalidDatasetError(
+            f"Directory does not contain index.json or index.jsonl: {resolved_path}",
+            action="Please add one of index.json/index.jsonl, or use another dataset format.",
+        )

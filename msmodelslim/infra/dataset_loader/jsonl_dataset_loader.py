@@ -28,6 +28,7 @@ from msmodelslim.utils.exception import InvalidDatasetError
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.security import get_valid_read_path
 
+from .base_dataset_loader import BaseDatasetLoader
 from .vlm_dataset_loader import VlmCalibSample
 
 
@@ -76,31 +77,36 @@ def _resolve_media_path(
     return get_valid_read_path(str(p), is_dir=False, check_user_stat=True)
 
 
-class JsonlDatasetLoader:
+class JsonlDatasetLoader(BaseDatasetLoader):
     """
     JsonlDatasetLoader
+
     Supports:
     - dataset_name is an index.json or index.jsonl file (exact filename)
+
     Behavior:
     - Strict: each entry must be a JSON object containing at least "text".
     - Optional fields: image/audio/video. If present, paths must exist and file suffix must be supported.
     """
+    SUPPORTED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+    SUPPORTED_AUDIO_EXTENSIONS = {".wav", ".mp3"}
+    SUPPORTED_VIDEO_EXTENSIONS = {".mp4"}
+
     def __init__(
         self,
-        supported_image_extensions: Set[str],
-        supported_audio_extensions: Set[str],
-        supported_video_extensions: Set[str],
+        default_text: Optional[str] = None,
     ):
-        self.supported_image_extensions = supported_image_extensions
-        self.supported_audio_extensions = supported_audio_extensions
-        self.supported_video_extensions = supported_video_extensions
+        super().__init__(default_text=default_text)
+        self.supported_image_extensions = self.SUPPORTED_IMAGE_EXTENSIONS
+        self.supported_audio_extensions = self.SUPPORTED_AUDIO_EXTENSIONS
+        self.supported_video_extensions = self.SUPPORTED_VIDEO_EXTENSIONS
 
     def is_support(self, resolved_path: Path) -> bool:
         if not resolved_path.is_file():
             return False
         return resolved_path.name in {"index.json", "index.jsonl"}
 
-    def load_data(self, resolved_path: Path, default_text: str) -> List[VlmCalibSample]:
+    def load_data(self, resolved_path: Path) -> List[VlmCalibSample]:
         resolved_path = Path(get_valid_read_path(str(resolved_path), is_dir=False, check_user_stat=True))
         base_dir = resolved_path.parent
 
@@ -159,7 +165,7 @@ class JsonlDatasetLoader:
         dataset: List[VlmCalibSample] = []
         for i, item in enumerate(entries, 1):
             hint = f"{resolved_path.name} entry {i}"
-            text = _non_empty_text(item.get("text"), hint) if item.get("text") else default_text
+            text = _non_empty_text(item.get("text"), hint) if item.get("text") else self.default_text
             image = _resolve_media_path(
                 item.get("image"), base_dir, "image", self.supported_image_extensions, hint
             )

@@ -33,6 +33,7 @@ from msmodelslim.utils.security import get_valid_read_path
 @dataclass
 class VlmCalibSample:
     """Calibration sample for multimodal VLM."""
+
     text: str
     image: Optional[str] = None
     audio: Optional[str] = None
@@ -105,15 +106,12 @@ class VLMDatasetLoader(DatasetLoaderInfra):
        - legacy directory behavior for TEXT + IMAGE only (no audio/video directory scanning)
     """
 
-    def __init__(self, dataset_dir: Optional[Path] = None, default_text: str = "Describe this image in detail."):
+    DEFAULT_TEXT = "Describe this image in detail."
+
+    def __init__(self, dataset_dir: Optional[Path] = None):
         super().__init__()
         self.dataset_dir = dataset_dir
-        self.default_text = default_text
-
-        # NOTE: keep extensions centralized here for consistent validation across loaders.
-        self.supported_image_extensions = {".jpg", ".jpeg", ".png"}
-        self.supported_audio_extensions = {".wav", ".mp3"}
-        self.supported_video_extensions = {".mp4"}
+        self.default_text = self.DEFAULT_TEXT
 
     def get_dataset_by_name(self, dataset_name: str) -> List[VlmCalibSample]:
         resolved_path = _resolve_dataset_path(dataset_name, self.dataset_dir)
@@ -136,17 +134,12 @@ class VLMDatasetLoader(DatasetLoaderInfra):
 
         chain = [
             JsonlDatasetLoader(
-                supported_image_extensions=self.supported_image_extensions,
-                supported_audio_extensions=self.supported_audio_extensions,
-                supported_video_extensions=self.supported_video_extensions,
+                default_text=self.default_text,
             ),
             IndexedDirectoryDatasetLoader(
-                supported_image_extensions=self.supported_image_extensions,
-                supported_audio_extensions=self.supported_audio_extensions,
-                supported_video_extensions=self.supported_video_extensions,
+                default_text=self.default_text,
             ),
             LegacyDirectoryDatasetLoader(
-                supported_image_extensions=self.supported_image_extensions,
                 default_text=self.default_text,
             ),
         ]
@@ -154,7 +147,7 @@ class VLMDatasetLoader(DatasetLoaderInfra):
         for loader in chain:
             if loader.is_support(resolved_path):
                 get_logger().info("Using dataset loader: %s", loader.__class__.__name__)
-                return loader.load_data(resolved_path, default_text=self.default_text)
+                return loader.load_data(resolved_path)
 
         raise InvalidDatasetError(
             f"Unsupported dataset type: {resolved_path}",
