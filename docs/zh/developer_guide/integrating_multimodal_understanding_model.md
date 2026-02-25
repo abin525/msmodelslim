@@ -475,11 +475,40 @@ qwen3_vl_moe = msmodelslim.model.qwen3_vl_moe.model_adapter:Qwen3VLMoeModelAdapt
 
 ### 5. 校准数据准备 {#5-校准数据准备}
 
-#### 类型1：纯图像（默认文本prompt）
+校准数据由 YAML 的 `dataset` 字段指定。`dataset` 可配置为短名称（在 dataset_dir 下查找）、绝对路径或相对路径。支持以下三种使用方式。
 
-用户可通过在yaml配置文件的dataset字段传入图像目录，以及设置default_text字段作为所有图像统一的默认文本prompt。
+#### 方式一：index.json / index.jsonl（推荐）
 
-**格式**：图片目录，无 `.json`/`.jsonl` 文件
+指向 **index.json** 或 **index.jsonl** 文件，或指向**仅包含一个 index.json 或 index.jsonl** 的目录。支持多模态（图像、音频、视频），格式规范，后续功能会在此方式上演进。
+
+目录示例：
+```
+calib_dir/
+├── index.jsonl
+├── img1.jpg
+├── img2.png
+└── a.wav
+```
+
+**index.jsonl 内容**（每行一个 JSON 对象，至少含 `text`，可选 image/audio/video）：
+```json
+{"image": "img1.jpg", "text": "Describe this image."}
+{"image": "img2.png", "audio": "a.wav", "text": "What do you see and hear?"}
+```
+
+字段说明：`text` 必填（或依赖 default_text）；可选 `image`（.jpg/.jpeg/.png）、`audio`（.wav/.mp3）、`video`（.mp4），路径相对 index 文件所在目录。
+
+**配置**：
+```yaml
+dataset: calib_dir    # 或 index 文件路径、绝对路径
+default_text: "Describe this image in detail."
+```
+
+#### 方式二：纯图像目录
+
+目录内仅包含图像文件，无 .json/.jsonl。所有图像使用 `default_text` 作为统一文本 prompt。
+
+**说明**：此方式后续不再演进，新场景请使用方式一。
 
 ```
 calibImages/
@@ -494,13 +523,12 @@ dataset: calibImages
 default_text: "Describe this image in detail."
 ```
 
-#### 类型2：纯图像（自定义文本prompt）
+#### 方式三：图像目录 + 单个 .json/.jsonl（任意文件名）
 
-用户可通过在yaml配置文件的dataset字段传入图像目录，并通过符合要求的单个 `.json`/`.jsonl` 文件设置每个图像独立的文本prompt。
+目录内包含图像及**一个**任意文件名的 .json 或 .jsonl 文件（文件名不为 index.json/index.jsonl），用于为每张图指定自定义文本。仅支持图像，不支持 audio/video。
 
-**格式**：图片目录 + 单个 `.json`/`.jsonl` 文件
+**说明**：此方式后续不再演进，新场景请使用方式一。
 
-**图片目录 + 单个 `.jsonl` 文件**
 ```
 calibImages/
 ├── img1.jpg
@@ -514,24 +542,6 @@ calibImages/
 {"image": "img1.jpg", "text": "What objects are in this image?"}
 {"image": "img2.png", "text": "Describe the scene."}
 {"image": "img3.jpeg", "text": "What is the main subject?"}
-```
-
-**图片目录 + 单个 `.json` 文件**
-```
-calibImages/
-├── img1.jpg
-├── img2.png
-├── img3.jpeg
-└── calib_data.json
-```
-
-**calib_data.json**：
-```json
-[
-{"image": "img1.jpg", "text": "What objects are in this image?"},
-{"image": "img2.png", "text": "Describe the scene."},
-{"image": "img3.jpeg", "text": "What is the main subject?"}
-]
 ```
 
 **配置**：
@@ -747,7 +757,8 @@ class Qwen3VLMoeModelAdapter(VlmBaseModelAdapter,
 
 ### 参考资料
 - [模型接入指南](integrating_models.md)：大模型基础接入指导
+- [Qwen2.5-Omni模型适配器](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/model/qwen2_5_omni_thinker/model_adapter.py)：端到端多模态（文本/图像/音频/视频）适配示例
 - [Qwen3-VL-MoE模型适配器](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/model/qwen3_vl_moe/model_adapter.py)：完整实现示例
-- [VLM数据集加载器](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/infra/vlm_dataset_loader.py)：校准数据加载处理
+- [VLM数据集加载器](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/infra/vlm_dataset_loader.py)与[dataset_loader](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/infra/dataset_loader/)：校准数据加载处理
 - [多模态VLM量化服务](https://gitcode.com/Ascend/msmodelslim/tree/master/msmodelslim/core/quant_service/multimodal_vlm_v1)：服务层实现
 - [一键量化使用说明](../feature_guide/quick_quantization_v1/usage.md)：命令行参数详解
