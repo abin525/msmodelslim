@@ -34,7 +34,7 @@ from tqdm import tqdm
 from transformers import AutoProcessor
 from transformers.masking_utils import create_causal_mask
 
-from transformers import Qwen3_5MoeForConditionalGeneration
+from transformers import Qwen3_5MoeForConditionalGeneration, Qwen3_5ForConditionalGeneration
 from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -254,7 +254,12 @@ class Qwen3_5ModelAdapter(
         # Load model with only 1 text decoder layer
         # Vision encoder is fully loaded, text decoder has only 1 layer
         get_logger().info("Loading vision encoder and first text decoder layer...")
-        model = self._create_model_instance(Qwen3_5MoeForConditionalGeneration)
+        if self.config.architecture == "Qwen3_5MoeForConditionalGeneration":
+            model = self._create_model_instance(Qwen3_5MoeForConditionalGeneration)
+        elif self.config.architecture == "Qwen3_5ForConditionalGeneration":
+            model = self._create_model_instance(Qwen3_5ForConditionalGeneration)
+        else:
+            raise ValueError(f"Invalid model architecture: {self.config.architecture}")
 
         # Restore original layer count
         self.config.text_config.num_hidden_layers = origin_layers
