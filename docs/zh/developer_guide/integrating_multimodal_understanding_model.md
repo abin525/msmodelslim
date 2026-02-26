@@ -281,7 +281,7 @@ def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Mo
         yield name, layer
 ```
 
-#### 3.4 辅助方法：动态加载语言部分的权重 {#34-辅助方法动态加载语言部分的权重}
+#### 3.4 辅助方法：动态加载语言部分的权重
 
 由于视觉部分已在 `init_model` 中完整加载，只需实现语言部分文本解码器的动态加载逻辑。
 
@@ -468,7 +468,7 @@ qwen3_vl_moe = Qwen3-VL-30B-A3B, Qwen3-VL-235B-A22B
 qwen3_vl_moe = msmodelslim.model.qwen3_vl_moe.model_adapter:Qwen3VLMoeModelAdapter
 ```
 
-### 5. 校准数据准备 {#5-校准数据准备}
+### 5. 校准数据准备
 
 校准数据由 YAML 的 `dataset` 字段指定。`dataset` 可配置为短名称（在 dataset_dir 下查找）、绝对路径或相对路径。支持以下三种使用方式。
 
@@ -670,7 +670,7 @@ msmodelslim quant --model_path ${MODEL_PATH} \
 
 ## 附录
 
-### 可用算法接口适配指导 {#可用算法接口适配指导}
+### 可用算法接口适配指导
 
 #### 支持IterSmooth离群值抑制算法
 
