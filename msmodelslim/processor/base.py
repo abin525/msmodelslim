@@ -52,10 +52,59 @@ class AutoProcessorConfig(BaseModel):
     @model_validator(mode='wrap')
     @classmethod
     def _validate_subclass(cls: Type['AutoProcessorConfig'], value: Any, handler: Any) -> 'AutoProcessorConfig':
-        union_type = TypeAdapter(Annotated[
-                                     Union[tuple(cls._registry)],
-                                     Field(discriminator='type')
-                                 ])
+        # If value is already a validated config instance, return it directly
+        if isinstance(value, AutoProcessorConfig):
+            # Already validated instance, return as-is
+            return value
+        
+        # If value has 'stage' field, use type + stage to match config class
+        if isinstance(value, dict) and 'stage' in value:
+            config_type = value.get('type')
+            stage_value = value.get('stage')
+            
+            # Find config class that matches both type and stage
+            for config_cls in cls._registry:
+                type_field = config_cls.model_fields.get('type')
+                stage_field = config_cls.model_fields.get('stage')
+                
+                # Check if type matches
+                type_matches = False
+                if type_field:
+                    type_annotation = type_field.annotation
+                    if get_origin(type_annotation) is Literal:
+                        literal_args = get_args(type_annotation)
+                        if config_type in literal_args:
+                            type_matches = True
+                
+                # Check if stage matches
+                stage_matches = False
+                if stage_field:
+                    stage_annotation = stage_field.annotation
+                    if get_origin(stage_annotation) is Literal:
+                        stage_args = get_args(stage_annotation)
+                        if stage_value in stage_args:
+                            stage_matches = True
+                
+                # If both type and stage match, use this config class
+                # Use __pydantic_validator__ directly to avoid recursion
+                if type_matches and stage_matches:
+                    if cls == config_cls:
+                        # If we're already validating the target class, use handler to avoid recursion
+                        return handler(value)
+                    else:
+                        # Use the config class's validator directly, bypassing _validate_subclass
+                        return config_cls.__pydantic_validator__.validate_python(value)
+            
+            # If no match found with stage, fall through to standard validation
+        
+        # Standard validation: filter out configs with stage field to avoid discriminator conflict
+        # Configs without stage field work normally (backward compatible)
+        filtered_registry = []
+        for config_cls in cls._registry:
+            # Exclude configs that have stage field (they are handled above)
+            if 'stage' not in config_cls.model_fields:
+                filtered_registry.append(config_cls)
+        
         # 检查 cls 的 type 字段是否是 Literal 且值以 _ 开头
         type_field = cls.model_fields.get('type')
         is_literal_with_underscore = False
@@ -67,24 +116,81 @@ class AutoProcessorConfig(BaseModel):
                     isinstance(arg, str) and arg.startswith('_')
                     for arg in literal_args
                 )
-        if is_literal_with_underscore or cls not in cls._registry:
-            # 排除 type 字段以 _ 开头的配置
-            return union_type.validate_python(value)
+        
+        # For configs without stage field, use standard discriminator-based union validation
+        if filtered_registry:
+            union_type = TypeAdapter(Annotated[
+                                         Union[tuple(filtered_registry)],
+                                         Field(discriminator='type')
+                                     ])
+            if is_literal_with_underscore or cls not in cls._registry:
+                # 排除 type 字段以 _ 开头的配置
+                return union_type.validate_python(value)
+        
+        # If we reach here, use handler for standard validation
         return handler(value)
 
 
+def _find_config_class_by_type_and_stage(config_type: str, stage_value: Any) -> Type['AutoProcessorConfig'] | None:
+    """Find config class that matches both type and stage fields."""
+    for config_cls in AutoProcessorConfig._registry:
+        type_field = config_cls.model_fields.get('type')
+        stage_field = config_cls.model_fields.get('stage')
+        
+        # Check if type matches
+        type_matches = False
+        if type_field:
+            type_annotation = type_field.annotation
+            if get_origin(type_annotation) is Literal:
+                literal_args = get_args(type_annotation)
+                type_matches = config_type in literal_args
+        
+        # Check if stage matches
+        stage_matches = False
+        if stage_field:
+            stage_annotation = stage_field.annotation
+            if get_origin(stage_annotation) is Literal:
+                stage_args = get_args(stage_annotation)
+                stage_matches = stage_value in stage_args
+        
+        if type_matches and stage_matches:
+            return config_cls
+    
+    return None
+
+
 def validate_auto_processor_config_list(v: Any) -> List['AutoProcessorConfig']:
-    if isinstance(v, list):
-        validated_configs = []
-        for item in v:
-            if isinstance(item, dict):
-                validated_configs.append(AutoProcessorConfig.model_validate(item))
-            elif isinstance(item, AutoProcessorConfig):
-                validated_configs.append(item)
-            else:
-                raise ValueError(f"Invalid config item type: {type(item)}")
-        return validated_configs
-    raise ValueError("Expected a list of AutoProcessorConfig or dict")
+    """Validate and convert a list of config items to AutoProcessorConfig instances."""
+    if not isinstance(v, list):
+        raise ValueError("Expected a list of AutoProcessorConfig or dict")
+    
+    validated_configs = []
+    for item in v:
+        # Already a validated instance, return as-is
+        if isinstance(item, AutoProcessorConfig):
+            validated_configs.append(item)
+            continue
+        
+        # Must be a dict to validate
+        if not isinstance(item, dict):
+            raise ValueError(f"Invalid config item type: {type(item)}, expected dict or AutoProcessorConfig")
+        
+        # Handle configs with stage field using type + stage matching
+        if 'stage' in item:
+            config_type = item.get('type')
+            stage_value = item.get('stage')
+            config_cls = _find_config_class_by_type_and_stage(config_type, stage_value)
+            
+            if config_cls:
+                # Use validator directly to avoid recursion and union validation
+                validated_configs.append(config_cls.__pydantic_validator__.validate_python(item))
+                continue
+            # No match found, fall through to standard validation
+        
+        # Standard validation for configs without stage field
+        validated_configs.append(AutoProcessorConfig.model_validate(item))
+    
+    return validated_configs
 
 
 AutoProcessorConfigList = Annotated[
