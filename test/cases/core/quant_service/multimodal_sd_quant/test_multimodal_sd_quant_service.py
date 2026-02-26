@@ -43,7 +43,8 @@ class TestQuantProcessComplete:
     mock_model1 = None
     mock_model2 = None
 
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def setup_method(self, tmp_path):
         # 基础服务与核心依赖
         self.dataset_loader = Mock()
 
@@ -82,7 +83,7 @@ class TestQuantProcessComplete:
         self.model_adapter.transformer = Mock()
 
         # 3. 测试固定参数
-        self.save_path = Path("/test/save")
+        self.save_path = tmp_path / "test_save_sd_dir"
         self.device = DeviceType.NPU
 
     def test_backend_name(self):
