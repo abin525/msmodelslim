@@ -7,14 +7,7 @@
 ## 使用前准备
 - 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide.md)。
 - transformers 版本需要配置安装 5.2.0 版本。
-
-  若transformers 5.2.0版本尚未构建，可先源码安装：
-  ```shell
-  git clone https://github.com/huggingface/transformers.git
-  git checkout b2028e775a52bf57ac2b6bd71b49ce61fa3adde6
-  cd transformers
-  pip install .
-  ```
+  - pip install transformers==5.2.0
 
 ## 昇腾AI处理器支持情况
 
