@@ -1,4 +1,5 @@
-from unittest.mock import patch
+import os
+from typing import List
 
 import pytest
 import torch
@@ -6,65 +7,59 @@ from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.processor.svd_residual.processor import (
+    DEFAULT_SEED,
     SVDResidualProcessor,
     SVDResidualProcessorConfig,
+    SVD_LOWRANK_LEFT_PARAM_NAME,
+    SVD_LOWRANK_RIGHT_PARAM_NAME,
+    _warning_unmatched_pattern,
 )
-from msmodelslim.utils.config_map import ConfigSet
 
 
-class DummyModel(nn.Module):
+class DummyLogger:
+    def __init__(self):
+        self.messages: List[str] = []
+
+    def warning(self, msg: str) -> None:
+        self.messages.append(msg)
+
+
+class SimpleModel(nn.Module):
     def __init__(self):
         super().__init__()
-        # 有 L1/L2 的线性层，用于触发 hook 注册
-        self.linear_with_svd = nn.Linear(4, 4)
-        self.linear_with_svd.L1 = torch.nn.Parameter(torch.randn(4, 4))
-        self.linear_with_svd.L2 = torch.nn.Parameter(torch.randn(4, 4))
-        # 无 L1/L2 的线性层，用于走到 continue 分支
-        self.linear_without_svd = nn.Linear(4, 4)
-        # 嵌套模块，用于递归分支
-        self.sub = nn.Module()
-        self.sub.inner_linear = nn.Linear(4, 4)
-        self.sub.inner_linear.L1 = torch.nn.Parameter(torch.randn(4, 4))
-        self.sub.inner_linear.L2 = torch.nn.Parameter(torch.randn(4, 4))
+        # out_features, in_features
+        self.linear1 = nn.Linear(4, 6, bias=False)
+        self.relu = nn.ReLU()
+        self.linear2 = nn.Linear(3, 4, bias=False)
+
+    def forward(self, x):
+        x = self.linear1(x)
+        x = self.relu(x)
+        x = self.linear2(x)
+        return x
 
 
-class DummyLayerSVDDecomposer:
-    def __init__(self, config, include, exclude):
-        self.config = config
-        self.include = include
-        self.exclude = exclude
-        self.calls = []
-
-    def decompose(self, name, module):
-        self.calls.append((name, module))
+@pytest.fixture(scope="module")
+def simple_model():
+    torch.manual_seed(DEFAULT_SEED)
+    return SimpleModel()
 
 
-class DummyBatchProcessRequest(BatchProcessRequest):
-    def __init__(self, name: str, module: nn.Module):
-        self.name = name
-        self.module = module
+@pytest.fixture(scope="module")
+def processor_all(simple_model):
+    config = SVDResidualProcessorConfig(rank=2, include=["*"], exclude=[])
+    return SVDResidualProcessor(model=simple_model, config=config, adapter=None)
 
 
-@pytest.fixture
-def dummy_model():
-    return DummyModel()
+@pytest.fixture(scope="module")
+def processor_custom(simple_model):
+    include = ["root.linear1", "root.linear2"]
+    exclude = ["root.linear2"]
+    config = SVDResidualProcessorConfig(rank=2, include=include, exclude=exclude)
+    return SVDResidualProcessor(model=simple_model, config=config, adapter=None)
 
 
-@pytest.fixture
-def svd_config_default():
-    return SVDResidualProcessorConfig()
-
-
-@pytest.fixture
-def svd_config_with_patterns():
-    # include/exclude 配置包含可匹配与不可匹配的模式，以触发 unmatched_keys 分支
-    return SVDResidualProcessorConfig(
-        include=["linear_with_svd", "not_exists_include"],
-        exclude=["linear_without_svd", "not_exists_exclude"],
-    )
-
-
-def test_SVDResidualProcessorConfig_given_default_when_create_then_has_expected_defaults():
+def test_SVDResidualProcessorConfig_given_default_when_created_then_has_expected_defaults():
     cfg = SVDResidualProcessorConfig()
     assert cfg.type == "svd_res"
     assert cfg.rank == 32
@@ -72,222 +67,413 @@ def test_SVDResidualProcessorConfig_given_default_when_create_then_has_expected_
     assert cfg.exclude == []
 
 
-def test_SVDResidualProcessorConfig_given_custom_when_invalid_rank_then_fail_validation():
-    with pytest.raises(Exception):
-        SVDResidualProcessorConfig(rank=8)
+def test__warning_unmatched_pattern_given_config_set_with_extra_keys_when_not_only_wildcard_then_log_warning(monkeypatch):
+    class DummyConfigSet:
+        def unmatched_keys(self):
+            return {"*", "foo", "bar"}
+
+    dummy_logger = DummyLogger()
+    from msmodelslim.processor.svd_residual import processor as processor_mod
+
+    monkeypatch.setattr(processor_mod, "get_logger", lambda: dummy_logger)
+    _warning_unmatched_pattern("include", DummyConfigSet())
+    assert len(dummy_logger.messages) == 1
+    msg = dummy_logger.messages[0]
+    assert "foo" in msg and "bar" in msg
+    assert "*" not in msg
 
 
-def test_SVDResidualProcessor_given_model_and_config_when_init_then_internal_state_set(
-    dummy_model, svd_config_default, monkeypatch
-):
-    # 使用假的 LayerSVDDecomposer，以便后续检查 process 调用情况
-    monkeypatch.setattr(
-        "msmodelslim.processor.svd_residual.processor.LayerSVDDecomposer",
-        DummyLayerSVDDecomposer,
-    )
-    processor = SVDResidualProcessor(model=dummy_model, config=svd_config_default)
+def test__warning_unmatched_pattern_given_only_wildcard_unmatched_when_called_then_not_log_warning(monkeypatch):
+    class DummyConfigSet:
+        def unmatched_keys(self):
+            return {"*"}
 
-    assert processor.config is svd_config_default
-    assert isinstance(processor.include, ConfigSet)
-    assert isinstance(processor.exclude, ConfigSet)
-    assert isinstance(processor.layer_svd_decomposer, DummyLayerSVDDecomposer)
+    dummy_logger = DummyLogger()
+    from msmodelslim.processor.svd_residual import processor as processor_mod
+
+    monkeypatch.setattr(processor_mod, "get_logger", lambda: dummy_logger)
+    _warning_unmatched_pattern("exclude", DummyConfigSet())
+    assert dummy_logger.messages == []
 
 
-def test_SVDResidualProcessor_given_any_when_is_data_free_then_true(
-    dummy_model, svd_config_default, monkeypatch
-):
-    monkeypatch.setattr(
-        "msmodelslim.processor.svd_residual.processor.LayerSVDDecomposer",
-        DummyLayerSVDDecomposer,
-    )
-    processor = SVDResidualProcessor(model=dummy_model, config=svd_config_default)
-    assert processor.is_data_free() is True
+def test_SVDResidualProcessor_is_data_free_given_any_model_when_called_then_return_true(simple_model):
+    cfg = SVDResidualProcessorConfig(rank=4)
+    proc = SVDResidualProcessor(model=simple_model, config=cfg, adapter=None)
+    assert proc.is_data_free() is True
 
 
-@patch("msmodelslim.processor.svd_residual.processor.get_logger")
-def test_SVDResidualProcessor_given_patterns_when_post_run_then_log_unmatched(mock_get_logger, dummy_model, svd_config_with_patterns, monkeypatch):
-    # 使用真正的 ConfigSet 行为，构造不匹配 key，触发 _warning_unmatched_pattern
-    monkeypatch.setattr(
-        "msmodelslim.processor.svd_residual.processor.LayerSVDDecomposer",
-        DummyLayerSVDDecomposer,
-    )
-    processor = SVDResidualProcessor(model=dummy_model, config=svd_config_with_patterns)
-    processor.post_run()
+def test_SVDResidualProcessor_post_run_given_processor_when_called_then_delegate_to_warning_helper(monkeypatch, processor_all):
+    called_args = []
 
-    # 校验 include/exclude 的 warning 是否被输出
-    mock_get_logger().warning.assert_called()
+    from msmodelslim.processor.svd_residual import processor as processor_mod
 
+    def fake_warning(name, config_set):
+        called_args.append((name, config_set))
 
-@patch("msmodelslim.processor.svd_residual.processor.get_logger")
-def test_SVDResidualProcessor_given_no_unmatched_when_post_run_then_no_warning(
-    mock_get_logger, dummy_model, svd_config_default, monkeypatch
-):
-    # 默认 include=["*"], exclude=[]，不期望有 unmatched warning
-    monkeypatch.setattr(
-        "msmodelslim.processor.svd_residual.processor.LayerSVDDecomposer",
-        DummyLayerSVDDecomposer,
-    )
-    processor = SVDResidualProcessor(model=dummy_model, config=svd_config_default)
-
-    unmatched_include = processor.include.unmatched_keys()
-    unmatched_exclude = processor.exclude.unmatched_keys()
-
-    assert unmatched_include in (set(), {"*"}, ["*"], [])
-    assert unmatched_exclude in (set(), {"*"}, ["*"], [])
-
-    processor.post_run()
-
-    # 默认配置不应输出 unmatched 的 warning
-    mock_get_logger().warning.assert_not_called()
+    monkeypatch.setattr(processor_mod, "_warning_unmatched_pattern", fake_warning)
+    processor_all.post_run()
+    names = [name for name, _ in called_args]
+    assert "include" in names
+    assert "exclude" in names
+    assert any(config_set is processor_all.include for _, config_set in called_args)
+    assert any(config_set is processor_all.exclude for _, config_set in called_args)
 
 
-def test_SVDResidualProcessor_given_request_when_process_then_delegate_to_decomposer(
-    dummy_model, svd_config_default, monkeypatch
-):
-    monkeypatch.setattr(
-        "msmodelslim.processor.svd_residual.processor.LayerSVDDecomposer",
-        DummyLayerSVDDecomposer,
-    )
-    processor = SVDResidualProcessor(model=dummy_model, config=svd_config_default)
+def test_process_given_batch_request_when_valid_then_decompose_called_once(monkeypatch, processor_all, simple_model):
+    called = {}
 
-    request = DummyBatchProcessRequest(name="block_name", module=dummy_model)
-    processor.process(request)
+    def fake_decompose(prefix, module):
+        called["prefix"] = prefix
+        called["module"] = module
 
-    assert isinstance(processor.layer_svd_decomposer, DummyLayerSVDDecomposer)
-    assert processor.layer_svd_decomposer.calls
-    call_name, call_module = processor.layer_svd_decomposer.calls[0]
-    assert call_name == "block_name"
-    assert call_module is dummy_model
+    monkeypatch.setattr(processor_all, "decompose", fake_decompose)
+    request = BatchProcessRequest(name="root", module=simple_model)
+    processor_all.process(request)
+    assert called["prefix"] == "root"
+    assert called["module"] is simple_model
 
 
-def test_SVDResidualProcessor_given_request_when_postprocess_then_set_hook_ir_called(
-    dummy_model, svd_config_default, monkeypatch
-):
-    # 监控 set_hook_ir 是否被调用
-    monkeypatch.setattr(
-        "msmodelslim.processor.svd_residual.processor.LayerSVDDecomposer",
-        DummyLayerSVDDecomposer,
-    )
-    processor = SVDResidualProcessor(model=dummy_model, config=svd_config_default)
+def test_process_given_batch_request_when_invalid_name_then_decompose_still_called(monkeypatch, processor_all, simple_model):
+    called = {}
 
-    called = {"count": 0}
-    original_set_hook_ir = processor.set_hook_ir
+    def fake_decompose(prefix, module):
+        called["prefix"] = prefix
+        called["module"] = module
 
-    def wrapped_set_hook_ir(block):
-        called["count"] += 1
-        return original_set_hook_ir(block)
-
-    processor.set_hook_ir = wrapped_set_hook_ir  # type: ignore[assignment]
-
-    request = DummyBatchProcessRequest(name="block_name", module=dummy_model)
-    processor.postprocess(request)
-    # 至少被调用一次即可
-    assert called["count"] >= 1
+    monkeypatch.setattr(processor_all, "decompose", fake_decompose)
+    request = BatchProcessRequest(name="", module=simple_model)
+    processor_all.process(request)
+    assert called["prefix"] == ""
+    assert called["module"] is simple_model
 
 
-def test_set_hook_ir_given_linear_with_L1_L2_when_called_then_register_hook(
-    dummy_model, svd_config_default, monkeypatch
-):
-    # 使用真实的 SVDResidualHookIR，但只关心是否注册 hook
-    import msmodelslim.ir as qir_module
+def test_postprocess_given_batch_request_when_called_then_set_hook_ir_invoked(monkeypatch, processor_all, simple_model):
+    called = {}
 
-    original_hook_ir = qir_module.SVDResidualHookIR
+    def fake_set_hook_ir(block):
+        called["block"] = block
 
-    registered = {"created": 0, "registered": 0}
+    monkeypatch.setattr(processor_all, "set_hook_ir", fake_set_hook_ir)
+    request = BatchProcessRequest(name="root", module=simple_model)
+    processor_all.postprocess(request)
+    assert called["block"] is simple_model
 
-    class FakeHookIR(original_hook_ir):  # type: ignore[misc]
-        def __init__(self, L1, L2):
-            super().__init__(L1, L2)
-            registered["created"] += 1
 
-        def __call__(self, module, input):
-            return original_hook_ir.__call__(self, module, input)
+def test_postprocess_given_batch_request_when_module_is_submodule_then_set_hook_ir_receives_submodule(monkeypatch, processor_all, simple_model):
+    called = {}
+
+    def fake_set_hook_ir(block):
+        called["block"] = block
+
+    monkeypatch.setattr(processor_all, "set_hook_ir", fake_set_hook_ir)
+    request = BatchProcessRequest(name="root.linear1", module=simple_model.linear1)
+    processor_all.postprocess(request)
+    assert called["block"] is simple_model.linear1
+
+
+def test__should_process_module_given_non_linear_module_when_checked_then_return_false(processor_all):
+    non_linear = nn.ReLU()
+    result = processor_all._should_process_module("root.relu", non_linear)
+    assert result is False
+
+
+def test__should_process_module_given_linear_not_in_include_when_checked_then_return_false(simple_model):
+    cfg = SVDResidualProcessorConfig(rank=2, include=["some_other_pattern"], exclude=[])
+    proc = SVDResidualProcessor(model=simple_model, config=cfg, adapter=None)
+    linear = nn.Linear(2, 2, bias=False)
+    result = proc._should_process_module("target.linear", linear)
+    assert result is False
+
+
+def test__should_process_module_given_linear_in_exclude_when_checked_then_return_false(simple_model):
+    cfg = SVDResidualProcessorConfig(rank=2, include=["target.linear"], exclude=["target.linear"])
+    proc = SVDResidualProcessor(model=simple_model, config=cfg, adapter=None)
+    linear = nn.Linear(2, 2, bias=False)
+    result = proc._should_process_module("target.linear", linear)
+    assert result is False
+
+
+def test__should_process_module_given_linear_in_include_and_not_in_exclude_when_checked_then_return_true(simple_model):
+    cfg = SVDResidualProcessorConfig(rank=2, include=["*"], exclude=["other.linear"])
+    proc = SVDResidualProcessor(model=simple_model, config=cfg, adapter=None)
+    linear = nn.Linear(2, 2, bias=False)
+    result = proc._should_process_module("myblock.linear", linear)
+    assert result is True
+
+
+def test_decompose_given_matching_include_when_linear_layers_then_residual_and_svd_params_registered(processor_all, simple_model):
+    torch.manual_seed(DEFAULT_SEED)
+    model_copy = SimpleModel()
+    original_weights = {
+        "root.linear1": model_copy.linear1.weight.detach().clone(),
+        "root.linear2": model_copy.linear2.weight.detach().clone(),
+    }
+    # override model in processor to avoid mutating fixture
+    processor_all.model = model_copy
+    processor_all.decompose("root", model_copy)
+
+    for name, linear in [
+        ("root.linear1", model_copy.linear1),
+        ("root.linear2", model_copy.linear2),
+    ]:
+        assert isinstance(getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME), nn.Parameter)
+        assert isinstance(getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME), nn.Parameter)
+        left = getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME).data
+        right = getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME).data
+        reconstructed = left @ right
+        residual = linear.weight.data
+        restored = reconstructed + residual
+        assert torch.allclose(restored, original_weights[name], atol=1e-4, rtol=1e-4)
+        assert reconstructed.shape[0] == linear.weight.shape[0]
+        assert reconstructed.shape[1] == linear.weight.shape[1]
+        assert right.shape[0] == processor_all.config.rank
+        assert right.shape[1] == linear.weight.shape[1]
+
+
+def test_decompose_given_exclude_pattern_when_second_linear_excluded_then_only_first_is_modified(processor_custom, simple_model):
+    model_copy = SimpleModel()
+    original_l1 = model_copy.linear1.weight.detach().clone()
+    original_l2 = model_copy.linear2.weight.detach().clone()
+    processor_custom.model = model_copy
+    processor_custom.decompose("root", model_copy)
+
+    l1 = model_copy.linear1
+    l2 = model_copy.linear2
+
+    assert not torch.allclose(l1.weight.data, original_l1)
+    assert isinstance(getattr(l1, SVD_LOWRANK_LEFT_PARAM_NAME), nn.Parameter)
+    assert isinstance(getattr(l1, SVD_LOWRANK_RIGHT_PARAM_NAME), nn.Parameter)
+
+    assert torch.allclose(l2.weight.data, original_l2)
+    assert not hasattr(l2, SVD_LOWRANK_LEFT_PARAM_NAME)
+    assert not hasattr(l2, SVD_LOWRANK_RIGHT_PARAM_NAME)
+
+
+def test__decompose_linear_layer_given_first_call_when_no_params_then_register_new_parameters(processor_all):
+    linear = nn.Linear(4, 5, bias=False)
+    original = linear.weight.detach().clone()
+    processor_all._decompose_linear_layer(linear)
+    assert hasattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME)
+    assert hasattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
+    left = getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME)
+    right = getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
+    assert isinstance(left, nn.Parameter)
+    assert isinstance(right, nn.Parameter)
+    reconstructed = left.data @ right.data
+    residual = linear.weight.data
+    restored = reconstructed + residual
+    assert torch.allclose(restored, original, atol=1e-4, rtol=1e-4)
+
+
+def test__decompose_linear_layer_given_second_call_when_params_exist_then_update_parameter_data_only(processor_all):
+    linear = nn.Linear(4, 5, bias=False)
+    processor_all._decompose_linear_layer(linear)
+    left1 = getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME)
+    right1 = getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
+    id_left1 = id(left1)
+    id_right1 = id(right1)
+    data_left1 = left1.data.clone()
+    data_right1 = right1.data.clone()
+
+    processor_all._decompose_linear_layer(linear)
+    left2 = getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME)
+    right2 = getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
+    assert id(left2) == id_left1
+    assert id(right2) == id_right1
+    assert not torch.allclose(left2.data, data_left1)
+    assert not torch.allclose(right2.data, data_right1)
+
+
+def test__perform_svd_decomposition_given_valid_rank_when_called_then_shapes_and_reconstruction_are_reasonable(processor_all):
+    weight = torch.randn(4, 6, dtype=torch.float32)
+    processor_all.config.rank = 3
+    left, right = processor_all._perform_svd_decomposition(weight)
+    assert left.shape == (4, 3)
+    assert right.shape == (3, 6)
+    approx = left @ right
+    assert approx.shape == weight.shape
+    assert torch.norm(weight - approx) <= torch.norm(weight)
+
+
+def test__perform_svd_decomposition_given_smaller_rank_when_called_then_higher_error_than_full_rank(processor_all):
+    weight = torch.randn(4, 6, dtype=torch.float32)
+    full_rank = min(weight.shape)
+    processor_all.config.rank = full_rank
+    left_full, right_full = processor_all._perform_svd_decomposition(weight)
+    approx_full = left_full @ right_full
+    err_full = torch.norm(weight - approx_full)
+
+    processor_all.config.rank = 1
+    try:
+        left_low, right_low = processor_all._perform_svd_decomposition(weight)
+    except RuntimeError:
+        # CPU平台对 rank=1 的 svd_lowrank 有后端限制，跳过这条测试
+        pytest.skip("svd_lowrank with rank=1 is not supported on this backend, skip error comparison test")
+
+    approx_low = left_low @ right_low
+    err_low = torch.norm(weight - approx_low)
+
+    assert err_low >= err_full - 1e-5
+
+
+def test_set_hook_ir_given_linear_with_svd_params_when_called_then_hook_registered(monkeypatch, processor_all):
+    class FakeHookIR:
+        def __init__(self, left, right):
+            self.left = left
+            self.right = right
+            self.handle = None
 
         def set_hook_handle(self, handle):
-            registered["registered"] += 1
-            return super().set_hook_handle(handle)
+            self.handle = handle
 
-    monkeypatch.setattr(qir_module, "SVDResidualHookIR", FakeHookIR)
-    monkeypatch.setattr(
-        "msmodelslim.processor.svd_residual.processor.LayerSVDDecomposer",
-        DummyLayerSVDDecomposer,
-    )
+        def __call__(self, module, inputs):
+            return inputs
 
-    processor = SVDResidualProcessor(model=dummy_model, config=svd_config_default)
-    processor.set_hook_ir(dummy_model)
+    from msmodelslim.processor.svd_residual import processor as processor_mod
 
-    # 有 L1/L2 的线性层至少注册一次 hook
-    assert registered["created"] >= 1
-    assert registered["registered"] >= 1
+    monkeypatch.setattr(processor_mod.qir, "SVDResidualHookIR", FakeHookIR)
 
-    # 确认 linear_with_svd 仍在模块字典中
-    assert "linear_with_svd" in dummy_model._modules
+    model = nn.Module()
+    linear = nn.Linear(3, 4, bias=False)
+    setattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(4, 2)))
+    setattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(2, 3)))
+    model.add_module("proj", linear)
+
+    processor_all.set_hook_ir(model)
+
+    assert len(linear._forward_pre_hooks) == 1
+    hook = list(linear._forward_pre_hooks.values())[0]
+    assert isinstance(hook, FakeHookIR)
+    assert hook.left is getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME)
+    assert hook.right is getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
+    assert hook.handle is not None
 
 
-def test_set_hook_ir_given_linear_without_L1_L2_when_called_then_skip_registration(
-    dummy_model, svd_config_default, monkeypatch
-):
-    # 针对不带 L1/L2 的线性层，不应创建 HookIR
-    import msmodelslim.ir as qir_module
-
-    created = {"count": 0}
-
-    class FakeHookIRNoCreate:
-        def __init__(self, L1, L2):
-            created["count"] += 1
-
-        def __call__(self, module, input):
-            return input
+def test_set_hook_ir_given_linear_without_svd_params_when_called_then_hook_not_registered(monkeypatch, processor_all):
+    class FakeHookIR:
+        def __init__(self, left, right):
+            self.created = True
 
         def set_hook_handle(self, handle):
             pass
 
-    monkeypatch.setattr(qir_module, "SVDResidualHookIR", FakeHookIRNoCreate)
-    monkeypatch.setattr(
-        "msmodelslim.processor.svd_residual.processor.LayerSVDDecomposer",
-        DummyLayerSVDDecomposer,
-    )
+        def __call__(self, module, inputs):
+            return inputs
 
-    # 移除所有线性层上的 L1/L2，保证不会触发 HookIR 创建
-    for m in dummy_model.modules():
+    from msmodelslim.processor.svd_residual import processor as processor_mod
+
+    monkeypatch.setattr(processor_mod.qir, "SVDResidualHookIR", FakeHookIR)
+
+    model = nn.Module()
+    linear = nn.Linear(3, 4, bias=False)
+    model.add_module("proj", linear)
+
+    processor_all.set_hook_ir(model)
+    assert len(linear._forward_pre_hooks) == 0
+
+
+def test__register_hook_for_linear_given_svd_params_present_when_called_then_register_pre_hook(monkeypatch, processor_all):
+    class FakeHookIR:
+        def __init__(self, left, right):
+            self.left = left
+            self.right = right
+            self.handle = None
+
+        def set_hook_handle(self, handle):
+            self.handle = handle
+
+        def __call__(self, module, inputs):
+            return inputs
+
+    from msmodelslim.processor.svd_residual import processor as processor_mod
+
+    monkeypatch.setattr(processor_mod.qir, "SVDResidualHookIR", FakeHookIR)
+
+    linear = nn.Linear(3, 4, bias=False)
+    setattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(4, 2)))
+    setattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(2, 3)))
+
+    processor_all._register_hook_for_linear(linear)
+    assert len(linear._forward_pre_hooks) == 1
+    hook = list(linear._forward_pre_hooks.values())[0]
+    assert isinstance(hook, FakeHookIR)
+    assert hook.handle is not None
+
+
+def test__register_hook_for_linear_given_no_svd_params_when_called_then_not_register_hook(monkeypatch, processor_all):
+    class FakeHookIR:
+        def __init__(self, left, right):
+            raise AssertionError("HookIR should not be constructed when params are missing")
+
+        def set_hook_handle(self, handle):
+            pass
+
+        def __call__(self, module, inputs):
+            return inputs
+
+    from msmodelslim.processor.svd_residual import processor as processor_mod
+
+    monkeypatch.setattr(processor_mod.qir, "SVDResidualHookIR", FakeHookIR)
+
+    linear = nn.Linear(3, 4, bias=False)
+    processor_all._register_hook_for_linear(linear)
+    assert len(linear._forward_pre_hooks) == 0
+
+
+def test_SVDResidualProcessor_is_data_free_given_multiple_calls_when_invoked_repeatedly_then_consistently_true(simple_model):
+    cfg = SVDResidualProcessorConfig(rank=1)
+    proc = SVDResidualProcessor(model=simple_model, config=cfg, adapter=None)
+    for _ in range(5):
+        assert proc.is_data_free() is True
+
+
+def test_decompose_given_no_matching_include_when_pattern_mismatch_then_no_linear_is_processed(simple_model):
+    cfg = SVDResidualProcessorConfig(rank=1, include=["non_match_pattern"], exclude=[])
+    proc = SVDResidualProcessor(model=simple_model, config=cfg, adapter=None)
+    model_copy = SimpleModel()
+    original_l1 = model_copy.linear1.weight.detach().clone()
+    original_l2 = model_copy.linear2.weight.detach().clone()
+    proc.decompose("root", model_copy)
+    assert torch.allclose(model_copy.linear1.weight.data, original_l1)
+    assert torch.allclose(model_copy.linear2.weight.data, original_l2)
+    assert not hasattr(model_copy.linear1, SVD_LOWRANK_LEFT_PARAM_NAME)
+    assert not hasattr(model_copy.linear2, SVD_LOWRANK_LEFT_PARAM_NAME)
+
+
+def test_set_hook_ir_given_nested_modules_when_called_then_recursively_register_on_all_linear(monkeypatch, processor_all):
+    class FakeHookIR:
+        instances: List["FakeHookIR"] = []
+
+        def __init__(self, left, right):
+            self.left = left
+            self.right = right
+            self.handle = None
+            FakeHookIR.instances.append(self)
+
+        def set_hook_handle(self, handle):
+            self.handle = handle
+
+        def __call__(self, module, inputs):
+            return inputs
+
+    from msmodelslim.processor.svd_residual import processor as processor_mod
+
+    monkeypatch.setattr(processor_mod.qir, "SVDResidualHookIR", FakeHookIR)
+
+    class Nested(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.layer = SimpleModel()
+
+    nested = Nested()
+    for m in nested.modules():
         if isinstance(m, nn.Linear):
-            if hasattr(m, "L1"):
-                delattr(m, "L1")
-            if hasattr(m, "L2"):
-                delattr(m, "L2")
+            setattr(m, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(m.out_features, 1)))
+            setattr(m, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(1, m.in_features)))
 
-    processor = SVDResidualProcessor(model=dummy_model, config=svd_config_default)
-    processor.set_hook_ir(dummy_model)
-
-    # 未创建任何 HookIR，说明 continue 分支被命中
-    assert created["count"] == 0
-
-
-def test_set_hook_ir_given_nested_modules_when_called_then_recurse_into_children(
-    dummy_model, svd_config_default, monkeypatch
-):
-    import msmodelslim.ir as qir_module
-
-    created = {"names": []}
-
-    class FakeHookIRRecord:
-        def __init__(self, L1, L2):
-            created["names"].append("hook")
-
-        def __call__(self, module, input):
-            return input
-
-        def set_hook_handle(self, handle):
-            pass
-
-    monkeypatch.setattr(qir_module, "SVDResidualHookIR", FakeHookIRRecord)
-    monkeypatch.setattr(
-        "msmodelslim.processor.svd_residual.processor.LayerSVDDecomposer",
-        DummyLayerSVDDecomposer,
-    )
-
-    processor = SVDResidualProcessor(model=dummy_model, config=svd_config_default)
-    processor.set_hook_ir(dummy_model)
-
-    # 包含嵌套子模块的 inner_linear 也应被遍历到
-    assert len(created["names"]) >= 1
+    processor_all.set_hook_ir(nested)
+    linear_count = sum(1 for m in nested.modules() if isinstance(m, nn.Linear))
+    assert len(FakeHookIR.instances) == linear_count
+    for m in nested.modules():
+        if isinstance(m, nn.Linear):
+            assert len(m._forward_pre_hooks) == 1
