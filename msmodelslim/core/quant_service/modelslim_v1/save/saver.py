@@ -352,6 +352,9 @@ class AutoSaverProcessor(AutoSessionProcessor):
             prefix: 模块名称前缀
             module: 要处理的模块
         """
+
+        get_logger().debug("Processing module %r for %r", type(module).__name__, prefix)
+
         if type(module) in self.process_map:
             self.process_map[type(module)](prefix, module)
         else:

@@ -202,7 +202,7 @@ class DistributedAscendV1Saver(AscendV1Saver):
 
         _convert_hookir_to_wrapper(self.model)
         for name, sub_module in self.model.named_modules(memo=self.processed_modules):
-            self.on_float_module(name, sub_module)
+            self._process_module(name, sub_module)
 
         for key, val in self.json_append.items():
             self.json_writer.write(key, val)
