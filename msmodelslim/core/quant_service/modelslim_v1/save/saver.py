@@ -159,13 +159,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
         _convert_hookir_to_wrapper(module)
 
         for name, sub_module in module.named_modules(memo=self.processed_modules, prefix=prefix):
-            # 优先判断是否为WrapperIR
-            if isinstance(sub_module, qir.WrapperIR):
-                self.on_wrapper_ir(name, sub_module)
-                continue
-
-            # 使用通用的处理逻辑
-            self._process_module(name, sub_module)
+            self._process_module_maybe_wrapper_ir(name, sub_module)
 
     @abstractmethod
     def merge_ranks(self) -> None:
@@ -361,3 +355,16 @@ class AutoSaverProcessor(AutoSessionProcessor):
             self.on_float_module(prefix, module)
 
         self.processed_modules.add(module)
+        
+    def _process_module_maybe_wrapper_ir(self, prefix: str, module: nn.Module):
+        """
+        处理模块的通用方法，如果模块是WrapperIR，则调用on_wrapper_ir方法，否则调用_process_module方法。
+        
+        Args:
+            prefix: 模块名称前缀
+            module: 要处理的模块
+        """
+        if isinstance(module, qir.WrapperIR):
+            self.on_wrapper_ir(prefix, module)
+        else:
+            self._process_module(prefix, module)
