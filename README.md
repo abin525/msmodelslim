@@ -15,7 +15,7 @@
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Keithwwa/msmodelslim)
 <br><br>
 [🌐项目主页](https://gitcode.com/Ascend/msmodelslim) |
-[📖工具文档](https://modelslim.readthedocs.io/zh-cn/latest/) |
+[📖工具文档](https://msmodelslim.readthedocs.io/zh-cn/latest/) |
 [🔥最新进展](#最新消息)|
 [🤔报告问题](https://gitcode.com/Ascend/msmodelslim/issues/new)
 <br><br>
@@ -23,6 +23,8 @@
 
 ## 最新消息
 ### 2026年2月
+- msModelSlim 支持 Qwen3-Omni-30B-A3B-Thinking、Qwen3-Omni-30B-A3B-Instruct W8A8量化
+- msModelSlim 支持 Qwen2.5-Omni-7B W8A8 量化
 - msModelSlim 支持 Qwen3.5-397B-A17B W8A8 量化
 
 ### 2026年1月

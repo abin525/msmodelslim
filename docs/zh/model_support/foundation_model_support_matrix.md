@@ -313,6 +313,33 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
       <td>-</td>
     </tr>
     <tr>
+      <td rowspan="2"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/Qwen3-Omni/README.md">Qwen3-Omni系列</a></strong></td>
+      <td>Qwen3-Omni-30B-A3B-Thinking</td>
+      <td>transformers==4.57.3</td>
+      <td>-</td>
+      <td>√</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>Qwen3-Omni-30B-A3B-Instruct</td>
+      <td>transformers==4.57.3</td>
+      <td>-</td>
+      <td>√</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
       <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/Qwen3-Next/README.md">Qwen3-Next系列</a></strong></td>
       <td>Qwen3-Next-80B-A3B-Instruct</td>
       <td>transformers>=4.57.0</td>
@@ -540,6 +567,24 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
       <td>-</td>
     </tr>
     <tr>
+      <td rowspan="3"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/GLM4-MOE/README.md">GLM4-MOE系列</a></strong></td>
+      <td>GLM-4.7</td>
+      <td>transformers==4.57.3</td>
+      <td>-</td>
+      <td>√(一键量化，仅vLLM Ascend支持)</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+    </tr>
+    <tr>
+    </tr>
+    <tr>
       <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/HunYuan/README.md">HunYuan系列</a></strong></td>
       <td>Hunyuan-A52B-Instruct</td>
       <td>transformers>=4.48.2</td>
@@ -671,7 +716,7 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
       <td>√</td>
       <td>-</td>
       <td>-</td>
-    </tr> 
+    </tr>
   </tbody>
 </table>
 
@@ -740,6 +785,14 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
     <tr>
       <td>Qwen2.5-VL-72B</td>
       <td>transformers==4.49.0, qwen_vl_utils</td>
+      <td>√</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/multimodal_vlm/Qwen2.5-Omni/README.md">Qwen2.5-Omni系列</a></strong></td>
+      <td>Qwen2.5-Omni-7B</td>
+      <td>transformers==4.57.3</td>
       <td>√</td>
       <td>-</td>
       <td>-</td>
