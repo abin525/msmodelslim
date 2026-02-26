@@ -47,6 +47,7 @@ msmodelslim quant [ARGS]
 用户输入命令后，系统将根据指定需求，在最佳实践库中匹配到最佳配置从而实施量化。
 
 **注意事项**：
+
 1. 最佳实践库中的配置文件放在 `msmodelslim/lab_practice` 中。
 2. 若最佳实践库中未搜寻到最佳配置，系统则会向用户询问是否采用默认配置，即使用 `msmodelslim/lab_practice/default/default.yaml` 实施量化。
 3. 如果需要打印量化运行日志，可通过以下环境变量进行设置：
@@ -85,6 +86,7 @@ msmodelslim quant \
 ```
 
 其中：
+
 - `${MODEL_PATH}` 为 Qwen2.5-7B-Instruct 原始浮点权重路径
 - `${SAVE_PATH}` 为用户自定义的量化权重保存路径
 
@@ -183,9 +185,9 @@ msmodelslim quant --device npu:0,1,2,3 ...
 
 #### 注意事项
 
-1.  **分布式算法支持**：使用 `dp_layer_wise` 时，必须确保所有处理器（如 `linear_quant`）和算法（如 `minmax`, `ssz`, `iter_smooth`）均支持分布式执行。
-2.  **加速比说明**：多卡加速效果受校准集大小影响。若校准集过小，通信开销可能导致加速效果不明显。
-3.  **多模态限制**：分布式逐层量化暂不支持多模态模型，多模态场景请使用单卡 `layer_wise`。
+1. **分布式算法支持**：使用 `dp_layer_wise` 时，必须确保所有处理器（如 `linear_quant`）和算法（如 `minmax`, `ssz`, `iter_smooth`）均支持分布式执行。
+2. **加速比说明**：多卡加速效果受校准集大小影响。若校准集过小，通信开销可能导致加速效果不明显。
+3. **多模态限制**：分布式逐层量化暂不支持多模态模型，多模态场景请使用单卡 `layer_wise`。
 
 #### 模型适配
 
@@ -343,6 +345,7 @@ spec:
 #### 使用示例
 
 在一键量化中，通过 `qconfig.act.scope` 字段来区分 **静态量化** 与 **动态量化**：
+
 - **静态量化 (`per_tensor`)**：在校准阶段统计并固定量化参数，推理时不再计算。特点是**推理性能最优**，硬件兼容性好。
 - **动态量化 (`per_token`)**：在推理时为每个 token 动态计算量化参数。特点是**精度更高**，能有效应对激活值中的离群值分布。
 以下示例展示了一份稠密模型的静态量化配置：
@@ -614,7 +617,8 @@ spec:
 - 可选字段（若提供则路径必须存在）：`image`（.jpg/.jpeg/.png）、`audio`（.wav/.mp3）、`video`（.mp4）；路径相对 index 文件所在目录。
 
 目录示例：
-```
+
+```text
 calib_dir/
 ├── index.jsonl
 ├── img1.jpg
@@ -623,6 +627,7 @@ calib_dir/
 ```
 
 index.jsonl 示例：
+
 ```json
 {"image": "img1.jpg", "text": "Describe this image."}
 {"image": "img2.jpg", "audio": "a.wav", "text": "What is in this picture?"}
@@ -639,7 +644,8 @@ index.jsonl 示例：
 **说明**：此方式后续不再演进，新场景请使用方式一。
 
 目录示例：
-```
+
+```text
 calibImages/
 ├── img1.jpg
 ├── img2.png
@@ -647,6 +653,7 @@ calibImages/
 ```
 
 配置示例：
+
 ```yaml
 spec:
   dataset: "calibImages"   # 或绝对/相对路径
@@ -662,7 +669,8 @@ spec:
 **说明**：此方式后续不再演进，新场景请使用方式一。
 
 目录示例：
-```
+
+```text
 calibImages/
 ├── img1.jpg
 ├── img2.png
@@ -671,6 +679,7 @@ calibImages/
 ```
 
 calib_data.jsonl 示例：
+
 ```json
 {"image": "img1.jpg", "text": "What objects are in this image?"}
 {"image": "img2.png", "text": "Describe the scene."}
@@ -720,6 +729,7 @@ modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成�
 #### Q3: 如何判断是否需要使用逐层量化？
 
 如果遇到以下情况，建议使用逐层量化：
+
 - 模型规模 > 32B
 - NPU 内存不足
 - 量化过程中出现内存溢出错误
@@ -727,6 +737,7 @@ modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成�
 #### Q4: 多卡量化一定能加速吗？
 
 不一定。多卡量化的加速效果受多种因素影响：
+
 - 校准集大小：校准集较小时，通信开销可能超过并行收益。
 - 卡数选择：并非卡数越多速度越快，需要根据实际情况合理选择。
 - 算法支持：只有支持分布式执行的算法才能在多卡环境下正常工作。详见[逐层量化及分布式逐层量化](#逐层量化及分布式逐层量化)。

@@ -14,6 +14,7 @@
 
 - 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide.md)。
 - 针对 Qwen2.5-Omni，transformers 版本需为 4.57.3：
+
   ```bash
   pip install transformers==4.57.3
   ```
