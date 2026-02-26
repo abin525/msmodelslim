@@ -156,7 +156,7 @@ class AscendV1Saver(AutoSaverProcessor):
         self.metadata = dict()
         self.json_optional_infos: Dict[str, BaseModel] = dict()
         self.save_directory = self.get_rank_save_directory() if dist.is_initialized() else config.save_directory
-        self.optional_save_directory = get_write_directory(os.path.join(self.save_directory, "optional"))
+        self.optional_save_directory = get_write_directory(os.path.join(config.save_directory, "optional"))
         self.json_writer = JsonWriter(self.save_directory, ASCENDV1_DESC_JSON_NAME)
         self.safetensors_writer = self.get_safetensors_writer(config)
         self.dist_helper: Optional[DistHelper] = None
