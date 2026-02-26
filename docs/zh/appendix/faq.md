@@ -44,20 +44,33 @@ check-wheel-contents 0.6.0 requires pydantic~=2.0, but you have pydantic 1.0 whi
 
 请尝试升级pydantic或卸载环境中依赖低版本pydantic的其他软件包，直至环境无版本冲突。
 
-## 3. 为什么Python3.8环境下安装msModelSlim提示安装accelerate异常？
+## 3. 为什么安装msModelSlim报错？
 
+### 3.1 自动安装accelerate依赖库时报错
 msModelSlim依赖accelerate库来支持多卡运行，因此将其写入requirements.txt，在安装时通过pip自动下载accelerate。
-然而，部分Python 3.8环境因兼容性问题不支持accelerate，可能导致安装失败。
 
-### pip安装时的错误信息
+第一种已知原因是部分Python3.8环境与accelerate冲突，报错信息如下：
 
 ```
 ERROR: Could not find a version that satisfies the requirement puccinialin (from versions: none)
 ```
 
-### 解决方法
+此时，可尝试升级Python环境至Python3.9
 
-请尝试升级Python环境至Python3.9。
+若环境已升级到Python3.9及以上仍有报错，则可能另一种原因——OS版本过低导致安装hugginface_hub子依赖库失败，报错信息如下：
+
+```
+error: subprocess-exited-with-error
+```
+
+可通过如下命令规避：
+
+```
+pip install "huggingface_hub==0.20.3"
+pip install accelerate
+```
+
+由于huggingface_hub的0.20.3版本非accelerate官方推荐版本，可能会造成其他问题，msModelSlim概不负责
 
 ## 4. 为什么量化权重时出现报错**PTA call acl api failed. *** The param dtype not implemented for DT_BFLOAT16, should be in dtype support list [\*\*\*]**
 
