@@ -19,6 +19,18 @@
   pip install transformers==4.57.3
   ```
 
+- 需在环境中**额外安装 ffmpeg**（用于音视频预处理）：
+
+  ```bash
+    # Ubuntu
+    sudo apt-get update && sudo apt install -y ffmpeg
+
+    # CentOS
+    sudo yum install -y ffmpeg
+
+    # 验证ffmpeg安装成功
+    ffmpeg -v
+
 ## Qwen2.5-Omni 模型当前已验证的量化方法
 
 | 模型 | 原始浮点权重 | 量化方式 | 推理框架支持情况 | 量化命令 |
