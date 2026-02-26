@@ -21,6 +21,7 @@
 
 
 ## 一键量化生成量化权重
+一键量化命令参考[一键量化使用指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/)
 ### GLM-4.7 一键量化命令示例
 ```
 msmodelslim quant \
