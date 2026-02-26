@@ -45,7 +45,8 @@ class TestQuantProcessComplete:
     mock_model1 = None
     mock_model2 = None
 
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def setup_method(self, tmp_path):
         # 基础服务与核心依赖
         self.dataset_loader = Mock()
 
