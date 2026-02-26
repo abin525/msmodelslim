@@ -5,11 +5,12 @@
 
 ## 安装前准备
 准备python环境：需要 Python 3.8 或更高版本。
-> 注意：部分 Python3.8 环境下安装 msmodelslim 异常，报错信息提示 accelerate 依赖安装失败，可通过升级为 Python3.9 解决。
 
 ## 安装步骤
 
-注：使用 msmodelslim 命令行工具时，请不要在 msmodelslim 源码目录下执行 msmodelslim 命令，这样做可能会因为 Python 导入模块时源码路径和安装路径冲突，导致命令执行报错。
+> **提示1:** 使用 msModelslim 命令行工具时，请不要在 msModelslim 源码目录下执行 msModelslim 命令，这样做可能会因为 Python 导入模块时源码路径和安装路径冲突，导致命令执行报错。
+
+> **提示2:** 安装 msModelslim 时可能因为自动安装 accelerate 依赖库导致报错，可参考 [FAQ](../appendix/faq.md) 解决。
 
 #### 基于Atlas A2 训练、推理产品，Atlas A3 训练、推理系列产品安装
 
