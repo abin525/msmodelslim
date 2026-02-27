@@ -19,12 +19,17 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from abc import ABC, abstractmethod
-from typing import Generator
+from pathlib import Path
+from typing import Generator, Optional
 
 from msmodelslim.core.practice import PracticeConfig
 
 
 class PracticeManagerInfra(ABC):
+    def get_config_path(self, model_pedigree: str, config_id: str) -> Optional[Path]:
+        """Return the full path to the YAML file for the given config, or None if unknown."""
+        return None
+
     @abstractmethod
     def __contains__(self, model_pedigree) -> bool:
         """Check if model pedigree is supported"""

@@ -384,7 +384,19 @@ class NaiveQuantizationApplication:
             quant_type=quant_type,
             config_path=config_path
         )
-        get_logger().info(f"Get best practice {practice_config.metadata.config_id} success.")
+        if config_path is not None:
+            full_yaml_path = config_path
+        else:
+            model_pedigree = model_adapter.get_model_pedigree()
+            full_yaml_path = self.practice_manager.get_config_path(
+                model_pedigree, practice_config.metadata.config_id
+            )
+        if full_yaml_path is not None:
+            get_logger().info(
+                f"Get best practice {practice_config.metadata.config_id} success, config: {full_yaml_path}"
+            )
+        else:
+            get_logger().info(f"Get best practice {practice_config.metadata.config_id} success.")
 
         get_logger().info(f"===========QUANTIZE MODEL===========")
         self.quant_service.quantize(
