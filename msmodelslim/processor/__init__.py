@@ -21,6 +21,10 @@ See the Mulan PSL v2 for more details.
 
 
 __all__ = [
+    "AdaptRotationStage1Processor",
+    "AdaptRotationStage1ProcessorConfig",
+    "AdaptRotationStage2Processor",
+    "AdaptRotationStage2ProcessorConfig",
     "AutoProcessorConfig",
     "AutoroundQuantProcessor",
     "LinearProcessorConfig",
@@ -68,5 +72,11 @@ from .quant.autoround import AutoProcessorConfig, AutoroundQuantProcessor
 from .quant.fa3 import FA3QuantProcessorConfig, FA3QuantProcessor
 from .quant.linear import LinearProcessorConfig, LinearQuantProcessor
 from .quarot import QuaRotProcessor, QuaRotProcessorConfig
+from .adapt_rotation import (
+    AdaptRotationStage1Processor,
+    AdaptRotationStage1ProcessorConfig,
+    AdaptRotationStage2Processor,
+    AdaptRotationStage2ProcessorConfig,
+)
 from .sparse.float_sparse import FloatSparseProcessorConfig, FloatSparseProcessor
 from .flat_quant import FlatQuantProcessorConfig, FlatQuantProcessor

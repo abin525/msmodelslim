@@ -52,8 +52,24 @@ class AutoProcessorConfig(BaseModel):
     @model_validator(mode='wrap')
     @classmethod
     def _validate_subclass(cls: Type['AutoProcessorConfig'], value: Any, handler: Any) -> 'AutoProcessorConfig':
+        # If value is already a validated config instance, return it directly
+        if isinstance(value, AutoProcessorConfig):
+            return value
+
+        # Configs with 'stage' are dispatched by type+stage (e.g. adapt_rotation stage 1 vs 2)
+        stage_cls = _resolve_stage_config_class(value)
+        if stage_cls is not None:
+            if cls == stage_cls:
+                return handler(value)
+            return stage_cls.model_validate(value)
+
+        # Configs without stage: use only configs that have no 'stage' field so
+        # discriminator 'type' uniquely identifies each choice (stage configs share the same type).
+        non_stage_registry = [c for c in cls._registry if 'stage' not in c.model_fields]
+        if not non_stage_registry:
+            return handler(value)
         union_type = TypeAdapter(Annotated[
-                                     Union[tuple(cls._registry)],
+                                     Union[tuple(non_stage_registry)],
                                      Field(discriminator='type')
                                  ])
         # 检查 cls 的 type 字段是否是 Literal 且值以 _ 开头
@@ -73,12 +89,47 @@ class AutoProcessorConfig(BaseModel):
         return handler(value)
 
 
+def _matches_type_and_stage(
+    config_cls: Type['AutoProcessorConfig'],
+    type_value: Any,
+    stage_value: Any,
+) -> bool:
+    """True if config_cls has type and stage Literal matching the given values."""
+    type_field = config_cls.model_fields.get('type')
+    stage_field = config_cls.model_fields.get('stage')
+    if not type_field or not stage_field:
+        return False
+    type_annotation = type_field.annotation
+    stage_annotation = stage_field.annotation
+    if get_origin(type_annotation) is not Literal or get_origin(stage_annotation) is not Literal:
+        return False
+    return type_value in get_args(type_annotation) and stage_value in get_args(stage_annotation)
+
+
+def _resolve_stage_config_class(value: Any) -> Type['AutoProcessorConfig'] | None:
+    """
+    If value is a dict with 'stage', return the registry config class that matches type+stage.
+    Otherwise return None (caller uses normal type-only discriminator).
+    """
+    if not isinstance(value, dict) or 'stage' not in value:
+        return None
+    type_value = value.get('type')
+    stage_value = value.get('stage')
+    for config_cls in AutoProcessorConfig._registry:
+        if _matches_type_and_stage(config_cls, type_value, stage_value):
+            return config_cls
+    return None
+
+
 def validate_auto_processor_config_list(v: Any) -> List['AutoProcessorConfig']:
     if isinstance(v, list):
         validated_configs = []
         for item in v:
             if isinstance(item, dict):
-                validated_configs.append(AutoProcessorConfig.model_validate(item))
+                stage_cls = _resolve_stage_config_class(item)
+                validated_configs.append(
+                    stage_cls.model_validate(item) if stage_cls else AutoProcessorConfig.model_validate(item)
+                )
             elif isinstance(item, AutoProcessorConfig):
                 validated_configs.append(item)
             else:
