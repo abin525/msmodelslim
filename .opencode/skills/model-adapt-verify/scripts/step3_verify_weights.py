@@ -78,6 +78,14 @@ def compare_weights(
         if len(result["missing_in_quantized"]) > 5:
             print(f"  ... 还有 {len(result['missing_in_quantized']) - 5} 个")
         result["success"] = False
+
+    if result["missing_in_original"]:
+        print(f"[WARNING] 量化后新增的权重（{len(result['missing_in_original'])}个）:")
+        for key in result["missing_in_original"][:5]:
+            print(f"  - {key}")
+        if len(result["missing_in_original"]) > 5:
+            print(f"  ... 还有 {len(result['missing_in_original']) - 5} 个")
+        result["success"] = False
     
     # 比较共同存在的
     common_keys = sorted(list(original_keys & quantized_keys))

@@ -43,38 +43,28 @@ def check_model_type(model_path: str) -> Dict[str, any]:
     with open(config_path, 'r') as f:
         config = json.load(f)
     
-    # 检查architectures
-    architectures = config.get("architectures", [])
-    model_type = config.get("model_type", "").lower()
-    
-    # 多模态生成模型特征
-    multimodal_gen_keywords = [
-        "gpt", "t5", "bart", "diffusers", "stable-diffusion",
-        "flux", "sd3", "wuerstchen", "kandinsky", "pixart",
-        "audioldm", "musicgen", "speecht5"
-    ]
-    
-    # VLM特征（有vision配置但主要是LLM结构）
-    is_vlm = any([
-        "vision" in config,
-        "visual" in config,
-        "image" in str(architectures).lower(),
-        "clip" in str(architectures).lower(),
-        "llava" in model_type,
-        "qwen2_5_vl" in model_type,
-        "qwen3_vl" in model_type,
-    ])
-    
-    # 多模态生成模型检测
-    is_multimodal_gen = any([
-        keyword in str(architectures).lower() or keyword in model_type
-        for keyword in multimodal_gen_keywords
-    ])
-    
-    # 检查是否有text_config（多模态模型通常有这个）
+    architectures = [str(a).lower() for a in config.get("architectures", [])]
+    arch_text = " ".join(architectures)
+    model_type = str(config.get("model_type", "")).lower()
+
+    # VLM: 需要有明确视觉信号，或具有 text_config 的典型 VLM 模型。
+    vlm_model_type_keywords = ("llava", "qwen2_5_vl", "qwen3_vl", "internvl", "mllama")
+    has_vlm_signal = any(key in config for key in ("vision_config", "visual", "vision_tower"))
     has_text_config = "text_config" in config
-    
-    if is_multimodal_gen and not is_vlm:
+    is_vlm = (
+        has_vlm_signal
+        or any(k in model_type for k in vlm_model_type_keywords)
+        or ("vision" in arch_text and has_text_config)
+    )
+
+    # 仅拦截“生成类”多模态模型，避免误伤 GPT/T5/BART 等文本模型。
+    multimodal_gen_keywords = (
+        "diffusion", "stable-diffusion", "diffusers", "flux", "wan", "cogvideo",
+        "hunyuanvideo", "pixart", "kandinsky", "audioldm", "musicgen"
+    )
+    is_multimodal_gen = any(k in model_type or k in arch_text for k in multimodal_gen_keywords)
+
+    if is_multimodal_gen:
         return {
             "supported": False,
             "model_type": "multimodal_gen",
@@ -90,7 +80,7 @@ def check_model_type(model_path: str) -> Dict[str, any]:
     
     # 检查是否为Decoder-only LLM
     is_decoder_only = any([
-        "llama" in str(architectures).lower(),
+        "llama" in arch_text,
         "qwen" in model_type,
         "mistral" in model_type,
         "mixtral" in model_type,
@@ -107,12 +97,15 @@ def check_model_type(model_path: str) -> Dict[str, any]:
             "model_type": "llm",
             "reason": "检测到Decoder-only LLM模型"
         }
-    
-    # 其他transformers模型，尝试支持
+
+    # 其余模型直接拒绝，避免进入后续步骤才在建模阶段失败。
     return {
-        "supported": True,
-        "model_type": "transformers",
-        "reason": f"检测到transformers模型: {architectures}"
+        "supported": False,
+        "model_type": "unknown",
+        "reason": (
+            "未识别为受支持的 LLM/VLM。"
+            f" model_type={config.get('model_type', '')}, architectures={config.get('architectures', [])}"
+        )
     }
 
 
