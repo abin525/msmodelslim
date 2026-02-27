@@ -96,7 +96,7 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 
 快速入门旨在帮助用户快速通过一键量化的方式完成大模型量化功能。
 
-具体快速入门请查看[快速入门](https://modelslim.readthedocs.io/zh-cn/latest/zh/getting_started/quick_start/)。
+具体快速入门请查看[快速入门](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/quantization_quick_start/)。
 
 ## 功能介绍
 
@@ -168,11 +168,11 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 
 ## FAQ
 
-相关FAQ请参考链接：[FAQ](https://modelslim.readthedocs.io/zh-cn/latest/zh/getting_started/faq/)。
+相关FAQ请参考链接：[FAQ](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/faq/)。
 
 ## 安全声明
 
-描述msModelSlim产品的安全加固信息、公网地址信息及通信矩阵等内容。详情请参见[msModelSlim工具安全声明](https://modelslim.readthedocs.io/zh-cn/latest/zh/getting_started/security_statement/)。
+描述msModelSlim产品的安全加固信息、公网地址信息及通信矩阵等内容。详情请参见[msModelSlim工具安全声明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/security_statement/)。
 
 ## 免责声明
 
