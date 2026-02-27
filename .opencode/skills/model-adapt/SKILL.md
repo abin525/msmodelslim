@@ -116,7 +116,7 @@ my_model = msmodelslim.model.my_model.model_adapter:MyModelAdapter
 ### 4. 重新安装
 
 ```bash
-pip install -e .
+bash install.sh
 ```
 
 ## 必须实现的接口
