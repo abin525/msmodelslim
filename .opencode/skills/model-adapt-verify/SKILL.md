@@ -4,10 +4,11 @@ description: >
   分步骤验证模型适配器是否能正确跑通msModelSlim量化流程。
   支持LLM和VLM（仅LLM部分），不支持多模态生成模型。
   
-  验证流程分为3步：
-  1. 生成测试模型（随机权重）
-  2. 执行全回退量化
-  3. 验证权重一致性
+  验证流程分为4步：
+  1. 安装匹配的transformers版本
+  2. 生成测试模型（随机权重）
+  3. 执行全回退量化
+  4. 验证权重一致性
   
   支持的模型类型：LLM（Decoder-only语言模型）、VLM（视觉语言模型）
   不支持的模型类型：多模态生成模型、Encoder-only模型、非transformers架构模型
@@ -41,13 +42,20 @@ description: >
 - 如果检测到VLM，会只生成text_config部分的测试模型
 - 如果检测到LLM，正常生成测试模型
 
-## 验证流程（分3步）
+## 验证流程（分4步）
 
 ### 步骤概览
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│  Step 1: 生成测试模型                                    │
+│  Step 1: 环境准备                                        │
+│  ├─ 读取model_path/config.json                           │
+│  ├─ 提取transformers_version                             │
+│  └─ pip install transformers==<version>                 │
+└─────────────────────────────────────────────────────────┘
+                            ↓
+┌─────────────────────────────────────────────────────────┐
+│  Step 2: 生成测试模型                                    │
 │  ├─ 检测模型类型（LLM/VLM/多模态生成）                   │
 │  ├─ 复制配置文件（跳过safetensors）                      │
 │  ├─ 缩小模型配置（2层、小hidden_size等）                 │
@@ -55,14 +63,14 @@ description: >
 └─────────────────────────────────────────────────────────┘
                             ↓
 ┌─────────────────────────────────────────────────────────┐
-│  Step 2: 执行全回退量化                                  │
+│  Step 3: 执行全回退量化                                  │
 │  ├─ 生成全回退配置（exclude: ["*"]）                     │
 │  ├─ 调用msmodelslim quant                                │
 │  └─ 生成量化后的权重                                     │
 └─────────────────────────────────────────────────────────┘
                             ↓
 ┌─────────────────────────────────────────────────────────┐
-│  Step 3: 验证权重一致性                                  │
+│  Step 4: 验证权重一致性                                  │
 │  ├─ 加载原始权重                                         │
 │  ├─ 加载量化后的权重                                     │
 │  └─ 比较权重差异                                         │
@@ -75,12 +83,35 @@ description: >
 2. **中间结果可检查**: 每一步的输出都可以单独检查
 3. **支持VLM特殊处理**: VLM需要只处理LLM部分，分步更灵活
 4. **模型类型检查**: 在第一步就能拒绝不支持的模型类型
+5. **环境版本可复现**: 先安装匹配的transformers版本，减少环境差异
 
 ## 使用方法
 
 ### 分步执行（推荐）
 
-#### Step 1: 生成测试模型
+#### Step 1: 安装匹配的transformers版本
+
+必须先根据模型的 `config.json` 安装对应版本：
+
+```bash
+TRANSFORMERS_VER=$(python - <<'PY'
+import json
+with open("/path/to/model/config.json", "r", encoding="utf-8") as f:
+    cfg = json.load(f)
+print(cfg.get("transformers_version", ""))
+PY
+)
+
+if [ -n "$TRANSFORMERS_VER" ]; then
+  pip install "transformers==$TRANSFORMERS_VER"
+else
+  echo "[WARN] config.json 中未找到 transformers_version，跳过安装"
+fi
+```
+
+> 规则：如果你修改了任何 `modelslim` 代码，在继续后续步骤前必须执行一次 `bash install.sh` 重新安装工具。
+
+#### Step 2: 生成测试模型
 
 ```bash
 python scripts/step1_generate_test_model.py \
@@ -128,7 +159,7 @@ python scripts/step1_generate_test_model.py \
         此类模型需要专门的多模态适配器，本工具仅支持LLM和VLM。
 ```
 
-#### Step 2: 执行全回退量化
+#### Step 3: 执行全回退量化
 
 ```bash
 python scripts/step2_run_quantization.py \
@@ -155,7 +186,7 @@ python scripts/step2_run_quantization.py \
 [OK] 输出位置: /tmp/quantized_model
 ```
 
-#### Step 3: 验证权重一致性
+#### Step 4: 验证权重一致性
 
 ```bash
 python scripts/step3_verify_weights.py \
@@ -214,7 +245,8 @@ python scripts/step3_verify_weights.py \
 VLM模型只验证LLM部分：
 
 ```bash
-# Step 1: 检测到会处理text_config
+# Step 1: 先安装匹配版本的transformers
+# Step 2: 检测到会处理text_config
 python scripts/step1_generate_test_model.py \
     --model-path /path/to/Qwen2.5-VL \
     --output-path /tmp/test_vlm
@@ -226,7 +258,7 @@ python scripts/step1_generate_test_model.py \
 #   num_hidden_layers: 2
 #   hidden_size: ...
 
-# Step 2 & 3: 正常执行
+# Step 3 & 4: 正常执行
 python scripts/step2_run_quantization.py ...
 python scripts/step3_verify_weights.py ...
 ```
@@ -251,7 +283,16 @@ python scripts/step1_generate_test_model.py \
 
 ## 故障排查
 
-### Step 1 失败：模型类型不支持
+### Step 1 失败：transformers安装失败
+
+**症状**: `pip install "transformers==<version>"` 失败或版本冲突
+
+**排查**:
+1. 确认 `config.json` 中存在 `transformers_version`
+2. 使用 `python -m pip install` 确保安装到当前解释器环境
+3. 检查网络或镜像源配置
+
+### Step 2 失败：模型类型不支持
 
 **症状**: 检测到多模态生成模型或Encoder模型
 
@@ -260,7 +301,7 @@ python scripts/step1_generate_test_model.py \
 - 参考现有实现（flux1、wan2_1、hunyuan_video）
 - 不能使用本自动验证工具
 
-### Step 2 失败：量化执行失败
+### Step 3 失败：量化执行失败
 
 **症状**: msmodelslim quant 报错
 
@@ -268,8 +309,9 @@ python scripts/step1_generate_test_model.py \
 1. 检查模型类型是否在config.ini中注册
 2. 检查适配器类是否正确实现
 3. 使用 `--device cpu` 避免设备问题
+4. 如果刚修改过 `modelslim`，先执行 `bash install.sh` 重新安装再重试
 
-### Step 3 失败：权重不一致
+### Step 4 失败：权重不一致
 
 **症状**: 最大差异 > 1e-5
 

@@ -71,6 +71,24 @@ description:
 
 ## 快速开始
 
+### 0. 先定位模型结构来源（必须先做）
+
+在写适配器前，先找到模型真实的 `modeling` 实现，并准备一份 transformers 对照代码：
+
+1. 打开模型目录下的 `config.json`，优先查看：
+   - `model_type`
+   - `architectures`
+   - `auto_map`（尤其是 `AutoModelForCausalLM` / `AutoModel`）
+2. 判断 `modeling` 代码来源：
+   - **情况A：模型仓内自带代码**  
+     如果 `auto_map` 指向类似 `modeling_xxx.XXXModel`，或仓库里有 `modeling_*.py`，说明结构实现在模型权重目录内。
+   - **情况B：使用transformers内置实现**  
+     如果没有自定义 `modeling_*.py`，通常走 transformers 官方实现。
+3. 下载/查看 transformers 对应实现（作为适配器对照）：
+   - 在 transformers 源码中找到与 `model_type` 对应的 `modeling_*.py`
+   - 重点对照：`DecoderLayer` 路径、attention/MLP命名、forward入参与返回值
+4. 基于上述结构再实现适配器（不要只靠模型名猜结构）。
+
 ### 1. 创建适配器文件
 
 ```bash
@@ -178,12 +196,14 @@ def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[Pro
 
 ### 第一阶段：基础适配（必须完成）
 
-1. **确认模型类型**: 确保是支持的LLM或VLM
-2. **选择模板**: 使用 `assets/model_adapter_template.py`
-3. **填写模型信息**: 替换模板中的占位符
-4. **验证层命名**: 确认模型的层命名与模板一致
-5. **实现核心方法**: 重点实现`generate_model_visit`和`generate_model_forward`
-6. **注册模型**: 在config.ini中注册
+1. **定位modeling来源**: 先读 `config.json`，判断结构定义在模型权重内还是transformers官方实现中
+2. **获取结构对照**: 找到对应 `modeling_*.py`（仓内或transformers）并确认层级与命名
+3. **确认模型类型**: 确保是支持的LLM或VLM
+4. **选择模板**: 使用 `assets/model_adapter_template.py`
+5. **填写模型信息**: 替换模板中的占位符
+6. **验证层命名**: 确认模型的层命名与模板一致
+7. **实现核心方法**: 重点实现`generate_model_visit`和`generate_model_forward`
+8. **注册模型**: 在config.ini中注册
 
 ### 第二阶段：验证适配器（强烈建议）
 
