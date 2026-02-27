@@ -99,7 +99,9 @@ touch msmodelslim/model/<your_model>/model_adapter.py
 
 ### 2. 实现基础适配器类
 
-仅使用 [assets/model_adapter_template.py](assets/model_adapter_template.py) 作为示例与模板（不再维护 `example_adapter.py`）。
+按模型类型选择模板：
+- **LLM模板**: [assets/model_adapter_template.py](assets/model_adapter_template.py)
+- **VLM模板（多模态理解）**: [assets/vlm_model_adapter_template.py](assets/vlm_model_adapter_template.py)
 
 基础适配器不需要继承 `ModelSlimPipelineInterfaceV0` 和 `AnalyzePipelineInterface`，只保留当前必需接口。
 
@@ -268,9 +270,22 @@ model.layers.{i}            # 第i层DecoderLayer
 
 如果模型使用不同的命名，需要相应调整模板中的字符串。
 
+## VLM模型适配注意事项
+
+针对**多模态理解模型**（如 Qwen-VL / LLaVA 一类），建议按“视觉整体 + 文本逐层”实现：
+
+1. **优先复用VLM基类**: 继承 `VLMBaseModelAdapter`，不要直接照搬纯LLM的 `TransformersModel` 模板。
+2. **逐层加载策略**: `init_model` 先把 `text_config.num_hidden_layers` 临时设为1，仅初始化视觉模块和首层文本层；其余文本层在 `generate_decoder_layer` 中按需加载。
+3. **visit/forward顺序一致**: `generate_model_visit` 和 `generate_model_forward` 都必须先处理 `model.visual`，再按相同顺序处理 `model.language_model.layers.{i}`。
+4. **视觉-文本融合要对齐官方forward**: 图像特征写回 token embedding 的规则（图像token id、position_ids、attention mask）必须严格对齐目标模型 `modeling_*.py`。
+5. **校准数据要求明确**: `handle_dataset` 要明确样本格式（通常 image+text），并在不满足时直接报错；不要默默降级为纯文本路径。
+6. **仅适用于理解类VLM**: 图像/视频/语音生成模型（Diffusers/UNet/VAE）不适用此模板，应走多模态生成适配器。
+
 ## 示例
 
-完整的基础适配器示例见：[assets/model_adapter_template.py](assets/model_adapter_template.py)
+完整的基础适配器示例见：
+- [assets/model_adapter_template.py](assets/model_adapter_template.py)（LLM）
+- [assets/vlm_model_adapter_template.py](assets/vlm_model_adapter_template.py)（VLM）
 
 ## 故障排查
 

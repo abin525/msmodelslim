@@ -2,9 +2,12 @@
 # -*- coding: UTF-8 -*-
 
 """
-基础模型适配器模板
+基础模型适配器模板（LLM）
 适用于HuggingFace Transformers的Decoder-only LLM
 支持W8A8动态量化和W4A16权重量化
+
+如果是多模态理解模型（VLM），请使用：
+assets/vlm_model_adapter_template.py
 """
 
 from typing import List, Any, Generator
