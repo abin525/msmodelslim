@@ -28,32 +28,14 @@ class MyModelAdapter(TransformersModel,
                      ModelInfoInterface,
                      ModelSlimPipelineInterfaceV1):
 
-    def get_model_type(self) -> str:
-        return self.model_type
-
+    # ==================== ModelInfoInterface ====================
     def get_model_pedigree(self) -> str:
         return "my_model"
 
-    def get_head_dim(self) -> int:
-        if hasattr(self.config, "head_dim"):
-            return self.config.head_dim
-        return self.config.hidden_size // self.config.num_attention_heads
+    def get_model_type(self) -> str:
+        return self.model_type
 
-    def get_hidden_dim(self) -> int:
-        return self.config.hidden_size
-
-    def get_num_attention_heads(self) -> int:
-        return self.config.num_attention_heads
-
-    def get_lm_head(self) -> str:
-        return "lm_head"
-
-    def get_pre_head_layernorm(self) -> str:
-        return "model.norm"
-
-    def get_embedding(self) -> str:
-        return "model.embed_tokens"
-
+    # ==================== ModelSlimPipelineInterfaceV1 ====================
     def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
         return self._get_tokenized_data(dataset, device)
 

@@ -79,6 +79,18 @@ V0版本量化服务接口，向后兼容。
 ```python
 def load_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module
 def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]
+def handle_dataset_by_batch(self, dataset: Any, batch_size: int, device: DeviceType = DeviceType.NPU) -> List[Any]
+```
+
+### AnalyzePipelineInterface
+
+**位置**: `msmodelslim/model/interface_hub.py`
+
+分析与策略相关的聚合接口（由 `analysis_service` / `standing_high` / `standing_high_with_experience` 接口组合而成）。
+
+```python
+def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]
+def load_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module
 ```
 
 ## 模型信息接口
@@ -90,16 +102,8 @@ def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> L
 用于获取模型基本信息。
 
 ```python
-def get_model_type(self) -> str
 def get_model_pedigree(self) -> str
-def get_head_dim(self) -> int
-def get_num_key_value_groups(self) -> int
-def get_num_key_value_heads(self) -> int
-def get_hidden_dim(self) -> int
-def get_num_attention_heads(self) -> int
-def get_lm_head(self) -> str
-def get_pre_head_layernorm(self) -> str
-def get_embedding(self) -> str
+def get_model_type(self) -> str
 ```
 
 ## 平滑量化接口
@@ -112,28 +116,12 @@ def get_embedding(self) -> str
 
 ```python
 def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
-    """
-    返回子图适配配置列表，定义Norm-Linear、OV、Up-Down等映射关系。
-    
-    返回的AdapterConfig包含:
-    - subgraph_type: "norm-linear", "ov", "up-down"
-    - mapping: MappingConfig(source, targets)
-    - extra_config: 额外配置参数
-    """
-
-def get_layer_wise_norm_liner_pair(self, decoder_module: nn.Module) -> Dict:
-    """返回层内的Norm-Linear对"""
-
-def get_layer_wise_ov_pair(self, decoder_module: nn.Module) -> Dict:
-    """返回层内的OV对（V投影到输出投影）"""
-
-def get_layer_wise_up_down_pair(self, decoder_module: nn.Module) -> Dict:
-    """返回层内的Up-Down对（MLP上投影到下投影）"""
+    """返回子图适配配置列表"""
 ```
 
 ### KVSmoothFusedInterface
 
-**位置**: `msmodelslim/processor/kv_smooth/__init__.py`
+**位置**: `msmodelslim/processor/kv_smooth/fused_interface.py`
 
 用于KV Cache量化时的平滑处理。
 
@@ -147,8 +135,17 @@ def get_kvcache_smooth_fused_subgraph(self) -> List[KVSmoothFusedUnit]:
     - layer_idx: 层索引
     - fused_from_query_states_name: Query状态来源
     - fused_from_key_states_name: Key状态来源
-    - fused_type: 融合类型 (StateViaRopeToNorm/StateViaRopeToLinear/StateViaLinear)
+    - fused_type: 融合类型 (StateViaRopeToNorm/StateViaRopeToLinear)
     """
+
+def get_head_dim(self) -> int:
+    """返回attention head_dim"""
+
+def get_num_key_value_groups(self) -> int:
+    """返回KV Group数"""
+
+def get_num_key_value_heads(self) -> int:
+    """返回KV Head数"""
 ```
 
 ### IterSmoothInterface
@@ -158,8 +155,8 @@ def get_kvcache_smooth_fused_subgraph(self) -> List[KVSmoothFusedUnit]:
 用于Iterative Smooth算法。
 
 ```python
-# 通常只需继承接口，无需额外实现方法
-# 系统会自动使用SmoothQuantInterface的配置
+def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
+    """返回子图适配配置列表"""
 ```
 
 ### FlexSmoothQuantInterface
@@ -169,15 +166,15 @@ def get_kvcache_smooth_fused_subgraph(self) -> List[KVSmoothFusedUnit]:
 用于Flex Smooth Quant算法。
 
 ```python
-# 通常只需继承接口，无需额外实现方法
-# 系统会自动使用SmoothQuantInterface的配置
+def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
+    """返回子图适配配置列表"""
 ```
 
 ## QuaRot旋转接口
 
 ### QuaRotInterface
 
-**位置**: `msmodelslim/processor/quarot/__init__.py`
+**位置**: `msmodelslim/processor/quarot/offline_quarot/quarot_interface.py`
 
 用于QuaRot基于旋转的离群值抑制。
 
@@ -200,22 +197,25 @@ def get_bake_names(self) -> Tuple[List, List]:
 
 ### LAOSOnlineRotationInterface
 
-**位置**: `msmodelslim/processor/quarot/__init__.py`
+**位置**: `msmodelslim/processor/quarot/offline_quarot/quarot_interface.py`
 
 用于LAOS在线旋转。
 
 ```python
-# 通常与QuaRotInterface一起使用
+def get_head_dim(self)
+def get_num_attention_heads(self)
+def get_layer_wise_ov_pair(self, decoder_module)
+def get_layer_wise_up_down_pair(self, decoder_module)
 ```
 
 ### OnlineQuaRotInterface
 
-**位置**: `msmodelslim/processor/quarot/__init__.py`
+**位置**: `msmodelslim/processor/quarot/online_quarot/online_quarot_interface.py`
 
 用于在线QuaRot（多模态模型）。
 
 ```python
-def get_online_rotation_configs(self, model: Optional[nn.Module] = None):
+def get_online_rotation_configs(self, model: Optional[nn.Module] = None) -> Dict[str, RotationConfig]:
     """返回在线旋转配置"""
 ```
 
@@ -228,7 +228,9 @@ def get_online_rotation_configs(self, model: Optional[nn.Module] = None):
 用于Flash Attention 3激活量化。
 
 ```python
-def inject_fa3_placeholders(self, root_name: str, root_module: nn.Module, should_inject: Callable) -> None:
+def inject_fa3_placeholders(
+    self, root_name: str, root_module: nn.Module, should_inject: Callable[[str], bool]
+) -> None:
     """
     注入FA3量化占位符。
     
@@ -254,16 +256,13 @@ def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> No
     可用于修改保存的权重格式、添加元数据等。
     """
 
-def get_state_dict(self, module: nn.Module, prefix: str = "") -> Dict:
-    """获取模块状态字典"""
-
-def get_weight_map(self) -> Dict:
-    """返回权重映射配置"""
+def ascendv1_save_module_preprocess(self, prefix: str, module: nn.Module, model: nn.Module) -> Tuple[str, nn.Module]:
+    """保存模块前预处理，返回新的(prefix, module)"""
 ```
 
 ### AscendV1GlobalModelDtypeInterface
 
-**位置**: `msmodelslim/model/interface_hub.py`
+**位置**: `msmodelslim/core/quant_service/modelslim_v1/save/interface.py`
 
 用于全局模型数据类型。
 
@@ -290,20 +289,25 @@ def set_model_args(self, override_model_config: object) -> None:
 def run_calib_inference(self):
     """运行校准推理"""
 
-def apply_quantization(self, process_model_func):
+def apply_quantization(self, quant_model_func):
     """应用量化"""
+
+def load_pipeline(self):
+    """加载多模态推理pipeline"""
 ```
+
+说明：该接口继承 `ModelSlimPipelineInterfaceV1`，因此同样需要实现 `handle_dataset`、`init_model`、`generate_model_visit`、`generate_model_forward`、`enable_kv_cache`。
 
 ## FlatQuant接口
 
 ### FlatQuantInterface
 
-**位置**: `msmodelslim/processor/flat_quant/__init__.py`
+**位置**: `msmodelslim/processor/flat_quant/flat_quant_interface.py`
 
 用于FlatQuant算法。
 
 ```python
-def get_flatquant_subgraph(self) -> List[Dict[str, object]]:
+def get_flatquant_subgraph() -> List[Dict[str, object]]:
     """
     返回FlatQuant子图配置。
     
@@ -339,9 +343,7 @@ class MyModelAdapter(TransformersModel,
 ```python
 class Qwen3ModelAdapter(TransformersModel,
                         ModelInfoInterface,
-                        ModelSlimPipelineInterfaceV0,
                         ModelSlimPipelineInterfaceV1,
-                        AnalyzePipelineInterface,
                         KVSmoothFusedInterface,
                         SmoothQuantInterface,
                         IterSmoothInterface,

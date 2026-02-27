@@ -99,7 +99,9 @@ touch msmodelslim/model/<your_model>/model_adapter.py
 
 ### 2. 实现基础适配器类
 
-使用 [assets/model_adapter_template.py](assets/model_adapter_template.py) 作为模板。
+仅使用 [assets/model_adapter_template.py](assets/model_adapter_template.py) 作为示例与模板（不再维护 `example_adapter.py`）。
+
+基础适配器不需要继承 `ModelSlimPipelineInterfaceV0` 和 `AnalyzePipelineInterface`，只保留当前必需接口。
 
 ### 3. 注册模型
 
@@ -268,7 +270,7 @@ model.layers.{i}            # 第i层DecoderLayer
 
 ## 示例
 
-完整的基础适配器示例见：[assets/example_adapter.py](assets/example_adapter.py)
+完整的基础适配器示例见：[assets/model_adapter_template.py](assets/model_adapter_template.py)
 
 ## 故障排查
 
