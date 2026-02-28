@@ -31,6 +31,7 @@ description:
 3. **从模板创建适配器**
    - LLM: `assets/model_adapter_template.py`
    - VLM: `assets/vlm_model_adapter_template.py`
+   - 在 `msmodelslim/model/<model_type>/` 下创建适配器目录，并确保包含 `__init__.py`
 4. **实现并检查 5 个必需接口**
    - `handle_dataset`
    - `init_model`
@@ -43,6 +44,23 @@ description:
 6. **先做基础验证，再做高级算法**
    - 用 `model-adapt-verify` 跑三步验证
    - 通过后再接入 SmoothQuant/QuaRot
+
+## 适配器目录结构（建议）
+
+一个模型适配器目录通常至少包含以下文件：
+
+```text
+msmodelslim/model/<model_type>/
+├── __init__.py
+├── model_adapter.py
+└── model.py
+```
+
+- `__init__.py`：必须存在，保证目录可作为 Python 包被导入
+- `model_adapter.py`：适配器入口与 5 个必需接口实现
+- `model.py`：模型结构相关实现（如分层访问/前向辅助逻辑）
+
+如果该模型已有其他依赖文件（如 `utils.py`、`configuration_*.py`），按实际需要补充，但不要省略 `__init__.py`。
 
 ## 关键实现原则
 
