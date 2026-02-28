@@ -147,8 +147,6 @@ class MyVLMModelAdapter(
         self.config.text_config.num_hidden_layers = origin_layers
         self.config.text_config._attn_implementation = "eager"
 
-        state_dict = self._get_state_dict(model)
-        model.load_state_dict(state_dict, strict=False)
         get_logger().info("VLM 初始化完成：视觉模块 + 首层文本层已加载，其余文本层按需加载。")
         return model
 
