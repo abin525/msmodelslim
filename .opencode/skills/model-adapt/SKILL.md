@@ -17,6 +17,23 @@ description:
 
 如果用户是图像/视频/语音生成模型需求，直接说明本 Skill 不适用。
 
+## 使用 ModelScope 下载模型
+
+建议使用 `modelscope download` 仅下载非权重文件（与 `model-adapt-verify` 一致）。
+
+当只需要配置与分词器文件、希望跳过大体积权重时，可使用如下示例：
+
+```bash
+modelscope download \
+  --model <organization>/<model_name> \
+  --local_dir ./models/<model_name>-meta \
+  --exclude '*.safetensors'
+```
+
+常用说明：
+- `--local_dir`：指定本地目录，后续可直接用于 `--model-path`
+- `--exclude '*.safetensors'`：排除 safetensors 权重，仅保留非权重文件
+
 ## 最小工作流（推荐）
 
 1. **确认模型结构来源**
