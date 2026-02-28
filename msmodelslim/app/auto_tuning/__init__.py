@@ -37,6 +37,8 @@ __all__ = [
     'PracticeManagerInfra',
 
     'ModelInfoInterface',
+
+    'ContextPersistenceInfra'
 ]
 
 from .application import AutoTuningApplication
@@ -46,3 +48,4 @@ from .plan_manager_infra import TuningPlanManagerInfra, TuningPlanConfig
 from .practice_history_infra import TuningHistoryInfra, TuningHistoryManagerInfra
 from .practice_accuracy_infra import TuningAccuracyInfra, TuningAccuracyManagerInfra
 from .practice_manager_infra import PracticeConfig, PracticeManagerInfra
+from .context_persistence_infra import ContextPersistenceInfra
