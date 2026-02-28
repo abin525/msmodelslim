@@ -9,8 +9,9 @@
 import os
 import sys
 import glob
+import json
 import argparse
-from typing import Dict, Any
+from typing import Dict, Any, List, Optional
 import torch
 
 
@@ -146,73 +147,169 @@ def compare_weights(
     return result
 
 
-def unpack_packed_moe_weights(packed_weights: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
-    """
-    将常见 MoE packed 3D 权重展开为逐 expert 的线性层权重键。
+def get_default_unpack_rules() -> List[Dict[str, Any]]:
+    """默认 unpack 规则：兼容常见 MoE packed 命名。"""
+    return [
+        {
+            "name": "default_gate_up_split",
+            "source_suffix": "experts.gate_up_proj",
+            "mode": "split2",
+            "expert_dim": 0,
+            "split_dim": "auto",
+            "transpose_if_split_dim_1": True,
+            "target_templates_part0": [
+                "{base_key}experts.{expert_idx}.gate_proj.weight",
+                "{base_key}experts.experts.{expert_idx}.gate_proj.weight",
+            ],
+            "target_templates_part1": [
+                "{base_key}experts.{expert_idx}.up_proj.weight",
+                "{base_key}experts.experts.{expert_idx}.up_proj.weight",
+            ],
+        },
+        {
+            "name": "default_down_copy",
+            "source_suffix": "experts.down_proj",
+            "mode": "copy",
+            "expert_dim": 0,
+            "target_templates": [
+                "{base_key}experts.{expert_idx}.down_proj.weight",
+                "{base_key}experts.experts.{expert_idx}.down_proj.weight",
+            ],
+        },
+    ]
 
-    支持的 packed 模式（示例）：
-    - *.experts.gate_up_proj: [num_experts, 2*intermediate, hidden] 或 [num_experts, hidden, 2*intermediate]
-    - *.experts.down_proj:    [num_experts, hidden, intermediate]（按常见实现直接展开）
+
+def load_unpack_rules(rule_file: Optional[str]) -> List[Dict[str, Any]]:
     """
+    加载自定义 unpack 规则（JSON）。
+
+    JSON 结构：
+    {
+      "rules": [
+        {
+          "name": "my_rule",
+          "source_suffix": "experts.gate_up_proj",
+          "mode": "split2",
+          "expert_dim": 0,
+          "split_dim": "auto",
+          "transpose_if_split_dim_1": true,
+          "target_templates_part0": ["{base_key}experts.{expert_idx}.gate_proj.weight"],
+          "target_templates_part1": ["{base_key}experts.{expert_idx}.up_proj.weight"]
+        }
+      ]
+    }
+    """
+    if not rule_file:
+        return get_default_unpack_rules()
+
+    if not os.path.exists(rule_file):
+        raise FileNotFoundError(f"unpack规则文件不存在: {rule_file}")
+
+    with open(rule_file, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    rules = data.get("rules")
+    if not isinstance(rules, list) or not rules:
+        raise ValueError("unpack规则文件格式错误：需要非空 rules 列表")
+    return rules
+
+
+def _resolve_split_dim(expert_tensor: torch.Tensor, split_dim_cfg: Any) -> Optional[int]:
+    if isinstance(split_dim_cfg, int):
+        return split_dim_cfg
+    if split_dim_cfg != "auto":
+        return None
+    for candidate in (0, 1):
+        if expert_tensor.shape[candidate] % 2 == 0:
+            return candidate
+    return None
+
+
+def _render_key(template: str, source_key: str, base_key: str, expert_idx: int) -> str:
+    return template.format(
+        source_key=source_key,
+        base_key=base_key,
+        expert_idx=expert_idx,
+    )
+
+
+def unpack_packed_moe_weights(
+    packed_weights: Dict[str, torch.Tensor],
+    unpack_rules: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, torch.Tensor]:
+    """
+    根据规则将 packed 权重展开为 unpacked 权重。
+
+    支持模式：
+    - copy:   每个 expert 直接复制一个 2D tensor 到目标键
+    - split2: 每个 expert 的 2D tensor 沿某维一分为二（如 gate/up）
+    """
+    rules = unpack_rules or get_default_unpack_rules()
     unpacked = dict(packed_weights)
     generated = 0
+    matched_source = 0
 
     for key, tensor in packed_weights.items():
         if not isinstance(tensor, torch.Tensor) or tensor.dim() != 3:
             continue
 
-        # 常见 fused gate/up: experts.gate_up_proj
-        if key.endswith("experts.gate_up_proj"):
-            num_experts = tensor.shape[0]
-            prefix_flat = key.replace("experts.gate_up_proj", "experts.")
-            prefix_nested = key.replace("experts.gate_up_proj", "experts.experts.")
-
-            split_dim = None
-            if tensor.shape[1] % 2 == 0:
-                split_dim = 1
-            elif tensor.shape[2] % 2 == 0:
-                split_dim = 2
-
-            if split_dim is None:
-                print(f"[WARNING] 跳过无法拆分的 packed gate_up 权重: {key}, shape={list(tensor.shape)}")
+        for rule in rules:
+            source_suffix = rule.get("source_suffix")
+            if not source_suffix or not key.endswith(source_suffix):
                 continue
 
-            for expert_idx in range(num_experts):
-                expert_weight = tensor[expert_idx]
-                if split_dim == 1:
-                    gate_weight, up_weight = expert_weight.chunk(2, dim=0)
-                else:
-                    # 若 packed 在最后一维拼接，转置为线性层常见 [out_features, in_features]
-                    gate_weight, up_weight = expert_weight.chunk(2, dim=1)
-                    gate_weight = gate_weight.transpose(0, 1).contiguous()
-                    up_weight = up_weight.transpose(0, 1).contiguous()
+            mode = rule.get("mode", "copy")
+            expert_dim = int(rule.get("expert_dim", 0))
+            if expert_dim < 0 or expert_dim >= tensor.dim():
+                print(f"[WARNING] 规则 {rule.get('name', '<unnamed>')} expert_dim 越界，跳过: {key}")
+                continue
 
-                gate_flat = f"{prefix_flat}{expert_idx}.gate_proj.weight"
-                up_flat = f"{prefix_flat}{expert_idx}.up_proj.weight"
-                gate_nested = f"{prefix_nested}{expert_idx}.gate_proj.weight"
-                up_nested = f"{prefix_nested}{expert_idx}.up_proj.weight"
+            if expert_dim != 0:
+                tensor_view = tensor.movedim(expert_dim, 0)
+            else:
+                tensor_view = tensor
 
-                unpacked[gate_flat] = gate_weight
-                unpacked[up_flat] = up_weight
-                unpacked[gate_nested] = gate_weight
-                unpacked[up_nested] = up_weight
-                generated += 4
+            num_experts = tensor_view.shape[0]
+            base_key = key[: -len(source_suffix)]
+            matched_source += 1
 
-        # 常见 fused down: experts.down_proj
-        elif key.endswith("experts.down_proj"):
-            num_experts = tensor.shape[0]
-            prefix_flat = key.replace("experts.down_proj", "experts.")
-            prefix_nested = key.replace("experts.down_proj", "experts.experts.")
+            if mode == "copy":
+                templates = rule.get("target_templates", [])
+                for expert_idx in range(num_experts):
+                    value = tensor_view[expert_idx]
+                    for tpl in templates:
+                        target_key = _render_key(tpl, key, base_key, expert_idx)
+                        unpacked[target_key] = value
+                        generated += 1
+                continue
 
-            for expert_idx in range(num_experts):
-                down_weight = tensor[expert_idx]
-                down_flat = f"{prefix_flat}{expert_idx}.down_proj.weight"
-                down_nested = f"{prefix_nested}{expert_idx}.down_proj.weight"
-                unpacked[down_flat] = down_weight
-                unpacked[down_nested] = down_weight
-                generated += 2
+            if mode == "split2":
+                templates0 = rule.get("target_templates_part0", [])
+                templates1 = rule.get("target_templates_part1", [])
+                split_dim = _resolve_split_dim(tensor_view[0], rule.get("split_dim", "auto"))
+                if split_dim is None:
+                    print(f"[WARNING] 规则 {rule.get('name', '<unnamed>')} 无法确定 split_dim，跳过: {key}")
+                    continue
 
-    print(f"[INFO] packed->unpacked 生成键数: {generated}")
+                do_transpose = bool(rule.get("transpose_if_split_dim_1", False)) and split_dim == 1
+                for expert_idx in range(num_experts):
+                    part0, part1 = tensor_view[expert_idx].chunk(2, dim=split_dim)
+                    if do_transpose:
+                        part0 = part0.transpose(0, 1).contiguous()
+                        part1 = part1.transpose(0, 1).contiguous()
+                    for tpl in templates0:
+                        target_key = _render_key(tpl, key, base_key, expert_idx)
+                        unpacked[target_key] = part0
+                        generated += 1
+                    for tpl in templates1:
+                        target_key = _render_key(tpl, key, base_key, expert_idx)
+                        unpacked[target_key] = part1
+                        generated += 1
+                continue
+
+            print(f"[WARNING] 未知规则 mode={mode}，跳过: {rule.get('name', '<unnamed>')}")
+
+    print(f"[INFO] packed->unpacked 匹配源权重数: {matched_source}, 生成键数: {generated}")
     return unpacked
 
 
@@ -264,7 +361,8 @@ def verify_weights(
     original_model_path: str,
     quantized_model_path: str,
     tolerance: float = 1e-5,
-    packed_model_path: str = None
+    packed_model_path: str = None,
+    unpack_rule_file: str = None,
 ) -> bool:
     """
     验证量化前后的权重一致性
@@ -284,6 +382,8 @@ def verify_weights(
     print(f"[INFO] 量化模型: {quantized_model_path}")
     if packed_model_path:
         print(f"[INFO] packed模型: {packed_model_path}")
+    if unpack_rule_file:
+        print(f"[INFO] unpack规则文件: {unpack_rule_file}")
     print(f"[INFO] 容差: {tolerance}")
     
     # 检查路径
@@ -329,7 +429,9 @@ def verify_weights(
             return False
         print(f"[OK] packed权重: {len(packed_weights)} 个")
 
-        unpacked_from_packed = unpack_packed_moe_weights(packed_weights)
+        unpack_rules = load_unpack_rules(unpack_rule_file)
+        print(f"[INFO] unpack规则数量: {len(unpack_rules)}")
+        unpacked_from_packed = unpack_packed_moe_weights(packed_weights, unpack_rules=unpack_rules)
         packed_check_results.append(
             compare_common_weights(
                 unpacked_from_packed,
@@ -414,6 +516,11 @@ def main():
         default=None,
         help="可选：packed权重模型路径。提供后会额外检查packed->unpacked前后一致性",
     )
+    parser.add_argument(
+        "--unpack-rule-file",
+        default=None,
+        help="可选：packed->unpacked 的JSON规则文件；不提供则使用内置默认规则",
+    )
     parser.add_argument("--tolerance", type=float, default=1e-5, help="容差，默认1e-5")
     
     args = parser.parse_args()
@@ -423,6 +530,7 @@ def main():
         quantized_model_path=args.quantized_path,
         tolerance=args.tolerance,
         packed_model_path=args.packed_path,
+        unpack_rule_file=args.unpack_rule_file,
     )
     
     return 0 if success else 1
