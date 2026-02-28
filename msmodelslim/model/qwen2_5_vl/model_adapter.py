@@ -46,7 +46,7 @@ from msmodelslim.model.interface_hub import (
     ModelSlimPipelineInterfaceV1,
 )
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
-from msmodelslim.infra.vlm_dataset_loader import VlmCalibSample
+from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VLMDatasetLoader
 from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
@@ -520,7 +520,7 @@ class Qwen25VLModelAdapter(
                 targets=[f"model.layers.{layer_idx}.mlp.down_proj"]  # 下投影层
             )
 
-            # 为当前layer添加4个配置
+            # 为当前layer添加3个配置
             adapter_config.extend([
                 AdapterConfig(
                     subgraph_type="norm-linear",
