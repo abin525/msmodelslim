@@ -20,6 +20,8 @@ import argparse
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import torch
+
 
 def check_model_type(model_path: str) -> Dict[str, any]:
     """
@@ -89,6 +91,7 @@ def check_model_type(model_path: str) -> Dict[str, any]:
         "deepseek" in model_type,
         "glm" in model_type,
         "baichuan" in model_type,
+        "minimax" in model_type,
     ])
     
     if is_decoder_only:
@@ -273,7 +276,7 @@ def generate_test_model(
         model = AutoModelForCausalLM.from_config(
             config,
             trust_remote_code=True,
-            torch_dtype="auto"
+            torch_dtype=torch.float32
         )
         model = model.to(device)
         model.eval()

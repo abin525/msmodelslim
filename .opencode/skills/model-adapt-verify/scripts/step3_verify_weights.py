@@ -230,6 +230,9 @@ def verify_weights(
         print(f"  1. generate_model_visit 和 generate_model_forward 不一致")
         print(f"  2. 模型保存/加载逻辑有问题")
         print(f"  3. 适配器接口实现有误")
+        if result["missing_in_quantized"]:
+            print(f"  4. 若主要是缺失键，可能部分权重是 buffer，未进入保存/比对集合")
+            print(f"     建议在模型适配器中将关键 buffer 改为 parameter，或显式持久化后重试")
         
         return False
 
