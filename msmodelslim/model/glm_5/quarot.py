@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import torch
 from ..interface_hub import QuaRotInterface
-from msmodelslim.core.context.base import get_current_context
+from msmodelslim.core.context import get_current_context
 
 def get_ln_fuse_map(config, num_hidden_layers=None):
     ln_linear_map = {}
