@@ -19,24 +19,19 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 __all__ = [
-    'AutoTuningApplication',
-
-    'EvaluateServiceConfig',
-    'EvaluateServiceInfra',
-
-    'TuningHistoryInfra',
-    'TuningHistoryManagerInfra',
-
-    'TuningAccuracyInfra',
-    'TuningAccuracyManagerInfra',
-
-    'TuningPlanManagerInfra',
-    'TuningPlanConfig',
-
-    'PracticeConfig',
-    'PracticeManagerInfra',
-
-    'ModelInfoInterface',
+    "AutoTuningApplication",
+    "EvaluateServiceConfig",
+    "EvaluateServiceInfra",
+    "TuningHistoryInfra",
+    "TuningHistoryManagerInfra",
+    "TuningAccuracyInfra",
+    "TuningAccuracyManagerInfra",
+    "TuningPlanManagerInfra",
+    "TuningPlanConfig",
+    "PracticeConfig",
+    "PracticeManagerInfra",
+    "ModelInfoInterface",
+    "ContextPersistenceInfra",
 ]
 
 from .application import AutoTuningApplication
@@ -46,3 +41,4 @@ from .plan_manager_infra import TuningPlanManagerInfra, TuningPlanConfig
 from .practice_history_infra import TuningHistoryInfra, TuningHistoryManagerInfra
 from .practice_accuracy_infra import TuningAccuracyInfra, TuningAccuracyManagerInfra
 from .practice_manager_infra import PracticeConfig, PracticeManagerInfra
+from .context_persistence_infra import ContextPersistenceInfra

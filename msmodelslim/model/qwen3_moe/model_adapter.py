@@ -25,6 +25,7 @@ from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
+from msmodelslim.core.context.base import get_current_context
 from msmodelslim.core.graph import AdapterConfig, MappingConfig
 from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.logging import logger_setter
@@ -155,7 +156,14 @@ def qwen3_moe_get_rotate_map(config, block_size):
         mode=QuaRotInterface.QuaRotMode.BLOCK_HADAMARD_SHIFTED,
         block_size=block_size,
     )
-    # pre run 
+
+    ctx = get_current_context()
+    if ctx is not None and ctx.should_record_debug():
+        namespace = ctx["quarot_rotate_matrices"]
+        namespace.debug["rot"] = rot.cpu()
+        namespace.debug["rot_uv"] = rot_uv.cpu()
+
+    # pre run
     left_rot = {}
     right_rot = {}
     # embedding weight is transposed, right is output channel

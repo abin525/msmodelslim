@@ -23,6 +23,9 @@ from typing import Optional, Literal, List
 
 import torch
 
+from msmodelslim.app.auto_tuning.context_persistence_infra import (
+    ContextPersistenceInfra,
+)
 from msmodelslim.core.const import RunnerType, DeviceType
 from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
@@ -32,6 +35,8 @@ from msmodelslim.model import IModel
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
+from msmodelslim.core.context import ContextFactory, ContextManager
+from msmodelslim.core.context.interface import IContextFactory
 from .quant_config import ModelslimV1QuantConfig
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
 
@@ -46,12 +51,18 @@ class ModelslimV1QuantServiceConfig(QuantServiceConfig):
 class ModelslimV1QuantService(IQuantService):
     backend_name: str = "modelslim_v1"
 
-    def __init__(self,
-                 quant_service_config: ModelslimV1QuantServiceConfig,
-                 dataset_loader: DatasetLoaderInfra,
-                 **kwargs):
+    def __init__(
+        self,
+        quant_service_config: ModelslimV1QuantServiceConfig,
+        dataset_loader: DatasetLoaderInfra,
+        context_factory: IContextFactory,
+        context_persistence: Optional[ContextPersistenceInfra] = None,
+        **kwargs,
+    ):
         self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
+        self.context_factory = context_factory
+        self.context_persistence = context_persistence
 
     @staticmethod
     def _choose_runner_type(quant_config: ModelslimV1QuantConfig,
@@ -87,12 +98,12 @@ class ModelslimV1QuantService(IQuantService):
         return RunnerType.LAYER_WISE
 
     def quantize(
-            self,
-            quant_config: BaseQuantConfig,
-            model_adapter: IModel,
-            save_path: Optional[Path] = None,
-            device: DeviceType = DeviceType.NPU,
-            device_indices: Optional[List[int]] = None
+        self,
+        quant_config: BaseQuantConfig,
+        model_adapter: IModel,
+        save_path: Optional[Path] = None,
+        device: DeviceType = DeviceType.NPU,
+        device_indices: Optional[List[int]] = None,
     ):
         if not isinstance(quant_config, BaseQuantConfig):
             raise SchemaValidateError("task is NOT BaseQuantConfig",
@@ -109,16 +120,20 @@ class ModelslimV1QuantService(IQuantService):
 
         return self.quant_process(
             ModelslimV1QuantConfig.from_base(quant_config),
-            model_adapter, save_path, device, device_indices
+            model_adapter,
+            save_path,
+            device,
+            device_indices,
         )
 
-    def quant_process(self,
-                      quant_config: ModelslimV1QuantConfig,
-                      model_adapter: PipelineInterface,
-                      save_path: Optional[Path],
-                      device: DeviceType = DeviceType.NPU,
-                      device_indices: Optional[List[int]] = None,
-                      ):
+    def quant_process(
+        self,
+        quant_config: ModelslimV1QuantConfig,
+        model_adapter: PipelineInterface,
+        save_path: Optional[Path],
+        device: DeviceType = DeviceType.NPU,
+        device_indices: Optional[List[int]] = None,
+    ):
         # clear quant_model_path before quantization
         if save_path and save_path.exists():
             # 仅清理 safetensors 文件，保留其他文件与目录
@@ -153,23 +168,42 @@ class ModelslimV1QuantService(IQuantService):
         runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices)
         if runner_type == RunnerType.MODEL_WISE:
             runner = PPRunner(adapter=model_adapter)
+            ctx = self.context_factory.create()
         elif runner_type == RunnerType.LAYER_WISE:
             runner = LayerWiseRunner(adapter=model_adapter)
+            ctx = self.context_factory.create()
         elif runner_type == RunnerType.DP_LAYER_WISE:
-            # 延迟导入以避免循环依赖
+            # Delayed import to avoid circular dependency
             from msmodelslim.core.runner.dp_layer_wise_runner import DPLayerWiseRunner
             runner = DPLayerWiseRunner(adapter=model_adapter)
+            # DP runner needs SharedContext for multi-process communication
+            ctx = self.context_factory.create(is_distributed=True)
         else:
             raise UnsupportedError("Invalid runner type",
                                    action="Please use RunnerType.MODEL_WISE or RunnerType.LAYER_WISE")
+        with ContextManager(ctx=ctx):
+            get_logger().info(f"Create runner {runner_type} success")
 
-        get_logger().info(f"Create runner {runner_type} success")
+            for process_cfg in final_process_cfg:
+                runner.add_processor(processor_cfg=process_cfg)
 
-        for process_cfg in final_process_cfg:
-            runner.add_processor(processor_cfg=process_cfg)
+            runner.run(calib_data=dataset, device=device, device_indices=device_indices)
+            get_logger().info(f"==========QUANTIZATION: END==========")
 
-        runner.run(calib_data=dataset, device=device, device_indices=device_indices)
-        get_logger().info(f"==========QUANTIZATION: END==========")
+        # Save context if persistence is provided
+        if self.context_persistence is not None:
+            get_logger().info(f"==========SAVE CONTEXT==========")
+            try:
+                self.context_persistence.save_context(
+                    ctx=ctx,
+                    include_state=True,
+                    include_debug=ctx.is_debug_enabled(),
+                )
+                get_logger().info(
+                    f"Context saved to {self.context_persistence.save_dir}"
+                )
+            except Exception as e:
+                get_logger().warning(f"Failed to save context: {e}")
 
 
 def get_plugin():

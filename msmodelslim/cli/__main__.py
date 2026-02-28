@@ -65,6 +65,9 @@ def main():
     quant_parser.add_argument('--trust_remote_code', type=convert_to_bool, default=False,
                               help="Trust custom code (bool type, must be True or False). "
                                    "Please ensure the security of the loaded custom code file.")
+    quant_parser.add_argument(
+        "--debug", action="store_true", help="Enable debug mode for context recording"
+    )
 
     # Analyze command
     analysis_parser = subparsers.add_parser('analyze', help='Model quantization sensitivity analyze tool')

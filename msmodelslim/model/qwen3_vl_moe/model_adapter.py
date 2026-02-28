@@ -40,6 +40,7 @@ from transformers.models.qwen3_vl_moe.modeling_qwen3_vl_moe import (
 from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
+from msmodelslim.core.context.base import get_current_context
 from msmodelslim.core.graph import AdapterConfig, MappingConfig
 from msmodelslim.model.common.layer_wise_forward import generated_decoder_layer_visit_func
 from msmodelslim.model.interface_hub import (
@@ -842,21 +843,27 @@ def _qwen3_vl_moe_get_rotate_map(config, block_size):
         mode=QuaRotInterface.QuaRotMode.BLOCK_HADAMARD_SHIFTED,
         block_size=block_size,
     )
-    
+
+    ctx = get_current_context()
+    if ctx is not None and ctx.should_record_debug():
+        namespace = ctx["quarot_rotate_matrices"]
+        namespace.debug["rot"] = rot.cpu()
+        namespace.debug["rot_uv"] = rot_uv.cpu()
+
     # Pre-run phase: Rotate embedding layer AND visual output projections
     left_rot = {}
     right_rot = {}
-    
+
     # 1. Rotate text embedding layer (output will be rotated)
     # W_new = W_old @ R (right rotation for embedding output)
     right_rot[f"model.language_model.embed_tokens"] = rot
-    
+
     # 2. Rotate visual merger output projection (to match rotated text embeddings)
     # visual.merger.linear_fc2 has weight shape [out_features=4096, in_features=4608]
     # Forward: y = x @ W.T, we want y' = y @ R = x @ W.T @ R
     # So: W'^T = W.T @ R, i.e., W' = R^T @ W (left rotation with R^T)
     left_rot[f"model.visual.merger.linear_fc2"] = rot
-    
+
     # 3. Rotate deepstack visual merger output projections
     # These provide visual features to intermediate text decoder layers
     # Same logic as merger.linear_fc2: left rotation with R^T
@@ -864,17 +871,17 @@ def _qwen3_vl_moe_get_rotate_map(config, block_size):
         num_deepstack_layers = len(config.vision_config.deepstack_visual_indexes)
         for i in range(num_deepstack_layers):
             left_rot[f"model.visual.deepstack_merger_list.{i}.linear_fc2"] = rot
-    
+
     pre_run = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
-    
+
     rot_pairs = {}
-    
+
     # Main rotation phase
     left_rot = {}
     right_rot = {}
     # Add lm_head rotation (visual features will be rotated to match)
     right_rot[f"lm_head"] = rot
-    
+
     for layer_idx in range(config.text_config.num_hidden_layers):
         # Attention: QKV right rotation, O left rotation
         # This is safe because it's contained within each layer
@@ -882,19 +889,19 @@ def _qwen3_vl_moe_get_rotate_map(config, block_size):
         right_rot[f"model.language_model.layers.{layer_idx}.self_attn.k_proj"] = rot
         right_rot[f"model.language_model.layers.{layer_idx}.self_attn.v_proj"] = rot
         left_rot[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"] = rot
-        
+
         # MoE experts rotation
         # Also safe: contained within each layer
         for i in range(config.text_config.num_experts):
             right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
             right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
             left_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
-        
+
         # Expert gate (router)
         right_rot[f"model.language_model.layers.{layer_idx}.mlp.gate"] = rot
-    
+
     rot_pairs['rot'] = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
-    
+
     # OV special rotation
     # Safe: self-contained transformation within attention
     left_rot_uv = {}
@@ -902,7 +909,7 @@ def _qwen3_vl_moe_get_rotate_map(config, block_size):
     for layer_idx in range(config.text_config.num_hidden_layers):
         left_rot_uv[f"model.language_model.layers.{layer_idx}.self_attn.v_proj"] = rot_uv
         right_rot_uv[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"] = rot_uv
-    
+
     rot_pairs["rot_uv"] = QuaRotInterface.RotatePair(left_rot=left_rot_uv, right_rot=right_rot_uv)
-    
+
     return pre_run, rot_pairs

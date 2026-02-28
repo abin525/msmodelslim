@@ -39,19 +39,20 @@ NAMESPACE_VALUE_WHITELIST = (
 
 class IValidatedState(MutableMapping):
     """Abstract interface for validated context state.
-    
+
     validated context state is a context state that validates the values of the keys before setting them.
     Only python basic types and cpu torch.Tensor are allowed.
     Max depth is 10. If the depth is greater than 10, a SchemaValidateError will be raised.
     If the value is a torch.Tensor, it must be on cpu. If not, a SchemaValidateError will be raised.
     """
+
     @abstractmethod
     def __getitem__(self, key):
         pass
 
     @abstractmethod
     def __setitem__(self, key, value) -> None:
-       pass
+        pass
 
     @abstractmethod
     def __delitem__(self, key) -> None:
@@ -68,7 +69,7 @@ class IValidatedState(MutableMapping):
 
 class INamespace(ABC):
     """Abstract interface for namespace.
-    
+
     Namespace provides organized storage with two predefined sections:
     - state: For storing configuration and state data
     - debug: For storing debug and diagnostic information
@@ -78,7 +79,7 @@ class INamespace(ABC):
     @abstractmethod
     def state(self) -> IValidatedState:
         """Get the state dictionary.
-        
+
         Returns:
             Dict-like object for storing state data.
         """
@@ -87,7 +88,7 @@ class INamespace(ABC):
     @abstractmethod
     def debug(self) -> IValidatedState:
         """Get the debug dictionary.
-        
+
         Returns:
             Dict-like object for storing debug/diagnostic data.
         """
@@ -111,6 +112,30 @@ class IContext(ABC):
     @abstractmethod
     def keys(self) -> Iterable[str]:
         """List all namespace keys."""
+
+    @abstractmethod
+    def is_debug_enabled(self) -> bool:
+        """Check if debug recording is enabled."""
+
+    @abstractmethod
+    def set_debug_enabled(self, enabled: bool) -> None:
+        """Set whether debug recording is enabled."""
+
+    @abstractmethod
+    def should_record_debug(self) -> bool:
+        """Check if debug information should be recorded."""
+
+    @abstractmethod
+    def is_debug_enabled(self) -> bool:
+        """Check if debug recording is enabled."""
+
+    @abstractmethod
+    def set_debug_enabled(self, enabled: bool) -> None:
+        """Set whether debug recording is enabled."""
+
+    @abstractmethod
+    def should_record_debug(self) -> bool:
+        """Check if debug information should be recorded."""
 
     @abstractmethod
     def __getitem__(self, key: str) -> INamespace:

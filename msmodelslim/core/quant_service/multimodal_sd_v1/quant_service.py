@@ -24,6 +24,9 @@ import os
 from pathlib import Path
 from typing import Optional, List, Literal
 
+from msmodelslim.app.auto_tuning.context_persistence_infra import (
+    ContextPersistenceInfra,
+)
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
@@ -31,6 +34,7 @@ from msmodelslim.model import IModel
 from msmodelslim.utils.cache import load_cached_data_for_models, to_device
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.core.context import IContextFactory, ContextManager
 from .pipeline_interface import MultimodalPipelineInterface
 from .quant_config import MultimodalSDModelslimV1QuantConfig, MultiExpertQuantConfig
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
@@ -46,20 +50,26 @@ class MultimodalSDModelslimV1QuantServiceConfig(QuantServiceConfig):
 class MultimodalSDModelslimV1QuantService(IQuantService):
     backend_name: str = "multimodal_sd_modelslim_v1"
 
-    def __init__(self,
-                 quant_service_config: MultimodalSDModelslimV1QuantServiceConfig,
-                 dataset_loader: DatasetLoaderInfra,
-                 **kwargs):
+    def __init__(
+        self,
+        quant_service_config: MultimodalSDModelslimV1QuantServiceConfig,
+        dataset_loader: DatasetLoaderInfra,
+        context_factory: IContextFactory,
+        context_persistence: Optional[ContextPersistenceInfra] = None,
+        **kwargs,
+    ):
         self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
+        self.context_factory = context_factory
+        self.context_persistence = context_persistence
 
     def quantize(
-            self,
-            quant_config: BaseQuantConfig,
-            model_adapter: IModel,
-            save_path: Optional[Path] = None,
-            device: DeviceType = DeviceType.NPU,
-            device_indices: Optional[List[int]] = None,
+        self,
+        quant_config: BaseQuantConfig,
+        model_adapter: IModel,
+        save_path: Optional[Path] = None,
+        device: DeviceType = DeviceType.NPU,
+        device_indices: Optional[List[int]] = None,
     ) -> None:
         if not isinstance(quant_config, BaseQuantConfig):
             raise SchemaValidateError("task must be a BaseTask")
@@ -122,17 +132,45 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                 get_logger().warning(f"runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
 
             runner = LayerWiseRunner(adapter=model_adapter)
-            for process_cfg in final_process_cfg:
-                runner.add_processor(processor_cfg=process_cfg)
+            ctx = self.context_factory.create()
+            with ContextManager(ctx=ctx):
+                for process_cfg in final_process_cfg:
+                    runner.add_processor(processor_cfg=process_cfg)
 
-            try:
-                model_adapter.apply_quantization(functools.partial(runner.run,
-                                                                   calib_data=calib_data[expert_name], device=device,
-                                                                   model=expert_model))
-                get_logger().info(f"========== {expert_name} quantized, save to {expert_save_path} ==========")
-            except Exception as e:
-                get_logger().error(f"========== {expert_name} quantization failed: {str(e)} ==========")
-                raise RuntimeError(f"========== {expert_name} quantization failed: {str(e)} ==========") from e
+                try:
+                    model_adapter.apply_quantization(
+                        functools.partial(
+                            runner.run,
+                            calib_data=calib_data[expert_name],
+                            device=device,
+                            model=expert_model,
+                        )
+                    )
+                    get_logger().info(
+                        f"========== {expert_name} quantized, save to {expert_save_path} =========="
+                    )
+                except Exception as e:
+                    get_logger().error(
+                        f"========== {expert_name} quantization failed: {str(e)} =========="
+                    )
+                    raise RuntimeError(
+                        f"========== {expert_name} quantization failed: {str(e)} =========="
+                    ) from e
+
+            # Save context if persistence is provided
+            if self.context_persistence is not None:
+                get_logger().info(f"==========SAVE CONTEXT for {expert_name}==========")
+                try:
+                    self.context_persistence.save_context(
+                        ctx=ctx,
+                        include_state=True,
+                        include_debug=ctx.is_debug_enabled(),
+                    )
+                    get_logger().info(
+                        f"Context saved to {self.context_persistence.save_dir}"
+                    )
+                except Exception as e:
+                    get_logger().warning(f"Failed to save context: {e}")
 
         model_adapter.transformer = original_transformer
 

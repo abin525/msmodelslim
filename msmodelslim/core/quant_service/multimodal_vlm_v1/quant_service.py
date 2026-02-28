@@ -24,6 +24,9 @@ from typing import Optional, Literal, Any, List
 
 import torch
 
+from msmodelslim.app.auto_tuning.context_persistence_infra import (
+    ContextPersistenceInfra,
+)
 from msmodelslim.core.const import RunnerType, DeviceType
 from msmodelslim.core.quant_service import DatasetLoaderInfra
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
@@ -31,27 +34,30 @@ from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
+from msmodelslim.core.context import ContextManager, IContextFactory
 from .quant_config import MultimodalVLMModelslimV1QuantConfig
 from ..interface import BaseQuantConfig, IQuantService, QuantServiceConfig
 
 
 class MultimodalVLMModelslimV1QuantServiceConfig(QuantServiceConfig):
     """multimodal_vlm_modelslim_v1 量化服务配置，用于插件选择与 QuantService 初始化。"""
+
     apiversion: Literal["multimodal_vlm_modelslim_v1"] = "multimodal_vlm_modelslim_v1"
 
 
 @logger_setter(
-    prefix='msmodelslim.core.quant_service.multimodal_vlm_modelslim_v1')  # 4-level: msmodelslim.core.quant_service.multimodal_vlm_modelslim_v1
+    prefix="msmodelslim.core.quant_service.multimodal_vlm_modelslim_v1"
+)  # 4-level: msmodelslim.core.quant_service.multimodal_vlm_modelslim_v1
 class MultimodalVLMModelslimV1QuantService(IQuantService):
     """
     Quantization service for multimodal vision-language models (V1 framework).
-    
+
     Features:
     - Layer-wise loading and processing (memory efficient)
     - Automatic MoE fusion layer conversion
     - Multi-modal calibration dataset support
     - Compatible with msmodelslim quant command
-    
+
     Supported models:
     - Qwen3-VL-MoE
     - Other multimodal VLM models (extensible)
@@ -59,33 +65,43 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
 
     backend_name: str = "multimodal_vlm_modelslim_v1"
 
-    def __init__(self,
-                 quant_service_config: MultimodalVLMModelslimV1QuantServiceConfig,
-                 dataset_loader: DatasetLoaderInfra,
-                 **kwargs):
+    def __init__(
+        self,
+        quant_service_config: MultimodalVLMModelslimV1QuantServiceConfig,
+        dataset_loader: DatasetLoaderInfra,
+        context_factory: Optional[IContextFactory] = None,
+        context_persistence: Optional[ContextPersistenceInfra] = None,
+        **kwargs,
+    ):
         """
         Initialize multimodal VLM quantization service.
-        
+
+
         Args:
             quant_service_config: MultimodalVLMModelslimV1QuantServiceConfig.
             dataset_loader: DatasetLoaderInfra（用于加载数据集）.
+            context_factory: Optional context factory for dependency injection.
+            context_persistence: Optional context persistence for saving debug info.
         """
         self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
+        self.context_factory = context_factory
+        self.context_persistence = context_persistence
 
     @staticmethod
-    def _choose_runner_type(quant_config: MultimodalVLMModelslimV1QuantConfig,
-                            model_adapter: PipelineInterface) -> Literal[
-        RunnerType.MODEL_WISE, RunnerType.LAYER_WISE]:
+    def _choose_runner_type(
+        quant_config: MultimodalVLMModelslimV1QuantConfig,
+        model_adapter: PipelineInterface,
+    ) -> Literal[RunnerType.MODEL_WISE, RunnerType.LAYER_WISE]:
         """
         Choose runner type based on config.
-        
+
         For multimodal VLM models, we default to LAYER_WISE for memory efficiency.
-        
+
         Args:
             quant_config: Quantization configuration
             model_adapter: Model adapter
-        
+
         Returns:
             Runner type (MODEL_WISE or LAYER_WISE)
         """
@@ -98,14 +114,22 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
             return RunnerType.LAYER_WISE
 
         # Default to layer-wise for memory efficiency
-        get_logger().info("Runner type not detected, defaulting to layer-wise pipeline (recommended for VLM).")
+        get_logger().info(
+            "Runner type not detected, defaulting to layer-wise pipeline (recommended for VLM)."
+        )
         return RunnerType.LAYER_WISE
 
-    def quantize(self, quant_config: BaseQuantConfig, model_adapter: Any, save_path: Optional[Path] = None,
-                 device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None):
+    def quantize(
+        self,
+        quant_config: BaseQuantConfig,
+        model_adapter: Any,
+        save_path: Optional[Path] = None,
+        device: DeviceType = DeviceType.NPU,
+        device_indices: Optional[List[int]] = None,
+    ):
         """
         Main quantization entry point.
-        
+
         Args:
             quant_config: Base quantization config (will be converted to MultimodalVLMV1QuantConfig)
             model_adapter: Model adapter implementing PipelineInterface
@@ -114,23 +138,31 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         """
         # Validate inputs
         if not isinstance(quant_config, BaseQuantConfig):
-            raise SchemaValidateError("task is not a BaseTask",
-                                      action="Please make sure the task is a BaseTask")
+            raise SchemaValidateError(
+                "task is not a BaseTask",
+                action="Please make sure the task is a BaseTask",
+            )
         if not isinstance(model_adapter, PipelineInterface):
-            raise SchemaValidateError("model_adapter must be a PipelineInterface",
-                                      action="Please make sure the model_adapter is a PipelineInterface")
+            raise SchemaValidateError(
+                "model_adapter must be a PipelineInterface",
+                action="Please make sure the model_adapter is a PipelineInterface",
+            )
         if save_path is not None and not isinstance(save_path, Path):
-            raise SchemaValidateError("save_path must be a Path or None",
-                                      action="Please make sure the save_path is a Path or None")
+            raise SchemaValidateError(
+                "save_path must be a Path or None",
+                action="Please make sure the save_path is a Path or None",
+            )
         if not isinstance(device, DeviceType):
-            raise SchemaValidateError("device must be a DeviceType",
-                                      action="Please make sure the device is a DeviceType")
+            raise SchemaValidateError(
+                "device must be a DeviceType",
+                action="Please make sure the device is a DeviceType",
+            )
 
         if device_indices is not None:
             get_logger().warning(
                 "Specifying device indices is not supported in %s quant_service. "
                 "Device indices will be ignored.",
-                self.backend_name
+                self.backend_name,
             )
 
         return self.quant_process(
@@ -138,19 +170,20 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
             model_adapter,
             save_path,
             device,
-            device_indices
+            device_indices,
         )
 
-    def quant_process(self,
-                      quant_config: MultimodalVLMModelslimV1QuantConfig,
-                      model_adapter: PipelineInterface,
-                      save_path: Optional[Path],
-                      device: DeviceType = DeviceType.NPU,
-                      device_indices: Optional[List[int]] = None
-                      ):
+    def quant_process(
+        self,
+        quant_config: MultimodalVLMModelslimV1QuantConfig,
+        model_adapter: PipelineInterface,
+        save_path: Optional[Path],
+        device: DeviceType = DeviceType.NPU,
+        device_indices: Optional[List[int]] = None,
+    ):
         """
         Core quantization process.
-        
+
         Steps:
         1. Set random seed
         2. Load dataset (multimodal images)
@@ -158,7 +191,7 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         4. Create runner (layer-wise by default)
         5. Add processors (anti-outlier, quant, save, etc.)
         6. Run quantization
-        
+
         Args:
             quant_config: Multimodal VLM quantization config
             model_adapter: Model adapter
@@ -198,19 +231,35 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
 
         if quant_config.spec.runner != "layer_wise":
             get_logger().warning(
-                f"runner for multimodal_vlm_modelslim_v1 is not layer_wise, will be converted to layer_wise.")
+                f"runner for multimodal_vlm_modelslim_v1 is not layer_wise, will be converted to layer_wise."
+            )
 
         runner = LayerWiseRunner(adapter=model_adapter, offload_device="cpu")
-
+        ctx = self.context_factory.create()
         get_logger().info(f"Created runner LayerWiseRunner successfully")
+        with ContextManager(ctx=ctx):
+            # Add all processors
+            for process_cfg in final_process_cfg:
+                runner.add_processor(processor_cfg=process_cfg)
 
-        # Add all processors
-        for process_cfg in final_process_cfg:
-            runner.add_processor(processor_cfg=process_cfg)
+            # Run quantization
+            runner.run(calib_data=dataset, device=device)
+            get_logger().info(f"==========QUANTIZATION: END==========")
 
-        # Run quantization
-        runner.run(calib_data=dataset, device=device)
-        get_logger().info(f"==========QUANTIZATION: END==========")
+        # Save context if persistence is provided
+        if self.context_persistence is not None:
+            get_logger().info(f"==========SAVE CONTEXT==========")
+            try:
+                self.context_persistence.save_context(
+                    ctx=ctx,
+                    include_state=True,
+                    include_debug=ctx.is_debug_enabled(),
+                )
+                get_logger().info(
+                    f"Context saved to {self.context_persistence.save_dir}"
+                )
+            except Exception as e:
+                get_logger().warning(f"Failed to save context: {e}")
 
 
 def get_plugin():
@@ -219,4 +268,7 @@ def get_plugin():
     Returns:
         (MultimodalVLMModelslimV1QuantServiceConfig, MultimodalVLMModelslimV1QuantService) 元组
     """
-    return MultimodalVLMModelslimV1QuantServiceConfig, MultimodalVLMModelslimV1QuantService
+    return (
+        MultimodalVLMModelslimV1QuantServiceConfig,
+        MultimodalVLMModelslimV1QuantService,
+    )

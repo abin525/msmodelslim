@@ -37,13 +37,13 @@ from msmodelslim.utils.security import yaml_safe_load
 from msmodelslim.utils.validation.conversion import (
     convert_to_readable_file,
     convert_to_writable_dir,
-    convert_to_readable_dir
+    convert_to_readable_dir,
 )
 from msmodelslim.utils.validation.value import validate_str_length
 from .model_info_interface import ModelInfoInterface
 from .practice_manager_infra import PracticeManagerInfra
 
-DEFAULT_PEDIGREE = 'default'
+DEFAULT_PEDIGREE = "default"
 DEFAULT_QUANT_TYPE = QuantType.W8A8
 
 
@@ -55,15 +55,20 @@ class TipsType(str, Enum):
     C：量化方式是否更改 C1-更改；C0-未更改
     B：是否是最佳实践  B1-是最佳实践；B0-非最佳实践
     """
+
     Q0C0B0 = "Q0_C0_B0"  # 未指定量化方式，未更改量化方式，非最佳实践，未指定量化方式场景不存在量化方式变更场景
     Q0C0B1 = "Q0_C0_B1"  # 未指定量化方式，未更改量化方式，是最佳实践，未指定量化方式场景不存在量化方式变更场景
     Q1C0B0 = "Q1_C0_B0"  # 已指定量化方式，未更改量化方式，非最佳实践
-    Q1C0B1 = "Q1_C0_B1"  # 已指定量化方式，未更改量化方式，是最佳实践，原正常匹配最佳实践场景
+    Q1C0B1 = (
+        "Q1_C0_B1"  # 已指定量化方式，未更改量化方式，是最佳实践，原正常匹配最佳实践场景
+    )
     Q1C1B0 = "Q1_C1_B0"  # 已指定量化方式，已更改量化方式，非最佳实践
     Q1C1B1 = "Q1_C1_B1"  # 已指定量化方式，已更改量化方式，是最佳实践
 
 
-def _build_quant_tips(tips_type: TipsType, model_type: str, quant_type: QuantType, config_id: str) -> str:
+def _build_quant_tips(
+    tips_type: TipsType, model_type: str, quant_type: QuantType, config_id: str
+) -> str:
     """
     Args:
         tips_type: 提示类型
@@ -75,24 +80,37 @@ def _build_quant_tips(tips_type: TipsType, model_type: str, quant_type: QuantTyp
     """
 
     if tips_type == TipsType.Q0C0B0:
-        return (f"No quant_type or config_path provided. Default quant_type:{DEFAULT_QUANT_TYPE} will be used."
-                f"The default practice:{config_id} for {DEFAULT_QUANT_TYPE} will be used.")
+        return (
+            f"No quant_type or config_path provided. Default quant_type:{DEFAULT_QUANT_TYPE} will be used."
+            f"The default practice:{config_id} for {DEFAULT_QUANT_TYPE} will be used."
+        )
     elif tips_type == TipsType.Q0C0B1:
-        return (f"No quant_type or config_path provided. Default quant_type{DEFAULT_QUANT_TYPE} will be used."
-                f"The best practice:{config_id} for {DEFAULT_QUANT_TYPE} will be used.")
+        return (
+            f"No quant_type or config_path provided. Default quant_type{DEFAULT_QUANT_TYPE} will be used."
+            f"The best practice:{config_id} for {DEFAULT_QUANT_TYPE} will be used."
+        )
     elif tips_type == TipsType.Q1C0B0:
-        return (f"No best practice found for model_type={model_type} and quant_type={quant_type}. "
-                f"The default practice:{config_id} for {quant_type} will be used.")
+        return (
+            f"No best practice found for model_type={model_type} and quant_type={quant_type}. "
+            f"The default practice:{config_id} for {quant_type} will be used."
+        )
     elif tips_type == TipsType.Q1C0B1:
         return ""
     elif tips_type == TipsType.Q1C1B0:
-        return (f"No best practice found for model_type={model_type} and quant_type={quant_type}. "
-                f"The default practice:{config_id} for {DEFAULT_QUANT_TYPE} will be used.")
+        return (
+            f"No best practice found for model_type={model_type} and quant_type={quant_type}. "
+            f"The default practice:{config_id} for {DEFAULT_QUANT_TYPE} will be used."
+        )
     elif tips_type == TipsType.Q1C1B1:
-        return (f"No best practice found for model_type={model_type} and quant_type={quant_type}. "
-                f"The best practice:{config_id} for {DEFAULT_QUANT_TYPE} will be used.")
+        return (
+            f"No best practice found for model_type={model_type} and quant_type={quant_type}. "
+            f"The best practice:{config_id} for {DEFAULT_QUANT_TYPE} will be used."
+        )
     else:
-        raise UnsupportedError(f"Get best practice error", action="Please use the correct msmodelslim version.")
+        raise UnsupportedError(
+            f"Get best practice error",
+            action="Please use the correct msmodelslim version.",
+        )
 
 
 def validate_device_index(device_index: Optional[List[int]], device_type: DeviceType):
@@ -147,14 +165,14 @@ def validate_device_index(device_index: Optional[List[int]], device_type: Device
             )
 
 
-@logger_setter('msmodelslim.app.naive_quantization')
+@logger_setter("msmodelslim.app.naive_quantization")
 class NaiveQuantizationApplication:
 
     def __init__(
-            self,
-            practice_manager: PracticeManagerInfra,
-            quant_service: IQuantService,
-            model_factory: IModelFactory,
+        self,
+        practice_manager: PracticeManagerInfra,
+        quant_service: IQuantService,
+        model_factory: IModelFactory,
     ):
         self.practice_manager = practice_manager
         self.quant_service = quant_service
@@ -162,12 +180,15 @@ class NaiveQuantizationApplication:
 
     @staticmethod
     def check_config(config: PracticeConfig, model_type: str, quant_type: QuantType):
-        if config.metadata.verified_model_types and model_type not in config.metadata.verified_model_types:
+        if (
+            config.metadata.verified_model_types
+            and model_type not in config.metadata.verified_model_types
+        ):
             return False
 
         label = config.metadata.label
         # Parse quant_type parameters
-        match_result = re.match(r'^w(\d+)a(\d+)(c?8?)(s?)$', quant_type.value)
+        match_result = re.match(r"^w(\d+)a(\d+)(c?8?)(s?)$", quant_type.value)
         if not match_result:
             raise ValueError(f"Invalid quant_type format: {quant_type.value}")
         w_bit = int(match_result.group(1))
@@ -176,21 +197,22 @@ class NaiveQuantizationApplication:
         is_sparse = bool(match_result.group(4))
 
         """Check if the label matches the quantization parameters"""
-        if label.get('w_bit') != w_bit:
+        if label.get("w_bit") != w_bit:
             return False
-        if label.get('a_bit') != a_bit:
+        if label.get("a_bit") != a_bit:
             return False
-        if is_sparse ^ label.get('is_sparse', False):
+        if is_sparse ^ label.get("is_sparse", False):
             return False
-        if use_kv_cache ^ label.get('kv_cache', False):
+        if use_kv_cache ^ label.get("kv_cache", False):
             return False
         return True
 
-    def get_best_practice(self,
-                          model_adapter: IModel,
-                          quant_type: Optional[QuantType] = None,
-                          config_path: Optional[Path] = None,
-                          ) -> PracticeConfig:
+    def get_best_practice(
+        self,
+        model_adapter: IModel,
+        quant_type: Optional[QuantType] = None,
+        config_path: Optional[Path] = None,
+    ) -> PracticeConfig:
         """
         获取最佳实践匹配规则如下：
         场景1：指定config_path配置文件，直接采用，忽略quant_type配置
@@ -207,30 +229,44 @@ class NaiveQuantizationApplication:
             return config
 
         if not isinstance(model_adapter, ModelInfoInterface):
-            raise ToDoError(f"Model adapter {model_adapter.__class__.__name__} "
-                            f"does NOT implement ModelInfoInterface",
-                            action="Please implement ModelInfoInterface to support get best practice.")
+            raise ToDoError(
+                f"Model adapter {model_adapter.__class__.__name__} "
+                f"does NOT implement ModelInfoInterface",
+                action="Please implement ModelInfoInterface to support get best practice.",
+            )
 
         model_type = model_adapter.get_model_type()
         model_pedigree = model_adapter.get_model_pedigree()
 
         # Handle unknown model
         if model_pedigree not in self.practice_manager:
-            raise ToDoError(f"model_pedigree {model_pedigree} does NOT exist",
-                            action=f"Maybe you need change model_pedigree of model_adapter "
-                                   f"or add {model_pedigree} in lab_practice.")
+            raise ToDoError(
+                f"model_pedigree {model_pedigree} does NOT exist",
+                action=f"Maybe you need change model_pedigree of model_adapter "
+                f"or add {model_pedigree} in lab_practice.",
+            )
 
         config, tips = self.get_config(model_pedigree, model_type, quant_type)
         if tips != "":
-            user_input = input(tips + "(Enter y to continue, otherwise it will exit): ").strip().lower()[:3]
-            if user_input != 'y':
+            user_input = (
+                input(tips + "(Enter y to continue, otherwise it will exit): ")
+                .strip()
+                .lower()[:3]
+            )
+            if user_input != "y":
                 raise UnsupportedError(
                     f"No best practice found for model_type={model_type} and quant_type={quant_type}",
                     action="You can specify the quantization configuration through config_path or change the "
-                           "quant_type.")
+                    "quant_type.",
+                )
         return config
 
-    def get_config(self, model_pedigree: str, model_type: str, quant_type: Optional[QuantType] = None):
+    def get_config(
+        self,
+        model_pedigree: str,
+        model_type: str,
+        quant_type: Optional[QuantType] = None,
+    ):
         has_quant_type = True if quant_type is not None else False
         use_quant_type = quant_type if quant_type is not None else DEFAULT_QUANT_TYPE
         # 场景1：【指定量化方式】在模型适配器的最佳实践目录搜索指定量化类型的最佳实践
@@ -239,10 +275,20 @@ class NaiveQuantizationApplication:
                 continue
             # 默认模型适配器（未知模型）
             if has_quant_type:
-                tips_type = TipsType.Q1C0B0 if model_pedigree == DEFAULT_PEDIGREE else TipsType.Q1C0B1
+                tips_type = (
+                    TipsType.Q1C0B0
+                    if model_pedigree == DEFAULT_PEDIGREE
+                    else TipsType.Q1C0B1
+                )
             else:
-                tips_type = TipsType.Q0C0B0 if model_pedigree == DEFAULT_PEDIGREE else TipsType.Q0C0B1
-            tips = _build_quant_tips(tips_type, model_type, quant_type, config.metadata.config_id)
+                tips_type = (
+                    TipsType.Q0C0B0
+                    if model_pedigree == DEFAULT_PEDIGREE
+                    else TipsType.Q0C0B1
+                )
+            tips = _build_quant_tips(
+                tips_type, model_type, quant_type, config.metadata.config_id
+            )
             return config, tips
 
         # 泛化匹配
@@ -252,19 +298,30 @@ class NaiveQuantizationApplication:
                 if not self.check_config(config, model_type, use_quant_type):
                     continue
                 tips_type = TipsType.Q1C0B0 if has_quant_type else TipsType.Q0C0B0
-                tips = _build_quant_tips(tips_type, model_type, quant_type, config.metadata.config_id)
+                tips = _build_quant_tips(
+                    tips_type, model_type, quant_type, config.metadata.config_id
+                )
                 return config, tips
 
         # 更改量化方式查找
         if use_quant_type == DEFAULT_QUANT_TYPE or not has_quant_type:
-            raise UnsupportedError(f"Get best practice error", action="Please use the correct msmodelslim version.")
+            raise UnsupportedError(
+                f"Get best practice error",
+                action="Please use the correct msmodelslim version.",
+            )
         # 场景3：【默认量化方式】在模型适配器的最佳实践目录搜索默认量化类型的最佳实践
         for config in self.practice_manager.iter_config(model_pedigree):
             if not self.check_config(config, model_type, DEFAULT_QUANT_TYPE):
                 continue
             # 默认模型适配器（未知模型）
-            tips_type = TipsType.Q1C1B0 if model_pedigree == DEFAULT_PEDIGREE else TipsType.Q1C1B1
-            tips = _build_quant_tips(tips_type, model_type, quant_type, config.metadata.config_id)
+            tips_type = (
+                TipsType.Q1C1B0
+                if model_pedigree == DEFAULT_PEDIGREE
+                else TipsType.Q1C1B1
+            )
+            tips = _build_quant_tips(
+                tips_type, model_type, quant_type, config.metadata.config_id
+            )
             return config, tips
 
         # 场景4：【默认量化方式】在最佳实践的default目录搜索默认量化类型的最佳实践
@@ -272,20 +329,27 @@ class NaiveQuantizationApplication:
             for config in self.practice_manager.iter_config(DEFAULT_PEDIGREE):
                 if not self.check_config(config, model_type, DEFAULT_QUANT_TYPE):
                     continue
-                tips = _build_quant_tips(TipsType.Q1C1B0, model_type, quant_type, config.metadata.config_id)
+                tips = _build_quant_tips(
+                    TipsType.Q1C1B0, model_type, quant_type, config.metadata.config_id
+                )
                 return config, tips
-        raise UnsupportedError(f"Get best practice error", action="Please use the correct msmodelslim version.")
+        raise UnsupportedError(
+            f"Get best practice error",
+            action="Please use the correct msmodelslim version.",
+        )
 
     @exception_catcher
-    def quant(self,
-              model_type: str,
-              model_path: str,
-              save_path: str,
-              device_type: DeviceType = DeviceType.NPU,
-              device_index: Optional[List[int]] = None,
-              quant_type: Optional[QuantType] = None,
-              config_path: Optional[str] = None,
-              trust_remote_code: bool = False):
+    def quant(
+        self,
+        model_type: str,
+        model_path: str,
+        save_path: str,
+        device_type: DeviceType = DeviceType.NPU,
+        device_index: Optional[List[int]] = None,
+        quant_type: Optional[QuantType] = None,
+        config_path: Optional[str] = None,
+        trust_remote_code: bool = False,
+    ):
         """
         Run the naive quantization application.
         Args:
@@ -305,49 +369,63 @@ class NaiveQuantizationApplication:
         str_params = [
             ("model_type", model_type),
             ("model_path", model_path),
-            ("save_path", save_path)
+            ("save_path", save_path),
         ]
         for param_name, value in str_params:
             if not isinstance(value, str):
-                raise SchemaValidateError(f"{param_name} must be a string, but got {type(value)}")
+                raise SchemaValidateError(
+                    f"{param_name} must be a string, but got {type(value)}"
+                )
             validate_str_length(input_str=value, str_name=param_name)
 
         model_path = convert_to_readable_dir(model_path)
         if not isinstance(model_path, Path):
-            raise SchemaValidateError(f"model_path must be a Path, but got {type(model_path)}")
+            raise SchemaValidateError(
+                f"model_path must be a Path, but got {type(model_path)}"
+            )
         save_path = convert_to_writable_dir(save_path)
         if not isinstance(save_path, Path):
-            raise SchemaValidateError(f"save_path must be a Path, but got {type(save_path)}")
+            raise SchemaValidateError(
+                f"save_path must be a Path, but got {type(save_path)}"
+            )
         if not isinstance(device_type, DeviceType):
-            raise SchemaValidateError(f"device_type must be a DeviceType, but got {type(device_type)}")
+            raise SchemaValidateError(
+                f"device_type must be a DeviceType, but got {type(device_type)}"
+            )
         if device_index is not None:
             validate_device_index(device_index, device_type)
         if config_path is not None:
-            validate_str_length(input_str=config_path, str_name='config_path')
+            validate_str_length(input_str=config_path, str_name="config_path")
             config_path = convert_to_readable_file(config_path)
         # 允许quant_type和config_path均为空的场景
         if quant_type is not None and config_path is not None:
-            raise SchemaValidateError(f"quant_type and config_path only one can be provided")
+            raise SchemaValidateError(
+                f"quant_type and config_path only one can be provided"
+            )
         if quant_type is not None and not isinstance(quant_type, QuantType):
             raise SchemaValidateError(f"quant_type must be a QuantType")
         if config_path is not None and not isinstance(config_path, Path):
-            raise SchemaValidateError(f"config_path must be a Path, but got {type(config_path)}")
+            raise SchemaValidateError(
+                f"config_path must be a Path, but got {type(config_path)}"
+            )
         if not isinstance(trust_remote_code, bool):
             raise SchemaValidateError(f"trust_remote_code must be a bool")
 
         # Log parameters
-        get_logger().info(f'quantization with following parameters:')
+        get_logger().info(f"quantization with following parameters:")
         get_logger().info(f"model_type: {model_type}")
         get_logger().info(f"model_path: {model_path}")
         get_logger().info(f"save_path: {save_path}")
         get_logger().info(f"device_type: {device_type}")
         if device_index is not None and len(device_index) > 1:
-            device_list = ','.join(map(str, device_index))
+            device_list = ",".join(map(str, device_index))
             get_logger().info(
                 f"using {len(device_index)} devices: {device_type.value}:{device_list}"
             )
         elif device_index is not None and len(device_index) == 1:
-            get_logger().info(f"using single device: {device_type.value}:{device_index[0]}")
+            get_logger().info(
+                f"using single device: {device_type.value}:{device_index[0]}"
+            )
         else:
             get_logger().info(f"using single device (default): {device_type.value}")
         if quant_type is not None:
@@ -357,20 +435,26 @@ class NaiveQuantizationApplication:
         get_logger().info(f"trust_remote_code: {trust_remote_code}")
 
         self._quant(
-            model_type, model_path, save_path, device_type,
-            device_index, quant_type, config_path, trust_remote_code
+            model_type,
+            model_path,
+            save_path,
+            device_type,
+            device_index,
+            quant_type,
+            config_path,
+            trust_remote_code,
         )
 
     def _quant(
-            self,
-            model_type: str,
-            model_path: Path,
-            save_path: Path,
-            device_type: DeviceType = DeviceType.NPU,
-            device_index: Optional[List[int]] = None,
-            quant_type: Optional[QuantType] = None,
-            config_path: Optional[Path] = None,
-            trust_remote_code: bool = False
+        self,
+        model_type: str,
+        model_path: Path,
+        save_path: Path,
+        device_type: DeviceType = DeviceType.NPU,
+        device_index: Optional[List[int]] = None,
+        quant_type: Optional[QuantType] = None,
+        config_path: Optional[Path] = None,
+        trust_remote_code: bool = False,
     ):
         get_logger().info(f"===========ANALYSE MODEL===========")
         model_adapter = self.model_factory.create(
@@ -380,11 +464,11 @@ class NaiveQuantizationApplication:
 
         get_logger().info(f"===========GET BEST PRACTICE===========")
         practice_config = self.get_best_practice(
-            model_adapter=model_adapter,
-            quant_type=quant_type,
-            config_path=config_path
+            model_adapter=model_adapter, quant_type=quant_type, config_path=config_path
         )
-        get_logger().info(f"Get best practice {practice_config.metadata.config_id} success.")
+        get_logger().info(
+            f"Get best practice {practice_config.metadata.config_id} success."
+        )
 
         get_logger().info(f"===========QUANTIZE MODEL===========")
         self.quant_service.quantize(
@@ -392,6 +476,6 @@ class NaiveQuantizationApplication:
             model_adapter=model_adapter,
             save_path=save_path,
             device=device_type,
-            device_indices=device_index
+            device_indices=device_index,
         )
         get_logger().info(f"===========SUCCESS===========")
