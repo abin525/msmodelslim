@@ -385,15 +385,15 @@ class NaiveQuantizationApplication:
             config_path=config_path
         )
         if config_path is not None:
-            full_yaml_path = config_path
+            config_url = str(config_path)
         else:
             model_pedigree = model_adapter.get_model_pedigree()
-            full_yaml_path = self.practice_manager.get_config_path(
+            config_url = self.practice_manager.get_config_url(
                 model_pedigree, practice_config.metadata.config_id
             )
-        if full_yaml_path is not None:
+        if config_url is not None:
             get_logger().info(
-                f"Get best practice {practice_config.metadata.config_id} success, config: {full_yaml_path}"
+                f"Get best practice {practice_config.metadata.config_id} success, config: {config_url}"
             )
         else:
             get_logger().info(f"Get best practice {practice_config.metadata.config_id} success.")

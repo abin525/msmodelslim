@@ -19,15 +19,14 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from abc import ABC, abstractmethod
-from pathlib import Path
 from typing import Generator, Optional
 
 from msmodelslim.core.practice import PracticeConfig
 
 
 class PracticeManagerInfra(ABC):
-    def get_config_path(self, model_pedigree: str, config_id: str) -> Optional[Path]:
-        """Return the full path to the YAML file for the given config, or None if unknown."""
+    def get_config_url(self, model_pedigree: str, config_id: str) -> Optional[str]:
+        """Return the URL/location of the config; in different scenarios url may be a file path, an HTTP URL, etc."""
         return None
 
     @abstractmethod

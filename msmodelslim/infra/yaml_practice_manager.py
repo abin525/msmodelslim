@@ -37,7 +37,7 @@ class YamlPracticeManager(
         self,
         official_config_dir: Path,
         custom_config_dir: Optional[Path] = None,
-        plugin_config_dirs: Optional[List[Path]] = None,
+        third_party_config_dirs: Optional[List[Path]] = None,
     ):
         get_valid_read_path(str(official_config_dir), is_dir=True)
         self.official_config_dir = official_config_dir
@@ -58,9 +58,9 @@ class YamlPracticeManager(
             if model_type_dir.is_dir()
         } if self.custom_config_dir else {}
 
-        # One dict per plugin root: pedigree -> YamlDatabase (read-only)
+        # One dict per third-party root: pedigree -> YamlDatabase (read-only)
         self._plugin_database_maps: List[Dict[str, YamlDatabase]] = []
-        for plugin_root in (plugin_config_dirs or []):
+        for plugin_root in (third_party_config_dirs or []):
             if not plugin_root.exists() or not plugin_root.is_dir():
                 continue
             try:
@@ -104,7 +104,12 @@ class YamlPracticeManager(
                                 action='Please make sure the practice is not tampered')
         return quant_config
 
-    def get_config_path(self, model_pedigree: str, config_id: str) -> Optional[Path]:
+    def get_config_url(self, model_pedigree: str, config_id: str) -> Optional[str]:
+        """Return the URL/location of the config (same lookup order as get_config_by_id). In file-based use, url is the YAML path."""
+        path = self._get_config_path(model_pedigree, config_id)
+        return str(path) if path is not None else None
+
+    def _get_config_path(self, model_pedigree: str, config_id: str) -> Optional[Path]:
         """Return the full path to the YAML file for the given config (same lookup order as get_config_by_id)."""
         model_pedigree = model_pedigree.lower()
         if model_pedigree in self.custom_databases and config_id in self.custom_databases[model_pedigree]:

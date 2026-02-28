@@ -55,7 +55,7 @@ def main(args):
     practice_manager = YamlPracticeManager(
         official_config_dir=config_dir,
         custom_config_dir=custom_practice_path,
-        plugin_config_dirs=plugin_dirs if plugin_dirs else None,
+        third_party_config_dirs=plugin_dirs if plugin_dirs else None,
     )
     dataset_dir = get_dataset_dir()
     dataset_loader = FileDatasetLoader(dataset_dir)
