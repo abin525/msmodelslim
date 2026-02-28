@@ -334,12 +334,12 @@ def run_quantization(
         import subprocess
         
         cmd = [
-            sys.executable, "-m", "msmodelslim",
+            "msmodelslim",
             "quant",
+            "--model_type", model_type,
             "--model_path", model_path,
             "--save_path", save_path,
             "--device", device,
-            "--model_type", model_type,
             "--config_path", config_path,
             "--trust_remote_code", "True"
         ]

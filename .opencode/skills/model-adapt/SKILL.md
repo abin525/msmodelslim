@@ -45,6 +45,7 @@ modelscope download \
      - 源码路径：`transformers/src/transformers/models/<model_type>/modeling_<model_type>.py`
      - 导入路径：`transformers.models.<model_type>.modeling_<model_type>`
    - 重点阅读：DecoderLayer 定义、attention/MLP 命名、`forward` 入参与返回值
+   - 对 MoE 模型额外检查：`experts` 权重是否为 3D packed 结构（如 `experts.gate_up_proj` / `experts.down_proj`）
 3. **从模板创建适配器**
    - LLM: `assets/model_adapter_template.py`
    - VLM: `assets/vlm_model_adapter_template.py`
@@ -99,6 +100,24 @@ msmodelslim/model/<model_type>/
 - visit/forward 中视觉模块与文本层顺序保持一致
 - 图文融合逻辑需对齐目标模型官方 forward
 
+### 4) MoE 融合结构优先按“unpack 后纯线性层”适配
+
+很多新模型的 MoE 使用融合/打包权重（常见为 3D 张量），而量化与逐层处理通常更适合 `nn.Linear` 形式的专家实现。
+
+实现要求：
+- 先判断原始实现是否为 3D packed experts（不要假设所有 MoE 都一样）
+- 若是 packed 结构，不仅要在加载时 unpack，还要实现对应的 MoE 拆分 module
+- unpack 后专家应落到纯线性层（`gate_proj` / `up_proj` / `down_proj`），避免后续流程直接依赖 3D 权重
+- 推荐结构：`moe_utils.py` 提供拆分后的 MoE module，`model_adapter.py` 负责权重 unpack 与模块替换
+
+可参考 `qwen3_5` 的实现思路（`moe_utils.py`、`modeling_qwen3_5_mtp.py`）：先识别 packed 权重，再拆分为逐 expert 线性层。
+
+示例代码不要直接写在本 `SKILL.md`，请读取：
+- `references/moe_unpacked_module_example.py`（MoE 拆分 module 示例）
+- `references/moe_unpacked_adapter_example.py`（适配器 unpack + 模块替换示例）
+
+注意：不同模型的 packed 维度布局可能不同，必须以原始 `modeling` 实现和真实权重 shape 为准，必要时做转置或键名映射。
+
 ## 注册示例
 
 ```ini
@@ -139,4 +158,6 @@ python scripts/step3_verify_weights.py \
 
 - `assets/model_adapter_template.py`（LLM 模板）
 - `assets/vlm_model_adapter_template.py`（VLM 模板）
+- `references/moe_unpacked_module_example.py`（MoE 拆分 module 示例）
+- `references/moe_unpacked_adapter_example.py`（适配器 unpack 示例）
 - `../model-adapt-verify/SKILL.md`（分步验证说明）

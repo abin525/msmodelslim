@@ -102,7 +102,8 @@ python scripts/step2_run_quantization.py \
 ```bash
 python scripts/step3_verify_weights.py \
     --original-path /tmp/test_model \
-    --quantized-path /tmp/quantized_model
+    --quantized-path /tmp/quantized_model \
+    --packed-path /path/to/packed_model  # 可选：用于检查 packed->unpacked 一致性
 ```
 
 成功标志：输出中出现 `验证通过`。  
@@ -113,6 +114,7 @@ python scripts/step3_verify_weights.py \
 - 第 3 步失败（脚本 step1）：优先看模型类型是否在本 Skill 适用范围
 - 第 4 步失败（脚本 step2）：优先看 `--model-type` 是否正确、适配器是否已注册、环境是否重装
 - 第 5 步失败（脚本 step3）：优先看权重键/形状是否一致、核心接口实现是否对齐
+- 第 5 步（带 `--packed-path`）失败：优先看 MoE packed 权重是否正确 unpack 到线性 experts
 
 ## VLM 与不支持模型说明
 
@@ -153,6 +155,14 @@ python scripts/step3_verify_weights.py \
 2. 检查权重保存/加载路径与命名
 3. 检查是否遗漏层或形状变更
 
+### 第 5 步扩展检查（脚本 step3）：packed->unpacked 前后权重一致性
+
+当模型包含 MoE 融合结构时，建议在第 5 步提供 `--packed-path`，让脚本额外执行：
+- `packed -> unpacked` 与 `original` 的共同键一致性检查
+- `packed -> unpacked` 与 `quantized` 的共同键一致性检查
+
+这可以快速发现“适配器拆分逻辑错误”问题（如维度拆分错误、转置遗漏、键名映射错误）。
+
 ### 第 5 步特例（脚本 step3）：全回退后缺失部分权重
 
 **症状**：第 5 步报缺失键，但主要是某些固定张量（常见于归一化统计量、旋转位置编码缓存等）  
@@ -160,7 +170,8 @@ python scripts/step3_verify_weights.py \
 **处理**：
 1. 在模型适配器中定位缺失键对应张量的定义位置
 2. 将需要参与保存与比对的关键 `buffer` 改为 `parameter`（或确保其被显式持久化）
-3. 重新执行三步验证，确认缺失键消失且一致性通过
+3. 若是 MoE 融合权重，先确认是否正确做了 unpack（必要时使用 `--packed-path` 辅助定位）
+4. 重新执行三步验证，确认缺失键消失且一致性通过
 
 ## 参考文件
 

@@ -218,7 +218,7 @@ class MyVLMModelAdapter(
                 decoder = model.get_submodule(name)
                 probe = next(decoder.parameters(), None)
                 if probe is not None and probe.device.type != "meta":
-                    return decoder
+                    return self._post_process_loaded_decoder(decoder)
             except (AttributeError, RuntimeError):
                 pass
 
@@ -228,12 +228,21 @@ class MyVLMModelAdapter(
             decoder = template_module.__class__(config=self.config.text_config, layer_idx=idx)
             decoder.load_state_dict(self._get_state_dict(decoder, prefix=name))
             decoder.eval()
+            decoder = self._post_process_loaded_decoder(decoder)
 
             if len(module_list) <= idx:
                 module_list.append(decoder)
             else:
                 module_list[idx] = decoder
             return decoder
+
+    def _post_process_loaded_decoder(self, decoder: nn.Module) -> nn.Module:
+        """
+        可选 hook（参考 qwen3.5）：
+        - MoE packed->unpacked 后进行模块替换
+        - 其他层级结构兼容修正
+        """
+        return decoder
 
     def _create_model_instance(self) -> nn.Module:
         """

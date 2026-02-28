@@ -146,10 +146,125 @@ def compare_weights(
     return result
 
 
+def unpack_packed_moe_weights(packed_weights: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+    """
+    将常见 MoE packed 3D 权重展开为逐 expert 的线性层权重键。
+
+    支持的 packed 模式（示例）：
+    - *.experts.gate_up_proj: [num_experts, 2*intermediate, hidden] 或 [num_experts, hidden, 2*intermediate]
+    - *.experts.down_proj:    [num_experts, hidden, intermediate]（按常见实现直接展开）
+    """
+    unpacked = dict(packed_weights)
+    generated = 0
+
+    for key, tensor in packed_weights.items():
+        if not isinstance(tensor, torch.Tensor) or tensor.dim() != 3:
+            continue
+
+        # 常见 fused gate/up: experts.gate_up_proj
+        if key.endswith("experts.gate_up_proj"):
+            num_experts = tensor.shape[0]
+            prefix_flat = key.replace("experts.gate_up_proj", "experts.")
+            prefix_nested = key.replace("experts.gate_up_proj", "experts.experts.")
+
+            split_dim = None
+            if tensor.shape[1] % 2 == 0:
+                split_dim = 1
+            elif tensor.shape[2] % 2 == 0:
+                split_dim = 2
+
+            if split_dim is None:
+                print(f"[WARNING] 跳过无法拆分的 packed gate_up 权重: {key}, shape={list(tensor.shape)}")
+                continue
+
+            for expert_idx in range(num_experts):
+                expert_weight = tensor[expert_idx]
+                if split_dim == 1:
+                    gate_weight, up_weight = expert_weight.chunk(2, dim=0)
+                else:
+                    # 若 packed 在最后一维拼接，转置为线性层常见 [out_features, in_features]
+                    gate_weight, up_weight = expert_weight.chunk(2, dim=1)
+                    gate_weight = gate_weight.transpose(0, 1).contiguous()
+                    up_weight = up_weight.transpose(0, 1).contiguous()
+
+                gate_flat = f"{prefix_flat}{expert_idx}.gate_proj.weight"
+                up_flat = f"{prefix_flat}{expert_idx}.up_proj.weight"
+                gate_nested = f"{prefix_nested}{expert_idx}.gate_proj.weight"
+                up_nested = f"{prefix_nested}{expert_idx}.up_proj.weight"
+
+                unpacked[gate_flat] = gate_weight
+                unpacked[up_flat] = up_weight
+                unpacked[gate_nested] = gate_weight
+                unpacked[up_nested] = up_weight
+                generated += 4
+
+        # 常见 fused down: experts.down_proj
+        elif key.endswith("experts.down_proj"):
+            num_experts = tensor.shape[0]
+            prefix_flat = key.replace("experts.down_proj", "experts.")
+            prefix_nested = key.replace("experts.down_proj", "experts.experts.")
+
+            for expert_idx in range(num_experts):
+                down_weight = tensor[expert_idx]
+                down_flat = f"{prefix_flat}{expert_idx}.down_proj.weight"
+                down_nested = f"{prefix_nested}{expert_idx}.down_proj.weight"
+                unpacked[down_flat] = down_weight
+                unpacked[down_nested] = down_weight
+                generated += 2
+
+    print(f"[INFO] packed->unpacked 生成键数: {generated}")
+    return unpacked
+
+
+def compare_common_weights(
+    left_weights: Dict[str, torch.Tensor],
+    right_weights: Dict[str, torch.Tensor],
+    tolerance: float = 1e-5,
+    label: str = ""
+) -> Dict[str, Any]:
+    """仅比较共同键，不把缺失键作为失败条件。"""
+    common_keys = sorted(list(set(left_weights.keys()) & set(right_weights.keys())))
+    result = {
+        "success": True,
+        "label": label,
+        "total_count": len(common_keys),
+        "diff_count": 0,
+        "max_diff": 0.0,
+    }
+
+    if not common_keys:
+        result["success"] = False
+        print(f"[ERROR] {label} 没有共同权重可比较")
+        return result
+
+    for key in common_keys:
+        left = left_weights[key]
+        right = right_weights[key]
+        if left.shape != right.shape:
+            result["success"] = False
+            result["diff_count"] += 1
+            continue
+        diff = torch.abs(left.float() - right.float())
+        max_diff = diff.max().item()
+        if max_diff > result["max_diff"]:
+            result["max_diff"] = max_diff
+        if max_diff > tolerance:
+            result["success"] = False
+            result["diff_count"] += 1
+
+    status = "通过" if result["success"] else "失败"
+    print(
+        f"[INFO] {label} 一致性检查{status}: "
+        f"common={result['total_count']}, diff={result['diff_count']}, max_diff={result['max_diff']:.2e}"
+    )
+    return result
+
+
 def verify_weights(
     original_model_path: str,
     quantized_model_path: str,
-    tolerance: float = 1e-5
+    tolerance: float = 1e-5,
+    packed_model_path: str = None
 ) -> bool:
     """
     验证量化前后的权重一致性
@@ -167,6 +282,8 @@ def verify_weights(
     print("=" * 60)
     print(f"[INFO] 原始模型: {original_model_path}")
     print(f"[INFO] 量化模型: {quantized_model_path}")
+    if packed_model_path:
+        print(f"[INFO] packed模型: {packed_model_path}")
     print(f"[INFO] 容差: {tolerance}")
     
     # 检查路径
@@ -198,18 +315,52 @@ def verify_weights(
     # 比较权重
     print("\n[STEP 2/2] 比较权重...")
     result = compare_weights(original_weights, quantized_weights, tolerance)
+    packed_check_results = []
+
+    # 可选：检查 packed -> unpacked 与原始/量化权重一致性
+    if packed_model_path:
+        if not os.path.exists(packed_model_path):
+            print(f"[ERROR] packed模型不存在: {packed_model_path}")
+            return False
+        print("\n[EXTRA] 执行 packed->unpacked 一致性检查...")
+        packed_weights = load_weights(packed_model_path)
+        if not packed_weights:
+            print(f"[ERROR] 无法加载packed权重: {packed_model_path}")
+            return False
+        print(f"[OK] packed权重: {len(packed_weights)} 个")
+
+        unpacked_from_packed = unpack_packed_moe_weights(packed_weights)
+        packed_check_results.append(
+            compare_common_weights(
+                unpacked_from_packed,
+                original_weights,
+                tolerance=tolerance,
+                label="packed->unpacked vs original",
+            )
+        )
+        packed_check_results.append(
+            compare_common_weights(
+                unpacked_from_packed,
+                quantized_weights,
+                tolerance=tolerance,
+                label="packed->unpacked vs quantized",
+            )
+        )
     
     # 输出结果
     print("\n" + "=" * 60)
     print("验证结果")
     print("=" * 60)
     
-    if result["success"]:
+    packed_checks_success = all(item["success"] for item in packed_check_results) if packed_check_results else True
+    if result["success"] and packed_checks_success:
         print(f"[OK] 验证通过!")
         print(f"[OK] 所有权重一致")
         print(f"[INFO] 总权重数: {result['total_count']}")
         print(f"[INFO] 最大差异: {result['max_diff']:.2e}")
         print(f"[INFO] 平均差异: {result['mean_diff']:.2e}")
+        if packed_check_results:
+            print(f"[OK] packed->unpacked 一致性检查通过")
         return True
     else:
         print(f"[FAILED] 验证失败!")
@@ -225,6 +376,14 @@ def verify_weights(
                     print(f"  {i+1}. {diff_info['key']}: {diff_info['error']}")
                 else:
                     print(f"  {i+1}. {diff_info['key']}: max_diff={diff_info['max_diff']:.2e}")
+
+        if packed_check_results:
+            print(f"\n[DETAIL] packed->unpacked 检查:")
+            for item in packed_check_results:
+                print(
+                    f"  - {item['label']}: "
+                    f"common={item['total_count']}, diff={item['diff_count']}, max_diff={item['max_diff']:.2e}"
+                )
         
         print(f"\n[DIAGNOSIS] 可能原因:")
         print(f"  1. generate_model_visit 和 generate_model_forward 不一致")
@@ -250,6 +409,11 @@ def main():
     )
     parser.add_argument("--original-path", required=True, help="原始测试模型路径")
     parser.add_argument("--quantized-path", required=True, help="量化后模型路径")
+    parser.add_argument(
+        "--packed-path",
+        default=None,
+        help="可选：packed权重模型路径。提供后会额外检查packed->unpacked前后一致性",
+    )
     parser.add_argument("--tolerance", type=float, default=1e-5, help="容差，默认1e-5")
     
     args = parser.parse_args()
@@ -257,7 +421,8 @@ def main():
     success = verify_weights(
         original_model_path=args.original_path,
         quantized_model_path=args.quantized_path,
-        tolerance=args.tolerance
+        tolerance=args.tolerance,
+        packed_model_path=args.packed_path,
     )
     
     return 0 if success else 1
