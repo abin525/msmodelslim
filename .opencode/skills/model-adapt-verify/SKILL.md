@@ -18,7 +18,7 @@ description: >
 
 ## 使用方法
 
-### 0) 环境准备（强烈建议）
+### 1) 环境准备（强烈建议）
 
 先按模型 `config.json` 对齐 `transformers` 版本，减少环境噪声：
 
@@ -43,7 +43,36 @@ fi
 bash install.sh
 ```
 
-### 1) 生成随机权重测试模型
+### 2) 使用 ModelScope 下载模型（仅下载非权重文件）
+
+当你只需要模型结构与配置文件（用于生成随机测试权重），不需要下载大体积原始权重时，可用 `--exclude` 排除 `safetensors`：
+
+modelscope download --help
+
+    usage: modelscope <command> [<args>] download [-h] --model MODEL [--revision REVISION] [--cache_dir CACHE_DIR] [--local_dir LOCAL_DIR] [--include [INCLUDE ...]] [--exclude [EXCLUDE ...]] [files ...]
+    
+    positional arguments:
+      files                 Specify relative path to the repository file(s) to download.(e.g 'tokenizer.json', 'onnx/decoder_model.onnx').
+    
+    options:
+      -h, --help            show this help message and exit
+      --model MODEL         The model id to be downloaded.
+      --revision REVISION   Revision of the model.
+      --cache_dir CACHE_DIR
+                            Cache directory to save model.
+      --local_dir LOCAL_DIR
+                            File will be downloaded to local location specified bylocal_dir, in this case, cache_dir parameter will be ignored.
+      --include [INCLUDE ...]
+                            Glob patterns to match files to download.Ignored if file is specified
+      --exclude [EXCLUDE ...]
+                            Glob patterns to exclude from files to download.Ignored if file is specified
+
+常用说明：
+- `--exclude '*.safetensors'`：跳过 safetensors 权重文件，仅保留配置/分词器等非权重文件
+- `--local_dir`：建议指定到独立目录，便于后续 `--model-path` 直接复用
+- 下载命令细节可参考 ModelScope 文档
+
+### 3) 生成随机权重测试模型
 
 ```bash
 python scripts/step1_generate_test_model.py \
@@ -56,7 +85,7 @@ python scripts/step1_generate_test_model.py \
 成功标志：输出中出现 `测试模型生成成功`。  
 如果模型不支持，会在这一步直接报错并退出。
 
-### 2) 执行全回退量化
+### 4) 执行全回退量化
 
 ```bash
 python scripts/step2_run_quantization.py \
@@ -68,7 +97,7 @@ python scripts/step2_run_quantization.py \
 
 成功标志：输出中出现 `量化执行成功`，且输出目录有权重文件。
 
-### 3) 验证权重一致性
+### 5) 验证权重一致性
 
 ```bash
 python scripts/step3_verify_weights.py \
@@ -81,9 +110,9 @@ python scripts/step3_verify_weights.py \
 
 ## 快速判定规则
 
-- 第 1 步失败：优先看模型类型是否在本 Skill 适用范围
-- 第 2 步失败：优先看 `--model-type` 是否正确、适配器是否已注册、环境是否重装
-- 第 3 步失败：优先看权重键/形状是否一致、核心接口实现是否对齐
+- 第 3 步失败（脚本 step1）：优先看模型类型是否在本 Skill 适用范围
+- 第 4 步失败（脚本 step2）：优先看 `--model-type` 是否正确、适配器是否已注册、环境是否重装
+- 第 5 步失败（脚本 step3）：优先看权重键/形状是否一致、核心接口实现是否对齐
 
 ## VLM 与不支持模型说明
 
@@ -100,7 +129,7 @@ python scripts/step3_verify_weights.py \
 2. 优先使用模型 `config.json` 中声明的版本
 3. 检查网络/镜像源
 
-### 第 1 步失败：测试模型生成失败
+### 第 3 步失败（脚本 step1）：测试模型生成失败
 
 **症状**：模型类型不支持、`config.json` 缺失、随机权重初始化失败  
 **处理**：
@@ -108,7 +137,7 @@ python scripts/step3_verify_weights.py \
 2. 使用 `--device cpu` 排除设备问题
 3. VLM 只验证 LLM 部分，属于预期行为
 
-### 第 2 步失败：量化命令报错
+### 第 4 步失败（脚本 step2）：量化命令报错
 
 **症状**：`msmodelslim quant` 返回非零  
 **处理**：
@@ -116,7 +145,7 @@ python scripts/step3_verify_weights.py \
 2. 检查配置文件是否为全回退（`exclude: ["*"]`）
 3. 若改过 `modelslim`，先 `bash install.sh` 后重试
 
-### 第 3 步失败：权重不一致
+### 第 5 步失败（脚本 step3）：权重不一致
 
 **症状**：`max_diff > tolerance` 或存在缺失键  
 **处理**：
@@ -124,9 +153,9 @@ python scripts/step3_verify_weights.py \
 2. 检查权重保存/加载路径与命名
 3. 检查是否遗漏层或形状变更
 
-### 第 3 步特例：全回退后缺失部分权重
+### 第 5 步特例（脚本 step3）：全回退后缺失部分权重
 
-**症状**：第 3 步报缺失键，但主要是某些固定张量（常见于归一化统计量、旋转位置编码缓存等）  
+**症状**：第 5 步报缺失键，但主要是某些固定张量（常见于归一化统计量、旋转位置编码缓存等）  
 **可能原因**：这些张量在模型中是 `buffer`，而不是 `parameter`，导致在当前流程下未被纳入需比对/保存的权重集合  
 **处理**：
 1. 在模型适配器中定位缺失键对应张量的定义位置
