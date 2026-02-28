@@ -1,0 +1,16 @@
+[
+  {
+    "quant_type": "W8A8",
+    "keywords": [
+      "q_proj.weight",
+      "k_proj.weight",
+      "v_proj.weight",
+      "o_proj.weight",
+      "gate_proj.weight",
+      "up_proj.weight",
+      "down_proj.weight",
+      "linear_fc1.weight",
+      "linear_fc2.weight"
+    ]
+  }
+]

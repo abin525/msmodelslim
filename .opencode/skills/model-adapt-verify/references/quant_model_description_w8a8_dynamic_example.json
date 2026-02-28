@@ -1,0 +1,21 @@
+{
+  "model.embed_tokens.weight": "FLOAT",
+  "model.layers.0.input_layernorm.weight": "FLOAT",
+  "model.layers.0.self_attn.q_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.0.self_attn.q_proj.weight_scale": "W8A8_DYNAMIC",
+  "model.layers.0.self_attn.k_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.0.self_attn.v_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.0.self_attn.o_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.0.mlp.gate_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.0.mlp.up_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.0.mlp.down_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.1.self_attn.q_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.1.self_attn.k_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.1.self_attn.v_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.1.self_attn.o_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.1.mlp.gate_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.1.mlp.up_proj.weight": "W8A8_DYNAMIC",
+  "model.layers.1.mlp.down_proj.weight": "W8A8_DYNAMIC",
+  "model.norm.weight": "FLOAT",
+  "lm_head.weight": "FLOAT"
+}

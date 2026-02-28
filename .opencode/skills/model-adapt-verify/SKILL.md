@@ -109,12 +109,57 @@ python scripts/step3_verify_weights.py \
 成功标志：输出中出现 `验证通过`。  
 失败时会打印差异层与可能原因（重点关注 `generate_model_visit` / `generate_model_forward` 一致性）。
 
+### 6) 执行全模型 W8A8 静态量化并检查描述文件
+
+使用静态量化配置（示例见 `references/w8a8_static_full_model.yaml`）：
+
+```bash
+msmodelslim quant \
+  --model_type <your_model_type> \
+  --model_path /tmp/test_model \
+  --save_path /tmp/quantized_w8a8_static \
+  --device cpu \
+  --config_path references/w8a8_static_full_model.yaml \
+  --trust_remote_code True
+```
+
+使用 `scripts/step4_verify_quant_description.py` 验证量化结果：
+
+```bash
+python scripts/step4_verify_quant_description.py \
+  --desc-path /tmp/quantized_w8a8_static \
+  --rules-path references/verify_rules_w8a8_static.json
+```
+
+### 7) 执行全模型 W8A8 动态量化并检查描述文件
+
+使用动态量化配置（示例见 `references/w8a8_dynamic_full_model.yaml`）：
+
+```bash
+msmodelslim quant \
+  --model_type <your_model_type> \
+  --model_path /tmp/test_model \
+  --save_path /tmp/quantized_w8a8_dynamic \
+  --device cpu \
+  --config_path references/w8a8_dynamic_full_model.yaml \
+  --trust_remote_code True
+```
+
+使用 `scripts/step4_verify_quant_description.py` 验证量化结果：
+
+```bash
+python scripts/step4_verify_quant_description.py \
+  --desc-path /tmp/quantized_w8a8_dynamic \
+  --rules-path references/verify_rules_w8a8_dynamic.json
+```
+
 ## 快速判定规则
 
 - 第 3 步失败（脚本 step1）：优先看模型类型是否在本 Skill 适用范围
 - 第 4 步失败（脚本 step2）：优先看 `--model-type` 是否正确、适配器是否已注册、环境是否重装
 - 第 5 步失败（脚本 step3）：优先看权重键/形状是否一致、核心接口实现是否对齐
 - 第 5 步（带 `--packed-path`）失败：优先看 MoE packed 权重是否正确 unpack 到线性 experts
+- 第 6/7 步失败：优先检查对应 YAML 配置是否为全模型量化、并确认输出目录存在 `quant_weight_description.json`
 
 ## VLM 与不支持模型说明
 
@@ -173,10 +218,26 @@ python scripts/step3_verify_weights.py \
 3. 若是 MoE 融合权重，先确认是否正确做了 unpack（必要时使用 `--packed-path` 辅助定位）
 4. 重新执行三步验证，确认缺失键消失且一致性通过
 
+### 第 6/7 步失败：量化描述文件不符合预期
+
+**症状**：`quant_weight_description.json` 不存在，或线性层标签与预期类型不匹配  
+**处理**：
+1. 检查量化命令 `--config_path` 是否指向正确 YAML
+2. 检查 YAML 是否全模型量化（`include: ["*"]`，无误回退）
+3. 检查静态配置标签应为 `W8A8`，动态配置标签应为 `W8A8_DYNAMIC`
+4. 重点检查线性层（`q/k/v/o_proj`、`gate/up/down_proj`）是否都打上预期标签
+5. 检查输出目录是否为本次量化最新结果（避免读到旧目录）
+6. 检查 `references/verify_rules_*.json` 中的关键字是否覆盖了模型实际的线性层命名
+
 ## 参考文件
 
 - `scripts/step1_generate_test_model.py`：生成随机权重测试模型，并做模型类型检查
 - `scripts/step2_run_quantization.py`：创建/使用全回退配置并执行量化
 - `scripts/step3_verify_weights.py`：比较量化前后权重一致性
+- `scripts/step4_verify_quant_description.py`：验证量化描述文件是否符合预期
 - `references/fallback_config.yaml`：全回退配置样例
+- `references/w8a8_static_full_model.yaml`：全模型 W8A8 静态量化配置示例
+- `references/w8a8_dynamic_full_model.yaml`：全模型 W8A8 动态量化配置示例
+- `references/verify_rules_w8a8_static.json`：静态量化校验规则示例
+- `references/verify_rules_w8a8_dynamic.json`：动态量化校验规则示例
 - `scripts/verify_adapter.py`：一键式验证入口（调试时建议优先使用三步脚本）
