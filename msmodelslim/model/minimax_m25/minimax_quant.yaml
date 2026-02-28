@@ -1,0 +1,37 @@
+# minimax_quant.yaml
+apiversion: modelslim_v1
+spec:
+  process:
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "per_token"      # 激活值按 token 动态缩放，对 W8A8 精度至关重要
+          dtype: "int8"
+          symmetric: true
+          method: "minmax"
+        weight:
+          scope: "per_channel"    # 权重按通道缩放
+          dtype: "int8"
+          symmetric: true
+          method: "minmax"
+      include: [ "*" ]
+      exclude: [
+        # 1. 核心路由与偏置保护 (MiniMax 2.5 特有高敏感层)
+        "*block_sparse_moe.gate*",
+        "*block_sparse_moe.e_score_correction_bias*",
+        
+        # 2. MTP (Multi-Token Prediction) 模块保护
+        "*mtp_modules*",
+        "*mtp_transition*",
+        
+        # 3. 注意力归一化层保护 (config中 use_qk_norm: true)
+        "*self_attn.q_norm*",
+        "*self_attn.k_norm*",
+        
+        # 4. 词表与嵌入层保护 (200K超大词表)
+        "lm_head",
+        "model.embed_tokens"
+      ]
+
+  save:
+    - type: "ascendv1_saver"

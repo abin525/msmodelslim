@@ -1,0 +1,30 @@
+{
+  "project_name": "MiniMax-M2.5 FP8 to INT8 Quantization Toolkit",
+  "version": "1.0.0",
+  "description": "用于将原始 FP8 权重转换为 BF16 格式，并基于 msmodelslim 进行量化转化的工具集。",
+  "files": [
+    {
+      "file_name": "fp82bf16.py",
+      "function": "权重转换工具",
+      "description": "核心预处理脚本。主要功能是将原始的 FP8 权重数据转换为 BF16 格式，以满足 msmodelslim 插件对输入张量格式的特定要求。"
+    },
+    {
+      "file_name": "minimax_quant.yaml",
+      "function": "量化配置",
+      "description": "MiniMax-M2.5 模型的量化参数配置文件。包含量化策略（如量化算法选择、位宽设置）、数据校准路径及模型结构相关的超参数定义。"
+    },
+    {
+      "file_name": "run.sh",
+      "function": "执行脚本",
+      "description": "一键化运行脚本。集成了权重转换与 msmodelslim 量化任务的执行命令，自动化完成从权重转换到最终模型量化的全流程。"
+    }
+  ],
+  "dependencies": [
+    "msmodelslim"
+  ],
+  "usage_steps": [
+    "1. 准备原始 FP8 权重文件",
+    "2. 运行 run.sh 触发转换与量化流程",
+    "3. 检查输出的量化后模型文件"
+  ]
+}
