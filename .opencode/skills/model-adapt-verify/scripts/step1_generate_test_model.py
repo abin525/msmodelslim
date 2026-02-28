@@ -49,66 +49,38 @@ def check_model_type(model_path: str) -> Dict[str, any]:
     arch_text = " ".join(architectures)
     model_type = str(config.get("model_type", "")).lower()
 
-    # VLM: 需要有明确视觉信号，或具有 text_config 的典型 VLM 模型。
-    vlm_model_type_keywords = ("llava", "qwen2_5_vl", "qwen3_vl", "internvl", "mllama")
+    # VLM: 检查是否有视觉相关的配置字段
+    # 移除硬编码的模型名称列表，仅通过配置结构判断
     has_vlm_signal = any(key in config for key in ("vision_config", "visual", "vision_tower"))
     has_text_config = "text_config" in config
-    is_vlm = (
-        has_vlm_signal
-        or any(k in model_type for k in vlm_model_type_keywords)
-        or ("vision" in arch_text and has_text_config)
-    )
+    
+    # 只要有视觉配置，或者架构名包含vision且有text_config，就认为是VLM
+    is_vlm = has_vlm_signal or ("vision" in arch_text and has_text_config)
 
-    # 仅拦截“生成类”多模态模型，避免误伤 GPT/T5/BART 等文本模型。
-    multimodal_gen_keywords = (
-        "diffusion", "stable-diffusion", "diffusers", "flux", "wan", "cogvideo",
-        "hunyuanvideo", "pixart", "kandinsky", "audioldm", "musicgen"
-    )
-    is_multimodal_gen = any(k in model_type or k in arch_text for k in multimodal_gen_keywords)
+    # 拦截多模态生成模型
+    # 仅保留架构类型的关键字(diffusion)，移除具体模型名称
+    is_multimodal_gen = "diffusion" in model_type or "diffusion" in arch_text
 
     if is_multimodal_gen:
         return {
             "supported": False,
             "model_type": "multimodal_gen",
-            "reason": "检测到多模态生成模型（图像/视频/语音生成）。此类模型需要专门的多模态适配器，本工具仅支持LLM和VLM。"
+            "reason": "检测到Diffusion生成模型，暂不支持。"
         }
     
     if is_vlm:
         return {
             "supported": True,
             "model_type": "vlm",
-            "reason": "检测到VLM模型，将仅生成LLM部分的测试模型"
+            "reason": "检测到VLM模型特征（vision_config等），将仅生成LLM部分的测试模型"
         }
     
-    # 检查是否为Decoder-only LLM
-    is_decoder_only = any([
-        "llama" in arch_text,
-        "qwen" in model_type,
-        "mistral" in model_type,
-        "mixtral" in model_type,
-        "gemma" in model_type,
-        "phi" in model_type,
-        "deepseek" in model_type,
-        "glm" in model_type,
-        "baichuan" in model_type,
-        "minimax" in model_type,
-    ])
-    
-    if is_decoder_only:
-        return {
-            "supported": True,
-            "model_type": "llm",
-            "reason": "检测到Decoder-only LLM模型"
-        }
-
-    # 其余模型直接拒绝，避免进入后续步骤才在建模阶段失败。
+    # 默认视为LLM
+    # 移除硬编码的模型名称检查，以支持更多新模型
     return {
-        "supported": False,
-        "model_type": "unknown",
-        "reason": (
-            "未识别为受支持的 LLM/VLM。"
-            f" model_type={config.get('model_type', '')}, architectures={config.get('architectures', [])}"
-        )
+        "supported": True,
+        "model_type": "llm",
+        "reason": "未检测到特定类型，默认视为LLM模型"
     }
 
 
@@ -305,7 +277,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 支持模型类型:
-  - LLM: Decoder-only语言模型（Llama、Qwen、Mistral等）
+  - LLM: Decoder-only语言模型（通用支持，不限于特定列表）
   - VLM: 视觉语言模型（仅生成LLM部分）
 
 不支持模型类型:
