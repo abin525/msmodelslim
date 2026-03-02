@@ -88,7 +88,8 @@ class Qwen3_5ModelAdapter(
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
     IterSmoothInterface,
-    FlexSmoothQuantInterface
+    FlexSmoothQuantInterface,
+    QuaRotInterface
 ):
     """
     V1 Framework adapter for Qwen3-VL-MoE models.
@@ -798,4 +799,286 @@ class Qwen3_5ModelAdapter(
             'past_key_values': None,
         }
         return pre_hidden_states, kwargs
+
+    def get_ln_fuse_map(self):
+        """
+        Get LayerNorm-Linear fusion mapping for QuaRot.
+        
+        For Qwen3.5-MoE, LayerNorm (RMSNorm) fusion is applied to text decoder layers:
+        - input_layernorm → QKV projections
+        - post_attention_layernorm → MLP/MoE gate_proj, up_proj, and router
+        - Final norm → lm_head
+        
+        Returns:
+            Tuple of (pre_run_fused_ln, fused_map)
+        """
+        return {}, _qwen3_5_moe_get_ln_fuse_map(self.config.text_config)
+
+    def get_bake_names(self):
+        """
+        Get bake mean names for QuaRot.
+        
+        Qwen3.5-MoE uses RMSNorm, so no bake mean is needed.
+        
+        Returns:
+            Tuple of (pre_run_bake_names, bake_names)
+        """
+        return [], []
+
+    def get_rotate_map(self, block_size):
+        """
+        Get rotation mapping for QuaRot on Qwen3.5-MoE.
+        
+        Args:
+            block_size: Block size for Hadamard rotation
+            
+        Returns:
+            Tuple of (pre_run_pairs, rotate_pairs)
+        """
+        pre_run, rot_pairs = _qwen3_5_moe_get_rotate_map(self.config, block_size)
+        return [pre_run], [pair for pair in rot_pairs.values()]
+
+
+def _qwen3_5_moe_get_ln_fuse_map(config):
+    """
+    Get LayerNorm-Linear fusion mapping for Qwen3.5 text decoder.
     
+    Handles mixed attention types (linear_attn + full attention), MoE experts (for MoE models),
+    standard MLP (for dense models), and MTP.
+    
+    Args:
+        config: Text config (config.text_config)
+    
+    Returns:
+        Dict mapping LayerNorm names to Linear layer names
+    """
+    ln_linear_map = {}
+    
+    full_attn_interval = getattr(config, 'full_attention_interval', None)
+    is_moe = hasattr(config, 'num_experts') and getattr(config, 'num_experts', 0) > 0
+    
+    for layer_idx in range(config.num_hidden_layers):
+        is_full_attn = full_attn_interval and (layer_idx % full_attn_interval == full_attn_interval - 1)
+        
+        if is_full_attn:
+            ln_linear_map[f"model.language_model.layers.{layer_idx}.input_layernorm"] = [
+                f"model.language_model.layers.{layer_idx}.self_attn.q_proj",
+                f"model.language_model.layers.{layer_idx}.self_attn.k_proj",
+                f"model.language_model.layers.{layer_idx}.self_attn.v_proj"
+            ]
+        else:
+            ln_linear_map[f"model.language_model.layers.{layer_idx}.input_layernorm"] = [
+                f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_a",
+                f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_b",
+                f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_qkv",
+                f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_z",
+            ]
+        
+        if is_moe:
+            routed_experts = [
+                f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.{proj}"
+                for proj in ["gate_proj", "up_proj"]
+                for i in range(config.num_experts)
+            ]
+            shared_experts = [
+                f"model.language_model.layers.{layer_idx}.mlp.shared_expert.{proj}"
+                for proj in ["gate_proj", "up_proj"]
+            ]
+            expert_gate = [f"model.language_model.layers.{layer_idx}.mlp.gate"]
+            
+            ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] = (
+                routed_experts + shared_experts + expert_gate
+            )
+        else:
+            ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] = [
+                f"model.language_model.layers.{layer_idx}.mlp.gate_proj",
+                f"model.language_model.layers.{layer_idx}.mlp.up_proj"
+            ]
+    
+    ln_linear_map["model.language_model.norm"] = ['lm_head']
+    
+    mtp_num_layers = getattr(config, 'mtp_num_hidden_layers', 0)
+    if mtp_num_layers > 0:
+        ln_linear_map[(
+            "mtp.pre_fc_norm_embedding",
+            "mtp.pre_fc_norm_hidden"
+        )] = ["mtp.fc"]
+        
+        for mtp_layer_idx in range(mtp_num_layers):
+            ln_linear_map[f"mtp.layers.{mtp_layer_idx}.input_layernorm"] = [
+                f"mtp.layers.{mtp_layer_idx}.self_attn.q_proj",
+                f"mtp.layers.{mtp_layer_idx}.self_attn.k_proj",
+                f"mtp.layers.{mtp_layer_idx}.self_attn.v_proj"
+            ]
+            
+            if is_moe:
+                mtp_routed_experts = [
+                    f"mtp.layers.{mtp_layer_idx}.mlp.experts.{i}.{proj}"
+                    for proj in ["gate_proj", "up_proj"]
+                    for i in range(config.num_experts)
+                ]
+                mtp_shared_experts = [
+                    f"mtp.layers.{mtp_layer_idx}.mlp.shared_expert.{proj}"
+                    for proj in ["gate_proj", "up_proj"]
+                ]
+                mtp_expert_gate = [f"mtp.layers.{mtp_layer_idx}.mlp.gate"]
+                
+                ln_linear_map[f"mtp.layers.{mtp_layer_idx}.post_attention_layernorm"] = (
+                    mtp_routed_experts + mtp_shared_experts + mtp_expert_gate
+                )
+            else:
+                ln_linear_map[f"mtp.layers.{mtp_layer_idx}.post_attention_layernorm"] = [
+                    f"mtp.layers.{mtp_layer_idx}.mlp.gate_proj",
+                    f"mtp.layers.{mtp_layer_idx}.mlp.up_proj"
+                ]
+    
+    return ln_linear_map
+
+
+def _qwen3_5_moe_get_rotate_map(config, block_size):
+    """
+    Get rotation mapping for Qwen3.5 model (text decoder + visual projections + MTP).
+    
+    Supports both MoE and Dense model variants.
+    
+    Mathematical Framework:
+    ----------------------
+    We apply a global rotation R to the residual stream (hidden states).
+    - Text embeddings: W_new = W_old @ R (right rotation)
+    - Visual outputs: W_new = R^T @ W_old (left rotation)
+    - Text layers: Mixed attention types require careful handling
+    - MTP: Fusion layer uses block_diag for concat inputs
+    
+    Special Considerations:
+    -----------------------
+    1. Mixed Attention Types:
+       - Full attention layers (every 4th layer): Standard QKV/O rotation
+       - Linear attention layers: Only rotate out_proj to maintain consistency
+       - Linear attention has complex non-linear ops (conv1d, norm), not suitable for full rotation
+    
+    2. Model Variants:
+       - MoE: Routed experts (256) + shared expert + router gate
+       - Dense: Standard MLP with gate_proj, up_proj, down_proj
+    
+    3. Vision Integration:
+       - Visual merger output must be rotated to match text embedding space
+    
+    4. MTP (Multi-Token Prediction):
+       - FC layer receives concat([norm_embedding, norm_hidden])
+       - Use block_diag rotation for FC layer input
+       - MTP layers use full attention + MLP/MoE (similar to main model)
+    
+    Args:
+        config: Full model config (Qwen3_5MoeConfig or Qwen3_5Config)
+        block_size: Block size for rotation
+    
+    Returns:
+        Tuple of (pre_run, rot_pairs)
+    """
+    text_config = config.text_config
+    
+    rot = QuaRotInterface.get_rotate_command(
+        size=text_config.hidden_size,
+        mode=QuaRotInterface.QuaRotMode.HADAMARD,
+        block_size=block_size,
+    )
+    rot_uv = QuaRotInterface.get_rotate_command(
+        size=text_config.head_dim,
+        mode=QuaRotInterface.QuaRotMode.BLOCK_HADAMARD_SHIFTED,
+        block_size=block_size,
+    )
+    
+    pre_run_left = {}
+    pre_run_right = {}
+    
+    pre_run_right[f"model.language_model.embed_tokens"] = rot
+    
+    if hasattr(config, 'vision_config'):
+        pre_run_left[f"model.visual.merger.linear_fc2"] = rot
+    
+    pre_run = QuaRotInterface.RotatePair(left_rot=pre_run_left, right_rot=pre_run_right)
+    
+    rot_pairs = {}
+    
+    left_rot = {}
+    right_rot = {}
+    right_rot[f"lm_head"] = rot
+    
+    full_attn_interval = getattr(text_config, 'full_attention_interval', None)
+    is_moe = hasattr(text_config, 'num_experts') and getattr(text_config, 'num_experts', 0) > 0
+    
+    for layer_idx in range(text_config.num_hidden_layers):
+        is_full_attn = full_attn_interval and (layer_idx % full_attn_interval == full_attn_interval - 1)
+        
+        if is_full_attn:
+            right_rot[f"model.language_model.layers.{layer_idx}.self_attn.q_proj"] = rot
+            right_rot[f"model.language_model.layers.{layer_idx}.self_attn.k_proj"] = rot
+            right_rot[f"model.language_model.layers.{layer_idx}.self_attn.v_proj"] = rot
+            left_rot[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"] = rot
+        else:
+            left_rot[f"model.language_model.layers.{layer_idx}.linear_attn.out_proj"] = rot
+        
+        if is_moe:
+            for i in range(text_config.num_experts):
+                right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
+                right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
+                left_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
+            
+            right_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert.gate_proj"] = rot
+            right_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert.up_proj"] = rot
+            left_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert.down_proj"] = rot
+            
+            right_rot[f"model.language_model.layers.{layer_idx}.mlp.gate"] = rot
+        else:
+            right_rot[f"model.language_model.layers.{layer_idx}.mlp.gate_proj"] = rot
+            right_rot[f"model.language_model.layers.{layer_idx}.mlp.up_proj"] = rot
+            left_rot[f"model.language_model.layers.{layer_idx}.mlp.down_proj"] = rot
+    
+    mtp_num_layers = getattr(text_config, 'mtp_num_hidden_layers', 0)
+    if mtp_num_layers > 0:
+        right_rot["mtp.fc"] = torch.block_diag(*[rot, rot])
+        left_rot["mtp.fc"] = rot
+        
+        for mtp_layer_idx in range(mtp_num_layers):
+            right_rot[f"mtp.layers.{mtp_layer_idx}.self_attn.q_proj"] = rot
+            right_rot[f"mtp.layers.{mtp_layer_idx}.self_attn.k_proj"] = rot
+            right_rot[f"mtp.layers.{mtp_layer_idx}.self_attn.v_proj"] = rot
+            left_rot[f"mtp.layers.{mtp_layer_idx}.self_attn.o_proj"] = rot
+            
+            if is_moe:
+                for i in range(text_config.num_experts):
+                    right_rot[f"mtp.layers.{mtp_layer_idx}.mlp.experts.{i}.gate_proj"] = rot
+                    right_rot[f"mtp.layers.{mtp_layer_idx}.mlp.experts.{i}.up_proj"] = rot
+                    left_rot[f"mtp.layers.{mtp_layer_idx}.mlp.experts.{i}.down_proj"] = rot
+                
+                right_rot[f"mtp.layers.{mtp_layer_idx}.mlp.shared_expert.gate_proj"] = rot
+                right_rot[f"mtp.layers.{mtp_layer_idx}.mlp.shared_expert.up_proj"] = rot
+                left_rot[f"mtp.layers.{mtp_layer_idx}.mlp.shared_expert.down_proj"] = rot
+                
+                right_rot[f"mtp.layers.{mtp_layer_idx}.mlp.gate"] = rot
+            else:
+                right_rot[f"mtp.layers.{mtp_layer_idx}.mlp.gate_proj"] = rot
+                right_rot[f"mtp.layers.{mtp_layer_idx}.mlp.up_proj"] = rot
+                left_rot[f"mtp.layers.{mtp_layer_idx}.mlp.down_proj"] = rot
+    
+    rot_pairs['rot'] = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
+    
+    if full_attn_interval:
+        left_rot_uv = {}
+        right_rot_uv = {}
+        for layer_idx in range(text_config.num_hidden_layers):
+            is_full_attn = layer_idx % full_attn_interval == full_attn_interval - 1
+            if is_full_attn:
+                left_rot_uv[f"model.language_model.layers.{layer_idx}.self_attn.v_proj"] = rot_uv
+                right_rot_uv[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"] = rot_uv
+        
+        if mtp_num_layers > 0:
+            for mtp_layer_idx in range(mtp_num_layers):
+                left_rot_uv[f"mtp.layers.{mtp_layer_idx}.self_attn.v_proj"] = rot_uv
+                right_rot_uv[f"mtp.layers.{mtp_layer_idx}.self_attn.o_proj"] = rot_uv
+        
+        if left_rot_uv or right_rot_uv:
+            rot_pairs["rot_uv"] = QuaRotInterface.RotatePair(left_rot=left_rot_uv, right_rot=right_rot_uv)
+    
+    return pre_run, rot_pairs
+
