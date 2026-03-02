@@ -953,8 +953,8 @@ def _qwen3_5_moe_get_rotate_map(config, block_size):
     -----------------------
     1. Mixed Attention Types:
        - Full attention layers (every 4th layer): Standard QKV/O rotation
-       - Linear attention layers: Only rotate out_proj to maintain consistency
-       - Linear attention has complex non-linear ops (conv1d, norm), not suitable for full rotation
+       - Linear attention layers: Rotate inputs (in_proj_*) and output (out_proj)
+       - Linear attention internal ops (conv1d, norm) run in unrotated space
     
     2. Model Variants:
        - MoE: Routed experts (256) + shared expert + router gate
@@ -1016,6 +1016,10 @@ def _qwen3_5_moe_get_rotate_map(config, block_size):
             right_rot[f"model.language_model.layers.{layer_idx}.self_attn.v_proj"] = rot
             left_rot[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"] = rot
         else:
+            right_rot[f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_qkv"] = rot
+            right_rot[f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_z"] = rot
+            right_rot[f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_b"] = rot
+            right_rot[f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_a"] = rot
             left_rot[f"model.language_model.layers.{layer_idx}.linear_attn.out_proj"] = rot
         
         if is_moe:
