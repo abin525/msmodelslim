@@ -52,6 +52,19 @@ class AutoProcessorConfig(BaseModel):
     @model_validator(mode='wrap')
     @classmethod
     def _validate_subclass(cls: Type['AutoProcessorConfig'], value: Any, handler: Any) -> 'AutoProcessorConfig':
+        # 当明确用某子类校验且 value 的 type 与该子类一致时，直接走 handler，避免 union 递归（如 adapt_rotation 内校验 stage config）
+        if cls in cls._registry:
+            if isinstance(value, cls):
+                return value
+            if isinstance(value, dict):
+                type_val = value.get('type')
+                if type_val is not None:
+                    type_field = cls.model_fields.get('type')
+                    if type_field is not None and get_origin(type_field.annotation) is Literal:
+                        allowed = get_args(type_field.annotation)
+                        if type_val in allowed:
+                            return handler(value)
+
         union_type = TypeAdapter(Annotated[
                                      Union[tuple(cls._registry)],
                                      Field(discriminator='type')
