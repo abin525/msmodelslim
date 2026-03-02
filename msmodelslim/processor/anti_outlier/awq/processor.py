@@ -75,7 +75,7 @@ class AWQProcessor(BaseSmoothProcessor):
             )
     
     def support_distributed(self) -> bool:
-        return True
+        return False
     
     def pre_run(self) -> None:
         self.global_adapter_config = self.adapter.get_adapter_config_for_subgraph()
