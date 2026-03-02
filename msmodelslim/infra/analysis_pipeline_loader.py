@@ -1,0 +1,101 @@
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+from pathlib import Path
+from string import Template
+from typing import Any, Dict, List, Self
+
+import yaml
+
+from msmodelslim.core.analysis_service.pipline_analysis.pipeline_loader_infra import (
+    AnalysisPipelineLoaderInfra,
+    PipelineBuilderInfra,
+)
+from msmodelslim.processor.base import AutoProcessorConfig
+from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.utils.security.path import get_valid_read_path
+
+
+METRIC_TO_YAML: Dict[str, str] = {
+    "quantile": "quantile.yaml",
+    "std": "std.yaml",
+    "kurtosis": "kurtosis.yaml",
+    "attention_mse": "attention_mse.yaml",
+}
+
+def _get_analysis_pipeline_dir():
+    cur_dir = Path(__file__).resolve().parent
+    analysis_pipeline_dir = cur_dir.parent / "core/analysis_service/pipline_analysis/pipline_template"
+    analysis_pipeline_dir = get_valid_read_path(str(analysis_pipeline_dir), is_dir=True)
+    return Path(analysis_pipeline_dir)
+
+
+class AnalysisPipelineLoader(AnalysisPipelineLoaderInfra):
+    """按 metrics 加载模板，返回建造者；建造者链式设置参数后 create() 得到配置列表。"""
+
+    def get_pipeline_builder(self, metrics: str) -> PipelineBuilderInfra:
+        return TemplatePipelineBuilder(metrics)
+        
+
+class TemplatePipelineBuilder(PipelineBuilderInfra):
+    """模板渲染建造者：链式设置占位符后 create() 得到配置列表。"""
+
+    def __init__(self, metrics: str):
+        self._template_dir = _get_analysis_pipeline_dir()
+        self._metrics = metrics.strip().lower()
+        self._patterns: List[str] = []
+
+    def pattern(self, patterns: List[str]) -> Self:
+        self._patterns = list(patterns) if patterns is not None else []
+        return self
+
+    def create(self) -> List[AutoProcessorConfig]:
+        template_text = self._read_template_text()
+        substitute_dict: Dict[str, Any] = {
+            "patterns": yaml.dump(
+                self._patterns,
+                default_flow_style=True,
+                allow_unicode=True,
+            ).strip(),
+        }
+        rendered = Template(template_text).safe_substitute(**substitute_dict)
+        data = yaml.safe_load(rendered)
+        if not isinstance(data, dict) or "process" not in data:
+            raise ValueError("Template must render to a dict with top-level key 'process'")
+        process = data["process"]
+        if not isinstance(process, list):
+            process = []
+
+        configs: List[AutoProcessorConfig] = []
+        for item in process:
+            if not isinstance(item, dict):
+                continue
+            configs.append(AutoProcessorConfig.model_validate(dict(item)))
+        return configs
+
+    def _read_template_text(self) -> str:
+        if self._metrics not in METRIC_TO_YAML:
+            raise UnsupportedError(
+                f"Unsupported analysis metric: {self._metrics!r}. Supported: {list(METRIC_TO_YAML.keys())}"
+                )
+        template_path = self._template_dir / METRIC_TO_YAML[self._metrics]
+        resolved = get_valid_read_path(str(template_path))
+        template_text = Path(resolved).read_text(encoding="utf-8")
+        return template_text
