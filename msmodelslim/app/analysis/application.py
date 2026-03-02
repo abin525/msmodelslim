@@ -18,20 +18,25 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+import os
 from enum import Enum
 from pathlib import Path
-from typing import List
+from typing import List, Dict
 
-from msmodelslim.core.analysis_service import BaseAnalysisService, PipelineInterface
+from msmodelslim.core.analysis_service import IAnalysisService
+from msmodelslim.core.analysis_service.analysis_result import AnalysisResult
+from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.core.const import DeviceType
 from msmodelslim.model import IModelFactory
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.exception_decorator import exception_catcher
 from msmodelslim.utils.logging import logger_setter, get_logger
+from msmodelslim.utils.security.path import get_valid_read_path
 from msmodelslim.utils.validation.conversion import (
     convert_to_readable_dir
 )
 from msmodelslim.utils.validation.value import validate_str_length
+from .result_manager_infra import AnalysisResultManagerInfra
 
 
 class AnalysisMetrics(str, Enum):
@@ -39,6 +44,7 @@ class AnalysisMetrics(str, Enum):
     STD = 'std'
     QUANTILE = 'quantile'
     KURTOSIS = 'kurtosis'
+    ATTENTION_MSE = 'attention_mse'
 
 
 @logger_setter('msmodelslim.app.analysis.application')
@@ -47,17 +53,19 @@ class LayerAnalysisApplication:
 
     def __init__(
             self,
-            analysis_service: BaseAnalysisService,
+            analysis_service: IAnalysisService,
             model_factory: IModelFactory,
+            result_manager: AnalysisResultManagerInfra,
     ):
         self.analysis_service = analysis_service
         self.model_factory = model_factory
+        self.result_manager = result_manager
 
     @exception_catcher
     def analyze(self,
                 model_type: str,
                 model_path: str,
-                patterns: List[str],
+                patterns: List[str] = ['*'],
                 device: DeviceType = DeviceType.NPU,
                 metrics: AnalysisMetrics = AnalysisMetrics.KURTOSIS,
                 calib_dataset: str = 'boolq.jsonl',
@@ -71,7 +79,7 @@ class LayerAnalysisApplication:
             model_path: Path to the model
             patterns: List of layer name patterns to analyze (e.g., ['*linear*', 'attention.*'])
             device: Device to run analysis on
-            metrics: Analysis metrics ('quantile' 、 'std'、 'kurtosis')
+            metrics: Analysis metrics ('quantile', 'std', 'kurtosis', 'attention_mse')
             calib_dataset: Dataset path for calibration
             topk: Number of top layers to output for disable_names
             trust_remote_code: Whether to trust remote code
@@ -140,33 +148,35 @@ class LayerAnalysisApplication:
         # Run analysis
         get_logger().info(f"===========RUN ANALYSIS===========")
 
-        # Create analysis config from parameters
+        # Create analysis config from parameters (topk 供 runner 内 AnalysisShowProcessor 展示用)
         analysis_config = {
             'metrics': metrics.value,
             'calib_dataset': calib_dataset,
-            'method_params': {}
+            'method_params': {},
+            'topk': topk,
+            'patterns': patterns,
         }
 
+        get_logger().info(f"===========ANALYSE MODEL===========")
         model_adapter = self.model_factory.create(
             model_type, model_path, trust_remote_code
         )
         if not isinstance(model_adapter, PipelineInterface):
             raise UnsupportedError(f'Model adapter {model_adapter.__class__.__name__} does NOT support analyze',
                                    action='Please implement PipelineInterface for model analyzing')
+        get_logger().info(f"Using model adapter {model_adapter.__class__.__name__}.")
 
         result = self.analysis_service.analyze(
             device=device,
             model_adapter=model_adapter,
-            patterns=patterns,
-            analysis_config=analysis_config
+            analysis_config=analysis_config,
         )
 
-        if result is None:
-            get_logger().info(f"===========ANALYSIS COMPLETE===========")
-            return result
-
         # export results using service-specific formatter
-        self.analysis_service.export_results(result, topk)
-
+        self._export_results(result, topk)
+        
         get_logger().info(f"===========ANALYSIS COMPLETE===========")
         return result
+
+    def _export_results(self, result: AnalysisResult, topk: int) -> None:
+        self.result_manager.display_result(result, topk)
