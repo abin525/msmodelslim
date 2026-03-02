@@ -20,6 +20,9 @@ See the Mulan PSL v2 for more details.
 """
 __all__ = [
     'LayerAnalysisApplication',
+
+    'AnalysisResultManagerInfra',
 ]
 
 from .application import LayerAnalysisApplication 
+from .result_manager_infra import AnalysisResultManagerInfra
