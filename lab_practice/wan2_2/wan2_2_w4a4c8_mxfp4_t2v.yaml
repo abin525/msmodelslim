@@ -4,6 +4,7 @@ metadata:
   config_id: wan2_2_w4a4c8_mxfp4_t2v
   score: 0.95
   verified_model_types:
+    - Wan2.2-T2V-A14B
     - Wan2_2
     - Wan2.2
   label:
