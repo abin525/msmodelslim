@@ -342,7 +342,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W4A4_MXFP4", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
         if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
