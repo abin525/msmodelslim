@@ -47,7 +47,7 @@ def test_multi_process_parent_namespace():
     """Parent creates namespace; two procs write, two read; parent verifies."""
     torch = pytest.importorskip("torch")
     parent_ctx = SharedDictContext()
-    parent_ctx.create_namespace("quarot")
+    ns = parent_ctx["quarot"]
     ta, tb = torch.tensor([1, 2], device="cpu"), torch.tensor([3, 4], device="cpu")
     _run_two(parent_ctx, _worker_write_debug,
              ({"same_key": "a", "key_a": "value_a", "dict_a": {"k": "v"}, "tensor_a": ta},),
@@ -64,7 +64,7 @@ def test_multi_process_parent_namespace():
 
 def _worker_create_ns(shared_ctx, ev, ns_key, payload):
     ev.wait(timeout=10)
-    ns = shared_ctx.create_namespace(ns_key)
+    ns = shared_ctx[ns_key]
     for k, v in payload.items():
         ns.debug[k] = v
         ns.state[f"state_{k}"] = v
@@ -82,7 +82,7 @@ def _worker_read_ns(shared_ctx, ev, ns_key, expected, tensor_keys):
 
 def _worker_create_and_read_parent(shared_ctx, ev, create_key, _read_key, _payload):
     ev.wait(timeout=10)
-    ns = shared_ctx.create_namespace(create_key)
+    ns = shared_ctx[create_key]
     ns.state["marker"] = f"created_by_{create_key}"
     __import__("time").sleep(0.5)
     if "parent_ns" in shared_ctx:
@@ -93,7 +93,8 @@ def test_multi_process_child_namespaces_and_inheritance():
     """Child processes create namespaces; inherit parent ns; cross-read."""
     torch = pytest.importorskip("torch")
     parent_ctx = SharedDictContext()
-    parent_ctx.create_namespace("parent_ns").state["parent_marker"] = "parent_was_here"
+    ns = parent_ctx["parent_ns"]
+    ns.state["parent_marker"] = "parent_was_here"
     parent_ctx["parent_ns"].debug["count"] = 42
     ta, tb = torch.tensor([1, 2], device="cpu"), torch.tensor([3, 4], device="cpu")
     _run_two(parent_ctx, _worker_create_ns,
@@ -112,7 +113,7 @@ def test_multi_process_child_namespaces_and_inheritance():
 
 def _worker_invalid_type(shared_ctx, ev, ns_key, attr, queue):
     ev.wait(timeout=10)
-    ns = shared_ctx.create_namespace(ns_key)
+    ns = shared_ctx[ns_key]
     try:
         getattr(ns, attr)["x"] = CustomInvalidType(attr)
         queue.put((attr, False, ""))
@@ -125,7 +126,7 @@ def test_multi_process_rejects_non_whitelist_type():
     mp = pytest.importorskip("torch.multiprocessing")
     ctx = mp.get_context("spawn") if hasattr(mp, "get_context") else mp
     parent_ctx = SharedDictContext()
-    parent_ctx.create_namespace("invalid_ns")
+    ns = parent_ctx["invalid_ns"]
     ev, q = ctx.Event(), ctx.Queue()
     p1 = ctx.Process(target=_worker_invalid_type, args=(parent_ctx, ev, "invalid_ns", "state", q))
     p2 = ctx.Process(target=_worker_invalid_type, args=(parent_ctx, ev, "invalid_ns", "debug", q))
@@ -143,7 +144,7 @@ def test_shared_namespace_all_supported_types():
     """Basic types, collections, tensors, nested structures in shared namespace."""
     torch = pytest.importorskip("torch")
     ctx = SharedDictContext()
-    ns = ctx.create_namespace("test")
+    ns = ctx["test"]
     ns.state["string"] = "hello"
     ns.state["int"] = 42
     ns.state["float"] = 3.14

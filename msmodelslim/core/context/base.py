@@ -131,6 +131,7 @@ class BaseContext(IContext, ABC):
     """Base context implementation with common dict-based namespace operations."""
 
     def __init__(self) -> None:
+        self._namespaces = {}
         self._debug_enabled: bool = False
 
     def get(self, key: str, default: Any = None) -> Any:
@@ -178,7 +179,7 @@ class BaseContext(IContext, ABC):
 
     def __getitem__(self, key: str) -> INamespace:
         if key not in self._namespaces:
-            self.create_namespace(key)
+            self._namespaces[key] = BaseNamespace()
         return self._namespaces[key]
 
     def __delitem__(self, key: str) -> None:
