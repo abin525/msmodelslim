@@ -17,7 +17,8 @@ description:
   1. 已完成基础适配器（使用model-adapt skill）
   2. 已通过model-adapt-verify验证基础适配器
   3. 理解QuaRot数学原理和等价性分析
-  
+  4. 已安装modelslim (执行 `bash install.sh`)
+
   使用场景：
   1. 用户已有基础模型适配器，需要添加QuaRot支持
   2. 模型存在线性层输出concat或split的特殊结构
@@ -40,7 +41,7 @@ description:
 
 ### ✅ 支持的模型
 - **LLM**: Qwen、Llama、Mistral、DeepSeek等Decoder-only模型
-- **VLM**: Qwen-VL、LLaVA等（仅LLM部分）
+- **VLM**: Qwen-VL、LLaVA等（包含视觉投影层旋转对齐）
 
 ### ❌ 不支持的模型
 - **多模态生成模型**: 图像/视频/语音生成模型
@@ -88,6 +89,14 @@ Y' = (X · Q) · (Q^T · W) = X · (Q · Q^T) · W = X · W = Y
 
 在实现旋转前，必须**确认模型结构是否适合旋转**：
 
+#### 1.0 模型结构分析
+
+Agent 需要自行分析模型结构，可以通过以下方式：
+1. **查阅代码**：阅读模型源码（如 `modeling_xxx.py`），关注 `forward` 函数中的数据流向。
+2. **打印结构**：在 Python 环境中加载模型并打印 `print(model)`，观察 Linear 层和 Norm 层的层级关系。
+3. **检查配置**：查阅 `config.json` 了解 hidden_size, num_attention_heads 等关键参数。
+4. **权重映射**：查阅 `model.safetensors.index.json` 了解权重名称分布。
+
 #### 1.1 识别关键路径
 
 绘制模型的计算图，标记：
@@ -96,7 +105,14 @@ Y' = (X · Q) · (Q^T · W) = X · (Q · Q^T) · W = X · W = Y
 - 激活函数 (GELU/SiLU等)
 - 特殊操作 (concat, split, reshape)
 
-#### 1.2 检查等价性条件
+#### 1.2 检查全图连接关系
+
+必须检查模型所有连接关系，特别是多模态融合点：
+- **视觉特征汇入点**：确认视觉特征是在哪里汇入LLM主干的（通常是add或concat）。
+- **一致性检查**：确保所有汇入同一残差流的分支（Text Embedding, Visual Projector等）都进行了相同的旋转变换。
+- **等价性验证**：确保模型经过旋转后，输出特征与原模型保持一致（通常是 Output_rot = Output_orig * R）。
+
+#### 1.3 检查等价性条件
 
 对于每个线性层，检查：
 
@@ -142,6 +158,24 @@ left_rot["kv_b_proj"] = [
     torch.eye(key_dim),
     rot_uv
 ]
+```
+
+**情况3: VLM视觉投影 (离线旋转)**
+
+参考 `qwen3_vl` 模型适配器，VLM模型中视觉特征通过投影层（Projector/Adapter）汇入LLM。
+如果LLM的Text Embedding进行了旋转（通常是Right Rotation），视觉投影层的输出也必须旋转到相同的空间，以保证加法/拼接的一致性。
+
+```python
+# 1. Text Embedding通常做Right Rotation (W_new = W @ R^T) -> 输出 x @ W^T @ R
+right_rot["model.embed_tokens"] = rot
+
+# 2. 视觉投影层 (Linear) 需要做Left Rotation (W_new = R @ W) -> 输出 x @ W^T @ R
+# 这样视觉特征和文本特征都在同一个旋转空间内
+left_rot["visual.merger.linear_fc2"] = rot
+
+# 3. 如果有DeepStack等额外注入点，也需同样处理
+for i in range(num_deepstack_layers):
+    left_rot[f"visual.deepstack_merger_list.{i}.linear_fc2"] = rot
 ```
 
 ## 需要实现的接口
@@ -199,6 +233,8 @@ def get_bake_names(self):
 
 ### 步骤5: 测试QuaRot
 
+#### 5.1 配置 spec
+
 ```yaml
 apiversion: modelslim_v1
 spec:
@@ -215,6 +251,24 @@ spec:
           scope: "per_channel"
           dtype: "int8"
 ```
+
+#### 5.2 运行验证
+
+**重要：在运行验证脚本前，必须重新安装 modelslim 以使代码修改生效：**
+
+```bash
+bash install.sh
+```
+
+请编写一个 Python 脚本来验证 QuaRot 适配是否成功。验证流程如下：
+
+1.  **加载模型**：使用 `ModelSlimAdapter` 加载待验证的模型。
+2.  **准备配置**：定义量化配置 YAML，必须包含 `quarot`（旋转）和 `linear_quant`（线性量化）两个步骤。
+3.  **准备数据**：构造少量的校准数据（如几条简单的文本），用于驱动量化流程。
+4.  **执行量化**：初始化 `Pipeline` 并运行，传入模型和校准数据。
+5.  **保存权重**：调用 `model.save_pretrained` 保存量化后的模型。
+
+**验证标准**：脚本能够正常运行无报错，并且在输出目录成功生成了量化后的权重文件（`.safetensors` 或 `.bin`），即视为适配成功。
 
 ## 参考示例
 
