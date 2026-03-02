@@ -27,9 +27,11 @@ from msmodelslim.cli.utils import parse_device_string
 from msmodelslim.infra.file_dataset_loader import FileDatasetLoader
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VLMDatasetLoader
 from msmodelslim.infra.yaml_practice_manager import YamlPracticeManager
+from msmodelslim.infra.context_persistence import ContextPersistence
 from msmodelslim.model import PluginModelFactory
 from msmodelslim.utils.config import msmodelslim_config
 from msmodelslim.utils.security.path import get_valid_read_path
+from msmodelslim.core.context import ContextFactory
 
 
 def get_practice_dir():
@@ -58,10 +60,18 @@ def main(args):
     dataset_loader = FileDatasetLoader(dataset_dir)
     vlm_dataset_loader = VLMDatasetLoader(dataset_dir)
     device_type, device_index = parse_device_string(args.device)
+
+    # Create context persistence if debug mode is enabled
+    context_persistence = None
+    if args.debug:
+        context_persistence = ContextPersistence(save_dir=args.save_path)
+
     quant_service = QuantServiceProxy(
         QuantServiceProxyConfig(apiversion="proxy"),
         dataset_loader,
         vlm_dataset_loader,
+        context_factory=ContextFactory(enable_debug=args.debug),
+        context_persistence=context_persistence,
     )
 
     app = NaiveQuantizationApplication(

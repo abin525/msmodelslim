@@ -26,6 +26,8 @@ import torch
 from msmodelslim.core.context.interface import IContext, INamespace, IValidatedState
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.core.context.interface import NAMESPACE_VALUE_WHITELIST
+from msmodelslim.utils.distributed import is_rank_zero
+
 
 def _is_torch_tensor(value: Any) -> bool:
     return isinstance(value, torch.Tensor)
@@ -128,9 +130,8 @@ class BaseNamespace(INamespace):
 class BaseContext(IContext, ABC):
     """Base context implementation with common dict-based namespace operations."""
 
-    @abstractmethod
-    def create_namespace(self, key: str) -> INamespace:
-        """Create a new namespace. Subclasses define namespace type and storage."""
+    def __init__(self) -> None:
+        self._debug_enabled: bool = False
 
     def get(self, key: str, default: Any = None) -> Any:
         return self._namespaces.get(key, default)
@@ -140,6 +141,40 @@ class BaseContext(IContext, ABC):
 
     def keys(self) -> Iterable[str]:
         return self._namespaces.keys()
+
+    def is_debug_enabled(self) -> bool:
+        """Check if debug recording is enabled.
+
+        Returns:
+            bool: True if debug recording is enabled, False otherwise.
+        """
+        return self._debug_enabled
+
+    def set_debug_enabled(self, enabled: bool) -> None:
+        """Set whether debug recording is enabled.
+
+        Args:
+            enabled: True to enable debug recording, False to disable.
+        """
+        self._debug_enabled = enabled
+
+    def should_record_debug(self) -> bool:
+        """Check if debug information should be recorded.
+
+        This method combines two conditions:
+        1. Debug recording is enabled (_debug_enabled is True)
+        2. Current process is rank 0 (in distributed training, only rank 0 records debug info)
+
+        Returns:
+            bool: True if debug information should be recorded, False otherwise.
+
+        Examples:
+            >>> ctx = ContextFactory().create(enable_debug=True)
+            >>> if ctx.should_record_debug():
+            >>>     namespace = ctx["my_namespace"]
+            >>>     namespace.debug["loss"] = loss_value
+        """
+        return self._debug_enabled and is_rank_zero()
 
     def __getitem__(self, key: str) -> INamespace:
         if key not in self._namespaces:
@@ -160,4 +195,3 @@ class BaseContext(IContext, ABC):
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(namespaces={list(self._namespaces.keys())})"
-

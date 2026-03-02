@@ -21,7 +21,11 @@ See the Mulan PSL v2 for more details.
 from pathlib import Path
 from typing import Optional, Any, List, Dict, Literal
 
+from msmodelslim.app.auto_tuning.context_persistence_infra import (
+    ContextPersistenceInfra,
+)
 from msmodelslim.core.const import DeviceType
+from msmodelslim.core.context.interface import IContextFactory
 from msmodelslim.utils.logging import logger_setter
 from msmodelslim.utils.plugin.plugin_utils import load_plugin_config_class
 from msmodelslim.utils.plugin.typed_factory import TypedFactory
@@ -47,17 +51,21 @@ class QuantServiceProxy(IQuantService):
     """量化服务代理：根据 quant_config.apiversion 通过插件创建 IQuantService 并委托 quantize。"""
 
     def __init__(
-            self,
-            quant_service_config: QuantServiceProxyConfig,
-            dataset_loader: DatasetLoaderInfra,
-            vlm_dataset_loader: Optional[DatasetLoaderInfra] = None,
-            **kwargs,
+        self,
+        quant_service_config: QuantServiceProxyConfig,
+        dataset_loader: DatasetLoaderInfra,
+        vlm_dataset_loader: Optional[DatasetLoaderInfra] = None,
+        context_factory: IContextFactory = None,
+        context_persistence: Optional[ContextPersistenceInfra] = None,
+        **kwargs,
     ):
         """QuantServiceConfig 与 dataset_loader、vlm_dataset_loader 分开传入。"""
         self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
         self.vlm_dataset_loader = vlm_dataset_loader
         self._service_cache: Dict[str, IQuantService] = {}
+        self.context_factory = context_factory
+        self.context_persistence = context_persistence
 
     def quantize(
             self,
@@ -73,7 +81,10 @@ class QuantServiceProxy(IQuantService):
             backend_config_class = load_plugin_config_class(QUANT_SERVICE_PLUGIN_GROUP, api_version)
             backend_config = backend_config_class(apiversion=api_version)
             self._service_cache[api_version] = _QUANT_SERVICE_FACTORY.create(
-                backend_config, dataset_loader=dataset_loader
+                backend_config,
+                dataset_loader=dataset_loader,
+                context_factory=self.context_factory,
+                context_persistence=self.context_persistence,
             )
         quant_service = self._service_cache[api_version]
         quant_service.quantize(

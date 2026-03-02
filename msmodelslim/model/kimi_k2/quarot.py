@@ -20,6 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import torch
 from ..interface_hub import QuaRotInterface
+from msmodelslim.core.context import get_current_context
 
 
 def get_ln_fuse_map(config, num_hidden_layers=None):
@@ -86,7 +87,16 @@ def get_rotate_map(config, block_size, num_hidden_layers=None):
         mode=QuaRotInterface.QuaRotMode.HADAMARD,
         block_size=block_size,
     )
-    # pre run 
+
+    ctx = get_current_context()
+    if ctx is not None and ctx.should_record_debug():
+        namespace = ctx["quarot_rotate_matrices"]
+        namespace.debug["rot"] = rot.cpu()
+        namespace.debug["rot_b_proj"] = rot_b_proj.cpu()
+        namespace.debug["rot_uv"] = rot_uv.cpu()
+        namespace.debug["rot_kv_b_proj"] = rot_kv_b_proj.cpu()
+
+    # pre run
     left_rot = {}
     right_rot = {}
     right_rot[f"model.embed_tokens"] = rot
@@ -156,4 +166,3 @@ def get_rotate_map(config, block_size, num_hidden_layers=None):
         'rot_kv_b_proj': rot_kv_b_proj
     }
     return pre_run, rot_pairs, rotate_matrix
-

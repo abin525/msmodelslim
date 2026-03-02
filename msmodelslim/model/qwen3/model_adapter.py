@@ -25,6 +25,7 @@ from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
+from msmodelslim.core.context import get_current_context
 from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
 from msmodelslim.processor.kv_smooth import KVSmoothFusedType, KVSmoothFusedUnit
 from msmodelslim.processor.quarot import (
@@ -302,7 +303,14 @@ def qwen3_get_rotate_map(config, block_size):
         block_size=block_size,
         mode=QuaRotInterface.QuaRotMode.HADAMARD,
     )
-    # pre run 
+
+    ctx = get_current_context()
+    if ctx is not None and ctx.should_record_debug():
+        namespace = ctx["quarot_rotate_matrices"]
+        namespace.debug["rot"] = rot.cpu()
+        namespace.debug["rot_uv"] = rot_uv.cpu()
+
+    # pre run
     left_rot = {}
     right_rot = {}
     # embedding weight is transposed, right is output channel
