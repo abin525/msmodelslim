@@ -65,7 +65,6 @@ class AWQProcessor(BaseSmoothProcessor):
                 n_grid=config.n_grid,
             ),
         )
-        self._module_to_name: dict[nn.Module, str] = {}
     
     def _validate_adapter_interface(self, adapter: Any) -> None:
         if not isinstance(adapter, AWQInterface):
@@ -81,9 +80,6 @@ class AWQProcessor(BaseSmoothProcessor):
     def pre_run(self) -> None:
         self.global_adapter_config = self.adapter.get_adapter_config_for_subgraph()
         self._validate_parameters()
-        self._module_to_name: dict[nn.Module, str] = {
-            module: name for name, module in self.model.named_modules()
-        }
     
     def preprocess(self, request: BatchProcessRequest) -> None:
         self.adapter_config = self._filter_adapter_configs_by_config(
@@ -122,23 +118,19 @@ class AWQProcessor(BaseSmoothProcessor):
             get_logger().warning("No target names for subgraph, skipping")
             return
 
-        inspect_module = getattr(subgraph_obj, "module2inspect", None)
-        if inspect_module is None:
-            get_logger().warning("No inspect module for subgraph with target %s, skipping", linear_names)
-            return
-        inspect_module_name = self._module_to_name.get(inspect_module)
-        if inspect_module_name is None:
+        module2inspect_name = subgraph_obj.module2inspect_name if hasattr(subgraph_obj, "module2inspect_name") else None
+        if module2inspect_name is None:
             get_logger().warning("No name found for inspect module of subgraph with target %s, skipping", linear_names)
             return
     
-        context = self._build_awq_context(target_name, inspect_module_name)
+        context = self._build_awq_context(target_name, module2inspect_name)
         if context is None:
             get_logger().warning("No statistics for subgraph with target %s, skipping", linear_names)
             return
         awq(subgraph_obj, self.awq_config, context)
         
     def _build_awq_context(
-        self, target_name: str, inspect_module_name: str,
+        self, target_name: str, module2inspect_name: str,
     ) -> Optional[AWQContext]:
         act_mean = self.stats_collector.get_activation_mean(target_name)
         if act_mean is None:
@@ -147,10 +139,10 @@ class AWQProcessor(BaseSmoothProcessor):
             )
             return None
         
-        block_kwargs = self.stats_collector.get_block_kwargs(inspect_module_name)
+        block_kwargs = self.stats_collector.get_block_kwargs(module2inspect_name)
         if block_kwargs is None or len(block_kwargs) == 0:
             get_logger().warning(
-                "No kwargs cache for parent module %s, skipping", inspect_module_name
+                "No kwargs cache for parent module %s, skipping", module2inspect_name
             )
             return None
         
