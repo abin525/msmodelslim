@@ -37,6 +37,8 @@ class MappingConfig:
     targets: List[str]
     # 非融合场景用 source 配置为None
     source: Optional[str] = None
+    
+    module2inspect: Optional[str] = None
 
 
 @dataclass

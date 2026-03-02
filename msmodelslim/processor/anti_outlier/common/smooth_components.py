@@ -45,6 +45,8 @@ class StatKey(str, Enum):
     STAT_KEY_SMOOTH_SCALE = "smooth_scale"
     STAT_KEY_VARIANCE = "std"
     TENSOR = 'tensor'
+    STAT_KEY_MEAN = "mean"
+    STAT_KEY_ARGS_AND_KWARGS = "args_and_kwargs"
 
 
 class HookManager:   
@@ -58,6 +60,16 @@ class HookManager:
         self.hook_handles[module_name] = handle
         get_logger().debug(
             f"Successfully installed hook for module {module_name}"
+            + (f" (subgraph_type: {subgraph_type})" if subgraph_type else "")
+        )
+        return True
+    
+    def install_pre_hook(self, module_name: str, hook_fn: Callable, subgraph_type: str = None, with_kwargs: bool = False) -> bool:
+        module = self.model.get_submodule(module_name)
+        handle = module.register_forward_pre_hook(hook_fn, with_kwargs=with_kwargs)
+        self.hook_handles[module_name] = handle
+        get_logger().debug(
+            f"Successfully installed pre-hook for module {module_name}"
             + (f" (subgraph_type: {subgraph_type})" if subgraph_type else "")
         )
         return True
