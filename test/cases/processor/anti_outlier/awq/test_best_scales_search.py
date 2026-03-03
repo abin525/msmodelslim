@@ -8,7 +8,7 @@ from torch import nn
 
 from msmodelslim.core.quantizer.base import QConfig
 from msmodelslim.ir.qal.qbase import QDType, QScope
-from msmodelslim.processor.anti_outlier.awq.alpha_search import AWQAlphaSearcher
+from msmodelslim.processor.anti_outlier.awq.best_scales_search import AWQBestScalesSearcher
 from msmodelslim.processor.anti_outlier.awq.common import AWQContext
 from msmodelslim.processor.anti_outlier.awq.intermediate_cache import IntermediateCache
 
@@ -54,7 +54,7 @@ def _build_context(
 class TestSearchInputValidation:
 
     def test_empty_linears_raises(self):
-        searcher = AWQAlphaSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
+        searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
         ctx = _build_context()
         module = SimpleMLP()
 
@@ -62,7 +62,7 @@ class TestSearchInputValidation:
             searcher.search(linears2scale=[], module2inspect=module, context=ctx)
 
     def test_empty_block_kwargs_raises(self):
-        searcher = AWQAlphaSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
+        searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
         empty_ctx = AWQContext(
             act_mean=torch.rand(64),
             block_kwargs=IntermediateCache(),
@@ -87,7 +87,7 @@ class TestSearchReturnsScales:
         self.in_features = 64
         self.module = SimpleMLP(in_features=self.in_features)
         self.ctx = _build_context(in_features=self.in_features)
-        self.searcher = AWQAlphaSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
+        self.searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
 
     def test_returns_tensor(self):
         scales = self.searcher.search(
@@ -125,7 +125,7 @@ class TestSearchPreservesState:
     def setup_method(self):
         self.module = SimpleMLP()
         self.ctx = _build_context()
-        self.searcher = AWQAlphaSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
+        self.searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
 
     def test_module_weights_restored(self):
         original_sd = copy.deepcopy(self.module.state_dict())
@@ -162,7 +162,7 @@ class TestSearchGridBehavior:
 
     def test_n_grid_1_returns_identity_scales(self):
         """n_grid=1 → only ratio=0 is tried → scales = act_mean^0 = 1 → normalised ones."""
-        searcher = AWQAlphaSearcher(weight_qconfig=_make_qconfig(), n_grid=1)
+        searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=1)
         scales = searcher.search(
             linears2scale=[self.module.fc1],
             module2inspect=self.module,
@@ -193,7 +193,7 @@ class TestSearchWithMultipleLinears:
 
         module = TwoLinearBlock()
         ctx = _build_context(in_features=in_features)
-        searcher = AWQAlphaSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
+        searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
 
         scales = searcher.search(
             linears2scale=[module.fc_a, module.fc_b],
@@ -207,7 +207,7 @@ class TestSearchWithMultipleLinears:
         """Search succeeds with multiple batches in IntermediateCache."""
         module = SimpleMLP()
         ctx = _build_context(n_samples=4)
-        searcher = AWQAlphaSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
+        searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
 
         scales = searcher.search(
             linears2scale=[module.fc1],

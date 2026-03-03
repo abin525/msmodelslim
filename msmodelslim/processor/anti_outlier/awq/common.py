@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import torch
 
-from msmodelslim.processor.anti_outlier.awq.alpha_search import AWQSearcher
+from msmodelslim.processor.anti_outlier.awq.best_scales_search import AWQSearcher
 from msmodelslim.processor.anti_outlier.awq.intermediate_cache import IntermediateCache
 
 @dataclass
