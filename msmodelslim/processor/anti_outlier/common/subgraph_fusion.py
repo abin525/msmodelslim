@@ -59,7 +59,7 @@ def apply_smooth_scale_shift(
     # Record scales to context if layer_name is provided and context is available
     if layer_name is not None:
         ctx = get_current_context()
-        if ctx is not None and ctx.should_record_debug():
+        if ctx is not None:
             namespace = ctx["smooth_scales"]
             namespace.debug[f"{layer_name}.scales"] = scales.cpu()
             if shift is not None:
