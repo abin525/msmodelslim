@@ -19,12 +19,11 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Optional
 import inspect
 
 import torch
 from torch import nn
-from torch.utils.hooks import RemovableHandle
 
 from .intermediate_cache import IntermediateCache
 from ..common import HookManager
