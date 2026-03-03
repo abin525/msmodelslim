@@ -20,9 +20,10 @@ See the Mulan PSL v2 for more details.
 """
 from pathlib import Path
 from string import Template
-from typing import Any, Dict, List, Self
+from typing import Any, Dict, List
 
 import yaml
+from typing_extensions import Self
 
 from msmodelslim.core.analysis_service.pipeline_analysis.pipeline_loader_infra import (
     AnalysisPipelineLoaderInfra,
