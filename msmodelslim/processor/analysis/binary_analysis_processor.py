@@ -107,10 +107,7 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
         super().process(request)
 
         # 移除钩子，但不计算敏感分数
-        keys_to_remove = [
-            k for k in self._hook_handles
-            if k == request.name or k.startswith(request.name + ".")
-        ]
+        keys_to_remove = [k for k in self._hook_handles if k == request.name or k.startswith(request.name + ".")]
         for k in keys_to_remove:
             handle = self._hook_handles.pop(k, None)
             if handle is not None:
@@ -130,10 +127,7 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
         super().process(request)
 
         # 移除当前块下所有已注册的 hook，并计算各叶子层的 score
-        keys_to_remove = [
-            k for k in self._hook_handles
-            if k == request.name or k.startswith(request.name + ".")
-        ]
+        keys_to_remove = [k for k in self._hook_handles if k == request.name or k.startswith(request.name + ".")]
         for k in keys_to_remove:
             handle = self._hook_handles.pop(k, None)
             if handle is not None:
