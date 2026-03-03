@@ -171,11 +171,8 @@ class LayerAnalysisApplication:
             analysis_config=analysis_config,
         )
 
-        # export results using service-specific formatter
-        self._export_results(result, topk)
+        # display results using service-specific formatter
+        self.result_manager.display_result(result, topk)
         
         get_logger().info(f"===========ANALYSIS COMPLETE===========")
         return result
-
-    def _export_results(self, result: AnalysisResult, topk: int) -> None:
-        self.result_manager.display_result(result, topk)
