@@ -29,7 +29,7 @@ __all__ = [
 ]
 
 from msmodelslim.core.analysis_service import AnalysisResult
-from .common.interface import AttentionMSEAnalysisInterface
+from .binary_analysis_methods.interface import AttentionMSEAnalysisInterface
 from .unary_analysis_processor import (
     UnaryAnalysisProcessorConfig,
     UnaryAnalysisProcessor,
