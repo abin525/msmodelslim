@@ -87,9 +87,48 @@ class QuaRotProcessor(AutoSessionProcessor):
         return True
 
     def pre_run(self) -> None:
+        from msmodelslim.core.context import get_current_context
+
         pre_run_fused_ln, self.fused_map = self.adapter.get_ln_fuse_map()
         pre_run_bake_names, self.bake_names = self.adapter.get_bake_names()
-        pre_run_pairs, self.rotate_pairs = self.adapter.get_rotate_map(block_size=self.config.block_size)
+        result = self.adapter.get_rotate_map(block_size=self.config.block_size)
+
+        # 兼容旧版本：如果返回2个值，说明没有 rotate_matrix
+        if len(result) == 2:
+            pre_run_pairs, self.rotate_pairs = result
+            rotate_matrix = None
+        else:
+            pre_run_pairs, self.rotate_pairs, rotate_matrix = result
+
+        # 保存旋转矩阵到上下文，避免重复存储
+        if rotate_matrix is not None:
+            ctx = get_current_context()
+            if ctx is not None:
+                namespace = ctx["quarot_rotate_matrices"]
+
+                # 1. 保存旋转矩阵元数据（只保存一份）
+                namespace.debug["metadata"] = {}
+                for matrix_name, matrix_tensor in rotate_matrix.items():
+                    namespace.debug["metadata"][matrix_name] = {
+                        "tensor": matrix_tensor.cpu(),
+                        "shape": list(matrix_tensor.shape),
+                        "dtype": str(matrix_tensor.dtype),
+                    }
+
+                # 2. 保存 layer 到旋转矩阵的映射关系（引用元数据）
+                namespace.debug["layer_mapping"] = {}
+
+                # 记录 pre_run_pairs
+                self._record_rotate_pair_mapping(
+                    pre_run_pairs, rotate_matrix, namespace
+                )
+
+                # 遍历所有 rotate_pairs，建立映射关系
+                for rotate_pair in self.rotate_pairs:
+                    self._record_rotate_pair_mapping(
+                        rotate_pair, rotate_matrix, namespace
+                    )
+
         pre_run_commands = get_rotate_command(pre_run_pairs)
         self._fuse_norm(pre_run_fused_ln)
         self._bake_mean(pre_run_bake_names)
@@ -97,6 +136,31 @@ class QuaRotProcessor(AutoSessionProcessor):
         self.rotate_commands = get_rotate_command(self.rotate_pairs)
         if self.config.online:
             self.online_processor.pre_run()
+
+    def _get_matrix_ref(self, matrix_tensor, rotate_matrix):
+        for matrix_name, meta_tensor in rotate_matrix.items():
+            if matrix_tensor is meta_tensor:
+                return f"@metadata.{matrix_name}"
+        return None
+
+    def _record_rotate_pair_mapping(
+        self, rotate_pair, rotate_matrix, namespace, prefix=""
+    ):
+        for side_name, rot_dict in [
+            ("left", rotate_pair.left_rot),
+            ("right", rotate_pair.right_rot),
+        ]:
+            for layer_name, matrix_ref in rot_dict.items():
+                key = f"{layer_name}.{side_name}"
+
+                if isinstance(matrix_ref, list):
+                    namespace.debug["layer_mapping"][key] = [
+                        self._get_matrix_ref(m, rotate_matrix) for m in matrix_ref
+                    ]
+                else:
+                    namespace.debug["layer_mapping"][key] = self._get_matrix_ref(
+                        matrix_ref, rotate_matrix
+                    )
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         prefix = request.name
@@ -109,7 +173,7 @@ class QuaRotProcessor(AutoSessionProcessor):
         self._rotate(rotate_commands)
         if self.config.online:
             self.online_processor.preprocess(request)
-    
+
     def post_run(self) -> None:
         self._fuse_norm(self.fused_map)
         self.fused_map = {}

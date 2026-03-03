@@ -29,11 +29,12 @@ class Namespace(BaseNamespace):
 
 
 class LocalDictContext(BaseContext):
-    def __init__(self) -> None:
+
+    def __init__(self, enable_debug: bool = False) -> None:
+        super().__init__(enable_debug)
         self._namespaces: Dict[str, Namespace] = {}
 
-    def create_namespace(self, key: str) -> Namespace:
+    def __getitem__(self, key: str) -> Namespace:
         if key not in self._namespaces:
             self._namespaces[key] = Namespace()
         return self._namespaces[key]
-
