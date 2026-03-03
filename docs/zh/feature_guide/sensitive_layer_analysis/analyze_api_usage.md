@@ -19,7 +19,7 @@ toc_depth: 3
 
 ### 功能说明
 
-- **多维度分析**: 支持 `std`、`quantile`、`kurtosis` 三种衡量算法，能够从数据分布、稳健性和峰态特征等多个维度，精准评估层敏感度。
+- **多维度分析**: 支持 `std`、`quantile`、`kurtosis` 三种**一元**衡量算法，以及 `attention_mse` **二元**衡量算法，能够从数据分布、稳健性、峰态特征和量化前后注意力输出的差异等多个维度，精准评估层敏感度。
 - **灵活配置**: 支持自定义校准数据集（JSON/JSONL格式）、层名匹配以及丰富的参数选项，满足不同场景的量化需求。
 - **智能输出**: 支持打印Top K敏感层列表，实际打印数量可能会大于或等于目标数量，如QKV一起打印。
 
@@ -51,7 +51,7 @@ msmodelslim analyze [参数选项]
 |------|------|--------|------|--------|
 | `--device` | `str` | `npu` | 指定运行分析的目标设备，可选值：`npu`, `cpu`。 | `npu` |
 | `--pattern` | `List[str]` | `["*"]` | 待分析的层名称列表，支持通配符匹配。支持设置多个pattern，使用空格分隔。不传值会使用默认值。 | `"*linear*"` `"*attention.*"` `"*mlp.*"` |
-| `--metrics` | `str` | `"kurtosis"` | 分析使用的度量算法，可选值：`"std"`, `"quantile"`, `"kurtosis"`。 | `"kurtosis"` |
+| `--metrics` | `str` | `"kurtosis"` | 分析使用的度量算法，可选值：`"std"`, `"quantile"`, `"kurtosis"`, `"attention_mse"` | `"kurtosis"` |
 | `--calib_dataset` | `str` | `"boolq.jsonl"` | 校准数据集文件路径，支持JSON/JSONL格式，以.json或.jsonl结尾。支持绝对路径和相对路径。 |`/path/data.jsonl`|
 | `--topk` | `int` | `15` | 输出Top K敏感的层数量，为大于0的整数。推荐范围为10~20。 |  `15` |
 | `--trust_remote_code` | `bool` | `False` | 是否信任远程代码，需要用户自行保障安全性。可选值：`True`, `False`。 | `False` |
@@ -60,19 +60,35 @@ msmodelslim analyze [参数选项]
 ### 参数详细说明
 
 #### model_type 支持列表 {#model_type-支持列表}
+
+不同分析指标（metrics）所支持的 model_type 不同，请按所选指标查看对应列表。
+
+**一元算法（std / quantile / kurtosis）支持的 model_type**
+
 | model_type                   |
 |------------------------------|
-| Qwen2.5-7B-Instruct          | 
+| Qwen2.5-7B-Instruct          |
 | Qwen2.5-32B-Instruct         |
 | Qwen2.5-72B-Instruct         |
 | Qwen2.5-Coder-7B-Instruct    |
 | Qwen-QwQ-32B                 |
 | Qwen3-8B                     |
 | Qwen3-14B                    |
-| Qwen3-32B                    | 
+| Qwen3-32B                    |
 
-- **不支持的model_type**: 如果输入的model_type不在上述列表中，系统会打印warning日志并自动使用默认模型处理。
-- **建议**: 建议使用上述列表中的标准model_type，以获得最佳的分析效果和兼容性。
+**二元算法（attention_mse）支持的 model_type** {#attention_mse-model_type-支持列表}
+
+| model_type       |
+| ---------------- |
+| DeepSeek-V3      |
+| DeepSeek-V3-0324 |
+| DeepSeek-R1      |
+| DeepSeek-R1-0528 |
+| DeepSeek-V3.1    |
+
+
+- **不支持的 model_type**：若输入的 model_type 不在所选指标对应的列表中，系统会打印 warning 并可能回退到默认模型，或（如 attention_mse）因适配器未实现接口而报错。
+- **建议**：使用上述列表中与 `--metrics` 匹配的 model_type，以获得正确的分析行为和兼容性。
 
 
 #### 路径和文件要求
@@ -86,6 +102,7 @@ msmodelslim analyze [参数选项]
 - **std**: 标准差算法，计算简单且性能好，适合常规场景。
 - **quantile**: 分位数算法，对异常值不敏感，适合精度要求较高的场景。
 - **kurtosis**: 峰度算法，能识别分布形态特征，适合需要精细控制的场景。
+- **attention_mse**: 注意力 MSE 算法，基于量化前后两次前向的注意力输出差异，适合需要评估注意力模块需要量化的场景。
 
 
 ### 分析算法说明
@@ -144,6 +161,39 @@ msmodelslim analyze [参数选项]
   - 峰度值越接近0，score越小，表示分布接近正态，越不敏感。
 
 
+#### 4. attention_mse (Attention MSE) - 注意力 MSE 算法
+
+##### 算法原理
+- 分别采集模型量化前（浮点权重）和量化后（量化权重）注意力模块的激活输出
+- 对同一层的浮点输出与量化输出计算MSE指标。
+- 计算公式：$\text{MSE} = \frac{1}{n} \sum_{i=1}^{n} (y_{\text{float}}^{(i)} - y_{\text{quant}}^{(i)})^2$
+- 反映注意力模块对量化的敏感性。
+  
+##### 适用场景
+- **推荐用于**: 需要对注意力模块进行量化的场景。
+- **前提条件**:
+  - 所用 `model_type` 对应的模型适配器需实现 **AttentionMSEAnalysisInterface**（提供 `get_attention_module_cls()` 与 `get_attention_output_extractor()`）。
+
+##### 适配流程
+
+```python
+class AttentionMSEAnalysisInterface(ABC):
+    @abstractmethod
+    def get_attention_module_cls(self) -> str:
+        ...
+
+    @abstractmethod
+    def get_attention_output_extractor(self) -> Callable[[Union[tuple, torch.Tensor]], torch.Tensor]:
+        ...
+```
+
+- **get_attention_module_cls()**：返回用于匹配注意力层的模块类名（字符串）。分析时会在该类型模块上挂 hook，仅对此类模块采集输出并计算 MSE。
+- **get_attention_output_extractor()**：返回一个提取函数，入参为 attention 模块 `forward` 的完整输出（多为 `tuple` 或单个 `Tensor`），从该输出中取出用于敏感度分析的张量并返回。
+
+##### 特点
+- 数值越大表示该注意力层在量化后输出偏差越大、越敏感。
+
+
 ### 使用示例
 
 #### 基本使用
@@ -175,7 +225,7 @@ msmodelslim analyze \
 
 ```bash
 msmodelslim analyze \
-    --model_type Qwen2.5-7B-Instruct \
+    --model_type Qwen3-32B \
     --model_path ${model_path} \
     --device npu \
     --pattern "*.down_proj*" "*.o_proj*"\
@@ -185,36 +235,36 @@ msmodelslim analyze \
     --trust_remote_code False
 ```
 
+- **注意事项**: 由于 attention_mse 的分析过程中包含量化，DeepSeek-V3系列模型在使用该算法分析时需要指定 `--trust_remote_code` 为 `ture`。
+
 ### 输出说明
 支持纯净的yaml格式打印，方便用户直接粘贴到yaml文件中。
 #### 控制台输出
 ```
 以上面的完整配置为例，控制台输出如下：
-===========LOAD MODEL===========
-Load model Qwen2.5-7B-Instruct from /path/Qwen2.5-7B-Instruct to npu success.
-
-===========RUN ANALYSIS===========
-    ==========ANALYSIS: Starting Layer Analysis==========
-    Analysis metrics: kurtosis
-    Layer patterns: ['*.down_proj*', '*.o_proj*']
-    Loading calibration dataset: /path/calibration_data.jsonl
-    Loaded 48 calibration samples
-    Found 56 target layers matching patterns
-    Using analysis metrics: kurtosis
-    ==========ANALYSIS: Collecting Layer Statistics==========
-    Running model inference on 48 calibration samples
-    Processing calibration data: 100%
-    Computing kurtosis scores: 100%
-    ==========ANALYSIS: Analysis Complete==========
-    === Layer Analysis Results (kurtosis method) ===
-    Patterns analyzed: ['*.down_proj*', '*.o_proj*']
-    Total layers analyzed: 56
-    Layer Sensitivity Scores (higher score = more sensitive to quantization):
-    ...
-
-    === YAML Format for quantization ===
-    === End of YAML Format ===
-===========ANALYSIS COMPLETE===========
+...
+msmodelslim.core.analysis_service.pipeline_analysis.service - INFO - ==========ANALYSIS: Starting Layer Analysis==========
+msmodelslim.core.analysis_service.pipeline_analysis.service - INFO - Analysis metrics: kurtosis
+msmodelslim.core.analysis_service.pipeline_analysis.service - INFO - Layer patterns: ['*.down_proj*', '*.o_proj*']
+msmodelslim.core.runner.layer_wise_runner - INFO - Start to handle dataset
+msmodelslim.core.runner.layer_wise_runner - INFO - Handle dataset success
+msmodelslim.core.runner.layer_wise_runner - INFO - Start to init model
+msmodelslim.core.runner.layer_wise_runner - INFO - Init model success
+msmodelslim.core.runner.layer_wise_runner - INFO - KV cache requirement: False
+msmodelslim.core.runner.layer_wise_runner - INFO - Scheduler 3 unit: [LoadProcessor(device=npu:0, non_blocking=False), UnaryAnalysisProcessor, LoadProcessor(device=meta, non_blocking=False)]
+msmodelslim.core.runner.layer_wise_runner - INFO - Run processor LoadProcessor(device=npu:0, non_blocking=False) for "model.layers.0"
+msmodelslim.core.runner.layer_wise_runner - INFO - Run processor UnaryAnalysisProcessor for "model.layers.0"
+msmodelslim.core.runner.layer_wise_runner - INFO - Run processor LoadProcessor(device=meta, non_blocking=False) for "model.layers.0"
+...
+msmodelslim.app.analysis.application - INFO - === Layer Analysis Results (kurtosis method) ===
+msmodelslim.app.analysis.application - INFO - Patterns analyzed: ['*.down_proj*', '*.o_proj*']
+msmodelslim.app.analysis.application - INFO - Total layers analyzed: 128
+msmodelslim.app.analysis.application - INFO - Layer Sensitivity Scores (higher score = more sensitive to quantization):
+...
+msmodelslim.app.analysis.application - INFO - === YAML Format for quantization ===
+...
+msmodelslim.app.analysis.application - INFO - === End of YAML Format ===
+msmodelslim.app.analysis.application - INFO - ===========ANALYSIS COMPLETE===========
 ```
 
 ## FAQ
