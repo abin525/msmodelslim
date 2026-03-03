@@ -58,7 +58,7 @@ class AWQSearcher(ABC):
         pass
 
 
-class AWQAlphaSearcher(AWQSearcher):
+class AWQBestScalesSearcher(AWQSearcher):
     def __init__(
         self,
         weight_qconfig: QConfig,
