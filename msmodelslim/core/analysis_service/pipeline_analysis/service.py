@@ -86,6 +86,6 @@ class PipelineAnalysisService(IAnalysisService):
         patterns = ctx['layer_analysis'].state['patterns']
 
         # Create result
-        result = AnalysisResult(layer_scores, method, patterns)
+        result = AnalysisResult(layer_scores=layer_scores, method=method, patterns=patterns)
 
         return result
