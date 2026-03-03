@@ -25,7 +25,7 @@ __all__ = [
     'AnalysisPipelineLoaderInfra',
 ]
 
-from .pipline_analysis.pipeline_loader_infra import AnalysisPipelineLoaderInfra
+from .pipeline_analysis.pipeline_loader_infra import AnalysisPipelineLoaderInfra
 from .interface import IAnalysisService
-from .pipline_analysis.service import PipelineAnalysisService
+from .pipeline_analysis.service import PipelineAnalysisService
 from ..runner.pipeline_interface import PipelineInterface

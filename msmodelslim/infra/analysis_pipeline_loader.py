@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Self
 
 import yaml
 
-from msmodelslim.core.analysis_service.pipline_analysis.pipeline_loader_infra import (
+from msmodelslim.core.analysis_service.pipeline_analysis.pipeline_loader_infra import (
     AnalysisPipelineLoaderInfra,
     PipelineBuilderInfra,
 )
@@ -42,7 +42,7 @@ METRIC_TO_YAML: Dict[str, str] = {
 
 def _get_analysis_pipeline_dir():
     cur_dir = Path(__file__).resolve().parent
-    analysis_pipeline_dir = cur_dir.parent / "core/analysis_service/pipline_analysis/pipline_template"
+    analysis_pipeline_dir = cur_dir.parent / "core/analysis_service/pipeline_analysis/pipeline_template"
     analysis_pipeline_dir = get_valid_read_path(str(analysis_pipeline_dir), is_dir=True)
     return Path(analysis_pipeline_dir)
 
