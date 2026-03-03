@@ -45,6 +45,6 @@ class AnalysisPipelineLoaderInfra(ABC):
     def get_pipeline_builder(self, metrics: str) -> PipelineBuilderInfra:
         """
         返回用于构建该 metrics 对应流水线配置的建造者。
-        建造者已绑定对应模板，调用 pattern()/method_params()/topk() 后 create() 得到配置列表。
+        建造者已绑定对应模板，调用 pattern() 后 create() 得到配置列表。
         """
         ...

@@ -44,10 +44,6 @@ class UnaryAnalysisProcessorConfig(AutoProcessorConfig):
         default_factory=lambda: ["*"],
         description="Layer name patterns to analyze",
     )
-    method_params: Dict[str, Any] = Field(
-        default_factory=dict,
-        description="Optional params for the method, e.g. sample_step for quantile/kurtosis",
-    )
 
 
 @QABCRegistry.register(dispatch_key=UnaryAnalysisProcessorConfig, abc_class=AutoSessionProcessor)
@@ -66,9 +62,7 @@ class UnaryAnalysisProcessor(AutoSessionProcessor):
     ):
         super().__init__(model)
         self.config = config
-        self._analysis_method = AnalysisMethodFactory.create_method(
-            config.metrics, **config.method_params
-        )
+        self._analysis_method = AnalysisMethodFactory.create_method(config.metrics)
         self._target_layers: List[str] = []
         self._layer_stats: Dict[str, Any] = {}
         self._layer_scores: List[Dict[str, Any]] = []

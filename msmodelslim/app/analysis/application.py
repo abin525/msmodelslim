@@ -152,7 +152,6 @@ class LayerAnalysisApplication:
             metrics=metrics.value,
             calib_dataset=calib_dataset,
             patterns=patterns,
-            method_params={},
             topk=topk,
         )
 

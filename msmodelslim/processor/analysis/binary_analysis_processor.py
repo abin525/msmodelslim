@@ -45,10 +45,6 @@ class BinaryAnalysisProcessorConfig(AutoProcessorConfig):
         default_factory=lambda: ["*"],
         description="Layer name patterns to analyze",
     )
-    method_params: Dict[str, Any] = Field(
-        default_factory=dict,
-        description="Optional params for the method, e.g. sample_step for quantile/kurtosis",
-    )
     configs: AutoProcessorConfigList = Field(
         default_factory=list,
         description="Quant 子处理器配置列表，与 GroupProcessor 一致，用于量化分支（第二遍前向）",
@@ -74,7 +70,7 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
         self.adapter = adapter
         self.quant_processors = [AutoSessionProcessor.from_config(model, cfg, adapter) for cfg in config.configs]
         self._analysis_method = AnalysisMethodFactory.create_method(
-            config.metrics, adapter=self.adapter, **config.method_params
+            config.metrics, adapter=self.adapter
         )
         self._target_layers: List[str] = []
         self._float_layer_stats: Dict[str, Any] = {}

@@ -33,7 +33,6 @@ class AnalysisConfig(BaseModel):
     metrics: str = Field(..., description="分析指标名，如 std / quantile / kurtosis / attention_mse")
     calib_dataset: str = Field(..., description="校准数据集名称，用于前向收集激活")
     patterns: List[str] = Field(default_factory=lambda: ["*"], description="层名匹配模式，支持 fnmatch")
-    method_params: Dict[str, Any] = Field(default_factory=dict, description="分析方法额外参数，如 sample_step")
     topk: int = Field(15, ge=1, description="展示/筛选时保留的 top-k 层数量")
 
 
@@ -63,7 +62,7 @@ class IAnalysisService(ABC):
 
         Args:
             model_adapter: The model to analyze
-            analysis_config: 分析配置（metrics / calib_dataset / patterns / method_params / topk）
+            analysis_config: 分析配置（metrics / calib_dataset / patterns / topk）
             device: 运行设备
         """
         ...
