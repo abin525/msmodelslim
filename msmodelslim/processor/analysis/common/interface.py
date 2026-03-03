@@ -19,7 +19,9 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from abc import ABC, abstractmethod
-from typing import Callable
+from typing import Any, Callable, Union
+
+import torch
 
 
 class AttentionAnalysisInterface(ABC):
@@ -31,9 +33,16 @@ class AttentionAnalysisInterface(ABC):
         ...
 
     @abstractmethod
-    def get_attention_output_extractor(self) -> Callable:
+    def get_attention_output_extractor(self) -> Callable[[Union[tuple, torch.Tensor]], torch.Tensor]:
         """
-        返回一个回调函数，输入为 attention 模块的 forward 输出（例如一个张量的元组），
-        回调函数返回敏感层分析需要的张量部分。
+        返回一个提取函数，用于从 attention 模块的 forward 输出中取出用于敏感曾分析的张量部分。
+
+        参数（由调用方传入，通常为 attention 的 forward 返回值）：
+            attention_forward_output: 注意力模块 forward 的完整输出。
+                类型依模型而定，多为 tuple 或单个 Tensor。
+                例如 DeepSeek-V3 为 (attn_output, ...) 的 tuple，取第 0 项即为注意力输出。
+
+        返回值：
+            用于敏感度分析的注意力输出张量。
         """
         ...

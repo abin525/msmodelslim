@@ -565,5 +565,9 @@ class DeepSeekV3ModelAdapter(DefaultModelAdapter,
     def get_attention_module_cls(self) -> str:
         return "DeepseekV3Attention"
 
-    def get_attention_output_extractor(self) -> Callable:
+    def get_attention_output_extractor(self) -> Callable[[Union[tuple, torch.Tensor]], torch.Tensor]:
+        """
+        DeepseekV3Attention.forward 返回 (attn_output, attn_weights, past_key_value)
+        注意力结构的敏感分析需要使用attn_output，因此返回lambda x: x[0]
+        """
         return lambda x: x[0]
