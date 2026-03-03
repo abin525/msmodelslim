@@ -29,7 +29,7 @@ from tqdm import tqdm
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError, UnsupportedError
 from .interface import AttentionAnalysisInterface
-from .methods_base import AnalysisTargetMatcher, BaseAnalysisMethod, UnaryAnalysisMethod, BinaryAnalysisMethod
+from .methods_base import AnalysisTargetMatcher, LayerAnalysisMethod, UnaryAnalysisMethod, BinaryAnalysisMethod
 
 logger = get_logger()
 
@@ -262,7 +262,7 @@ class AnalysisMethodFactory:
     }
     
     @classmethod
-    def create_method(cls, method_name: str, **kwargs) -> BaseAnalysisMethod:
+    def create_method(cls, method_name: str, **kwargs) -> LayerAnalysisMethod:
         """Create an analysis method by name"""
         if method_name not in cls._methods:
             supported = list(cls._methods.keys())
@@ -274,8 +274,8 @@ class AnalysisMethodFactory:
     @classmethod
     def register_method(cls, method_name: str, method_class: type):
         """Register a new analysis method"""
-        if not issubclass(method_class, BaseAnalysisMethod):
-            raise TypeError("Method class must inherit from BaseAnalysisMethod")
+        if not issubclass(method_class, LayerAnalysisMethod):
+            raise TypeError("Method class must inherit from LayerAnalysisMethod")
         cls._methods[method_name] = method_class
     
     @classmethod

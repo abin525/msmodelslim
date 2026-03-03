@@ -55,7 +55,7 @@ class AnalysisTargetMatcher(ABC):
         ...
 
 
-class BaseAnalysisMethod(ABC):
+class LayerAnalysisMethod(ABC):
 
     @property
     @abstractmethod
@@ -69,7 +69,7 @@ class BaseAnalysisMethod(ABC):
         pass
 
 
-class UnaryAnalysisMethod(BaseAnalysisMethod):
+class UnaryAnalysisMethod(LayerAnalysisMethod):
     """一元分析方法基类"""
 
     @abstractmethod
@@ -78,7 +78,7 @@ class UnaryAnalysisMethod(BaseAnalysisMethod):
         pass
 
 
-class BinaryAnalysisMethod(BaseAnalysisMethod):
+class BinaryAnalysisMethod(LayerAnalysisMethod):
     """二元分析方法基类"""
 
     @abstractmethod
