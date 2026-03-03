@@ -19,8 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from dataclasses import dataclass
-from typing import Type, Tuple, Dict
+from typing import Type, Tuple
 
 import torch
 
