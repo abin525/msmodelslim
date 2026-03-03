@@ -64,8 +64,7 @@ class PipelineAnalysisService(IAnalysisService):
 
         calib_data = self.dataset_loader.get_dataset_by_name(analysis_config['calib_dataset'])
         if calib_data is None:
-            get_logger().warning("No calibration dataset specified. Skipping analysis.")
-            get_logger().info("==========ANALYSIS: Analysis Complete==========")
+            get_logger().warning("No calibration dataset specified. Analysis aborted.")
             return None
 
         runner = LayerWiseRunner(adapter=model_adapter)
