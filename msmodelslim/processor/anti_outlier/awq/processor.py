@@ -118,7 +118,7 @@ class AWQProcessor(BaseSmoothProcessor):
             get_logger().warning("No target names for subgraph, skipping")
             return
 
-        module2inspect_name = subgraph_obj.module2inspect_name if hasattr(subgraph_obj, "module2inspect_name") else None
+        module2inspect_name = subgraph_obj.module2inspect_name
         if module2inspect_name is None:
             get_logger().warning("No name found for inspect module of subgraph with target %s, skipping", linear_names)
             return
