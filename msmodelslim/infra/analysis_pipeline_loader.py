@@ -40,10 +40,10 @@ METRIC_TO_YAML: Dict[str, str] = {
     "attention_mse": "attention_mse.yaml",
 }
 
-def _get_analysis_pipeline_dir():
+def _get_analysis_pipeline_dir() -> Path:
     cur_dir = Path(__file__).resolve().parent
-    analysis_pipeline_dir = cur_dir.parent / "core/analysis_service/pipeline_analysis/pipeline_template"
-    analysis_pipeline_dir = get_valid_read_path(str(analysis_pipeline_dir), is_dir=True)
+    rel = Path("core/analysis_service/pipeline_analysis/pipeline_template")
+    analysis_pipeline_dir = get_valid_read_path(str(cur_dir.parent / rel), is_dir=True)
     return Path(analysis_pipeline_dir)
 
 
