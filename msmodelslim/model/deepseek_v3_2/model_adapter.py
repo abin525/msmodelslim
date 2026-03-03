@@ -28,6 +28,7 @@ import torch
 from safetensors import safe_open
 from torch import distributed as dist
 from torch import nn
+from einops import rearrange
 from tqdm import tqdm
 
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
@@ -40,11 +41,11 @@ from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
 from .convert_fp8_to_bf16 import auto_convert_module_fp8_to_bf16
-from .model import Transformer, ModelArgs
+from .model import Transformer, ModelArgs, weight_dequant
 from .mtp_quant_module import get_mtp_layer, wrap_mtp_decoder, remove_zero_and_shift
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, TransformersForwardBreak
 from ..common.transformers import TransformersModel
-from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface
+from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, FA3QuantAdapterInterface, FA3QuantPlaceHolder
 
 
 @logger_setter("msmodelslim.model.deepseek_v3_2")
@@ -52,6 +53,7 @@ class DeepSeekV32ModelAdapter(TransformersModel,
                               ModelInfoInterface,
                               ModelSlimPipelineInterfaceV1,
                               FlexSmoothQuantInterface,
+                              FA3QuantAdapterInterface,  # support FA3 activation quant placeholders
                               QuaRotInterface
                               ):
     def get_model_pedigree(self) -> str:
@@ -387,3 +389,154 @@ class DeepSeekV32ModelAdapter(TransformersModel,
 
     def _load_config(self, trust_remote_code=False) -> object:
         return ModelArgs()
+
+    # ===== FA3QuantAdapterInterface =====
+    def inject_fa3_placeholders(self, root_name: str, root_module: nn.Module, should_inject) -> None:
+        """为 DeepSeekV3.2 注意力模块和Indexer模块安装 FA3 占位，并包裹 forward 调用这些占位。
+
+        - 在每个 Attention 模块下注入子模块：fa3_q, fa3_k, fa3_v
+        - 在每个 Indexer 模块下注入子模块：fa3_indexer_q, fa3_indexer_k, fa3_indexer_weights
+        - 包裹其 forward，在关键计算点插入占位调用
+        """
+        from importlib import import_module
+
+        def _wrap_attention_forward(attn_mod: nn.Module):
+            """包裹注意力模块的forward方法"""
+            
+            def new_forward(
+                    self,
+                    x: torch.Tensor, 
+                    start_pos: int, 
+                    freqs_cis: torch.Tensor, 
+                    mask: Optional[torch.Tensor]
+            ):
+                bsz, seqlen, _ = x.size()
+                end_pos = start_pos + seqlen
+                qr = self.q_a_layernorm(self.q_a_proj(x))
+                q = self.q_b_proj(qr)
+                q = q.view(bsz, seqlen, self.n_local_heads, self.qk_head_dim)
+                q_nope, q_pe = torch.split(q, [self.qk_nope_head_dim, self.qk_rope_head_dim], dim=-1)
+                q_pe = apply_rotary_emb(q_pe, freqs_cis)
+                kv = self.kv_a_proj_with_mqa(x)
+                kv, k_pe = torch.split(kv, [self.kv_lora_rank, self.qk_rope_head_dim], dim=-1)
+                kv = self.kv_a_layernorm(kv)
+                k_pe = apply_rotary_emb(k_pe.unsqueeze(2), freqs_cis)
+                self.kv_cache[:bsz, start_pos:end_pos] = kv
+                self.pe_cache[:bsz, start_pos:end_pos] = k_pe.squeeze(2)
+                
+                # ===== 插入 FA3 占位 =====
+                if hasattr(self, 'fa3_q'):
+                    q_nope = self.fa3_q(q_nope)
+                if hasattr(self, 'fa3_k'):
+                    kv = self.fa3_k(kv.unsqueeze(1)).squeeze(1)
+                if hasattr(self, 'fa3_v'):
+                    _ = self.fa3_v(kv.unsqueeze(1)).squeeze(1)
+                # ========================
+                
+                if mask is not None:  # MHA prefill
+                    q = torch.cat([q_nope, q_pe], dim=-1)
+                    kv = self.kv_b_proj(kv)
+                    kv = kv.view(bsz, seqlen, self.n_local_heads, self.qk_nope_head_dim + self.v_head_dim)
+                    k_nope, v = torch.split(kv, [self.qk_nope_head_dim, self.v_head_dim], dim=-1)
+                    k = torch.cat([k_nope, k_pe.expand(-1, -1, self.n_local_heads, -1)], dim=-1)
+                    scores = torch.einsum("bshd,bthd->bsht", q.float(), k.float()) * self.softmax_scale
+
+                    # indexer
+                    topk_indices = self.indexer(x, qr, start_pos, freqs_cis, mask)
+                    index_mask = torch.full((bsz, seqlen, seqlen), float("-inf"), device=x.device).scatter_(-1, topk_indices, 0)
+                    index_mask += mask
+                    scores += index_mask.unsqueeze(2)
+
+                    scores = scores.softmax(dim=-1, dtype=torch.float32)
+                    x = torch.einsum("bsht,bthd->bshd", scores.type_as(x), v)
+                else:  # MHA decode
+                    if self.dequant_wkv_b is None and self.kv_b_proj.scale is not None:
+                        self.dequant_wkv_b = weight_dequant(self.kv_b_proj.weight, self.kv_b_proj.scale)
+                    wkv_b = self.kv_b_proj.weight if self.dequant_wkv_b is None else self.dequant_wkv_b
+                    wkv_b = wkv_b.view(self.n_local_heads, -1, self.kv_lora_rank)
+                    q_nope = torch.einsum("bshd,hdc->bshc", q_nope, wkv_b[:, :self.qk_nope_head_dim])
+                    scores = (torch.einsum("bshc,btc->bsht", q_nope.float(), self.kv_cache[:bsz, :end_pos].float()) +
+                              torch.einsum("bshr,btr->bsht", q_pe.float(),
+                                           self.pe_cache[:bsz, :end_pos].float())) * self.softmax_scale
+                    
+                    # indexer
+                    topk_indices = self.indexer(x, qr, start_pos, freqs_cis, mask)
+                    index_mask = torch.full((bsz, 1, end_pos), float("-inf"), device=x.device).scatter_(-1, topk_indices, 0)
+                    scores += index_mask.unsqueeze(2)
+
+                    scores = scores.softmax(dim=-1, dtype=torch.float32)
+                    x = torch.einsum("bsht,btc->bshc", scores.type_as(x), self.kv_cache[:bsz, :end_pos])
+                    x = torch.einsum("bshc,hdc->bshd", x, wkv_b[:, -self.v_head_dim:])
+                
+                x = self.o_proj(x.flatten(2))
+                return x
+
+            attn_mod.forward = new_forward.__get__(attn_mod, attn_mod.__class__)
+
+        def _wrap_indexer_forward(indexer_mod: nn.Module):
+            """包裹Indexer模块的forward方法"""
+            
+            def new_indexer_forward(
+                    self,
+                    x: torch.Tensor, 
+                    qr: torch.Tensor, 
+                    start_pos: int, 
+                    freqs_cis: torch.Tensor,
+                    mask: Optional[torch.Tensor]
+            ):
+                bsz, seqlen, _ = x.size()
+                end_pos = start_pos + seqlen
+                
+                # Q路径：wq_b(qr) → RoPE → Hadamard旋转 → FA3量化
+                q = self.wq_b(qr)
+                q = rearrange(q, 'b s (h d) -> b s h d', d=self.head_dim)
+                q_pe, q_nope = torch.split(q, [self.rope_head_dim, self.head_dim - self.rope_head_dim], dim=-1)
+                q_pe = apply_rotary_emb(q_pe, freqs_cis)
+                q = torch.cat([q_pe, q_nope], dim=-1)
+                q = rotate_activation(q)
+                
+                # K路径：wk(x) → LayerNorm → RoPE → Hadamard旋转 → FA3量化
+                k = self.wk(x)
+                k = self.k_norm(k)
+                k_pe, k_nope = torch.split(k, [self.rope_head_dim, self.head_dim - self.rope_head_dim], dim=-1)
+                k_pe = apply_rotary_emb(k_pe.unsqueeze(2), freqs_cis).squeeze(2)
+                k = torch.cat([k_pe, k_nope], dim=-1)
+                k = rotate_activation(k)
+                
+                # ===== 插入 Indexer 的 FA3 占位 =====
+                if hasattr(self, 'fa3_indexer_q'):
+                    q = self.fa3_indexer_q(q)
+                if hasattr(self, 'fa3_indexer_k'):
+                    k = self.fa3_indexer_k(k)
+                # ===================================
+
+                q_scale = torch.ones(*q.size()[:-1], q.size(-1) // 128, dtype=torch.float32).npu()
+                weights = self.weights_proj(x) * self.n_heads ** -0.5
+                weights = weights.unsqueeze(-1) * q_scale * self.softmax_scale
+                
+                k = k.view(bsz, -1, 1, self.head_dim)
+                index_score = fp8_index(q.contiguous(), weights, k)
+                
+                if mask is not None:
+                    index_score += mask
+                topk_indices = index_score.topk(min(self.index_topk, end_pos), dim=-1)[1]
+                return topk_indices.clone()
+
+            indexer_mod.forward = new_indexer_forward.__get__(indexer_mod, indexer_mod.__class__)
+
+        from .model import apply_rotary_emb, rotate_activation, fp8_index
+
+        # 遍历并注入占位
+        for name, module in root_module.named_modules():
+            full_name = f"{root_name}.{name}" if root_name else name
+            
+            if 'self_attn' in name and should_inject(full_name):
+                module.add_module('fa3_q', FA3QuantPlaceHolder(ratio=0.9999))
+                module.add_module('fa3_k', FA3QuantPlaceHolder(ratio=0.9999))
+                module.add_module('fa3_v', FA3QuantPlaceHolder(ratio=1.0))
+                _wrap_attention_forward(module)
+                
+            elif 'indexer' in name and should_inject(full_name):
+                module.add_module('fa3_indexer_q', FA3QuantPlaceHolder(ratio=0.9999))
+                module.add_module('fa3_indexer_k', FA3QuantPlaceHolder(ratio=0.9999))
+                _wrap_indexer_forward(module)
