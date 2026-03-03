@@ -125,7 +125,7 @@ class BaseNamespace(INamespace):
 
     def __init__(
         self,
-        debug_enabled: bool,
+        debug_enabled: bool = False,
         dict_factory: Optional[Callable[[], MutableMapping]] = None,
     ) -> None:
         if dict_factory is None:
