@@ -1,0 +1,28 @@
+apiversion: modelslim_v1
+
+spec:
+  process:
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "dual_scale"
+          dtype: "mxfp4"
+          symmetric: True
+          method: "dualscale"
+          ext: {
+            dual_block_size: 512
+          }
+        weight:
+          scope: "dual_scale"
+          dtype: "mxfp4"
+          symmetric: True
+          method: "dualscale"
+          ext: {
+            dual_block_size: 512
+          }
+      include:
+        - "*"
+
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
