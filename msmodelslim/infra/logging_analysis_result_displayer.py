@@ -54,7 +54,8 @@ class LoggingAnalysisResultDisplayer(AnalysisResultDisplayerInfra):
             display_layers.extend(group)
 
         for i, layer_info in enumerate(display_layers, 1):
-            get_logger().info("%3d. %-50s | Score: %12.4g", i, layer_info['name'], layer_info['score'])
+            # 统一使用科学计数法，4 位有效数字
+            get_logger().info("%3d. %-50s | Score: %12.4e", i, layer_info['name'], layer_info['score'])
 
         get_logger().info("-" * 80)
         get_logger().info("Top %d most sensitive layers selected for disable_names", len(display_layers))
