@@ -24,7 +24,7 @@ from typing import Any, Callable, Union
 import torch
 
 
-class AttentionAnalysisInterface(ABC):
+class AttentionMSEAnalysisInterface(ABC):
     """Attention结构的敏感分析需要在模型适配器中实现的接口方法"""
 
     @abstractmethod

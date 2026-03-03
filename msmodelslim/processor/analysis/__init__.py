@@ -25,11 +25,11 @@ __all__ = [
     "BinaryAnalysisProcessorConfig",
     "BinaryAnalysisProcessor",
     "AnalysisResult",
-    "AttentionAnalysisInterface",
+    "AttentionMSEAnalysisInterface",
 ]
 
 from msmodelslim.core.analysis_service import AnalysisResult
-from .common.interface import AttentionAnalysisInterface
+from .common.interface import AttentionMSEAnalysisInterface
 from .unary_analysis_processor import (
     UnaryAnalysisProcessorConfig,
     UnaryAnalysisProcessor,

@@ -28,7 +28,7 @@ from tqdm import tqdm
 
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError, UnsupportedError
-from .interface import AttentionAnalysisInterface
+from .interface import AttentionMSEAnalysisInterface
 from .methods_base import AnalysisTargetMatcher, LayerAnalysisMethod, UnaryAnalysisMethod, BinaryAnalysisMethod
 
 logger = get_logger()
@@ -206,12 +206,12 @@ class KurtosisAnalysisMethod(UnaryAnalysisMethod, AnalysisTargetMatcher):
 
 
 class AttentionMSEAnalysisMethod(BinaryAnalysisMethod, AnalysisTargetMatcher):
-    """MSE 分析方法，需要模型适配器实现 AttentionAnalysisInterface"""
+    """MSE 分析方法，需要模型适配器实现 AttentionMSEAnalysisInterface"""
     def __init__(self, adapter: object):
-        if not isinstance(adapter, AttentionAnalysisInterface):
+        if not isinstance(adapter, AttentionMSEAnalysisInterface):
             raise UnsupportedError(
-                f'{adapter.__class__.__name__} does not implement AttentionAnalysisInterface',
-                action=f'Please ensure {adapter.__class__.__name__} inherits from AttentionAnalysisInterface '
+                f'{adapter.__class__.__name__} does not implement AttentionMSEAnalysisInterface',
+                action=f'Please ensure {adapter.__class__.__name__} inherits from AttentionMSEAnalysisInterface '
                        f'and implements the methods defined by the interface'
             )
         self.adapter = adapter

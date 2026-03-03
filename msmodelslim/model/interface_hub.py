@@ -84,7 +84,7 @@ from msmodelslim.processor.anti_outlier.smooth_quant.interface import SmoothQuan
 from msmodelslim.processor.kv_smooth import KVSmoothFusedInterface
 from msmodelslim.processor.quant.fa3.interface import FA3QuantPlaceHolder, FA3QuantAdapterInterface
 from msmodelslim.processor.quarot import QuaRotInterface, LAOSOnlineRotationInterface, OnlineQuaRotInterface
-from msmodelslim.processor.analysis import AttentionAnalysisInterface
+from msmodelslim.processor.analysis import AttentionMSEAnalysisInterface as amseai
 
 
 class AnalyzePipelineInterface(shpi, shwepi):
@@ -92,4 +92,8 @@ class AnalyzePipelineInterface(shpi, shwepi):
 
 
 class ModelInfoInterface(nami, atmi):
+    ...
+
+
+class AttentionAnalysisInterface(amseai):
     ...
