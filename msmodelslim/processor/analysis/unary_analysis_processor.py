@@ -29,7 +29,7 @@ from msmodelslim.core.context import get_current_context
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.utils.logging import get_logger
-from .common.methods import AnalysisMethodFactory
+from .methods_base import AnalysisMethodFactory
 
 
 class UnaryAnalysisProcessorConfig(AutoProcessorConfig):

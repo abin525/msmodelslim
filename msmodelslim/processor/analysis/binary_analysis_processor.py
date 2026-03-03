@@ -30,7 +30,7 @@ from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoProcessorConfigList, AutoSessionProcessor
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError
-from .common.methods import AnalysisMethodFactory
+from .methods_base import AnalysisMethodFactory
 
 
 class BinaryAnalysisProcessorConfig(AutoProcessorConfig):

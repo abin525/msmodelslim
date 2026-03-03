@@ -85,3 +85,52 @@ class BinaryAnalysisMethod(LayerAnalysisMethod):
     def compute_score(self, layer_data_before: Dict[str, Any], layer_data_after: Dict[str, Any]) -> float:
         """Compute analysis score for a layer given collected data before and after"""
         ...
+
+
+def _get_method_classes():
+    """Lazy import to avoid circular dependency."""
+    from .unary_analysis_methods.quantile import QuantileAnalysisMethod
+    from .unary_analysis_methods.std import StdAnalysisMethod
+    from .unary_analysis_methods.kurtosis import KurtosisAnalysisMethod
+    from .binary_analysis_methods.attention_mse import AttentionMSEAnalysisMethod
+    return {
+        'quantile': QuantileAnalysisMethod,
+        'std': StdAnalysisMethod,
+        'kurtosis': KurtosisAnalysisMethod,
+        'attention_mse': AttentionMSEAnalysisMethod,
+    }
+
+
+class AnalysisMethodFactory:
+    """Factory for creating analysis methods"""
+    
+    _methods = None
+
+    @classmethod
+    def _get_methods(cls):
+        if cls._methods is None:
+            cls._methods = _get_method_classes()
+        return cls._methods
+    
+    @classmethod
+    def create_method(cls, method_name: str, **kwargs) -> LayerAnalysisMethod:
+        """Create an analysis method by name"""
+        methods = cls._get_methods()
+        if method_name not in methods:
+            supported = list(methods.keys())
+            raise ValueError(f"Unsupported analysis method: {method_name}. Supported methods: {supported}")
+        method_class = methods[method_name]
+        return method_class(**kwargs)
+
+    @classmethod
+    def register_method(cls, method_name: str, method_class: type):
+        """Register a new analysis method"""
+        if not issubclass(method_class, LayerAnalysisMethod):
+            raise TypeError("Method class must inherit from LayerAnalysisMethod")
+        cls._get_methods()[method_name] = method_class
+
+    @classmethod
+    def get_supported_methods(cls) -> List[str]:
+        """Get list of supported method names"""
+        return list(cls._get_methods().keys())
+        
