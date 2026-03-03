@@ -384,6 +384,9 @@ class NaiveQuantizationApplication:
             quant_type=quant_type,
             config_path=config_path
         )
+        from msmodelslim.utils.security import yaml_safe_dump
+        with open(save_path / f"{model_type}_best_practice.yaml", "w") as f:
+            yaml_safe_dump(practice_config.extract_quant_config(), f)
         get_logger().info(f"Get best practice {practice_config.metadata.config_id} success.")
 
         get_logger().info(f"===========QUANTIZE MODEL===========")
