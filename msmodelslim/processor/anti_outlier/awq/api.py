@@ -26,6 +26,7 @@ import torch
 from msmodelslim.ir.qal.qregistry import QFuncRegistry
 from msmodelslim.ir.qal.qtypes import (
     Subgraph,
+    NonFusionSubgraph,
     NormLinearSubgraph,
     LinearLinearSubgraph,
     OVSubgraph,
@@ -42,6 +43,7 @@ def awq(subgraph: Subgraph, config: AWQConfig, context: AWQContext) -> None:
 
     Args:
         subgraph: The subgraph to apply AWQ to. Supported types:
+            - NonFusionSubgraph
             - NormLinearSubgraph
             - LinearLinearSubgraph
             - OVSubgraph
@@ -66,6 +68,27 @@ def _awq_fusion_apply(subgraph: Subgraph, best_scales: torch.Tensor) -> None:
     else:
         fusion_scales = {"scales": best_scales}
     SubgraphFusionFactory.apply_fusion_to_subgraph(subgraph, fusion_scales)
+
+@torch.no_grad()
+@QFuncRegistry.register(dispatch_key=(NonFusionSubgraph, 1), api_name="awq")
+def awq_impl_non_fusion(
+    subgraph: NonFusionSubgraph, config: AWQConfig, context: AWQContext
+) -> None:
+    """AWQ for NonFusion subgraphs: targets=linears (no source)."""
+    get_logger().info("AWQ NonFusion: start")
+    linears = subgraph.linears
+    if not linears:
+        get_logger().warning("AWQ NonFusion: skipped, no linears")
+        return
+    module2inspect = subgraph.module2inspect
+    if module2inspect is None:
+        get_logger().warning("AWQ NonFusion: skipped, module2inspect is None")
+        return
+    best_scales = config.awq_searcher.search(linears, module2inspect, context)
+    if best_scales is not None:
+        _awq_fusion_apply(subgraph, best_scales)
+    get_logger().info("AWQ NonFusion: %s", "done" if best_scales is not None else "skipped")
+
 
 @torch.no_grad()
 @QFuncRegistry.register(dispatch_key=(NormLinearSubgraph, 1), api_name="awq")

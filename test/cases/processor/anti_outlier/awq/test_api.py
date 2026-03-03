@@ -9,6 +9,7 @@ from torch import nn
 
 from msmodelslim.ir.norm_bias import RMSNormBias
 from msmodelslim.ir.qal.qtypes import (
+    NonFusionSubgraph,
     NormLinearSubgraph,
     LinearLinearSubgraph,
     OVSubgraph,
@@ -144,6 +145,22 @@ class TestDispatchBySubgraphType:
         call_args = searcher.search.call_args
         assert call_args[0][0] == [down_proj]  # linears2scale = [down_proj]
 
+    def test_dispatch_non_fusion(self):
+        fc1 = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
+        fc2 = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
+        block = SimpleBlock(IN_FEATURES, HIDDEN)
+
+        scales = _non_trivial_scales()
+        searcher = _mock_searcher(return_value=scales)
+        subgraph = NonFusionSubgraph(
+            linears=[fc1, fc2], module2inspect=block,
+        )
+        awq(subgraph, _make_config(searcher), _make_context())
+
+        searcher.search.assert_called_once()
+        call_args = searcher.search.call_args
+        assert call_args[0][0] is subgraph.linears  # linears2scale
+
 
 # ---------------------------------------------------------------------------
 # TestSkipWhenModule2InspectNone
@@ -195,6 +212,24 @@ class TestSkipWhenModule2InspectNone:
         awq(subgraph, _make_config(searcher), _make_context())
         searcher.search.assert_not_called()
 
+    def test_skip_non_fusion_none_inspect(self):
+        searcher = _mock_searcher()
+        subgraph = NonFusionSubgraph(
+            linears=[nn.Linear(IN_FEATURES, HIDDEN, bias=False)],
+            module2inspect=None,
+        )
+        awq(subgraph, _make_config(searcher), _make_context())
+        searcher.search.assert_not_called()
+
+    def test_skip_non_fusion_empty_linears(self):
+        block = SimpleBlock()
+        searcher = _mock_searcher()
+        subgraph = NonFusionSubgraph(
+            linears=[], module2inspect=block,
+        )
+        awq(subgraph, _make_config(searcher), _make_context())
+        searcher.search.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # TestSkipWhenSearchReturnsNone
@@ -235,6 +270,23 @@ class TestSkipWhenSearchReturnsNone:
 
         assert torch.equal(up.weight.data, up_w)
         assert torch.equal(down.weight.data, down_w)
+
+    def test_no_fusion_non_fusion_when_search_returns_none(self):
+        fc1 = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
+        fc2 = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
+        block = SimpleBlock()
+
+        fc1_w_before = fc1.weight.data.clone()
+        fc2_w_before = fc2.weight.data.clone()
+
+        searcher = _mock_searcher(return_value=None)
+        subgraph = NonFusionSubgraph(
+            linears=[fc1, fc2], module2inspect=block,
+        )
+        awq(subgraph, _make_config(searcher), _make_context())
+
+        assert torch.equal(fc1.weight.data, fc1_w_before)
+        assert torch.equal(fc2.weight.data, fc2_w_before)
 
 
 # ---------------------------------------------------------------------------
@@ -281,3 +333,21 @@ class TestFusionApplied:
 
         assert not torch.equal(o_proj.weight.data, o_w_before), "o_proj weight should be modified"
         assert not torch.equal(v_proj.weight.data, v_w_before), "v_proj weight should be modified"
+
+    def test_non_fusion_weights_modified(self):
+        fc1 = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
+        fc2 = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
+        block = SimpleBlock()
+
+        fc1_w_before = fc1.weight.data.clone()
+        fc2_w_before = fc2.weight.data.clone()
+
+        scales = _non_trivial_scales()
+        searcher = _mock_searcher(return_value=scales)
+        subgraph = NonFusionSubgraph(
+            linears=[fc1, fc2], module2inspect=block,
+        )
+        awq(subgraph, _make_config(searcher), _make_context())
+
+        assert not torch.equal(fc1.weight.data, fc1_w_before), "fc1 weight should be modified by fusion"
+        assert not torch.equal(fc2.weight.data, fc2_w_before), "fc2 weight should be modified by fusion"

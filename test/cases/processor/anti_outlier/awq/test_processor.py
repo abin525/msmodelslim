@@ -76,8 +76,9 @@ class MockModel(nn.Module):
 
 
 class MockAdapter(AWQInterface):
-    def __init__(self, num_layers=2):
+    def __init__(self, num_layers=2, include_non_fusion=False):
         self.num_layers = num_layers
+        self.include_non_fusion = include_non_fusion
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         configs = []
@@ -99,6 +100,15 @@ class MockAdapter(AWQInterface):
                     module2inspect=f"{prefix}.mlp",
                 ),
             ))
+            if self.include_non_fusion:
+                configs.append(AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=MappingConfig(
+                        source=None,
+                        targets=[f"{prefix}.mlp.gate_proj", f"{prefix}.mlp.up_proj"],
+                        module2inspect=f"{prefix}.mlp",
+                    ),
+                ))
         return configs
 
 
@@ -123,14 +133,14 @@ def _make_default_qconfig():
     )
 
 
-def _make_processor(num_layers=2, n_grid=2, enable_subgraph_type=None) -> tuple[AWQProcessor, MockModel, MagicMock]:
+def _make_processor(num_layers=2, n_grid=2, enable_subgraph_type=None, include_non_fusion=False) -> tuple[AWQProcessor, MockModel, MagicMock]:
     model = MockModel(num_layers=num_layers)
     config = AWQProcessorConfig(
         qconfig=_make_default_qconfig(),
         n_grid=n_grid,
         enable_subgraph_type=enable_subgraph_type or ["norm-linear", "up-down"],
     )
-    adapter = MockAdapter(num_layers=num_layers)
+    adapter = MockAdapter(num_layers=num_layers, include_non_fusion=include_non_fusion)
     processor = AWQProcessor(model, config, adapter)
     
     mock_searcher = MagicMock()
@@ -268,3 +278,21 @@ class TestAWQProcessorPostprocess:
         # After processing both layers, no residual state
         assert processor.adapter_config is None
         assert len(processor.stats_collector.hook_manager.hook_handles) == 0
+
+
+class TestAWQProcessorNonFusion:
+
+    def test_non_fusion_subgraph_calls_search(self):
+        processor, model, mock_searcher = _make_processor(
+            num_layers=1, n_grid=2, include_non_fusion=True,
+            enable_subgraph_type=["norm-linear", "up-down"],
+        )
+        processor.pre_run()
+        layer = model.model.layers[0]
+        request = BatchProcessRequest(name="model.layers.0", module=layer)
+        processor.preprocess(request)
+        x = torch.randn(1, 8, 64)
+        layer(x)
+        processor.postprocess(request)
+        # 2 fusion subgraphs (norm-linear + up-down) + 1 non-fusion = 3 calls
+        assert mock_searcher.search.call_count == 3

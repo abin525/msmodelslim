@@ -40,6 +40,7 @@ class NonFusionSubgraph(Subgraph):
     """
     linears: List[nn.Linear]
     module2inspect: Optional[nn.Module] = None
+    module2inspect_name: Optional[str] = None
 
 
 @dataclass

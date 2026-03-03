@@ -211,8 +211,11 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
             linear_names = adapter_config.mapping.targets
         else:
             linear_names = [adapter_config.mapping.targets[0]]
+        inspect_module_name = adapter_config.mapping.module2inspect
+        inspect_module = self._resolve_module(inspect_module_name) if inspect_module_name else None
         self.apply_smooth_algorithm(
-            NonFusionSubgraph(linears=target_modules),
+            NonFusionSubgraph(linears=target_modules, module2inspect=inspect_module, module2inspect_name=inspect_module_name),
+
             linear_names,
         )
         return True
