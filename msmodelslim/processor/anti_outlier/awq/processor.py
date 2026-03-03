@@ -36,7 +36,7 @@ from .awq_stats_collector import AWQStatsCollector
 from .interface import AWQInterface
 from .api import awq
 from .common import AWQConfig, AWQContext
-from .alpha_search import AWQAlphaSearcher
+from .best_scales_search import AWQBestScalesSearcher
 
 class AWQProcessorConfig(AutoProcessorConfig):
     type: Literal["awq"] = "awq"
@@ -60,7 +60,7 @@ class AWQProcessor(BaseSmoothProcessor):
         self.stats_collector = AWQStatsCollector(model)
         self.awq_config = AWQConfig(
             version=1,
-            awq_searcher=AWQAlphaSearcher(
+            awq_searcher=AWQBestScalesSearcher(
                 weight_qconfig=config.qconfig.weight,
                 n_grid=config.n_grid,
             ),
