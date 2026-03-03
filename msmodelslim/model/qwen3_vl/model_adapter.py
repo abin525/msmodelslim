@@ -36,6 +36,7 @@ from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLTextDecoderLay
 from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
+from msmodelslim.core.context import get_current_context
 from msmodelslim.core.graph import AdapterConfig, MappingConfig
 from msmodelslim.model.common.layer_wise_forward import (
     generated_decoder_layer_visit_func,
@@ -617,9 +618,9 @@ class Qwen3VLModelAdapter(
                 ),
             )
         # Pass full config (includes vision_config) for visual projections
-        pre_run, rot_pairs = _qwen3_vl_get_rotate_map(self.config, block_size)
+        pre_run, rot_pairs, rotate_matrix= _qwen3_vl_get_rotate_map(self.config, block_size)
 
-        return [pre_run], [pair for pair in rot_pairs.values()]
+        return [pre_run], [pair for pair in rot_pairs.values()], rotate_matrix
 
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
@@ -881,4 +882,9 @@ def _qwen3_vl_get_rotate_map(config, block_size):
         left_rot=left_rot_uv, right_rot=right_rot_uv
     )
 
-    return pre_run, rot_pairs
+    rotate_matrix = {
+        'rot': rot,
+        'rot_uv': rot_uv,
+    }
+
+    return pre_run, rot_pairs, rotate_matrix

@@ -406,7 +406,7 @@ class GLM5ModelAdapter(TransformersModel,
                 rotate_matrix['rot']
             rot_pairs['rot_b_proj'].right_rot[f"model.layers.{layer_idx}.self_attn.indexer.wq_b"] = \
                 rotate_matrix['rot_b_proj']
-        return [pre_run], [pair for pair in rot_pairs.values()]
+        return [pre_run], [pair for pair in rot_pairs.values()], rotate_matrix
 
     def _load_config(self, trust_remote_code=False) -> object:
         return ModelArgs()
