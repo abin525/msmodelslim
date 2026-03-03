@@ -26,7 +26,7 @@ from msmodelslim.core.analysis_service import PipelineAnalysisService
 from msmodelslim.core.context import ContextFactory
 from msmodelslim.infra.file_dataset_loader import FileDatasetLoader
 from msmodelslim.infra.analysis_pipeline_loader import AnalysisPipelineLoader
-from msmodelslim.infra.analysis_result_manager import AnalysisResultManager
+from msmodelslim.infra.logging_analysis_result_displayer import LoggingAnalysisResultDisplayer
 from msmodelslim.model import PluginModelFactory
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.security.path import get_valid_read_path
@@ -59,7 +59,7 @@ def main(args):
         model_factory = PluginModelFactory()
 
         # Create result manager
-        result_manager = AnalysisResultManager()
+        result_manager = LoggingAnalysisResultDisplayer()
 
         # Create analysis app
         analysis_app = LayerAnalysisApplication(

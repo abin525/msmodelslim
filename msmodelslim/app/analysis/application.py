@@ -35,7 +35,7 @@ from msmodelslim.utils.validation.conversion import (
     convert_to_readable_dir
 )
 from msmodelslim.utils.validation.value import validate_str_length
-from .result_manager_infra import AnalysisResultManagerInfra
+from .result_displayer_infra import AnalysisResultDisplayerInfra
 
 
 class AnalysisMetrics(str, Enum):
@@ -54,7 +54,7 @@ class LayerAnalysisApplication:
             self,
             analysis_service: IAnalysisService,
             model_factory: IModelFactory,
-            result_manager: AnalysisResultManagerInfra,
+            result_manager: AnalysisResultDisplayerInfra,
     ):
         self.analysis_service = analysis_service
         self.model_factory = model_factory

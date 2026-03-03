@@ -23,7 +23,7 @@ from abc import ABC, abstractmethod
 from msmodelslim.core.analysis_service import AnalysisResult
 
 
-class AnalysisResultManagerInfra(ABC):
+class AnalysisResultDisplayerInfra(ABC):
     @abstractmethod
     def display_result(self, result: AnalysisResult, topk: int) -> None:
         ...

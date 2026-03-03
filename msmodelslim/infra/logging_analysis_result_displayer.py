@@ -21,11 +21,12 @@ See the Mulan PSL v2 for more details.
 from itertools import groupby
 from typing import List, Dict, Any
 
-from msmodelslim.app.analysis.result_manager_infra import AnalysisResultManagerInfra
+from msmodelslim.app.analysis.result_displayer_infra import AnalysisResultDisplayerInfra
 from msmodelslim.core.analysis_service import AnalysisResult
 from msmodelslim.utils.logging import get_logger, clean_output
 
-class AnalysisResultManager(AnalysisResultManagerInfra):
+
+class LoggingAnalysisResultDisplayer(AnalysisResultDisplayerInfra):
     def get_sorted_layers(
         self, result: AnalysisResult, reverse: bool = True
     ) -> List[Dict[str, Any]]:
