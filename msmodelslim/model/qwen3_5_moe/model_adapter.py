@@ -926,9 +926,10 @@ def _qwen3_5_moe_get_ln_fuse_map(config):
                 for proj in ["gate_proj", "up_proj"]
             ]
             expert_gate = [f"model.language_model.layers.{layer_idx}.mlp.gate"]
+            shared_expert_gate = [f"model.language_model.layers.{layer_idx}.mlp.shared_expert_gate"]
             
             ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] = (
-                routed_experts + shared_experts + expert_gate
+                routed_experts + shared_experts + expert_gate + shared_expert_gate
             )
         else:
             ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] = [
