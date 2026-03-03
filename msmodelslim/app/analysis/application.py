@@ -147,12 +147,10 @@ class LayerAnalysisApplication:
         # Run analysis
         get_logger().info(f"===========RUN ANALYSIS===========")
 
-        # 构建分析配置（topk 供 runner 内展示/筛选用）
         analysis_config = AnalysisConfig(
             metrics=metrics.value,
             calib_dataset=calib_dataset,
             patterns=patterns,
-            topk=topk,
         )
 
         get_logger().info(f"===========ANALYSE MODEL===========")
