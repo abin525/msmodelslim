@@ -28,9 +28,13 @@ import torch.nn as nn
 class AnalysisTargetMatcher(ABC):
     """抽象基类：按模型结构匹配目标层。子类只需实现 _matches(module)，基类统一做 named_modules 遍历。"""
 
-    def get_target_layers(self, model: nn.Module) -> List[str]:
+    def get_target_layers(self, model: nn.Module, prefix: str = "") -> List[str]:
         """遍历 model.named_modules()，收集满足 _matches(module) 的层名（唯一循环）。"""
-        return [name for name, module in model.named_modules() if self._matches(module)]
+        _all_target_layers = []
+        for name, module in model.named_modules(prefix=prefix):
+            if self._matches(module):
+                _all_target_layers.append(name)
+        return _all_target_layers
 
     @staticmethod
     def filter_layers_by_patterns(layer_names: List[str], patterns: List[str]) -> List[str]:

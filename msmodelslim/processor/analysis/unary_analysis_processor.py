@@ -75,7 +75,7 @@ class UnaryAnalysisProcessor(AutoSessionProcessor):
         self._hook_handles: Dict[str, Any] = {}
 
     def preprocess(self, request: BatchProcessRequest) -> None:
-        all_layers = self._analysis_method.get_target_layers(self.model)
+        all_layers = self._analysis_method.get_target_layers(request.module, request.name)
         self._target_layers = self._analysis_method.filter_layers_by_patterns(
             all_layers, self.config.patterns
         )
