@@ -50,9 +50,21 @@ scales = scales / sqrt(scales.max() * scales.min())
 
 ### 支持的子图类型
 
-AWQ算法支持四种标准子图类型：
+AWQ算法支持五种子图类型：
 
-#### 1. NormLinearSubgraph（归一化-线性子图）
+#### 1. NonFusionSubgraph（非融合子图）
+
+适用于不需要融合操作的场景，即 `MappingConfig` 中 `source` 为 `None`，仅指定 `targets` 线性层列表。当模型结构不符合标准的 norm-linear / linear-linear / ov / up-down 模式时，可通过非融合子图对目标线性层直接进行AWQ缩放。
+
+**处理方式：**
+
+- 使用所有 `targets` 线性层进行缩放因子搜索。
+- 通过 `module2inspect` 进行块级误差评估。
+- 搜索到最优缩放因子后，仅对目标线性层应用正向缩放（不涉及源模块的反向缩放）。
+
+**触发条件：** 在 `AdapterConfig` 中将 `MappingConfig.source` 设为 `None`，框架会自动将其作为非融合子图处理。
+
+#### 2. NormLinearSubgraph（归一化-线性子图）
 
 适用于包含归一化层和多个线性层的结构，如：
 
@@ -67,7 +79,7 @@ y = torch.cat([linear(x) for linear in linears], dim=-1)
 - 通过 `module2inspect`（如 `self_attn` 或 `mlp` 模块）进行块级误差评估。
 - 搜索到最优缩放因子后，对归一化层应用反向缩放（`1/scales`），对线性层应用正向缩放。
 
-#### 2. LinearLinearSubgraph（线性-线性子图）
+#### 3. LinearLinearSubgraph（线性-线性子图）
 
 适用于两个连续线性层的结构：
 
@@ -81,7 +93,7 @@ y = linear2(linear1(x))
 - 通过 `module2inspect` 进行块级误差评估。
 - 对 `linear2` 应用正向缩放，对 `linear1` 应用反向缩放（`1/scales`）。
 
-#### 3. OVSubgraph（注意力输出-值子图）
+#### 4. OVSubgraph（注意力输出-值子图）
 
 适用于注意力机制中的输出投影和值投影：
 
@@ -95,7 +107,7 @@ y = linear2(linear1(x))
 - 通过 `module2inspect` 进行块级误差评估。
 - 对 `o_proj` 应用正向缩放，对 `v_proj` 应用反向缩放（`1/scales`）。
 
-#### 4. UpDownSubgraph（上投影-下投影子图）
+#### 5. UpDownSubgraph（上投影-下投影子图）
 
 适用于MLP门控机制：
 
@@ -113,15 +125,15 @@ y = down_proj(ReLU(gate_proj(x)) * up_proj(x))
 
 AWQ算法的代码组织在 `msmodelslim/processor/anti_outlier/awq/` 目录下：
 
-| 文件 | 核心类/函数 | 职责 |
-|------|------------|------|
-| `processor.py` | `AWQProcessor`, `AWQProcessorConfig` | Processor入口，管理预处理/后处理流程 |
-| `api.py` | `awq()`, `awq_impl_*()` | 各子图类型的AWQ分发与实现 |
-| `best_scales_search.py` | `AWQSearcher`, `AWQBestScalesSearcher` | 缩放因子网格搜索逻辑 |
-| `awq_stats_collector.py` | `AWQStatsCollector` | 激活统计信息收集（均值、kwargs缓存） |
-| `common.py` | `AWQConfig`, `AWQContext` | 算法配置与运行时上下文数据结构 |
-| `intermediate_cache.py` | `IntermediateCache` | 中间层输入参数缓存，支持CPU卸载 |
-| `interface.py` | `AWQInterface` | 模型适配器需要实现的抽象接口 |
+| 文件                     | 核心类/函数                            | 职责                                 |
+| ------------------------ | -------------------------------------- | ------------------------------------ |
+| `processor.py`           | `AWQProcessor`, `AWQProcessorConfig`   | Processor入口，管理预处理/后处理流程 |
+| `api.py`                 | `awq()`, `awq_impl_*()`                | 各子图类型的AWQ分发与实现            |
+| `best_scales_search.py`  | `AWQSearcher`, `AWQBestScalesSearcher` | 缩放因子网格搜索逻辑                 |
+| `awq_stats_collector.py` | `AWQStatsCollector`                    | 激活统计信息收集（均值、kwargs缓存） |
+| `common.py`              | `AWQConfig`, `AWQContext`              | 算法配置与运行时上下文数据结构       |
+| `intermediate_cache.py`  | `IntermediateCache`                    | 中间层输入参数缓存，支持CPU卸载      |
+| `interface.py`           | `AWQInterface`                         | 模型适配器需要实现的抽象接口         |
 
 **关键类说明：**
 
@@ -138,7 +150,7 @@ AWQ算法的代码组织在 `msmodelslim/processor/anti_outlier/awq/` 目录下�
 
 **子图发现与构建：**
 
-- 通过 `AWQInterface` 的 `get_adapter_config_for_subgraph()` 方法获取全局子图信息，识别四种类型的子图：`norm-linear`、`linear-linear`、`ov`、`up-down`。
+- 通过 `AWQInterface` 的 `get_adapter_config_for_subgraph()` 方法获取全局子图信息，识别子图类型：`norm-linear`、`linear-linear`、`ov`、`up-down`。当 `MappingConfig.source` 为 `None` 时自动识别为非融合子图（`NonFusionSubgraph`）。
 - 根据配置的 `include/exclude` 模式过滤子图。
 
 **统计信息收集：**
@@ -171,7 +183,7 @@ AWQ算法的代码组织在 `msmodelslim/processor/anti_outlier/awq/` 目录下�
 
 - **模型架构要求**：模型必须支持 `AWQInterface` 接口，并正确配置子图映射关系。
 - **模块命名要求**：模块名称必须与 `named_modules()` 返回的完整路径完全一致。
-- **子图类型支持**：目前支持四种标准子图类型：`norm-linear`、`linear-linear`、`ov`、`up-down`。
+- **子图类型支持**：目前支持四种标准融合子图类型（`norm-linear`、`linear-linear`、`ov`、`up-down`）及非融合子图（`source` 为 `None` 时自动触发）。
 - **模块属性要求**：目标模块必须存在且具备可写的 `weight`，其他自定义模块暂不支持。
 - **模型结构假设**：算法基于标准的Transformer架构设计，对于非标准结构需要谨慎评估适用性。
 - **module2inspect 配置要求**：每个子图的 `MappingConfig` 必须配置 `module2inspect` 字段，指定用于块级误差评估的父模块。
@@ -307,6 +319,7 @@ class AWQInterface(ABC):
 
 1. **继承接口**：模型适配器继承 `AWQInterface` 接口，实现 `get_adapter_config_for_subgraph()` 方法。
 2. **配置子图映射**：为每层配置子图映射关系，每个 `MappingConfig` 需要指定 `module2inspect`：
+   - **非融合子图**：将 `source` 设为 `None`，仅指定 `targets` 线性层列表，框架自动作为非融合子图处理。
    - **Norm-Linear子图**：归一化层到后续线性层的映射，`module2inspect` 通常设为注意力模块或MLP模块。
    - **OV子图**：V投影到O投影的映射，`module2inspect` 通常设为注意力模块。
    - **Up-Down子图**：上投影到下投影的映射，`module2inspect` 通常设为MLP模块。
@@ -360,11 +373,23 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
             module2inspect=f"{layer_prefix}.self_attn",
         )
 
+        # 5. 非融合子图示例（source为None，仅指定targets）
+        non_fusion_mapping = MappingConfig(
+            source=None,
+            targets=[
+                f"{layer_prefix}.self_attn.q_proj",
+                f"{layer_prefix}.self_attn.k_proj",
+            ],
+            module2inspect=f"{layer_prefix}.self_attn",
+        )
+
         adapter_configs.extend([
             AdapterConfig(subgraph_type="norm-linear", mapping=norm_linear_attn),
             AdapterConfig(subgraph_type="norm-linear", mapping=norm_linear_mlp),
             AdapterConfig(subgraph_type="ov", mapping=ov_mapping),
             AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping),
+            # 非融合子图：subgraph_type仍需为有效类型，source=None触发非融合处理
+            AdapterConfig(subgraph_type="norm-linear", mapping=non_fusion_mapping),
         ])
 
     return adapter_configs
@@ -372,14 +397,14 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
 
 ### 与 Flex AWQ SSZ 的区别
 
-| 特性 | AWQ | Flex AWQ SSZ |
-|------|-----|-------------|
-| 缩放因子计算 | `act_mean.pow(ratio)` 网格搜索 | `A_scale**alpha / W_scale**beta` |
-| 误差评估方式 | 块级评估（通过 `module2inspect` 推理） | 使用 `LinearQuantizer` 评估 |
-| 参数搜索空间 | `ratio` ∈ `[0, 1)`，步长 `1/n_grid` | `alpha` ∈ `[0, 1]`，步长 0.05，`beta=0` |
-| 配置接口 | `AWQInterface` | `FlexSmoothQuantInterface` |
-| `module2inspect` | 必须配置，用于块级推理评估 | 不需要 |
-| `qconfig` | 仅需权重量化配置 | 需要激活+权重量化配置 |
+| 特性             | AWQ                                    | Flex AWQ SSZ                            |
+| ---------------- | -------------------------------------- | --------------------------------------- |
+| 缩放因子计算     | `act_mean.pow(ratio)` 网格搜索         | `A_scale**alpha / W_scale**beta`        |
+| 误差评估方式     | 块级评估（通过 `module2inspect` 推理） | 使用 `LinearQuantizer` 评估             |
+| 参数搜索空间     | `ratio` ∈ `[0, 1)`，步长 `1/n_grid`    | `alpha` ∈ `[0, 1]`，步长 0.05，`beta=0` |
+| 配置接口         | `AWQInterface`                         | `FlexSmoothQuantInterface`              |
+| `module2inspect` | 必须配置，用于块级推理评估             | 不需要                                  |
+| `qconfig`        | 仅需权重量化配置                       | 需要激活+权重量化配置                   |
 
 ## FAQ
 
