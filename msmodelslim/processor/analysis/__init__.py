@@ -28,7 +28,7 @@ __all__ = [
     "AttentionAnalysisInterface",
 ]
 
-from msmodelslim.core.analysis_service.analysis_result import AnalysisResult
+from msmodelslim.core.analysis_service import AnalysisResult
 from .common.interface import AttentionAnalysisInterface
 from .unary_analysis_processor import (
     UnaryAnalysisProcessorConfig,

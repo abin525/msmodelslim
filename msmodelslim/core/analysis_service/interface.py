@@ -19,27 +19,52 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from abc import ABC, abstractmethod
-from typing import Dict, Any
+from typing import Any, Dict, List
+
+from pydantic import BaseModel, Field
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
-from .analysis_result import AnalysisResult
+
+
+class AnalysisConfig(BaseModel):
+    """分析服务入参：指标类型、校准数据集、层匹配模式及方法参数等。"""
+
+    metrics: str = Field(..., description="分析指标名，如 std / quantile / kurtosis / attention_mse")
+    calib_dataset: str = Field(..., description="校准数据集名称，用于前向收集激活")
+    patterns: List[str] = Field(default_factory=lambda: ["*"], description="层名匹配模式，支持 fnmatch")
+    method_params: Dict[str, Any] = Field(default_factory=dict, description="分析方法额外参数，如 sample_step")
+    topk: int = Field(15, ge=1, description="展示/筛选时保留的 top-k 层数量")
+
+
+class AnalysisResult(BaseModel):
+    """分析结果数据：层分数列表及方法、patterns 等元数据。"""
+
+    layer_scores: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="List of {'name': str, 'score': float}",
+    )
+    method: str = Field(..., description="分析方法名，如 std / kurtosis")
+    patterns: List[str] = Field(default_factory=list, description="层匹配模式")
+
 
 class IAnalysisService(ABC):
     """Abstract base class for model analysis services"""
 
     @abstractmethod
-    def analyze(self,
-                model_adapter: PipelineInterface,
-                analysis_config: Dict[str, Any],
-                device: DeviceType = DeviceType.NPU) -> AnalysisResult:
+    def analyze(
+        self,
+        model_adapter: PipelineInterface,
+        analysis_config: AnalysisConfig,
+        device: DeviceType = DeviceType.NPU,
+    ) -> AnalysisResult:
         """
         Analyze model layers based on given configuration.
 
         Args:
             model_adapter: The model to analyze
-            analysis_config: Configuration (metrics, calib_dataset, method_params, topk, patterns)
-            device: device
+            analysis_config: 分析配置（metrics / calib_dataset / patterns / method_params / topk）
+            device: 运行设备
         """
         ...
         

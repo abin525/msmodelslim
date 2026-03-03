@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 from abc import ABC, abstractmethod
 
-from msmodelslim.core.analysis_service.analysis_result import AnalysisResult
+from msmodelslim.core.analysis_service import AnalysisResult
 
 
 class AnalysisResultManagerInfra(ABC):

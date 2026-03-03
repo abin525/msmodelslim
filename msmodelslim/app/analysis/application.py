@@ -23,8 +23,7 @@ from enum import Enum
 from pathlib import Path
 from typing import List, Dict
 
-from msmodelslim.core.analysis_service import IAnalysisService
-from msmodelslim.core.analysis_service.analysis_result import AnalysisResult
+from msmodelslim.core.analysis_service import IAnalysisService, AnalysisConfig, AnalysisResult
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.core.const import DeviceType
 from msmodelslim.model import IModelFactory
@@ -148,14 +147,14 @@ class LayerAnalysisApplication:
         # Run analysis
         get_logger().info(f"===========RUN ANALYSIS===========")
 
-        # Create analysis config from parameters (topk 供 runner 内 AnalysisShowProcessor 展示用)
-        analysis_config = {
-            'metrics': metrics.value,
-            'calib_dataset': calib_dataset,
-            'method_params': {},
-            'topk': topk,
-            'patterns': patterns,
-        }
+        # 构建分析配置（topk 供 runner 内展示/筛选用）
+        analysis_config = AnalysisConfig(
+            metrics=metrics.value,
+            calib_dataset=calib_dataset,
+            patterns=patterns,
+            method_params={},
+            topk=topk,
+        )
 
         get_logger().info(f"===========ANALYSE MODEL===========")
         model_adapter = self.model_factory.create(

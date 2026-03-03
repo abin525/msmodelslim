@@ -19,15 +19,22 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from itertools import groupby
+from typing import List, Dict, Any
 
 from msmodelslim.app.analysis.result_manager_infra import AnalysisResultManagerInfra
-from msmodelslim.core.analysis_service.analysis_result import AnalysisResult
+from msmodelslim.core.analysis_service import AnalysisResult
 from msmodelslim.utils.logging import get_logger, clean_output
 
 class AnalysisResultManager(AnalysisResultManagerInfra):
+    def get_sorted_layers(
+        self, result: AnalysisResult, reverse: bool = True
+    ) -> List[Dict[str, Any]]:
+        """按分数排序返回层列表。"""
+        return sorted(result.layer_scores, key=lambda x: x['score'], reverse=reverse)
+
     def display_result(self, result: AnalysisResult, topk: int) -> None:
         """打印/导出层分析结果（分数 + 量化用 YAML）。"""
-        sorted_layers = result.get_sorted_layers(reverse=True)
+        sorted_layers = self.get_sorted_layers(result, reverse=True)
         layer_groups = [list(g) for _, g in groupby(sorted_layers, key=lambda x: x['score'])]
 
         get_logger().info("=== Layer Analysis Results (%s method) ===", result.method)

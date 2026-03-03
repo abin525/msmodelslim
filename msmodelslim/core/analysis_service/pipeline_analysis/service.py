@@ -18,8 +18,6 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-from typing import Dict, Any
-
 import torch
 
 from msmodelslim.core.const import DeviceType
@@ -32,8 +30,7 @@ from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import logger_setter, get_logger
 
 from .pipeline_loader_infra import AnalysisPipelineLoaderInfra
-from ..interface import IAnalysisService
-from ..analysis_result import AnalysisResult
+from ..interface import IAnalysisService, AnalysisConfig, AnalysisResult
 
 
 @logger_setter()
@@ -48,21 +45,23 @@ class PipelineAnalysisService(IAnalysisService):
         self.context_factory = context_factory
         self.pipeline_loader = pipeline_loader
 
-    def analyze(self,
-                model_adapter: PipelineInterface,
-                analysis_config: Dict[str, Any],
-                device: DeviceType = DeviceType.NPU):
+    def analyze(
+        self,
+        model_adapter: PipelineInterface,
+        analysis_config: AnalysisConfig,
+        device: DeviceType = DeviceType.NPU,
+    ):
         """
         Analyze layer sensitivity based on configuration.
         """
         get_logger().info("==========ANALYSIS: Starting Layer Analysis==========")
-        get_logger().info("Analysis metrics: %s", analysis_config['metrics'])
-        get_logger().info("Layer patterns: %s", analysis_config['patterns'])
+        get_logger().info("Analysis metrics: %s", analysis_config.metrics)
+        get_logger().info("Layer patterns: %s", analysis_config.patterns)
 
         if device is DeviceType.NPU:
             torch.npu.set_compile_mode(jit_compile=False)
 
-        calib_data = self.dataset_loader.get_dataset_by_name(analysis_config['calib_dataset'])
+        calib_data = self.dataset_loader.get_dataset_by_name(analysis_config.calib_dataset)
         if calib_data is None:
             get_logger().warning("No calibration dataset specified. Analysis aborted.")
             return None
@@ -71,9 +70,9 @@ class PipelineAnalysisService(IAnalysisService):
         ctx = self.context_factory.create()
 
         with ContextManager(ctx=ctx):
-            builder = self.pipeline_loader.get_pipeline_builder(analysis_config["metrics"])
+            builder = self.pipeline_loader.get_pipeline_builder(analysis_config.metrics)
             processor_configs = (
-                builder.pattern(analysis_config.get("patterns", []))
+                builder.pattern(analysis_config.patterns)
                 .create()
             )
             for cfg in processor_configs:
