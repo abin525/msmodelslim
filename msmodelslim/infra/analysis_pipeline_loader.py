@@ -63,7 +63,7 @@ class TemplatePipelineBuilder(PipelineBuilderInfra):
         self._patterns: List[str] = []
 
     def pattern(self, patterns: List[str]) -> Self:
-        self._patterns = list(patterns) if patterns is not None else []
+        self._patterns = list(patterns)
         return self
 
     def create(self) -> List[AutoProcessorConfig]:
