@@ -61,12 +61,12 @@ class LayerAnalysisMethod(ABC):
     @abstractmethod
     def name(self) -> str:
         """Name of the analysis method"""
-        pass
+        ...
 
     @abstractmethod
     def get_hook(self) -> Callable:
         """Get the hook function to collect data during model inference."""
-        pass
+        ...
 
 
 class UnaryAnalysisMethod(LayerAnalysisMethod):
@@ -75,7 +75,7 @@ class UnaryAnalysisMethod(LayerAnalysisMethod):
     @abstractmethod
     def compute_score(self, layer_data: Dict[str, Any]) -> float:
         """Compute analysis score for a layer given collected data"""
-        pass
+        ...
 
 
 class BinaryAnalysisMethod(LayerAnalysisMethod):
@@ -84,4 +84,4 @@ class BinaryAnalysisMethod(LayerAnalysisMethod):
     @abstractmethod
     def compute_score(self, layer_data_before: Dict[str, Any], layer_data_after: Dict[str, Any]) -> float:
         """Compute analysis score for a layer given collected data before and after"""
-        pass
+        ...
