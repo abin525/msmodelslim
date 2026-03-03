@@ -65,7 +65,7 @@ class LayerAnalysisApplication:
     def analyze(self,
                 model_type: str,
                 model_path: str,
-                patterns: List[str] = ['*'],
+                patterns: List[str],
                 device: DeviceType = DeviceType.NPU,
                 metrics: AnalysisMetrics = AnalysisMetrics.KURTOSIS,
                 calib_dataset: str = 'boolq.jsonl',
