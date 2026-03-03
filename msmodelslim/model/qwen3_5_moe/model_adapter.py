@@ -1023,11 +1023,6 @@ def _qwen3_5_moe_get_rotate_map(config, block_size):
         mode=QuaRotInterface.QuaRotMode.HADAMARD,
         block_size=block_size,
     )
-    rot_uv = QuaRotInterface.get_rotate_command(
-        size=text_config.head_dim,
-        mode=QuaRotInterface.QuaRotMode.BLOCK_HADAMARD_SHIFTED,
-        block_size=block_size,
-    )
     
     pre_run_left = {}
     pre_run_right = {}
@@ -1107,23 +1102,6 @@ def _qwen3_5_moe_get_rotate_map(config, block_size):
                 left_rot[f"mtp.layers.{mtp_layer_idx}.mlp.down_proj"] = rot
     
     rot_pairs['rot'] = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
-    
-    if full_attn_interval:
-        left_rot_uv = {}
-        right_rot_uv = {}
-        for layer_idx in range(text_config.num_hidden_layers):
-            is_full_attn = layer_idx % full_attn_interval == full_attn_interval - 1
-            if is_full_attn:
-                left_rot_uv[f"model.language_model.layers.{layer_idx}.self_attn.v_proj"] = rot_uv
-                right_rot_uv[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"] = rot_uv
-        
-        if mtp_num_layers > 0:
-            for mtp_layer_idx in range(mtp_num_layers):
-                left_rot_uv[f"mtp.layers.{mtp_layer_idx}.self_attn.v_proj"] = rot_uv
-                right_rot_uv[f"mtp.layers.{mtp_layer_idx}.self_attn.o_proj"] = rot_uv
-        
-        if left_rot_uv or right_rot_uv:
-            rot_pairs["rot_uv"] = QuaRotInterface.RotatePair(left_rot=left_rot_uv, right_rot=right_rot_uv)
     
     return pre_run, rot_pairs
 
