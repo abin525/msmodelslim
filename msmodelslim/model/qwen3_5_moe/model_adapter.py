@@ -1066,6 +1066,7 @@ def _qwen3_5_moe_get_rotate_map(config, block_size):
             
             right_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert.gate_proj"] = rot
             right_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert.up_proj"] = rot
+            right_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert_gate"] = rot
             left_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert.down_proj"] = rot
             
             right_rot[f"model.language_model.layers.{layer_idx}.mlp.gate"] = rot
