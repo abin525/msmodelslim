@@ -117,7 +117,7 @@ AWQ算法的代码组织在 `msmodelslim/processor/anti_outlier/awq/` 目录下�
 |------|------------|------|
 | `processor.py` | `AWQProcessor`, `AWQProcessorConfig` | Processor入口，管理预处理/后处理流程 |
 | `api.py` | `awq()`, `awq_impl_*()` | 各子图类型的AWQ分发与实现 |
-| `alpha_search.py` | `AWQSearcher`, `AWQAlphaSearcher` | 缩放因子网格搜索逻辑 |
+| `best_scales_search.py` | `AWQSearcher`, `AWQBestScalesSearcher` | 缩放因子网格搜索逻辑 |
 | `awq_stats_collector.py` | `AWQStatsCollector` | 激活统计信息收集（均值、kwargs缓存） |
 | `common.py` | `AWQConfig`, `AWQContext` | 算法配置与运行时上下文数据结构 |
 | `intermediate_cache.py` | `IntermediateCache` | 中间层输入参数缓存，支持CPU卸载 |
@@ -159,7 +159,7 @@ AWQ算法的代码组织在 `msmodelslim/processor/anti_outlier/awq/` 目录下�
 **子图AWQ处理：**
 
 - **构建AWQ上下文**：从统计收集器中获取目标模块的激活均值和中间模块的输入参数缓存，构建 `AWQContext`。
-- **执行AWQ搜索**：调用 `AWQAlphaSearcher.search()` 方法，在中间模块上搜索最优缩放因子。
+- **执行AWQ搜索**：调用 `AWQBestScalesSearcher.search()` 方法，在中间模块上搜索最优缩放因子。
 - **应用缩放因子**：通过 `SubgraphFusionFactory` 将最优缩放因子融合到子图中，调整源模块和目标模块的权重。
 
 **资源清理：**
