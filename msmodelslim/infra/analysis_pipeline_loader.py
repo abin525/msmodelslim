@@ -30,7 +30,7 @@ from msmodelslim.core.analysis_service.pipeline_analysis.pipeline_loader_infra i
     PipelineBuilderInfra,
 )
 from msmodelslim.processor.base import AutoProcessorConfig
-from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.security.path import get_valid_read_path
 
 
@@ -68,7 +68,8 @@ class TemplatePipelineBuilder(PipelineBuilderInfra):
         return self
 
     def create(self) -> List[AutoProcessorConfig]:
-        template_text = self._read_template_text()
+        template_path = self._get_template_path()
+        template_text = Path(template_path).read_text(encoding="utf-8")
         substitute_dict: Dict[str, Any] = {
             "patterns": yaml.dump(
                 self._patterns,
@@ -79,7 +80,10 @@ class TemplatePipelineBuilder(PipelineBuilderInfra):
         rendered = Template(template_text).safe_substitute(**substitute_dict)
         data = yaml.safe_load(rendered)
         if not isinstance(data, dict) or "process" not in data:
-            raise ValueError("Template must render to a dict with top-level key 'process'")
+            raise SchemaValidateError(
+                "Pipeline template must has 'process' key",
+                action=f"Please check the pipeline template {template_path}.",
+            )
         process = data["process"]
         if not isinstance(process, list):
             process = []
@@ -91,12 +95,12 @@ class TemplatePipelineBuilder(PipelineBuilderInfra):
             configs.append(AutoProcessorConfig.model_validate(dict(item)))
         return configs
 
-    def _read_template_text(self) -> str:
+    def _get_template_path(self) -> str:
         if self._metrics not in METRIC_TO_YAML:
             raise UnsupportedError(
                 f"Unsupported analysis metric: {self._metrics!r}. Supported: {list(METRIC_TO_YAML.keys())}"
                 )
         template_path = self._template_dir / METRIC_TO_YAML[self._metrics]
         resolved = get_valid_read_path(str(template_path))
-        template_text = Path(resolved).read_text(encoding="utf-8")
-        return template_text
+        # template_text = Path(resolved).read_text(encoding="utf-8")
+        return resolved
