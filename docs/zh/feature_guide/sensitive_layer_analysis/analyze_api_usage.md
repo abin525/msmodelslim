@@ -19,7 +19,7 @@ toc_depth: 3
 
 ### 功能说明
 
-- **多维度分析**: 支持 `std`、`quantile`、`kurtosis` 三种衡量算法，能够从数据分布、稳健性和峰态特征等多个维度，精准评估层敏感度。
+- **多维度分析**: 支持 `std`、`quantile`、`kurtosis` 三种**一元**衡量算法，以及 `attention_mse` **二元**衡量算法，能够从数据分布、稳健性、峰态特征和量化前后注意力输出差异等多个维度，精准评估层敏感度。
 - **灵活配置**: 支持自定义校准数据集（JSON/JSONL格式）、层名匹配以及丰富的参数选项，满足不同场景的量化需求。
 - **智能输出**: 支持打印Top K敏感层列表，实际打印数量可能会大于或等于目标数量，如QKV一起打印。
 
@@ -51,7 +51,7 @@ msmodelslim analyze [参数选项]
 |------|------|--------|------|--------|
 | `--device` | `str` | `npu` | 指定运行分析的目标设备，可选值：`npu`, `cpu`。 | `npu` |
 | `--pattern` | `List[str]` | `["*"]` | 待分析的层名称列表，支持通配符匹配。支持设置多个pattern，使用空格分隔。不传值会使用默认值。 | `"*linear*"` `"*attention.*"` `"*mlp.*"` |
-| `--metrics` | `str` | `"kurtosis"` | 分析使用的度量算法，可选值：`"std"`, `"quantile"`, `"kurtosis"`。 | `"kurtosis"` |
+| `--metrics` | `str` | `"kurtosis"` | 分析使用的度量算法，可选值：`"std"`, `"quantile"`, `"kurtosis"`, `"attention_mse"` | `"kurtosis"` |
 | `--calib_dataset` | `str` | `"boolq.jsonl"` | 校准数据集文件路径，支持JSON/JSONL格式，以.json或.jsonl结尾。支持绝对路径和相对路径。 |`/path/data.jsonl`|
 | `--topk` | `int` | `15` | 输出Top K敏感的层数量，为大于0的整数。推荐范围为10~20。 |  `15` |
 | `--trust_remote_code` | `bool` | `False` | 是否信任远程代码，需要用户自行保障安全性。可选值：`True`, `False`。 | `False` |
@@ -86,6 +86,7 @@ msmodelslim analyze [参数选项]
 - **std**: 标准差算法，计算简单且性能好，适合常规场景。
 - **quantile**: 分位数算法，对异常值不敏感，适合精度要求较高的场景。
 - **kurtosis**: 峰度算法，能识别分布形态特征，适合需要精细控制的场景。
+- **attention_mse**: 注意力 MSE 算法，基于量化前后两次前向的注意力输出差异，适合需要评估注意力模块需要量化的场景。
 
 
 ### 分析算法说明
@@ -144,6 +145,21 @@ msmodelslim analyze [参数选项]
   - 峰度值越接近0，score越小，表示分布接近正态，越不敏感。
 
 
+#### 4. attention_mse (Attention MSE) - 注意力 MSE 算法
+
+##### 算法原理
+- 分别采集模型量化前（浮点权重）和量化后（量化权重）注意力模块的激活输出
+- 对同一层的浮点输出与量化输出计算MSE指标。
+
+##### 适用场景
+- **推荐用于**: 需要对注意力模块进行量化的常见，如使用FA3量化。
+- **前提条件**:
+  - 所用 `model_type` 对应的模型适配器需实现 **AttentionMSEAnalysisInterface**（提供 `get_attention_module_cls()` 与 `get_attention_output_extractor()`）。
+
+##### 特点
+- 数值越大表示该注意力层在量化后输出偏差越大、越敏感。
+
+
 ### 使用示例
 
 #### 基本使用
@@ -183,6 +199,18 @@ msmodelslim analyze \
     --calib_dataset ${calib_dataset} \
     --topk 15 \
     --trust_remote_code False
+```
+
+#### 使用 attention_mse 指标
+
+```bash
+msmodelslim analyze \
+    --model_type DeepSeek-V3.1 \
+    --model_path ${model_path} \
+    --metrics attention_mse \
+    --calib_dataset ${calib_dataset} \
+    --topk 15 \
+    --trust_remote_code True
 ```
 
 ### 输出说明
