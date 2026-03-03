@@ -631,6 +631,7 @@ class Qwen3_5ModelAdapter(
                 decoder.mlp, Qwen3_5MoeSparseMoeBlockWithMLP
             ):
                 decoder.mlp = convert_experts_to_mlp(decoder.mlp, self.config.text_config)
+            self._convert_qwen3_5_norm_to_standard(decoder)
             # Add layer to model's layer list
             module_list: nn.ModuleList = model.model.language_model.layers
             if len(module_list) <= idx:
