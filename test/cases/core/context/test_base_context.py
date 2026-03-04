@@ -74,7 +74,7 @@ class TestBaseNamespaceDebug:
 
     def test_setitem_raises_schema_validate_error_when_value_is_non_whitelist_custom_type(self):
         """debug 赋值非白名单自定义类型时抛出 SchemaValidateError."""
-        factory = ContextFactory()
+        factory = ContextFactory(enable_debug=True)
         ctx = factory.create(is_distributed=False)
         with ContextManager(ctx=ctx):
             ns = ctx["test"]
