@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 import os
 from pathlib import Path
 from typing import Optional, Dict, Any
+import hashlib
 
 import torch
 
@@ -33,7 +34,6 @@ from msmodelslim.core.quant_service.modelslim_v1.save.utils.safetensors import (
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.security import get_write_directory
-
 
 DEBUG_INFO_JSON_NAME = "debug_info.json"
 DEBUG_INFO_SAFETENSORS_NAME = "debug_info.safetensors"
@@ -124,9 +124,9 @@ class DebugInfoPersistence(KeyInfoPersistenceInfra):
         get_logger().info(f"Context saved successfully to {self.save_dir}")
 
     def _process_dict(
-        self,
-        data_dict: Dict[str, Any],
-        prefix: str,
+            self,
+            data_dict: Dict[str, Any],
+            prefix: str,
     ) -> Dict[str, Any]:
         """
         Process a dictionary, separating tensors and non-tensors.
@@ -142,14 +142,15 @@ class DebugInfoPersistence(KeyInfoPersistenceInfra):
             Dictionary with non-tensor values and tensor reference info
         """
         result = {}
-
+        ref_cache = {}
+        ref_key = [0]
         for key, value in data_dict.items():
             full_key = f"{prefix}.{key}"
-            result[key] = self._serialize_value(value, full_key)
+            result[key] = self._serialize_value(value, full_key, ref_cache, ref_key)
 
         return result
 
-    def _serialize_value(self, value: Any, key_path: str) -> Any:
+    def _serialize_value(self, value: Any, key_path: str, ref_cache, ref_key) -> Any:
         """
         Serialize any value, handling tensors and non-tensors recursively.
 
@@ -164,14 +165,17 @@ class DebugInfoPersistence(KeyInfoPersistenceInfra):
             Serialized value or tensor reference
         """
         if isinstance(value, torch.Tensor):
-            # Save tensor to safetensors
-            self.safetensors_writer.write(key_path, value)
-            # Return tensor reference info
-            return {
-                "_type": "tensor",
-                "_file": DEBUG_INFO_SAFETENSORS_NAME,
-                "_key": key_path,
-            }
+            hash_hex = value.data_ptr()
+            if hash_hex not in ref_cache:
+                ref_cache[hash_hex] = {
+                    "_type": "tensor",
+                    "_file": DEBUG_INFO_SAFETENSORS_NAME,
+                    "_key": f"tensor_{ref_key[0]}",
+                }
+                ref_key[0] += 1
+                self.safetensors_writer.write(f"tensor_{ref_key[0]}", value)
+
+            return ref_cache[hash_hex]
         elif isinstance(value, dict):
             return {
                 k: self._serialize_value(v, f"{key_path}.{k}") for k, v in value.items()

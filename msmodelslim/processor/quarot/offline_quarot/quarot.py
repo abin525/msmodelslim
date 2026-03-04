@@ -146,13 +146,13 @@ class QuaRotProcessor(AutoSessionProcessor):
             ("left", rotate_pair.left_rot),
             ("right", rotate_pair.right_rot),
         ]:
-            for layer_name, matrix_ref in rot_dict.items():
+            for layer_name, rot_tensor in rot_dict.items():
                 key = f"{layer_name}.{side_name}"
 
-                if isinstance(matrix_ref, list):
-                    ns.debug[key] = [m.cpu() for m in matrix_ref]
+                if isinstance(rot_tensor, list):
+                    ns.debug[key] = [m.cpu().detach() for m in rot_tensor]
                 else:
-                    ns.debug[key] = matrix_ref.cpu()
+                    ns.debug[key] = rot_tensor.cpu().detach()
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         prefix = request.name
