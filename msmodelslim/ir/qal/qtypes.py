@@ -39,8 +39,6 @@ class NonFusionSubgraph(Subgraph):
     该子图代表了非融合操作符。
     """
     linears: List[nn.Linear]
-    module2inspect: Optional[nn.Module] = None
-    module2inspect_name: Optional[str] = None
 
 
 @dataclass
@@ -58,8 +56,6 @@ class NormLinearSubgraph(Subgraph):
 
     norm: Union["RMSNormBias"]
     linears: List[nn.Linear]
-    module2inspect: Optional[nn.Module] = None
-    module2inspect_name: Optional[str] = None
 
 
 @dataclass
@@ -74,8 +70,6 @@ class LinearLinearSubgraph(Subgraph):
 
     linear1: nn.Linear
     linear2: nn.Linear
-    module2inspect: Optional[nn.Module] = None
-    module2inspect_name: Optional[str] = None
 
 
 @dataclass
@@ -98,8 +92,6 @@ class OVSubgraph(Subgraph):
     v_proj: nn.Linear
     num_attention_heads: int
     key_value_heads: int
-    module2inspect: Optional[nn.Module] = None
-    module2inspect_name: Optional[str] = None
     extra_config: Optional[Dict[str, Any]] = None
 
 
@@ -116,5 +108,3 @@ class UpDownSubgraph(Subgraph):
     up_proj: nn.Linear
     down_proj: nn.Linear
     gate_proj: nn.Linear
-    module2inspect: Optional[nn.Module] = None
-    module2inspect_name: Optional[str] = None

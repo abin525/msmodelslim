@@ -4,7 +4,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -80,11 +80,7 @@ def awq_impl_non_fusion(
     if not linears:
         get_logger().warning("AWQ NonFusion: skipped, no linears")
         return
-    module2inspect = subgraph.module2inspect
-    if module2inspect is None:
-        get_logger().warning("AWQ NonFusion: skipped, module2inspect is None")
-        return
-    best_scales = config.awq_searcher.search(linears, module2inspect, context)
+    best_scales = config.awq_searcher.search(linears, context)
     if best_scales is not None:
         _awq_fusion_apply(subgraph, best_scales)
     get_logger().info("AWQ NonFusion: %s", "done" if best_scales is not None else "skipped")
@@ -98,11 +94,7 @@ def awq_impl_norm_linear(
     """AWQ for NormLinear subgraphs: source=norm, targets=linears."""
     get_logger().info("AWQ NormLinear: start")
     linears = subgraph.linears
-    module2inspect = subgraph.module2inspect
-    if module2inspect is None:
-        get_logger().warning("AWQ NormLinear: skipped, module2inspect is None")
-        return
-    best_scales = config.awq_searcher.search(linears, module2inspect, context)
+    best_scales = config.awq_searcher.search(linears, context)
     if best_scales is not None:
         _awq_fusion_apply(subgraph, best_scales)
     get_logger().info("AWQ NormLinear: %s", "done" if best_scales is not None else "skipped")
@@ -116,15 +108,7 @@ def awq_impl_linear_linear(
     """AWQ for LinearLinear subgraphs: source=linear1, targets=[linear2]."""
     get_logger().info("AWQ LinearLinear: start")
     linears = [subgraph.linear2]
-    module2inspect = subgraph.module2inspect
-    if module2inspect is None:
-        get_logger().warning("AWQ LinearLinear: skipped, module2inspect is None")
-        return
-    best_scales = config.awq_searcher.search(
-        linears2scale=linears,
-        module2inspect=module2inspect,
-        context=context,
-    )
+    best_scales = config.awq_searcher.search(linears, context)
     if best_scales is not None:
         _awq_fusion_apply(subgraph, best_scales)
     get_logger().info("AWQ LinearLinear: %s", "done" if best_scales is not None else "skipped")
@@ -138,11 +122,7 @@ def awq_impl_ov(
     """AWQ for OV subgraphs: source=v_proj, targets=[o_proj]."""
     get_logger().info("AWQ OV: start")
     linears = [subgraph.o_proj]
-    module2inspect = subgraph.module2inspect
-    if module2inspect is None:
-        get_logger().warning("AWQ OV: skipped, module2inspect is None")
-        return
-    best_scales = config.awq_searcher.search(linears, module2inspect, context)
+    best_scales = config.awq_searcher.search(linears, context)
     if best_scales is not None:
         _awq_fusion_apply(subgraph, best_scales)
     get_logger().info("AWQ OV: %s", "done" if best_scales is not None else "skipped")
@@ -156,11 +136,7 @@ def awq_impl_up_down(
     """AWQ for UpDown subgraphs: source=up_proj, targets=[down_proj]."""
     get_logger().info("AWQ UpDown: start")
     linears = [subgraph.down_proj]
-    module2inspect = subgraph.module2inspect
-    if module2inspect is None:
-        get_logger().warning("AWQ UpDown: skipped, module2inspect is None")
-        return
-    best_scales = config.awq_searcher.search(linears, module2inspect, context)
+    best_scales = config.awq_searcher.search(linears, context)
     if best_scales is not None:
         _awq_fusion_apply(subgraph, best_scales)
     get_logger().info("AWQ UpDown: %s", "done" if best_scales is not None else "skipped")

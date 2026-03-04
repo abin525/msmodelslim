@@ -39,13 +39,20 @@ class SimpleBlock(nn.Module):
         return self.fc(hidden_states)
 
 
-def _make_context(in_features: int = IN_FEATURES, n_samples: int = 2) -> AWQContext:
+def _make_context(
+    in_features: int = IN_FEATURES,
+    n_samples: int = 2,
+    inspect_module: nn.Module = None,
+) -> AWQContext:
     cache = IntermediateCache()
     for _ in range(n_samples):
         cache.append({"hidden_states": torch.randn(1, 4, in_features)})
+    if inspect_module is None:
+        inspect_module = SimpleBlock(in_features)
     return AWQContext(
         act_mean=torch.rand(in_features).clamp(min=1e-3),
-        block_kwargs=cache,
+        inspect_module=inspect_module,
+        inspect_module_args=cache,
     )
 
 
@@ -80,10 +87,8 @@ class TestDispatchBySubgraphType:
 
         scales = _non_trivial_scales()
         searcher = _mock_searcher(return_value=scales)
-        subgraph = NormLinearSubgraph(
-            norm=norm, linears=[fc1, fc2], module2inspect=block,
-        )
-        awq(subgraph, _make_config(searcher), _make_context())
+        subgraph = NormLinearSubgraph(norm=norm, linears=[fc1, fc2])
+        awq(subgraph, _make_config(searcher), _make_context(inspect_module=block))
 
         searcher.search.assert_called_once()
         call_args = searcher.search.call_args
@@ -96,14 +101,12 @@ class TestDispatchBySubgraphType:
 
         scales = _non_trivial_scales(HIDDEN)
         searcher = _mock_searcher(return_value=scales)
-        subgraph = LinearLinearSubgraph(
-            linear1=linear1, linear2=linear2, module2inspect=block,
-        )
-        awq(subgraph, _make_config(searcher), _make_context(in_features=HIDDEN))
+        subgraph = LinearLinearSubgraph(linear1=linear1, linear2=linear2)
+        awq(subgraph, _make_config(searcher), _make_context(in_features=HIDDEN, inspect_module=block))
 
         searcher.search.assert_called_once()
         call_args = searcher.search.call_args
-        assert call_args[1].get("linears2scale") == [linear2] or call_args[0][0] == [linear2]
+        assert call_args[0][0] == [linear2]
 
     def test_dispatch_ov(self):
         o_proj = nn.Linear(HIDDEN, HIDDEN, bias=False)
@@ -117,9 +120,8 @@ class TestDispatchBySubgraphType:
             v_proj=v_proj,
             num_attention_heads=4,
             key_value_heads=4,
-            module2inspect=block,
         )
-        awq(subgraph, _make_config(searcher), _make_context(in_features=HIDDEN))
+        awq(subgraph, _make_config(searcher), _make_context(in_features=HIDDEN, inspect_module=block))
 
         searcher.search.assert_called_once()
         call_args = searcher.search.call_args
@@ -137,9 +139,8 @@ class TestDispatchBySubgraphType:
             up_proj=up_proj,
             down_proj=down_proj,
             gate_proj=gate_proj,
-            module2inspect=block,
         )
-        awq(subgraph, _make_config(searcher), _make_context(in_features=HIDDEN))
+        awq(subgraph, _make_config(searcher), _make_context(in_features=HIDDEN, inspect_module=block))
 
         searcher.search.assert_called_once()
         call_args = searcher.search.call_args
@@ -152,10 +153,8 @@ class TestDispatchBySubgraphType:
 
         scales = _non_trivial_scales()
         searcher = _mock_searcher(return_value=scales)
-        subgraph = NonFusionSubgraph(
-            linears=[fc1, fc2], module2inspect=block,
-        )
-        awq(subgraph, _make_config(searcher), _make_context())
+        subgraph = NonFusionSubgraph(linears=[fc1, fc2])
+        awq(subgraph, _make_config(searcher), _make_context(inspect_module=block))
 
         searcher.search.assert_called_once()
         call_args = searcher.search.call_args
@@ -163,70 +162,15 @@ class TestDispatchBySubgraphType:
 
 
 # ---------------------------------------------------------------------------
-# TestSkipWhenModule2InspectNone
+# TestSkipWhenEmptyLinears
 # ---------------------------------------------------------------------------
 
-class TestSkipWhenModule2InspectNone:
-    """When module2inspect is None the impl should skip without calling searcher."""
-
-    def test_skip_norm_linear_none_inspect(self):
-        searcher = _mock_searcher()
-        subgraph = NormLinearSubgraph(
-            norm=RMSNormBias(IN_FEATURES),
-            linears=[nn.Linear(IN_FEATURES, HIDDEN, bias=False)],
-            module2inspect=None,
-        )
-        awq(subgraph, _make_config(searcher), _make_context())
-        searcher.search.assert_not_called()
-
-    def test_skip_linear_linear_none_inspect(self):
-        searcher = _mock_searcher()
-        subgraph = LinearLinearSubgraph(
-            linear1=nn.Linear(IN_FEATURES, HIDDEN, bias=False),
-            linear2=nn.Linear(HIDDEN, HIDDEN, bias=False),
-            module2inspect=None,
-        )
-        awq(subgraph, _make_config(searcher), _make_context())
-        searcher.search.assert_not_called()
-
-    def test_skip_ov_none_inspect(self):
-        searcher = _mock_searcher()
-        subgraph = OVSubgraph(
-            o_proj=nn.Linear(HIDDEN, HIDDEN, bias=False),
-            v_proj=nn.Linear(IN_FEATURES, HIDDEN, bias=False),
-            num_attention_heads=4,
-            key_value_heads=4,
-            module2inspect=None,
-        )
-        awq(subgraph, _make_config(searcher), _make_context())
-        searcher.search.assert_not_called()
-
-    def test_skip_up_down_none_inspect(self):
-        searcher = _mock_searcher()
-        subgraph = UpDownSubgraph(
-            up_proj=nn.Linear(IN_FEATURES, HIDDEN, bias=False),
-            down_proj=nn.Linear(HIDDEN, IN_FEATURES, bias=False),
-            gate_proj=nn.Linear(IN_FEATURES, HIDDEN, bias=False),
-            module2inspect=None,
-        )
-        awq(subgraph, _make_config(searcher), _make_context())
-        searcher.search.assert_not_called()
-
-    def test_skip_non_fusion_none_inspect(self):
-        searcher = _mock_searcher()
-        subgraph = NonFusionSubgraph(
-            linears=[nn.Linear(IN_FEATURES, HIDDEN, bias=False)],
-            module2inspect=None,
-        )
-        awq(subgraph, _make_config(searcher), _make_context())
-        searcher.search.assert_not_called()
+class TestSkipWhenEmptyLinears:
+    """When linears list is empty the impl should skip without calling searcher."""
 
     def test_skip_non_fusion_empty_linears(self):
-        block = SimpleBlock()
         searcher = _mock_searcher()
-        subgraph = NonFusionSubgraph(
-            linears=[], module2inspect=block,
-        )
+        subgraph = NonFusionSubgraph(linears=[])
         awq(subgraph, _make_config(searcher), _make_context())
         searcher.search.assert_not_called()
 
@@ -241,13 +185,12 @@ class TestSkipWhenSearchReturnsNone:
     def test_no_fusion_norm_linear_when_search_returns_none(self):
         norm = RMSNormBias(IN_FEATURES)
         fc = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
-        block = SimpleBlock()
 
         norm_w_before = norm.weight.data.clone()
         fc_w_before = fc.weight.data.clone()
 
         searcher = _mock_searcher(return_value=None)
-        subgraph = NormLinearSubgraph(norm=norm, linears=[fc], module2inspect=block)
+        subgraph = NormLinearSubgraph(norm=norm, linears=[fc])
         awq(subgraph, _make_config(searcher), _make_context())
 
         assert torch.equal(norm.weight.data, norm_w_before)
@@ -257,15 +200,12 @@ class TestSkipWhenSearchReturnsNone:
         up = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
         down = nn.Linear(HIDDEN, IN_FEATURES, bias=False)
         gate = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
-        block = SimpleBlock(HIDDEN, IN_FEATURES)
 
         up_w = up.weight.data.clone()
         down_w = down.weight.data.clone()
 
         searcher = _mock_searcher(return_value=None)
-        subgraph = UpDownSubgraph(
-            up_proj=up, down_proj=down, gate_proj=gate, module2inspect=block,
-        )
+        subgraph = UpDownSubgraph(up_proj=up, down_proj=down, gate_proj=gate)
         awq(subgraph, _make_config(searcher), _make_context(in_features=HIDDEN))
 
         assert torch.equal(up.weight.data, up_w)
@@ -274,15 +214,12 @@ class TestSkipWhenSearchReturnsNone:
     def test_no_fusion_non_fusion_when_search_returns_none(self):
         fc1 = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
         fc2 = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
-        block = SimpleBlock()
 
         fc1_w_before = fc1.weight.data.clone()
         fc2_w_before = fc2.weight.data.clone()
 
         searcher = _mock_searcher(return_value=None)
-        subgraph = NonFusionSubgraph(
-            linears=[fc1, fc2], module2inspect=block,
-        )
+        subgraph = NonFusionSubgraph(linears=[fc1, fc2])
         awq(subgraph, _make_config(searcher), _make_context())
 
         assert torch.equal(fc1.weight.data, fc1_w_before)
@@ -299,14 +236,13 @@ class TestFusionApplied:
     def test_norm_linear_weights_modified(self):
         norm = RMSNormBias(IN_FEATURES)
         fc = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
-        block = SimpleBlock()
 
         norm_w_before = norm.weight.data.clone()
         fc_w_before = fc.weight.data.clone()
 
         scales = _non_trivial_scales()
         searcher = _mock_searcher(return_value=scales)
-        subgraph = NormLinearSubgraph(norm=norm, linears=[fc], module2inspect=block)
+        subgraph = NormLinearSubgraph(norm=norm, linears=[fc])
         awq(subgraph, _make_config(searcher), _make_context())
 
         assert not torch.equal(norm.weight.data, norm_w_before), "norm weight should be modified by fusion"
@@ -315,7 +251,6 @@ class TestFusionApplied:
     def test_ov_weights_modified(self):
         o_proj = nn.Linear(HIDDEN, HIDDEN, bias=False)
         v_proj = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
-        block = SimpleBlock(HIDDEN, HIDDEN)
 
         o_w_before = o_proj.weight.data.clone()
         v_w_before = v_proj.weight.data.clone()
@@ -327,7 +262,6 @@ class TestFusionApplied:
             v_proj=v_proj,
             num_attention_heads=4,
             key_value_heads=4,
-            module2inspect=block,
         )
         awq(subgraph, _make_config(searcher), _make_context(in_features=HIDDEN))
 
@@ -337,16 +271,13 @@ class TestFusionApplied:
     def test_non_fusion_weights_modified(self):
         fc1 = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
         fc2 = nn.Linear(IN_FEATURES, HIDDEN, bias=False)
-        block = SimpleBlock()
 
         fc1_w_before = fc1.weight.data.clone()
         fc2_w_before = fc2.weight.data.clone()
 
         scales = _non_trivial_scales()
         searcher = _mock_searcher(return_value=scales)
-        subgraph = NonFusionSubgraph(
-            linears=[fc1, fc2], module2inspect=block,
-        )
+        subgraph = NonFusionSubgraph(linears=[fc1, fc2])
         awq(subgraph, _make_config(searcher), _make_context())
 
         assert not torch.equal(fc1.weight.data, fc1_w_before), "fc1 weight should be modified by fusion"

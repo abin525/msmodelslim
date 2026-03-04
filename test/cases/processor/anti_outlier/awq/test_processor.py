@@ -89,7 +89,6 @@ class MockAdapter(AWQInterface):
                 mapping=MappingConfig(
                     source=f"{prefix}.post_attention_layernorm",
                     targets=[f"{prefix}.mlp.gate_proj", f"{prefix}.mlp.up_proj"],
-                    module2inspect=f"{prefix}.mlp",
                 ),
             ))
             configs.append(AdapterConfig(
@@ -97,7 +96,6 @@ class MockAdapter(AWQInterface):
                 mapping=MappingConfig(
                     source=f"{prefix}.mlp.up_proj",
                     targets=[f"{prefix}.mlp.down_proj"],
-                    module2inspect=f"{prefix}.mlp",
                 ),
             ))
             if self.include_non_fusion:
@@ -106,7 +104,6 @@ class MockAdapter(AWQInterface):
                     mapping=MappingConfig(
                         source=None,
                         targets=[f"{prefix}.mlp.gate_proj", f"{prefix}.mlp.up_proj"],
-                        module2inspect=f"{prefix}.mlp",
                     ),
                 ))
         return configs
@@ -136,7 +133,7 @@ def _make_default_qconfig():
 def _make_processor(num_layers=2, n_grid=2, enable_subgraph_type=None, include_non_fusion=False) -> tuple[AWQProcessor, MockModel, MagicMock]:
     model = MockModel(num_layers=num_layers)
     config = AWQProcessorConfig(
-        qconfig=_make_default_qconfig(),
+        weight_qconfig=_make_default_qconfig().weight,
         n_grid=n_grid,
         enable_subgraph_type=enable_subgraph_type or ["norm-linear", "up-down"],
     )
@@ -160,7 +157,7 @@ def _make_processor(num_layers=2, n_grid=2, enable_subgraph_type=None, include_n
 class TestAWQProcessorConfig:
 
     def test_default_config(self):
-        config = AWQProcessorConfig(qconfig=_make_default_qconfig())
+        config = AWQProcessorConfig(weight_qconfig=_make_default_qconfig().weight)
         assert config.n_grid == 20
         assert set(config.enable_subgraph_type) == {"norm-linear", "linear-linear", "ov", "up-down"}
         assert config.include is None
@@ -168,7 +165,7 @@ class TestAWQProcessorConfig:
 
     def test_invalid_n_grid_rejected(self):
         with pytest.raises(Exception):
-            AWQProcessorConfig(qconfig=_make_default_qconfig(), n_grid=0)
+            AWQProcessorConfig(weight_qconfig=_make_default_qconfig().weight, n_grid=0)
 
     def test_invalid_subgraph_type_rejected(self):
         processor, _, _ = _make_processor(enable_subgraph_type=["norm-linear", "banana"])
@@ -186,7 +183,7 @@ class TestAWQProcessorInit:
 
     def test_init_with_invalid_adapter_raises(self):
         model = MockModel()
-        config = AWQProcessorConfig(qconfig=_make_default_qconfig())
+        config = AWQProcessorConfig(weight_qconfig=_make_default_qconfig().weight)
         with pytest.raises(UnsupportedError):
             AWQProcessor(model, config, MockInvalidAdapter())
 
