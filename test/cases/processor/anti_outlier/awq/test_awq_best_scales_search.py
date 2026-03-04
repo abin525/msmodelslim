@@ -9,8 +9,7 @@ from torch import nn
 from msmodelslim.core.quantizer.base import QConfig
 from msmodelslim.ir.qal.qbase import QDType, QScope
 from msmodelslim.processor.anti_outlier.awq.best_scales_search import AWQBestScalesSearcher
-from msmodelslim.processor.anti_outlier.awq.common import AWQContext
-from msmodelslim.processor.anti_outlier.awq.intermediate_cache import IntermediateCache
+from msmodelslim.processor.anti_outlier.awq.common import AWQContext, offload
 
 
 # ---------------------------------------------------------------------------
@@ -42,9 +41,9 @@ def _build_context(
 ) -> AWQContext:
     """Build an AWQContext with random act_mean and block kwargs."""
     act_mean = torch.rand(in_features).clamp(min=1e-3)
-    cache = IntermediateCache()
+    cache = []
     for _ in range(n_samples):
-        cache.append({"hidden_states": torch.randn(1, seq_len, in_features)})
+        cache.append(offload({"hidden_states": torch.randn(1, seq_len, in_features)}))
     if inspect_module is None:
         inspect_module = SimpleMLP(in_features=in_features)
     return AWQContext(act_mean=act_mean, inspect_module=inspect_module, inspect_module_args=cache)
@@ -70,7 +69,7 @@ class TestSearchInputValidation:
         empty_ctx = AWQContext(
             act_mean=torch.rand(64),
             inspect_module=module,
-            inspect_module_args=IntermediateCache(),
+            inspect_module_args=[],
         )
 
         with pytest.raises(ValueError, match="block_kwargs_cache is empty"):
@@ -200,7 +199,7 @@ class TestSearchWithMultipleLinears:
         assert scales.shape == (in_features,)
 
     def test_multiple_samples_in_cache(self):
-        """Search succeeds with multiple batches in IntermediateCache."""
+        """Search succeeds with multiple batches in cache."""
         module = SimpleMLP()
         ctx = _build_context(n_samples=4, inspect_module=module)
         searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)

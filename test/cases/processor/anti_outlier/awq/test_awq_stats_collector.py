@@ -1,11 +1,12 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
+import pytest
 import torch
 import torch.nn as nn
 
+from msmodelslim.core.context import ContextFactory, ContextManager
 from msmodelslim.processor.anti_outlier.awq.awq_stats_collector import AWQStatsCollector
-from msmodelslim.processor.anti_outlier.awq.intermediate_cache import IntermediateCache
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────
@@ -38,13 +39,21 @@ def _make_collector(in_features=16, out_features=8):
     return collector, model
 
 
+@pytest.fixture(autouse=True)
+def _context():
+    """Ensure a global context is active for every test."""
+    ctx = ContextFactory().create(is_distributed=False)
+    with ContextManager(ctx):
+        yield
+
+
 # ── Tests ─────────────────────────────────────────────────────────────────
 
 class TestAWQStatsCollectorInit:
 
     def test_init_creates_empty_stats(self):
         collector, _ = _make_collector()
-        assert collector.act_stats == {}
+        assert len(collector.global_stats) == 0
 
     def test_init_creates_hook_manager(self):
         collector, _ = _make_collector()
@@ -110,7 +119,7 @@ class TestObserveKwargs:
         model(torch.randn(1, 4, 16))
         kwargs = collector.get_block_kwargs("block")
         assert kwargs is not None
-        assert isinstance(kwargs, IntermediateCache)
+        assert isinstance(kwargs, list)
         assert len(kwargs) == 1
 
     def test_multiple_forwards_append_kwargs(self):

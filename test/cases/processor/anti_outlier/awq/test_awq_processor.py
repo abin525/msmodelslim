@@ -10,6 +10,7 @@ import torch.nn as nn
 from unittest.mock import MagicMock
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.core.context import ContextFactory, ContextManager
 from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
 from msmodelslim.core.quantizer.base import QConfig
 from msmodelslim.core.quantizer.linear import LinearQConfig
@@ -20,6 +21,14 @@ from msmodelslim.utils.exception import UnsupportedError
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────
+
+@pytest.fixture(autouse=True)
+def _context():
+    """Ensure a global context is active for every test."""
+    ctx = ContextFactory().create(is_distributed=False)
+    with ContextManager(ctx):
+        yield
+
 
 class MockMLP(nn.Module):
     def __init__(self, hidden_size, intermediate_size):
