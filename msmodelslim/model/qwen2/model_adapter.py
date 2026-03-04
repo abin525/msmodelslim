@@ -143,7 +143,6 @@ class Qwen2ModelAdapter(DefaultModelAdapter,
                     f"{layer_prefix}.self_attn.q_proj",
                     f"{layer_prefix}.self_attn.v_proj",
                 ],
-                module2inspect=f"{layer_prefix}.self_attn",
             )
 
             norm_linear_mlp = MappingConfig(
@@ -152,14 +151,13 @@ class Qwen2ModelAdapter(DefaultModelAdapter,
                     f"{layer_prefix}.mlp.gate_proj",
                     f"{layer_prefix}.mlp.up_proj",
                 ],
-                module2inspect=f"{layer_prefix}.mlp",
             )
 
             up_down_mapping = MappingConfig(
                 source=f"{layer_prefix}.mlp.up_proj",
                 targets=[f"{layer_prefix}.mlp.down_proj"],
-                module2inspect=f"{layer_prefix}.mlp",
             )
+            
             adapter_configs.extend([
                 AdapterConfig(subgraph_type="norm-linear", mapping=norm_linear_attn),
                 AdapterConfig(subgraph_type="norm-linear", mapping=norm_linear_mlp),

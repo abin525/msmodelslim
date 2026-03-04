@@ -4,7 +4,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -42,14 +42,12 @@ class AWQSearcher(ABC):
     def search(
         self,
         linears2scale: List[nn.Linear],
-        module2inspect: nn.Module,
         context: AWQContext,
     ) -> Optional[torch.Tensor]:
         """Search for the best scales given the linears to scale and the context.
         
         Args:
             linears2scale: List of nn.Linear modules whose weights will be scaled and quantized during the search.
-            module2inspect: The nn.Module whose activations are being analyzed for AWQ.
             context: AWQContext containing necessary information and statistics for the search.
         
         Returns:
@@ -71,15 +69,15 @@ class AWQBestScalesSearcher(AWQSearcher):
     def search(
         self,
         linears2scale: List[nn.Linear],
-        module2inspect: nn.Module,
         context: AWQContext,
     ) -> Optional[torch.Tensor]:
         if not linears2scale:
             raise ValueError("linears2scale must not be empty for alpha search")
         act_mean = context.act_mean
-        module2inspect_kwargs = context.block_kwargs
+        module2inspect = context.inspect_module
+        module2inspect_args = context.inspect_module_args
         
-        if len(module2inspect_kwargs) == 0:
+        if len(module2inspect_args) == 0:
             raise ValueError("block_kwargs_cache is empty, need at least one batch")
         
         device = next(module2inspect.parameters()).device
@@ -87,7 +85,7 @@ class AWQBestScalesSearcher(AWQSearcher):
         
         org_sd = {k: v.detach().clone() for k, v in module2inspect.state_dict().items()}
         module2inspect.eval()
-        golden_outputs = self._run_samples(module2inspect, module2inspect_kwargs)
+        golden_outputs = self._run_samples(module2inspect, module2inspect_args)
         
         best_scales = None
         best_loss = float("inf")
@@ -96,7 +94,7 @@ class AWQBestScalesSearcher(AWQSearcher):
             ratio = g_idx * 1 / self.n_grid
             scales = self._compute_scales(act_mean, ratio)
             self._apply_candidate_scales(linears2scale, scales)
-            candidate_outputs = self._run_samples(module2inspect, module2inspect_kwargs)
+            candidate_outputs = self._run_samples(module2inspect, module2inspect_args)
             
             loss = self._compute_loss(candidate_outputs, golden_outputs)
             if loss < best_loss:

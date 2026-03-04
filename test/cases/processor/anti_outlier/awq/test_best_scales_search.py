@@ -38,13 +38,16 @@ def _build_context(
     in_features: int = 64,
     n_samples: int = 2,
     seq_len: int = 8,
+    inspect_module: nn.Module = None,
 ) -> AWQContext:
     """Build an AWQContext with random act_mean and block kwargs."""
     act_mean = torch.rand(in_features).clamp(min=1e-3)
     cache = IntermediateCache()
     for _ in range(n_samples):
         cache.append({"hidden_states": torch.randn(1, seq_len, in_features)})
-    return AWQContext(act_mean=act_mean, block_kwargs=cache)
+    if inspect_module is None:
+        inspect_module = SimpleMLP(in_features=in_features)
+    return AWQContext(act_mean=act_mean, inspect_module=inspect_module, inspect_module_args=cache)
 
 
 # ---------------------------------------------------------------------------
@@ -55,24 +58,24 @@ class TestSearchInputValidation:
 
     def test_empty_linears_raises(self):
         searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
-        ctx = _build_context()
         module = SimpleMLP()
+        ctx = _build_context(inspect_module=module)
 
         with pytest.raises(ValueError, match="linears2scale must not be empty"):
-            searcher.search(linears2scale=[], module2inspect=module, context=ctx)
+            searcher.search(linears2scale=[], context=ctx)
 
     def test_empty_block_kwargs_raises(self):
         searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
+        module = SimpleMLP()
         empty_ctx = AWQContext(
             act_mean=torch.rand(64),
-            block_kwargs=IntermediateCache(),
+            inspect_module=module,
+            inspect_module_args=IntermediateCache(),
         )
-        module = SimpleMLP()
 
         with pytest.raises(ValueError, match="block_kwargs_cache is empty"):
             searcher.search(
                 linears2scale=[module.fc1],
-                module2inspect=module,
                 context=empty_ctx,
             )
 
@@ -86,13 +89,12 @@ class TestSearchReturnsScales:
     def setup_method(self):
         self.in_features = 64
         self.module = SimpleMLP(in_features=self.in_features)
-        self.ctx = _build_context(in_features=self.in_features)
+        self.ctx = _build_context(in_features=self.in_features, inspect_module=self.module)
         self.searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
 
     def test_returns_tensor(self):
         scales = self.searcher.search(
             linears2scale=[self.module.fc1],
-            module2inspect=self.module,
             context=self.ctx,
         )
         assert isinstance(scales, torch.Tensor)
@@ -100,7 +102,6 @@ class TestSearchReturnsScales:
     def test_scales_shape_matches_in_features(self):
         scales = self.searcher.search(
             linears2scale=[self.module.fc1],
-            module2inspect=self.module,
             context=self.ctx,
         )
         assert scales is not None
@@ -109,7 +110,6 @@ class TestSearchReturnsScales:
     def test_scales_finite(self):
         scales = self.searcher.search(
             linears2scale=[self.module.fc1],
-            module2inspect=self.module,
             context=self.ctx,
         )
         assert scales is not None
@@ -124,14 +124,13 @@ class TestSearchPreservesState:
 
     def setup_method(self):
         self.module = SimpleMLP()
-        self.ctx = _build_context()
+        self.ctx = _build_context(inspect_module=self.module)
         self.searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
 
     def test_module_weights_restored(self):
         original_sd = copy.deepcopy(self.module.state_dict())
         self.searcher.search(
             linears2scale=[self.module.fc1],
-            module2inspect=self.module,
             context=self.ctx,
         )
         for key in original_sd:
@@ -143,7 +142,6 @@ class TestSearchPreservesState:
         fc1_weight_before = self.module.fc1.weight.data.clone()
         self.searcher.search(
             linears2scale=[self.module.fc1],
-            module2inspect=self.module,
             context=self.ctx,
         )
         assert torch.equal(fc1_weight_before, self.module.fc1.weight.data)
@@ -158,14 +156,13 @@ class TestSearchGridBehavior:
     def setup_method(self):
         self.in_features = 64
         self.module = SimpleMLP(in_features=self.in_features)
-        self.ctx = _build_context(in_features=self.in_features)
+        self.ctx = _build_context(in_features=self.in_features, inspect_module=self.module)
 
     def test_n_grid_1_returns_identity_scales(self):
         """n_grid=1 → only ratio=0 is tried → scales = act_mean^0 = 1 → normalised ones."""
         searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=1)
         scales = searcher.search(
             linears2scale=[self.module.fc1],
-            module2inspect=self.module,
             context=self.ctx,
         )
         assert scales is not None
@@ -192,12 +189,11 @@ class TestSearchWithMultipleLinears:
                 return self.fc_a(hidden_states) + self.fc_b(hidden_states)
 
         module = TwoLinearBlock()
-        ctx = _build_context(in_features=in_features)
+        ctx = _build_context(in_features=in_features, inspect_module=module)
         searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
 
         scales = searcher.search(
             linears2scale=[module.fc_a, module.fc_b],
-            module2inspect=module,
             context=ctx,
         )
         assert scales is not None
@@ -206,12 +202,11 @@ class TestSearchWithMultipleLinears:
     def test_multiple_samples_in_cache(self):
         """Search succeeds with multiple batches in IntermediateCache."""
         module = SimpleMLP()
-        ctx = _build_context(n_samples=4)
+        ctx = _build_context(n_samples=4, inspect_module=module)
         searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
 
         scales = searcher.search(
             linears2scale=[module.fc1],
-            module2inspect=module,
             context=ctx,
         )
         assert scales is not None

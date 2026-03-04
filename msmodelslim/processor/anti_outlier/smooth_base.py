@@ -212,11 +212,8 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
             linear_names = adapter_config.mapping.targets
         else:
             linear_names = [adapter_config.mapping.targets[0]]
-        inspect_module_name = adapter_config.mapping.module2inspect
-        inspect_module = self._resolve_module(inspect_module_name) if inspect_module_name else None
         self.apply_smooth_algorithm(
-            NonFusionSubgraph(linears=target_modules, module2inspect=inspect_module, module2inspect_name=inspect_module_name),
-
+            NonFusionSubgraph(linears=target_modules),
             linear_names,
         )
         return True
@@ -227,8 +224,6 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
         up_module = self.model.get_submodule(up_name)
         down_name = adapter_config.mapping.targets[0] if adapter_config.mapping.targets else ""
         down_module = self.model.get_submodule(down_name) if down_name else None
-        inspect_module_name = adapter_config.mapping.module2inspect
-        inspect_module = self._resolve_module(inspect_module_name) if inspect_module_name else None
         if not up_module or not down_module:
             get_logger().warning("Failed to get modules for up-down subgraph: %s", adapter_config.mapping.source)
             return
@@ -239,7 +234,7 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
             down_name
         )
         self.apply_smooth_algorithm(
-            UpDownSubgraph(up_module, down_module, gate_module, module2inspect=inspect_module, module2inspect_name=inspect_module_name),
+            UpDownSubgraph(up_module, down_module, gate_module),
             [down_name]
         )
 
@@ -262,8 +257,6 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
         o_name = adapter_config.mapping.targets[0] if adapter_config.mapping.targets else ''
         v_module = self.model.get_submodule(v_name)
         o_module = self.model.get_submodule(o_name)
-        inspect_module_name = adapter_config.mapping.module2inspect
-        inspect_module = self._resolve_module(inspect_module_name) if inspect_module_name else None
         fusion = adapter_config.fusion
         extra_config = getattr(adapter_config, 'extra_config', None)
 
@@ -295,8 +288,6 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
             OVSubgraph(
                 o_proj=o_module,
                 v_proj=virtual_v_module,
-                module2inspect=inspect_module,
-                module2inspect_name=inspect_module_name,
                 num_attention_heads=fusion.num_attention_heads,
                 key_value_heads=fusion.num_key_value_heads,
                 extra_config=extra_config
@@ -312,8 +303,6 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
         o_name = adapter_config.mapping.targets[0] if adapter_config.mapping.targets else ''
         v_module = self.model.get_submodule(v_name)
         o_module = self.model.get_submodule(o_name)
-        inspect_module_name = adapter_config.mapping.module2inspect
-        inspect_module = self._resolve_module(inspect_module_name) if inspect_module_name else None
         extra_config = getattr(adapter_config, 'extra_config', None)
 
         if not isinstance(v_module, nn.Linear):
@@ -330,8 +319,6 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
             OVSubgraph(
                 o_proj=o_module,
                 v_proj=v_module,
-                module2inspect=inspect_module,
-                module2inspect_name=inspect_module_name,
                 num_attention_heads=num_attention_heads,
                 key_value_heads=num_key_value_heads,
                 extra_config=extra_config
@@ -346,15 +333,13 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
         target_modules = [self.model.get_submodule(name) for name in adapter_config.mapping.targets]
         target_modules = [m for m in target_modules if m is not None]
         target_names = adapter_config.mapping.targets
-        inspect_module_name = adapter_config.mapping.module2inspect
-        inspect_module = self._resolve_module(inspect_module_name) if inspect_module_name else None
 
         if not source_module or not target_modules:
             get_logger().warning("Failed to get modules for norm-linear subgraph: %s", adapter_config.mapping.source)
             return
 
         self.apply_smooth_algorithm(
-            NormLinearSubgraph(source_module, target_modules, module2inspect=inspect_module, module2inspect_name=inspect_module_name),
+            NormLinearSubgraph(source_module, target_modules),
             target_names
         )
 
@@ -364,8 +349,6 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
         target_modules = [self.model.get_submodule(name) for name in adapter_config.mapping.targets]
         target_modules = [m for m in target_modules if m is not None]
         target_name = adapter_config.mapping.targets[0] if adapter_config.mapping.targets else ''
-        inspect_module_name = adapter_config.mapping.module2inspect
-        inspect_module = self._resolve_module(inspect_module_name) if inspect_module_name else None
 
         if not source_module or not target_modules:
             get_logger().warning("Failed to get modules for linear-linear subgraph: %s", adapter_config.mapping.source)
@@ -373,7 +356,7 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
 
         target_module = target_modules[0]
         self.apply_smooth_algorithm(
-            LinearLinearSubgraph(source_module, target_module, module2inspect=inspect_module, module2inspect_name=inspect_module_name),
+            LinearLinearSubgraph(source_module, target_module),
             [target_name]
         )
 
@@ -413,11 +396,3 @@ class BaseSmoothProcessor(AutoSessionProcessor, ABC):
                 "please check or modify the config file"
             )
         return num_key_value_heads
-    
-    def _resolve_module(self, module_name: str) -> Optional[nn.Module]:
-        """Safely resolve module by name, return None if not found."""
-        try:
-            return self.model.get_submodule(module_name)
-        except AttributeError:
-            get_logger().warning("Module %s not found in model, skipping", module_name)
-            return None
