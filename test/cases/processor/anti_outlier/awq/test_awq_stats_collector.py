@@ -127,7 +127,7 @@ class TestObserveKwargs:
         collector.observe_kwargs("block")
         collector.observe_kwargs("block")
         # Only one hook should be installed
-        hook_count = sum(1 for k in collector.hook_manager.hook_handles if k == "block")
+        hook_count = len(collector.hook_manager.hook_handles)
         assert hook_count == 1
 
 
