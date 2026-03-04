@@ -226,10 +226,10 @@ class KimiK2ModelAdapter(DefaultModelAdapter,
         return [], []
 
     def get_rotate_map(self, block_size):
-        pre_run, rot_pairs, _ = get_rotate_map(self.config,
-                                               block_size,
-                                               num_hidden_layers=self.config.num_hidden_layers)
-        return [pre_run], [pair for pair in rot_pairs.values()]
+        pre_run, rot_pairs, rotate_matrix = get_rotate_map(
+            self.config, block_size, num_hidden_layers=self.config.num_hidden_layers
+        )
+        return [pre_run], [pair for pair in rot_pairs.values()], rotate_matrix
 
     @lru_cache(maxsize=1)
     def get_weight_map(self):

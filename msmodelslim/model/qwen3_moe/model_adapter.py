@@ -116,8 +116,8 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
         return [], []
 
     def get_rotate_map(self, block_size):
-        pre_run, rot_pairs, _, _ = qwen3_moe_get_rotate_map(self.config, block_size)
-        return [pre_run], [pair for pair in rot_pairs.values()]
+        pre_run, rot_pairs, rotate_matrix = qwen3_moe_get_rotate_map(self.config, block_size)
+        return [pre_run], [pair for pair in rot_pairs.values()], rotate_matrix
 
 
 def qwen3_moe_get_ln_fuse_map(config):
@@ -188,4 +188,9 @@ def qwen3_moe_get_rotate_map(config, block_size):
         right_rot_uv[f"model.layers.{layer_idx}.self_attn.o_proj"] = rot_uv
     rot_pairs["rot_uv"] = QuaRotInterface.RotatePair(left_rot=left_rot_uv, right_rot=right_rot_uv)
 
-    return pre_run, rot_pairs, rot, rot_uv
+    rotate_matrix = {
+        'rot': rot,
+        'rot_uv': rot_uv,
+    }
+
+    return pre_run, rot_pairs, rotate_matrix

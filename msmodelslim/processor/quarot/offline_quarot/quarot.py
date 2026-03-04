@@ -90,9 +90,22 @@ class QuaRotProcessor(AutoSessionProcessor):
         return True
 
     def pre_run(self) -> None:
+
         pre_run_fused_ln, self.fused_map = self.adapter.get_ln_fuse_map()
         pre_run_bake_names, self.bake_names = self.adapter.get_bake_names()
-        pre_run_pairs, self.rotate_pairs = self.adapter.get_rotate_map(block_size=self.config.block_size)
+        result = self.adapter.get_rotate_map(block_size=self.config.block_size)
+
+        # 兼容旧版本：如果返回2个值，说明没有 rotate_matrix
+        if len(result) == 2:
+            pre_run_pairs, self.rotate_pairs = result
+            rotate_matrix = None
+        else:
+            pre_run_pairs, self.rotate_pairs, rotate_matrix = result
+
+        # 保存旋转矩阵到上下文，避免重复存储
+        if rotate_matrix is not None:
+            self._record_debug_info(pre_run_pairs, self.rotate_pairs, rotate_matrix)
+
         pre_run_commands = get_rotate_command(pre_run_pairs)
         self._fuse_norm(pre_run_fused_ln)
         self._bake_mean(pre_run_bake_names)
@@ -123,6 +136,49 @@ class QuaRotProcessor(AutoSessionProcessor):
                 "no global rotation matrix available for export (optional.quarot.global_rotation)."
             )
 
+    def _record_debug_info(self,pre_run_pairs, rotate_pairs, rotate_matrix):
+        from msmodelslim.core.context import get_current_context
+
+        ctx = get_current_context()
+
+        if ctx is not None and ctx.is_enable_debug():
+            namespace = ctx["quarot_rotate_matrices"]
+
+            metadata = {}
+            layer_mapping = {}
+            for matrix_name, matrix_tensor in rotate_matrix.items():
+                metadata[matrix_name] = matrix_tensor.cpu()
+
+            for pre_run in pre_run_pairs:
+                self._record_rotate_pair_mapping(pre_run, rotate_matrix, layer_mapping)
+
+            for rotate_pair in rotate_pairs:
+                self._record_rotate_pair_mapping(rotate_pair, rotate_matrix, layer_mapping)
+
+            namespace.debug["metadata"] = metadata
+            namespace.debug["layer_mapping"] = layer_mapping
+
+    def _get_matrix_ref(self, matrix_tensor, rotate_matrix):
+        for matrix_name, meta_tensor in rotate_matrix.items():
+            if matrix_tensor is meta_tensor:
+                return f"metadata.{matrix_name}"
+        return None
+
+    def _record_rotate_pair_mapping(
+        self, rotate_pair, rotate_matrix, layer_mapping, prefix=""
+    ):
+        for side_name, rot_dict in [
+            ("left", rotate_pair.left_rot),
+            ("right", rotate_pair.right_rot),
+        ]:
+            for layer_name, matrix_ref in rot_dict.items():
+                key = f"{layer_name}.{side_name}"
+
+                if isinstance(matrix_ref, list):
+                    layer_mapping[key] = [self._get_matrix_ref(m, rotate_matrix) for m in matrix_ref]
+                else:
+                    layer_mapping[key] = self._get_matrix_ref(matrix_ref, rotate_matrix)
+
     def preprocess(self, request: BatchProcessRequest) -> None:
         prefix = request.name
         prefix = f"{prefix}." if prefix != "" else ""
@@ -134,7 +190,7 @@ class QuaRotProcessor(AutoSessionProcessor):
         self._rotate(rotate_commands)
         if self.config.online:
             self.online_processor.preprocess(request)
-    
+
     def post_run(self) -> None:
         self._fuse_norm(self.fused_map)
         self.fused_map = {}
