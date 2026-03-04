@@ -116,7 +116,7 @@ class QuaRotProcessor(AutoSessionProcessor):
 
         ctx = get_current_context()
 
-        if ctx is not None:
+        if ctx is not None and ctx.is_enable_debug():
             namespace = ctx["quarot_rotate_matrices"]
 
             metadata = {}
