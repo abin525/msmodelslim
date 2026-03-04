@@ -166,8 +166,9 @@ class LayerAnalysisApplication:
             analysis_config=analysis_config,
         )
 
-        # display results using service-specific formatter
-        self.result_manager.display_result(result, topk)
-        
+        # display results using service-specific formatter (only when result is not None)
+        if result is not None:
+            self.result_manager.display_result(result, topk)
+
         get_logger().info(f"===========ANALYSIS COMPLETE===========")
         return result
