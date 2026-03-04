@@ -73,6 +73,10 @@ class AWQProcessor(BaseSmoothProcessor):
                 f"and implements get_adapter_config_for_subgraph()",
             )
     
+    def pre_run(self) -> None:
+        self.global_adapter_config = self.adapter.get_adapter_config_for_subgraph()
+        self._validate_parameters()
+    
     def support_distributed(self) -> bool:
         return False
     
