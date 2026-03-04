@@ -115,9 +115,7 @@ class AWQBestScalesSearcher(AWQSearcher):
     def _run_samples(self, block: nn.Module, block_kwargs_cache: list) -> List[torch.Tensor]:
         from msmodelslim.processor.anti_outlier.awq.common import onload
         device = next(block.parameters()).device
-        outputs = [
-            block(**onload(kwargs, device)) for kwargs in block_kwargs_cache
-        ]
+        outputs = [block(**onload(kwargs, device)) for kwargs in block_kwargs_cache]
         return [
             output[0] if isinstance(output, tuple) else output
             for output in outputs
