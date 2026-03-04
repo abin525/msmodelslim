@@ -114,7 +114,7 @@ class IContext(ABC):
         """List all namespace keys."""
 
     @abstractmethod
-    def is_debug_enabled(self) -> bool:
+    def is_enable_debug(self) -> bool:
         """Check if debug recording is enabled."""
 
     @abstractmethod

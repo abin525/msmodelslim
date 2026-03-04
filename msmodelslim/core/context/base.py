@@ -111,13 +111,13 @@ class ValidatedDict(IValidatedState):
 class DebugDict(ValidatedDict):
     """Debug dictionary that only records when debug is enabled and on rank 0."""
 
-    def __init__(self, debug_enabled: bool, *args, **kwargs) -> None:
+    def __init__(self, enable_debug: bool, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        self._debug_enabled = debug_enabled
+        self._enable_debug = enable_debug
 
     def __setitem__(self, key, value) -> None:
         # Only record debug info when debug is enabled and on rank 0
-        if self._debug_enabled and is_rank_zero():
+        if self._enable_debug and is_rank_zero():
             super().__setitem__(key, value)
 
 
@@ -125,13 +125,13 @@ class BaseNamespace(INamespace):
 
     def __init__(
         self,
-        debug_enabled: bool = False,
+        enable_debug: bool = False,
         dict_factory: Optional[Callable[[], MutableMapping]] = None,
     ) -> None:
         if dict_factory is None:
             dict_factory = ValidatedDict
         self._state = dict_factory()
-        self._debug = DebugDict(debug_enabled)
+        self._debug = DebugDict(enable_debug)
 
     @property
     def state(self) -> MutableMapping:
@@ -150,7 +150,7 @@ class BaseContext(IContext, ABC):
 
     def __init__(self, enable_debug: bool = False) -> None:
         self._namespaces = {}
-        self._debug_enabled = enable_debug
+        self._enable_debug = enable_debug
 
     def get(self, key: str, default: Any = None) -> Any:
         return self._namespaces.get(key, default)
@@ -161,17 +161,17 @@ class BaseContext(IContext, ABC):
     def keys(self) -> Iterable[str]:
         return self._namespaces.keys()
 
-    def is_debug_enabled(self) -> bool:
+    def is_enable_debug(self) -> bool:
         """Check if debug recording is enabled.
 
         Returns:
             bool: True if debug recording is enabled, False otherwise.
         """
-        return self._debug_enabled
+        return self._enable_debug
 
     def __getitem__(self, key: str) -> INamespace:
         if key not in self._namespaces:
-            self._namespaces[key] = BaseNamespace(self._debug_enabled)
+            self._namespaces[key] = BaseNamespace(self._enable_debug)
         return self._namespaces[key]
 
     def __delitem__(self, key: str) -> None:
