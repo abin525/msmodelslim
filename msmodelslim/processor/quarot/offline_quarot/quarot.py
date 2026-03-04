@@ -87,7 +87,6 @@ class QuaRotProcessor(AutoSessionProcessor):
         return True
 
     def pre_run(self) -> None:
-        from msmodelslim.core.context import get_current_context
 
         pre_run_fused_ln, self.fused_map = self.adapter.get_ln_fuse_map()
         pre_run_bake_names, self.bake_names = self.adapter.get_bake_names()
@@ -102,32 +101,7 @@ class QuaRotProcessor(AutoSessionProcessor):
 
         # 保存旋转矩阵到上下文，避免重复存储
         if rotate_matrix is not None:
-            ctx = get_current_context()
-            if ctx is not None:
-                namespace = ctx["quarot_rotate_matrices"]
-
-                # 1. 保存旋转矩阵元数据（只保存一份）
-                namespace.debug["metadata"] = {}
-                for matrix_name, matrix_tensor in rotate_matrix.items():
-                    namespace.debug["metadata"][matrix_name] = {
-                        "tensor": matrix_tensor.cpu(),
-                        "shape": list(matrix_tensor.shape),
-                        "dtype": str(matrix_tensor.dtype),
-                    }
-
-                # 2. 保存 layer 到旋转矩阵的映射关系（引用元数据）
-                namespace.debug["layer_mapping"] = {}
-
-                # 记录 pre_run_pairs
-                self._record_rotate_pair_mapping(
-                    pre_run_pairs, rotate_matrix, namespace
-                )
-
-                # 遍历所有 rotate_pairs，建立映射关系
-                for rotate_pair in self.rotate_pairs:
-                    self._record_rotate_pair_mapping(
-                        rotate_pair, rotate_matrix, namespace
-                    )
+            self._record_debug_info(pre_run_pairs, self.rotate_pairs, rotate_matrix)
 
         pre_run_commands = get_rotate_command(pre_run_pairs)
         self._fuse_norm(pre_run_fused_ln)
@@ -137,10 +111,32 @@ class QuaRotProcessor(AutoSessionProcessor):
         if self.config.online:
             self.online_processor.pre_run()
 
+    def _record_debug_info(self,pre_run_pairs, rotate_pairs, rotate_matrix):
+        from msmodelslim.core.context import get_current_context
+
+        ctx = get_current_context()
+
+        if ctx is not None:
+            namespace = ctx["quarot_rotate_matrices"]
+
+            metadata = {}
+            layer_mapping = {}
+            for matrix_name, matrix_tensor in rotate_matrix.items():
+                metadata[matrix_name] = matrix_tensor.cpu()
+
+            for pre_run in pre_run_pairs:
+                self._record_rotate_pair_mapping(pre_run, rotate_matrix, layer_mapping)
+
+            for rotate_pair in rotate_pairs:
+                self._record_rotate_pair_mapping(rotate_pair, rotate_matrix, layer_mapping)
+
+            namespace.debug["metadata"] = metadata
+            namespace.debug["layer_mapping"] = layer_mapping
+
     def _get_matrix_ref(self, matrix_tensor, rotate_matrix):
         for matrix_name, meta_tensor in rotate_matrix.items():
             if matrix_tensor is meta_tensor:
-                return f"@metadata.{matrix_name}"
+                return f"metadata.{matrix_name}"
         return None
 
     def _record_rotate_pair_mapping(

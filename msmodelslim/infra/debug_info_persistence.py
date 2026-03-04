@@ -73,6 +73,18 @@ class DebugInfoPersistence(KeyInfoPersistenceInfra):
             save_dir = "."
         self.save_dir = Path(save_dir) / "debug_info"
 
+        self.save_dir.mkdir(parents=True, exist_ok=True)
+
+        # Validate write permissions
+        get_write_directory(str(self.save_dir))
+
+        # Initialize writers
+        self.json_writer = JsonWriter(str(self.save_dir), DEBUG_INFO_JSON_NAME)
+        self.safetensors_writer = SafetensorsWriter(
+            logger=get_logger(),
+            file_path=os.path.join(str(self.save_dir), DEBUG_INFO_SAFETENSORS_NAME),
+        )
+
     def save_from_context(self, ctx: Optional[IContext] = None) -> None:
         """
         Save context data to debug_info.json and debug_info.safetensors.
@@ -91,18 +103,6 @@ class DebugInfoPersistence(KeyInfoPersistenceInfra):
                 "No context available to save",
                 action="Ensure context is created and set before calling save_from_context",
             )
-
-        self.save_dir.mkdir(parents=True, exist_ok=True)
-
-        # Validate write permissions
-        get_write_directory(str(self.save_dir))
-
-        # Initialize writers
-        self.json_writer = JsonWriter(str(self.save_dir), DEBUG_INFO_JSON_NAME)
-        self.safetensors_writer = SafetensorsWriter(
-            logger=get_logger(),
-            file_path=os.path.join(str(self.save_dir), DEBUG_INFO_SAFETENSORS_NAME),
-        )
 
         get_logger().info(f"Saving context to {self.save_dir}")
 
