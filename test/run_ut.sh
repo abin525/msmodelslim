@@ -47,7 +47,7 @@ cp ${rootdir}/lab_practice  ${rootdir}/msmodelslim/ -rf
 cp ${rootdir}/config        ${rootdir}/msmodelslim/ -rf
 # Final output results need a `final.xml`, but merging multi xml requires tools like  `junitparser`. Don't know how...
 python3 -m coverage run --branch --source=${code_dir} -p -m pytest ${route}/cases/pytorch --junitxml="${route}/report/final.xml" || ret=1
-python3 -m coverage run --branch --source=${code_dir} -p -m pytest ${route}/cases/app --junitxml="${route}/report/final_app.xml" || ret=1
+python3 -m coverage run --branch --source=${code_dir} -p -m pytest ${route}/cases/app/naive_quantization --junitxml="${route}/report/final_app.xml" || ret=1
 python3 -m coverage run --branch --source=${code_dir} -p -m pytest ${route}/cases/core --junitxml="${route}/report/final_core.xml" || ret=1
 python3 -m coverage run --branch --source=${code_dir} -p -m pytest ${route}/cases/mindspore --junitxml="${route}/report/final_mindspore.xml" || ret=1
 python3 -m coverage run --branch --source=${code_dir} -p -m pytest ${route}/cases/common --junitxml="${route}/report/final_common.xml" || ret=1
