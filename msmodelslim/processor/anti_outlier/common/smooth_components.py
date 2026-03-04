@@ -25,13 +25,10 @@ from typing import Optional, Dict, Any, Callable
 from enum import Enum
 import torch.nn as nn
 
+from msmodelslim.processor.anti_outlier.common.subgraph_type import LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph
 from msmodelslim.utils.logging import get_logger
-from msmodelslim.ir.qal.qtypes import (
-    NormLinearSubgraph,
-    LinearLinearSubgraph,
-    OVSubgraph,
-    UpDownSubgraph,
-    NonFusionSubgraph
+from msmodelslim.processor.anti_outlier.common.subgraph_type import (
+    UpDownSubgraph
 )
 
 
