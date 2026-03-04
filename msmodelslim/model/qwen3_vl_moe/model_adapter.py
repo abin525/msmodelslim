@@ -589,9 +589,9 @@ class Qwen3VLMoeModelAdapter(
             - rotate_pairs: List of RotatePairs for decoder layers
         """
         # Pass full config (includes vision_config) for visual projections
-        pre_run, rot_pairs = _qwen3_vl_moe_get_rotate_map(self.config, block_size)
+        pre_run, rot_pairs, rotate_matrix = _qwen3_vl_moe_get_rotate_map(self.config, block_size)
         
-        return [pre_run], [pair for pair in rot_pairs.values()]
+        return [pre_run], [pair for pair in rot_pairs.values()], rotate_matrix
     
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
@@ -904,5 +904,10 @@ def _qwen3_vl_moe_get_rotate_map(config, block_size):
         right_rot_uv[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"] = rot_uv
     
     rot_pairs["rot_uv"] = QuaRotInterface.RotatePair(left_rot=left_rot_uv, right_rot=right_rot_uv)
-    
-    return pre_run, rot_pairs
+
+    rotate_matrix = {
+        'rot': rot,
+        'rot_uv': rot_uv,
+    }
+
+    return pre_run, rot_pairs, rotate_matrix
