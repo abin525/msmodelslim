@@ -756,7 +756,7 @@ class TestDeepSeekV32ModelAdapter(unittest.TestCase):
                 mock_rotate_matrix
             )
 
-            pre_run_list, rot_pairs_list = adapter.get_rotate_map(block_size)
+            pre_run_list, rot_pairs_list, _ = adapter.get_rotate_map(block_size)
 
             # 验证调用了quarot的get_rotate_map
             mock_get_rotate.assert_called_once_with(

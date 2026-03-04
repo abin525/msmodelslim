@@ -149,7 +149,7 @@ class ModelslimV1QuantService(IQuantService):
             get_logger().info(f"prepare Persistence to {save_path} success")
 
         runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices)
-        ctx = ContextFactory().create(is_distributed=(runner_type == RunnerType.DP_LAYER_WISE))
+        ctx = self.context_factory.create(is_distributed=(runner_type == RunnerType.DP_LAYER_WISE))
 
         def _create_runner():
             if runner_type == RunnerType.MODEL_WISE:

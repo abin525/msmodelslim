@@ -46,7 +46,7 @@ def _worker_read_debug(shared_ctx, ev, expected, tensor_keys, same_vals):
 def test_multi_process_parent_namespace():
     """Parent creates namespace; two procs write, two read; parent verifies."""
     torch = pytest.importorskip("torch")
-    parent_ctx = SharedDictContext()
+    parent_ctx = SharedDictContext(enable_debug=True)
     ns = parent_ctx["quarot"]
     ta, tb = torch.tensor([1, 2], device="cpu"), torch.tensor([3, 4], device="cpu")
     _run_two(parent_ctx, _worker_write_debug,
@@ -92,7 +92,7 @@ def _worker_create_and_read_parent(shared_ctx, ev, create_key, _read_key, _paylo
 def test_multi_process_child_namespaces_and_inheritance():
     """Child processes create namespaces; inherit parent ns; cross-read."""
     torch = pytest.importorskip("torch")
-    parent_ctx = SharedDictContext()
+    parent_ctx = SharedDictContext(enable_debug=True)
     ns = parent_ctx["parent_ns"]
     ns.state["parent_marker"] = "parent_was_here"
     parent_ctx["parent_ns"].debug["count"] = 42
@@ -125,7 +125,7 @@ def test_multi_process_rejects_non_whitelist_type():
     """State and debug reject custom type in child process."""
     mp = pytest.importorskip("torch.multiprocessing")
     ctx = mp.get_context("spawn") if hasattr(mp, "get_context") else mp
-    parent_ctx = SharedDictContext()
+    parent_ctx = SharedDictContext(enable_debug=True)
     ns = parent_ctx["invalid_ns"]
     ev, q = ctx.Event(), ctx.Queue()
     p1 = ctx.Process(target=_worker_invalid_type, args=(parent_ctx, ev, "invalid_ns", "state", q))
@@ -143,7 +143,7 @@ def test_multi_process_rejects_non_whitelist_type():
 def test_shared_namespace_all_supported_types():
     """Basic types, collections, tensors, nested structures in shared namespace."""
     torch = pytest.importorskip("torch")
-    ctx = SharedDictContext()
+    ctx = SharedDictContext(enable_debug=True)
     ns = ctx["test"]
     ns.state["string"] = "hello"
     ns.state["int"] = 42
