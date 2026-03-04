@@ -29,7 +29,6 @@ import torch
 
 from msmodelslim.ir.qal.qbase import QStorage, QDType
 from msmodelslim.core.quantizer.base import QConfig, AutoWeightQuantizer
-from msmodelslim.processor.anti_outlier.awq.intermediate_cache import IntermediateCache
 from msmodelslim.utils.logging import get_logger
 
 if TYPE_CHECKING:
@@ -113,9 +112,11 @@ class AWQBestScalesSearcher(AWQSearcher):
         return best_scales
     
     @torch.no_grad()
-    def _run_samples(self, block: nn.Module, block_kwargs_cache: IntermediateCache) -> List[torch.Tensor]:
+    def _run_samples(self, block: nn.Module, block_kwargs_cache: list) -> List[torch.Tensor]:
+        from msmodelslim.processor.anti_outlier.awq.common import onload
+        device = next(block.parameters()).device
         outputs = [
-            block(**kwargs) for kwargs in block_kwargs_cache
+            block(**onload(kwargs, device)) for kwargs in block_kwargs_cache
         ]
         return [
             output[0] if isinstance(output, tuple) else output

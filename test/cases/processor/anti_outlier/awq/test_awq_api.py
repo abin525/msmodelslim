@@ -12,8 +12,7 @@ from msmodelslim.processor.anti_outlier.common.subgraph_type import (
     UpDownSubgraph,
 )
 from msmodelslim.processor.anti_outlier.awq.api import awq
-from msmodelslim.processor.anti_outlier.awq.common import AWQConfig, AWQContext
-from msmodelslim.processor.anti_outlier.awq.intermediate_cache import IntermediateCache
+from msmodelslim.processor.anti_outlier.awq.common import AWQConfig, AWQContext, offload
 from msmodelslim.processor.anti_outlier.common.subgraph_type import LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph
 
 
@@ -41,9 +40,9 @@ def _make_context(
     n_samples: int = 2,
     inspect_module: nn.Module = None,
 ) -> AWQContext:
-    cache = IntermediateCache()
+    cache = []
     for _ in range(n_samples):
-        cache.append({"hidden_states": torch.randn(1, 4, in_features)})
+        cache.append(offload({"hidden_states": torch.randn(1, 4, in_features)}))
     if inspect_module is None:
         inspect_module = SimpleBlock(in_features)
     return AWQContext(
