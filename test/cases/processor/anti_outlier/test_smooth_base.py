@@ -36,7 +36,7 @@ from msmodelslim.processor.anti_outlier.smooth_base import BaseSmoothProcessor
 from msmodelslim.processor.anti_outlier.iter_smooth import IterSmoothProcessorConfig
 from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
 from msmodelslim.core.base.protocol import BatchProcessRequest
-from msmodelslim.ir.qal.qtypes import NonFusionSubgraph
+from msmodelslim.processor.anti_outlier.common.subgraph_type import NonFusionSubgraph
 from msmodelslim.utils.exception import SchemaValidateError
 
 

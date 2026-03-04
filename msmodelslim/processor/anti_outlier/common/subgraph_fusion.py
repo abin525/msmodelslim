@@ -26,14 +26,10 @@ from typing import Dict, Optional
 import torch
 from torch import nn
 
-from msmodelslim.ir.qal.qtypes import (
-    Subgraph,
-    OVSubgraph,
-    UpDownSubgraph,
-    LinearLinearSubgraph,
-    NormLinearSubgraph,
-    NonFusionSubgraph
+from msmodelslim.processor.anti_outlier.common.subgraph_type import (
+    UpDownSubgraph
 )
+from msmodelslim.processor.anti_outlier.common.subgraph_type import LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph, Subgraph
 
 
 @torch.no_grad()
