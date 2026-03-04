@@ -31,12 +31,12 @@ scales = scales / sqrt(scales.max() * scales.min())
 1. **基于激活均值的重要性评估**：使用激活值绝对值的逐通道均值来反映权重通道的重要性，均值越大的通道在量化时受到更多保护。
 2. **网格搜索最优缩放**：在 `[0, 1)` 范围内以 `1/n_grid` 为步长遍历不同的 `ratio` 值，评估每个候选缩放因子下的量化误差。
 3. **实际量化器评估**：使用真实的权重量化器（`AutoWeightQuantizer`）对缩放后的权重进行量化，计算量化结果与浮点基准的MSE误差。
-4. **块级（block-level）误差评估**：通过缓存中间模块（`module2inspect`）的输入参数，在整个块级别评估量化误差，而非仅关注单个线性层的权重误差。
+4. **块级（block-level）误差评估**：通过自动发现目标模块的最低公共祖先（LCA）并缓存其输入参数，在整个块级别评估量化误差，而非仅关注单个线性层的权重误差。
 
 **缩放因子搜索流程**
 
-1. **初始化**：收集激活值均值和中间模块的输入参数缓存。
-2. **基准推理**：使用原始浮点权重在中间模块上进行推理，得到浮点基准输出（golden outputs）。
+1. **初始化**：收集激活值均值和祖先模块（通过LCA自动发现）的输入参数缓存。
+2. **基准推理**：使用原始浮点权重在祖先模块上进行推理，得到浮点基准输出（golden outputs）。
 3. **网格搜索**：在 `[0, 1)` 范围内以 `1/n_grid` 为步长遍历 `ratio` 值：
    - 计算缩放因子：`scales = act_mean.pow(ratio).clamp(min=1e-4)`
    - 归一化缩放因子：`scales = scales / sqrt(max(scales) * min(scales))`
@@ -59,7 +59,7 @@ AWQ算法支持五种子图类型：
 **处理方式：**
 
 - 使用所有 `targets` 线性层进行缩放因子搜索。
-- 通过 `module2inspect` 进行块级误差评估。
+- 通过自动发现的最低公共祖先（LCA）模块进行块级误差评估。
 - 搜索到最优缩放因子后，仅对目标线性层应用正向缩放（不涉及源模块的反向缩放）。
 
 **触发条件：** 在 `AdapterConfig` 中将 `MappingConfig.source` 设为 `None`，框架会自动将其作为非融合子图处理。
@@ -76,7 +76,7 @@ y = torch.cat([linear(x) for linear in linears], dim=-1)
 **处理方式：**
 
 - 使用所有目标线性层进行缩放因子搜索。
-- 通过 `module2inspect`（如 `self_attn` 或 `mlp` 模块）进行块级误差评估。
+- 通过自动发现的最低公共祖先（LCA）模块进行块级误差评估。
 - 搜索到最优缩放因子后，对归一化层应用反向缩放（`1/scales`），对线性层应用正向缩放。
 
 #### 3. LinearLinearSubgraph（线性-线性子图）
@@ -90,7 +90,7 @@ y = linear2(linear1(x))
 **处理方式：**
 
 - 基于 `linear2` 的权重进行缩放因子搜索。
-- 通过 `module2inspect` 进行块级误差评估。
+- 通过自动发现的LCA模块进行块级误差评估。
 - 对 `linear2` 应用正向缩放，对 `linear1` 应用反向缩放（`1/scales`）。
 
 #### 4. OVSubgraph（注意力输出-值子图）
@@ -104,7 +104,7 @@ y = linear2(linear1(x))
 **处理方式：**
 
 - 基于 `o_proj` 权重进行缩放因子搜索。
-- 通过 `module2inspect` 进行块级误差评估。
+- 通过自动发现的LCA模块进行块级误差评估。
 - 对 `o_proj` 应用正向缩放，对 `v_proj` 应用反向缩放（`1/scales`）。
 
 #### 5. UpDownSubgraph（上投影-下投影子图）
@@ -118,29 +118,28 @@ y = down_proj(ReLU(gate_proj(x)) * up_proj(x))
 **处理方式：**
 
 - 基于 `down_proj` 权重进行缩放因子搜索。
-- 通过 `module2inspect`（如 `mlp` 模块）进行块级误差评估。
+- 通过自动发现的LCA模块进行块级误差评估。
 - 对 `down_proj` 应用正向缩放，对 `up_proj` 应用反向缩放（`1/scales`）。
 
 ### 代码架构
 
 AWQ算法的代码组织在 `msmodelslim/processor/anti_outlier/awq/` 目录下：
 
-| 文件                     | 核心类/函数                            | 职责                                 |
-| ------------------------ | -------------------------------------- | ------------------------------------ |
-| `processor.py`           | `AWQProcessor`, `AWQProcessorConfig`   | Processor入口，管理预处理/后处理流程 |
-| `api.py`                 | `awq()`, `awq_impl_*()`                | 各子图类型的AWQ分发与实现            |
-| `best_scales_search.py`  | `AWQSearcher`, `AWQBestScalesSearcher` | 缩放因子网格搜索逻辑                 |
-| `awq_stats_collector.py` | `AWQStatsCollector`                    | 激活统计信息收集（均值、kwargs缓存） |
-| `common.py`              | `AWQConfig`, `AWQContext`              | 算法配置与运行时上下文数据结构       |
-| `intermediate_cache.py`  | `IntermediateCache`                    | 中间层输入参数缓存，支持CPU卸载      |
-| `interface.py`           | `AWQInterface`                         | 模型适配器需要实现的抽象接口         |
+| 文件                     | 核心类/函数                                        | 职责                                                 |
+| ------------------------ | -------------------------------------------------- | ---------------------------------------------------- |
+| `processor.py`           | `AWQProcessor`, `AWQProcessorConfig`               | Processor入口，管理预处理/后处理流程，自动发现LCA    |
+| `api.py`                 | `awq()`, `awq_impl_*()`                            | 各子图类型的AWQ分发与实现                            |
+| `best_scales_search.py`  | `AWQSearcher`, `AWQBestScalesSearcher`             | 缩放因子网格搜索逻辑                                 |
+| `awq_stats_collector.py` | `AWQStatsCollector`                                | 激活统计信息收集（均值、kwargs缓存），使用全局上下文 |
+| `common.py`              | `AWQConfig`, `AWQContext`, `offload()`, `onload()` | 算法配置、运行时上下文、张量设备迁移工具             |
+| `interface.py`           | `AWQInterface`                                     | 模型适配器需要实现的抽象接口                         |
 
 **关键类说明：**
 
 - **`AWQConfig`**：算法配置，包含 `version`（分发版本号）和 `awq_searcher`（`AWQSearcher` 实例）。
-- **`AWQContext`**：运行时上下文，包含 `act_mean`（逐通道激活均值张量）和 `block_kwargs`（`IntermediateCache`，中间模块的输入参数缓存）。
-- **`AWQStatsCollector`**：通过 `HookManager` 为目标模块安装 forward hook（收集激活均值）和 forward pre-hook（缓存 kwargs），支持增量均值更新。
-- **`IntermediateCache`**：缓存中间模块的输入参数，支持 `offload_device`（如 CPU）以节省显存，提供 `fetch()`/`append()`/`iter()` 接口。
+- **`AWQContext`**：运行时上下文，包含 `act_mean`（逐通道激活均值张量）、`inspect_module`（用于块级评估的祖先模块）和 `inspect_module_args`（缓存的输入参数列表，通过 `offload()` 卸载到 CPU）。
+- **`AWQStatsCollector`**：通过 `HookManager` 为目标模块安装 forward hook（收集激活均值）和 forward pre-hook（缓存 kwargs），统计数据存储在全局 `IContext` 的 AWQ 命名空间中，支持增量均值更新。
+- **`offload()` / `onload()`**：递归地将值树中的所有张量迁移到指定设备，用于 CPU 卸载以节省显存。`offload()` 默认移至 CPU，`onload()` 在推理时将张量移回计算设备。
 
 ### 实现
 
@@ -156,10 +155,11 @@ AWQ算法的代码组织在 `msmodelslim/processor/anti_outlier/awq/` 目录下�
 **统计信息收集：**
 
 - 为子图中的目标线性模块安装前向钩子（forward hook），收集激活值均值统计信息。
-- 为 `module2inspect` 模块安装前向预钩子（forward pre-hook），缓存其输入参数（kwargs），用于后续块级误差评估。
+- 通过 `_find_lowest_common_ancestor()` 自动发现目标模块的最低公共祖先（LCA），并为其安装前向预钩子（forward pre-hook），缓存输入参数（kwargs），用于后续块级误差评估。无需在 `MappingConfig` 中手动指定 `module2inspect`。
+- 统计数据存储在全局 `IContext` 的 AWQ 命名空间（`IValidatedState`）中，而非 Processor 本地字典。
 - 钩子在 `[batch, seq, hidden_dim]` 维度上收集激活值统计信息：
   - **激活均值**：收集激活值绝对值的逐通道均值，使用增量均值算法支持多批次数据。
-  - **中间参数缓存**：使用 `IntermediateCache` 缓存中间模块的输入参数，支持设备卸载（offload）以节省显存。
+  - **中间参数缓存**：使用普通 `list` 配合 `offload()` 函数缓存中间模块的输入参数，自动将张量卸载到 CPU 以节省显存。
 
 #### 2) 后处理阶段（postprocess）
 
@@ -170,8 +170,8 @@ AWQ算法的代码组织在 `msmodelslim/processor/anti_outlier/awq/` 目录下�
 
 **子图AWQ处理：**
 
-- **构建AWQ上下文**：从统计收集器中获取目标模块的激活均值和中间模块的输入参数缓存，构建 `AWQContext`。
-- **执行AWQ搜索**：调用 `AWQBestScalesSearcher.search()` 方法，在中间模块上搜索最优缩放因子。
+- **构建AWQ上下文**：从全局上下文中获取目标模块的激活均值，通过LCA自动发现祖先模块并获取其输入参数缓存，通过 `_resolve_module()` 解析祖先模块实例，构建 `AWQContext`。推理时通过 `onload()` 将参数移回计算设备。
+- **执行AWQ搜索**：调用 `AWQBestScalesSearcher.search()` 方法，在祖先模块上搜索最优缩放因子。
 - **应用缩放因子**：通过 `SubgraphFusionFactory` 将最优缩放因子融合到子图中，调整源模块和目标模块的权重。
 
 **资源清理：**
@@ -186,7 +186,7 @@ AWQ算法的代码组织在 `msmodelslim/processor/anti_outlier/awq/` 目录下�
 - **子图类型支持**：目前支持四种标准融合子图类型（`norm-linear`、`linear-linear`、`ov`、`up-down`）及非融合子图（`source` 为 `None` 时自动触发）。
 - **模块属性要求**：目标模块必须存在且具备可写的 `weight`，其他自定义模块暂不支持。
 - **模型结构假设**：算法基于标准的Transformer架构设计，对于非标准结构需要谨慎评估适用性。
-- **module2inspect 配置要求**：每个子图的 `MappingConfig` 必须配置 `module2inspect` 字段，指定用于块级误差评估的父模块。
+- **运行时上下文要求**：AWQ 依赖 `ContextManager` 提供全局 `IContext`，Runner（`GeneratedRunner` / `LayerWiseRunner`）会在执行时自动创建和管理上下文。
 
 ## 功能介绍
 
@@ -203,12 +203,11 @@ from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig, F
 
 ```yaml
 - type: "awq" # 固定为 `awq`，用于指定 Processor。
-  qconfig: # 量化配置，为必填参数。
-    weight: # 权重量化配置。
-      scope: "per_channel" # 量化范围：per_channel。
-      dtype: "int4" # 量化数据类型：int4 或 int8。
-      symmetric: True # 是否对称量化：True 或 False。
-      method: "minmax" # 量化方法：minmax。
+  weight_qconfig: # 权重量化配置，为必填参数。
+    scope: "per_channel" # 量化范围：per_channel。
+    dtype: "int4" # 量化数据类型：int4 或 int8。
+    symmetric: True # 是否对称量化：True 或 False。
+    method: "minmax" # 量化方法：minmax。
   n_grid: 20 # 网格搜索步数，默认值为20，值越大搜索越精细但耗时更长。
   enable_subgraph_type: # 字符串列表，指定启用的子图类型，默认启用所有四种类型。
     - "norm-linear"
@@ -227,12 +226,11 @@ from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig, F
 spec:
   process:
     - type: "awq"
-      qconfig: # 量化配置，为必填参数。
-        weight:
-          scope: "per_channel"
-          dtype: "int4"
-          symmetric: True
-          method: "minmax"
+      weight_qconfig: # 权重量化配置，为必填参数。
+        scope: "per_channel"
+        dtype: "int4"
+        symmetric: True
+        method: "minmax"
       n_grid: 20 # 网格搜索步数，默认为20。
       enable_subgraph_type: # 开启的子图类型。
         - "norm-linear"
@@ -245,15 +243,14 @@ spec:
 
 ### YAML配置字段详解
 
-| 字段名               | 作用           | 说明                                                                      |
-| -------------------- | -------------- | ------------------------------------------------------------------------- |
-| type                 | 处理器类型标识 | 固定值"awq"，用于标识这是一个激活感知权重量化处理器。                     |
-| qconfig              | 量化配置       | 必填参数，包含权重（weight）的量化配置，用于搜索过程中的实际量化评估。    |
-| qconfig.weight       | 权重量化配置   | 包含scope、dtype、symmetric、method等字段，指定权重的量化方式。           |
-| n_grid               | 网格搜索步数   | 正整数，默认值为20，控制搜索精度，值越大搜索越精细但耗时更长。            |
-| enable_subgraph_type | 开启的子图类型 | 支持的子图类型列表，包括"norm-linear"、"linear-linear"、"ov"、"up-down"。 |
-| include              | 包含的层       | 支持通配符匹配。                                                          |
-| exclude              | 排除的层       | 支持通配符匹配。                                                          |
+| 字段名               | 作用           | 说明                                                                                |
+| -------------------- | -------------- | ----------------------------------------------------------------------------------- |
+| type                 | 处理器类型标识 | 固定值"awq"，用于标识这是一个激活感知权重量化处理器。                               |
+| weight_qconfig       | 权重量化配置   | 必填参数，包含scope、dtype、symmetric、method等字段，用于搜索过程中的实际量化评估。 |
+| n_grid               | 网格搜索步数   | 正整数，默认值为20，控制搜索精度，值越大搜索越精细但耗时更长。                      |
+| enable_subgraph_type | 开启的子图类型 | 支持的子图类型列表，包括"norm-linear"、"linear-linear"、"ov"、"up-down"。           |
+| include              | 包含的层       | 支持通配符匹配。                                                                    |
+| exclude              | 排除的层       | 支持通配符匹配。                                                                    |
 
 ## 模型适配
 
@@ -269,9 +266,8 @@ from abc import ABC, abstractmethod
 @dataclass
 class MappingConfig:
     """模块映射关系配置"""
-    source: Optional[str] = None  # 源模块名称，如 "model.layers.0.input_layernorm"
     targets: List[str]  # 目标模块名称列表，如 ["model.layers.0.self_attn.q_proj", "model.layers.0.self_attn.k_proj"]
-    module2inspect: Optional[str] = None  # 用于块级误差评估的父模块名称，如 "model.layers.0.self_attn"
+    source: Optional[str] = None  # 源模块名称，如 "model.layers.0.input_layernorm"，设为None时为非融合子图
 
 @dataclass
 class FusionConfig:
@@ -298,7 +294,7 @@ class AWQInterface(ABC):
         Returns:
             List[AdapterConfig]: 子图配置列表，每个配置包含：
                 - subgraph_type: 子图类型
-                - mapping: 源模块到目标模块的映射关系，包括module2inspect
+                - mapping: 源模块到目标模块的映射关系
                 - fusion: 融合配置（如QKV融合）
         """
         pass
@@ -312,17 +308,17 @@ class AWQInterface(ABC):
 - 模块名称必须与 `named_modules()` 返回的完整路径一致。
 - 支持的子图类型：`norm-linear`、`linear-linear`、`ov`、`up-down`。
 - 配置中的 `subgraph_type`、`mapping` 是必要参数。
-- `MappingConfig` 中的 `module2inspect` 字段用于指定块级误差评估的父模块，是AWQ算法的关键配置。
+- 块级误差评估的父模块通过最低公共祖先（LCA）算法自动发现，无需手动配置。
 - 当配置 `FusionConfig` 且 `fusion_type` 为 `qkv` 时，必须给出 `num_attention_heads` 和 `num_key_value_heads`。
 
 **步骤：**
 
 1. **继承接口**：模型适配器继承 `AWQInterface` 接口，实现 `get_adapter_config_for_subgraph()` 方法。
-2. **配置子图映射**：为每层配置子图映射关系，每个 `MappingConfig` 需要指定 `module2inspect`：
+2. **配置子图映射**：为每层配置子图映射关系，框架会自动通过LCA算法发现评估用的父模块：
    - **非融合子图**：将 `source` 设为 `None`，仅指定 `targets` 线性层列表，框架自动作为非融合子图处理。
-   - **Norm-Linear子图**：归一化层到后续线性层的映射，`module2inspect` 通常设为注意力模块或MLP模块。
-   - **OV子图**：V投影到O投影的映射，`module2inspect` 通常设为注意力模块。
-   - **Up-Down子图**：上投影到下投影的映射，`module2inspect` 通常设为MLP模块。
+   - **Norm-Linear子图**：归一化层到后续线性层的映射。
+   - **OV子图**：V投影到O投影的映射。
+   - **Up-Down子图**：上投影到下投影的映射。
    - **Linear-Linear子图**：连续线性层的映射。
 3. **指定模块路径**：使用完整的模块路径，如 `model.layers.{i}.self_attn.q_proj`。
 
@@ -346,7 +342,6 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
                 f"{layer_prefix}.self_attn.q_proj",
                 f"{layer_prefix}.self_attn.v_proj",
             ],
-            module2inspect=f"{layer_prefix}.self_attn",
         )
 
         # 2. 后注意力层归一化到MLP投影的Norm-Linear映射
@@ -356,31 +351,27 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
                 f"{layer_prefix}.mlp.gate_proj",
                 f"{layer_prefix}.mlp.up_proj",
             ],
-            module2inspect=f"{layer_prefix}.mlp",
         )
 
         # 3. MLP门控机制的Up-Down映射
         up_down_mapping = MappingConfig(
             source=f"{layer_prefix}.mlp.up_proj",
             targets=[f"{layer_prefix}.mlp.down_proj"],
-            module2inspect=f"{layer_prefix}.mlp",
         )
 
         # 4. 注意力机制中的OV映射（source为v_proj，targets为o_proj）
         ov_mapping = MappingConfig(
             source=f"{layer_prefix}.self_attn.v_proj",
             targets=[f"{layer_prefix}.self_attn.o_proj"],
-            module2inspect=f"{layer_prefix}.self_attn",
         )
 
-        # 5. 非融合子图示例（source为None，仅指定targets）
+        # 5. 非融合子图示例（source为None，仅指定targets，LCA自动发现评估父模块）
         non_fusion_mapping = MappingConfig(
             source=None,
             targets=[
                 f"{layer_prefix}.self_attn.q_proj",
                 f"{layer_prefix}.self_attn.k_proj",
             ],
-            module2inspect=f"{layer_prefix}.self_attn",
         )
 
         adapter_configs.extend([
@@ -397,14 +388,14 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
 
 ### 与 Flex AWQ SSZ 的区别
 
-| 特性             | AWQ                                    | Flex AWQ SSZ                            |
-| ---------------- | -------------------------------------- | --------------------------------------- |
-| 缩放因子计算     | `act_mean.pow(ratio)` 网格搜索         | `A_scale**alpha / W_scale**beta`        |
-| 误差评估方式     | 块级评估（通过 `module2inspect` 推理） | 使用 `LinearQuantizer` 评估             |
-| 参数搜索空间     | `ratio` ∈ `[0, 1)`，步长 `1/n_grid`    | `alpha` ∈ `[0, 1]`，步长 0.05，`beta=0` |
-| 配置接口         | `AWQInterface`                         | `FlexSmoothQuantInterface`              |
-| `module2inspect` | 必须配置，用于块级推理评估             | 不需要                                  |
-| `qconfig`        | 仅需权重量化配置                       | 需要激活+权重量化配置                   |
+| 特性             | AWQ                                       | Flex AWQ SSZ                            |
+| ---------------- | ----------------------------------------- | --------------------------------------- |
+| 缩放因子计算     | `act_mean.pow(ratio)` 网格搜索            | `A_scale**alpha / W_scale**beta`        |
+| 误差评估方式     | 块级评估（通过LCA自动发现的祖先模块推理） | 使用 `LinearQuantizer` 评估             |
+| 参数搜索空间     | `ratio` ∈ `[0, 1)`，步长 `1/n_grid`       | `alpha` ∈ `[0, 1]`，步长 0.05，`beta=0` |
+| 配置接口         | `AWQInterface`                            | `FlexSmoothQuantInterface`              |
+| `module2inspect` | 自动发现（LCA算法），无需手动配置         | 不需要                                  |
+| `qconfig`        | 仅需权重量化配置                          | 需要激活+权重量化配置                   |
 
 ## FAQ
 
@@ -416,7 +407,7 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
 ### 2. 子图配置错误
 
 **现象**: `get_adapter_config_for_subgraph()` 返回的配置不正确。  
-**解决方案**: 检查配置中的 `source`、`targets` 和 `module2inspect` 字段是否正确。
+**解决方案**: 检查配置中的 `source` 和 `targets` 字段是否正确。
 
 ### 3. 模块不存在
 
@@ -428,10 +419,10 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
 **现象**: 配置的子图类型不被支持。  
 **解决方案**: 确保配置的子图类型在 `enable_subgraph_type` 列表中。
 
-### 5. module2inspect 未配置
+### 5. 祖先模块未找到
 
 **现象**: 日志提示 "No name found for inspect module of subgraph"，子图被跳过。  
-**解决方案**: 在 `MappingConfig` 中添加 `module2inspect` 字段，指定用于块级误差评估的父模块路径。
+**解决方案**: 检查 `targets` 中的模块名称是否具有合理的共同路径前缀，确保其最低公共祖先模块在模型中存在。
 
 ### 6. 激活统计信息缺失
 
@@ -441,4 +432,4 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
 ### 7. 中间参数缓存为空
 
 **现象**: 日志提示 "No kwargs cache for parent module"，子图被跳过。  
-**解决方案**: 确保 `module2inspect` 指定的模块在前向推理中被正确触发，检查模块路径是否正确。
+**解决方案**: 确保通过LCA自动发现的祖先模块在前向推理中被正确触发，检查 `targets` 中的模块路径是否正确。
