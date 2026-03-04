@@ -169,8 +169,8 @@ class DebugInfoPersistence(KeyInfoPersistenceInfra):
             # Return tensor reference info
             return {
                 "_type": "tensor",
-                "file": DEBUG_INFO_SAFETENSORS_NAME,
-                "key": key_path,
+                "_file": DEBUG_INFO_SAFETENSORS_NAME,
+                "_key": key_path,
             }
         elif isinstance(value, dict):
             return {

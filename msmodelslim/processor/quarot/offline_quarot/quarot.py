@@ -150,13 +150,13 @@ class QuaRotProcessor(AutoSessionProcessor):
                 metadata[matrix_name] = matrix_tensor.cpu()
 
             for pre_run in pre_run_pairs:
-                self._record_rotate_pair_mapping(pre_run, rotate_matrix, layer_mapping)
+                self._record_rotate_pair_mapping(pre_run, rotate_matrix, namespace)
 
             for rotate_pair in rotate_pairs:
-                self._record_rotate_pair_mapping(rotate_pair, rotate_matrix, layer_mapping)
+                self._record_rotate_pair_mapping(rotate_pair, rotate_matrix, namespace)
 
             namespace.debug["metadata"] = metadata
-            namespace.debug["layer_mapping"] = layer_mapping
+            # namespace.debug["layer_mapping"] = layer_mapping
 
     def _get_matrix_ref(self, matrix_tensor, rotate_matrix):
         for matrix_name, meta_tensor in rotate_matrix.items():
@@ -165,7 +165,7 @@ class QuaRotProcessor(AutoSessionProcessor):
         return None
 
     def _record_rotate_pair_mapping(
-        self, rotate_pair, rotate_matrix, layer_mapping, prefix=""
+        self, rotate_pair, rotate_matrix, namespace, prefix=""
     ):
         for side_name, rot_dict in [
             ("left", rotate_pair.left_rot),
@@ -175,9 +175,9 @@ class QuaRotProcessor(AutoSessionProcessor):
                 key = f"{layer_name}.{side_name}"
 
                 if isinstance(matrix_ref, list):
-                    layer_mapping[key] = [self._get_matrix_ref(m, rotate_matrix) for m in matrix_ref]
+                    namespace.debug[key] = [self._get_matrix_ref(m, rotate_matrix) for m in matrix_ref]
                 else:
-                    layer_mapping[key] = self._get_matrix_ref(matrix_ref, rotate_matrix)
+                    namespace.debug[key] = self._get_matrix_ref(matrix_ref, rotate_matrix)
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         prefix = request.name
