@@ -140,7 +140,7 @@ class QuaRotProcessor(AutoSessionProcessor):
         return None
 
     def _record_rotate_pair_mapping(
-        self, rotate_pair, rotate_matrix, namespace, prefix=""
+        self, rotate_pair, rotate_matrix, layer_mapping, prefix=""
     ):
         for side_name, rot_dict in [
             ("left", rotate_pair.left_rot),
@@ -150,13 +150,9 @@ class QuaRotProcessor(AutoSessionProcessor):
                 key = f"{layer_name}.{side_name}"
 
                 if isinstance(matrix_ref, list):
-                    namespace.debug["layer_mapping"][key] = [
-                        self._get_matrix_ref(m, rotate_matrix) for m in matrix_ref
-                    ]
+                    layer_mapping[key] = [self._get_matrix_ref(m, rotate_matrix) for m in matrix_ref]
                 else:
-                    namespace.debug["layer_mapping"][key] = self._get_matrix_ref(
-                        matrix_ref, rotate_matrix
-                    )
+                    layer_mapping[key] = self._get_matrix_ref(matrix_ref, rotate_matrix)
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         prefix = request.name
