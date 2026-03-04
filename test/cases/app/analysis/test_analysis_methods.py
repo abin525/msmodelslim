@@ -33,23 +33,18 @@ class TestAnalysisMethods(unittest.TestCase):
         """测试AnalysisTargetMatcher的get_linear_conv_layers方法"""
         from msmodelslim.core.analysis_service.analysis_methods import AnalysisTargetMatcher
 
-        # 创建模拟模型
-        mock_model = MagicMock()
+        # 使用真实子模块，以便 _matches(module) 能匹配 Linear/Conv2d
+        class TinyModel(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.linear1 = nn.Linear(2, 2)
+                self.conv1 = nn.Conv2d(1, 1, 1)
+                self.other1 = nn.Identity()
 
-        # 创建模拟层
-        mock_linear = MagicMock(spec=nn.Linear)
-        mock_conv = MagicMock(spec=nn.Conv2d)
-        mock_other = MagicMock()
+        model = TinyModel()
+        result = AnalysisTargetMatcher.get_linear_conv_layers(model)
 
-        mock_model.named_modules.return_value = [
-            ('linear1', mock_linear),
-            ('conv1', mock_conv),
-            ('other1', mock_other)
-        ]
-
-        result = AnalysisTargetMatcher.get_linear_conv_layers(mock_model)
-
-        self.assertEqual(result, ['linear1', 'conv1'])
+        self.assertEqual(sorted(result), sorted(['linear1', 'conv1']))
 
     def test_analysis_target_matcher_filter_layers_by_patterns(self):
         """测试AnalysisTargetMatcher的filter_layers_by_patterns方法"""
