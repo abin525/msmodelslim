@@ -48,6 +48,8 @@ __all__ = [
     "QuaRotProcessor",
     'FlatQuantProcessorConfig', 
     'FlatQuantProcessor',
+    "AWQProcessorConfig",
+    "AWQProcessor"
 ]
 
 from .anti_outlier import (
@@ -70,3 +72,4 @@ from .quant.linear import LinearProcessorConfig, LinearQuantProcessor
 from .quarot import QuaRotProcessor, QuaRotProcessorConfig
 from .sparse.float_sparse import FloatSparseProcessorConfig, FloatSparseProcessor
 from .flat_quant import FlatQuantProcessorConfig, FlatQuantProcessor
+from .anti_outlier import AWQProcessor, AWQProcessorConfig
