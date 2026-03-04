@@ -31,3 +31,4 @@ class AWQInterface(ABC):
     @abstractmethod
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         """Return the list of AdapterConfigs describing AWQ subgraph mappings."""
+        ...
