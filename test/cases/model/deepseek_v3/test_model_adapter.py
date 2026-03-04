@@ -575,7 +575,7 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
             with patch('msmodelslim.model.deepseek_v3.model_adapter.get_rotate_map') as mock_get_rotate:
                 mock_get_rotate.return_value = (mock_pre_run, mock_rot_pairs, {})
 
-                pre_run_list, rot_pairs_list = adapter.get_rotate_map(128)
+                pre_run_list, rot_pairs_list, _ = adapter.get_rotate_map(128)
 
                 # 验证返回值
                 self.assertEqual(pre_run_list, [mock_pre_run])

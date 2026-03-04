@@ -44,7 +44,7 @@ class TestContextFactory:
 
     def test_create_returns_context_with_mutable_namespace_when_is_distributed_false(self):
         """create 在单进程场景下返回的 context 可创建 namespace，且 state/debug 为 MutableMapping 并可读写."""
-        factory = ContextFactory()
+        factory = ContextFactory(enable_debug=True)
         ctx = factory.create(is_distributed=False)
         with ContextManager(ctx=ctx):
             ctx_obj = get_current_context()

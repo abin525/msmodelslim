@@ -222,7 +222,7 @@ class TestGLM4MoeModuleFunctions(unittest.TestCase):
         from msmodelslim.processor.quarot import QuaRotInterface
 
         block_size = 64
-        pre_run, rot_pairs, rot, rot_uv = glm4_moe_get_rotate_map(self.config, block_size)
+        pre_run, rot_pairs, rotate_matrix = glm4_moe_get_rotate_map(self.config, block_size)
 
         # 验证返回类型
         self.assertIsInstance(pre_run, QuaRotInterface.RotatePair)
