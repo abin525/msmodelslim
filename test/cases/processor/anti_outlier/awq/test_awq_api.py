@@ -15,11 +15,6 @@ from msmodelslim.processor.anti_outlier.awq.api import awq
 from msmodelslim.processor.anti_outlier.awq.common import AWQConfig, AWQContext, offload
 from msmodelslim.processor.anti_outlier.common.subgraph_type import LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 IN_FEATURES = 32
 HIDDEN = 64
 
@@ -68,12 +63,7 @@ def _non_trivial_scales(size: int = IN_FEATURES) -> torch.Tensor:
     return torch.full((size,), 2.0)
 
 
-# ---------------------------------------------------------------------------
-# TestDispatchBySubgraphType
-# ---------------------------------------------------------------------------
-
 class TestDispatchBySubgraphType:
-    """Verify awq() dispatches to the correct impl for each subgraph type."""
 
     def test_dispatch_norm_linear(self):
         norm = RMSNormBias(IN_FEATURES)
@@ -157,12 +147,7 @@ class TestDispatchBySubgraphType:
         assert call_args[0][0] is subgraph.linears  # linears2scale
 
 
-# ---------------------------------------------------------------------------
-# TestSkipWhenEmptyLinears
-# ---------------------------------------------------------------------------
-
 class TestSkipWhenEmptyLinears:
-    """When linears list is empty the impl should skip without calling searcher."""
 
     def test_skip_non_fusion_empty_linears(self):
         searcher = _mock_searcher()
@@ -171,12 +156,7 @@ class TestSkipWhenEmptyLinears:
         searcher.search.assert_not_called()
 
 
-# ---------------------------------------------------------------------------
-# TestSkipWhenSearchReturnsNone
-# ---------------------------------------------------------------------------
-
 class TestSkipWhenSearchReturnsNone:
-    """When searcher returns None, fusion should not be applied (weights unchanged)."""
 
     def test_no_fusion_norm_linear_when_search_returns_none(self):
         norm = RMSNormBias(IN_FEATURES)
@@ -222,12 +202,7 @@ class TestSkipWhenSearchReturnsNone:
         assert torch.equal(fc2.weight.data, fc2_w_before)
 
 
-# ---------------------------------------------------------------------------
-# TestFusionApplied
-# ---------------------------------------------------------------------------
-
 class TestFusionApplied:
-    """When searcher returns scales, fusion should actually modify weights."""
 
     def test_norm_linear_weights_modified(self):
         norm = RMSNormBias(IN_FEATURES)

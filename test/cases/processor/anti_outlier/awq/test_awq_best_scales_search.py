@@ -12,10 +12,6 @@ from msmodelslim.processor.anti_outlier.awq.best_scales_search import AWQBestSca
 from msmodelslim.processor.anti_outlier.awq.common import AWQContext, offload
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def _make_qconfig() -> QConfig:
     return QConfig(dtype=QDType.INT8, scope=QScope.PER_CHANNEL, method="minmax", symmetric=True)
 
@@ -49,10 +45,6 @@ def _build_context(
     return AWQContext(act_mean=act_mean, inspect_module=inspect_module, inspect_module_args=cache)
 
 
-# ---------------------------------------------------------------------------
-# TestSearchInputValidation
-# ---------------------------------------------------------------------------
-
 class TestSearchInputValidation:
 
     def test_empty_linears_raises(self):
@@ -79,10 +71,6 @@ class TestSearchInputValidation:
             )
 
 
-# ---------------------------------------------------------------------------
-# TestSearchReturnsScales
-# ---------------------------------------------------------------------------
-
 class TestSearchReturnsScales:
 
     def setup_method(self):
@@ -91,33 +79,15 @@ class TestSearchReturnsScales:
         self.ctx = _build_context(in_features=self.in_features, inspect_module=self.module)
         self.searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
 
-    def test_returns_tensor(self):
+    def test_returns_valid_scales(self):
         scales = self.searcher.search(
             linears2scale=[self.module.fc1],
             context=self.ctx,
         )
         assert isinstance(scales, torch.Tensor)
-
-    def test_scales_shape_matches_in_features(self):
-        scales = self.searcher.search(
-            linears2scale=[self.module.fc1],
-            context=self.ctx,
-        )
-        assert scales is not None
         assert scales.shape == (self.in_features,)
-
-    def test_scales_finite(self):
-        scales = self.searcher.search(
-            linears2scale=[self.module.fc1],
-            context=self.ctx,
-        )
-        assert scales is not None
         assert torch.isfinite(scales).all()
 
-
-# ---------------------------------------------------------------------------
-# TestSearchPreservesState
-# ---------------------------------------------------------------------------
 
 class TestSearchPreservesState:
 
@@ -126,8 +96,9 @@ class TestSearchPreservesState:
         self.ctx = _build_context(inspect_module=self.module)
         self.searcher = AWQBestScalesSearcher(weight_qconfig=_make_qconfig(), n_grid=5)
 
-    def test_module_weights_restored(self):
+    def test_weights_restored_after_search(self):
         original_sd = copy.deepcopy(self.module.state_dict())
+        fc1_weight_before = self.module.fc1.weight.data.clone()
         self.searcher.search(
             linears2scale=[self.module.fc1],
             context=self.ctx,
@@ -136,19 +107,8 @@ class TestSearchPreservesState:
             assert torch.equal(original_sd[key], self.module.state_dict()[key]), (
                 f"Weight '{key}' was not restored after search"
             )
-
-    def test_linears_weights_restored(self):
-        fc1_weight_before = self.module.fc1.weight.data.clone()
-        self.searcher.search(
-            linears2scale=[self.module.fc1],
-            context=self.ctx,
-        )
         assert torch.equal(fc1_weight_before, self.module.fc1.weight.data)
 
-
-# ---------------------------------------------------------------------------
-# TestSearchGridBehavior
-# ---------------------------------------------------------------------------
 
 class TestSearchGridBehavior:
 
@@ -167,10 +127,6 @@ class TestSearchGridBehavior:
         assert scales is not None
         assert torch.allclose(scales, torch.ones_like(scales))
 
-
-# ---------------------------------------------------------------------------
-# TestSearchWithMultipleLinears
-# ---------------------------------------------------------------------------
 
 class TestSearchWithMultipleLinears:
 

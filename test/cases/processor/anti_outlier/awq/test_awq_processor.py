@@ -20,8 +20,6 @@ from msmodelslim.processor.anti_outlier.awq.processor import AWQProcessor, AWQPr
 from msmodelslim.utils.exception import UnsupportedError
 
 
-# ── Fixtures ──────────────────────────────────────────────────────────────
-
 @pytest.fixture(autouse=True)
 def _context():
     """Ensure a global context is active for every test."""
@@ -161,8 +159,6 @@ def _make_processor(num_layers=2, n_grid=2, enable_subgraph_type=None, include_n
     return processor, model, mock_searcher
 
 
-# ── Tests ─────────────────────────────────────────────────────────────────
-
 class TestAWQProcessorConfig:
 
     def test_default_config(self):
@@ -255,18 +251,6 @@ class TestAWQProcessorPostprocess:
         assert mock_searcher.search.call_count == 2
         assert processor.adapter_config is None
         assert len(processor.stats_collector.hook_manager.hook_handles) == 0
-
-    def test_postprocess_calls_search(self):
-        processor, model, mock_searcher = _make_processor(n_grid=2)
-        processor.pre_run()
-        layer = model.model.layers[0]
-        request = BatchProcessRequest(name="model.layers.0", module=layer)
-
-        processor.preprocess(request)
-        x = torch.randn(1, 8, 64)
-        layer(x)
-        processor.postprocess(request)
-        assert mock_searcher.search.call_count == 2
 
     def test_two_layers_no_state_leak(self):
         processor, model, mock_searcher = _make_processor(num_layers=2, n_grid=2)

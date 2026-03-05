@@ -9,8 +9,6 @@ from msmodelslim.core.context import ContextFactory, ContextManager
 from msmodelslim.processor.anti_outlier.awq.awq_stats_collector import AWQStatsCollector
 
 
-# ── Fixtures ──────────────────────────────────────────────────────────────
-
 class SimpleBlock(nn.Module):
     """A minimal block with a linear layer, used as both target and parent."""
 
@@ -46,8 +44,6 @@ def _context():
     with ContextManager(ctx):
         yield
 
-
-# ── Tests ─────────────────────────────────────────────────────────────────
 
 class TestAWQStatsCollectorInit:
 
