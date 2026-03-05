@@ -19,9 +19,11 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Generator, Optional
 
 from msmodelslim.core.practice import PracticeConfig
+from msmodelslim.core.quant_service.interface import BaseQuantConfig
 
 
 class PracticeManagerInfra(ABC):
@@ -43,3 +45,55 @@ class PracticeManagerInfra(ABC):
     def iter_config(self, model_pedigree) -> Generator[PracticeConfig, None, None]:
         """Iterate configurations by priority"""
         raise NotImplementedError
+
+
+class QuantConfigExportInfra(ABC):
+    """量化配置导出基础设施抽象基类"""
+    
+    @abstractmethod
+    def export_quant_config(
+        self,
+        quant_config: BaseQuantConfig,
+        model_type: str,
+        save_path: Path
+    ) -> None:
+        """
+        导出量化配置到文件
+        
+        Args:
+            quant_config: 量化配置对象
+            model_type: 模型类型
+            save_path: 保存路径
+        """
+        raise NotImplementedError
+
+
+class DefaultQuantConfigExportInfra(QuantConfigExportInfra):
+    """默认量化配置导出实现"""
+    
+    def export_quant_config(
+        self,
+        quant_config: BaseQuantConfig,
+        model_type: str,
+        save_path: Path
+    ) -> None:
+        """
+        导出量化配置到YAML文件
+        
+        Args:
+            quant_config: 量化配置对象
+            model_type: 模型类型
+            save_path: 保存路径
+        """
+        from msmodelslim.utils.security import yaml_safe_dump
+        
+        # 构建文件名
+        filename = f"{model_type}_best_practice.yaml"
+        file_path = save_path / filename
+        
+        # 导出配置
+        yaml_safe_dump(
+            quant_config.model_dump(),
+            str(file_path),
+            check_user_stat=False
+        )
