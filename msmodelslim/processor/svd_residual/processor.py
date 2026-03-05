@@ -126,8 +126,8 @@ class SVDResidualProcessor(AutoSessionProcessor):
         # 执行SVD分解
         svd_lowrank_left, svd_lowrank_right = self._perform_svd_decomposition(original_weight)
 
-        # 计算重构矩阵：reconstructed = svd_lowrank_left @ svd_lowrank_right
-        reconstructed = svd_lowrank_left @ svd_lowrank_right
+        # 计算重构矩阵
+        reconstructed = self._reconstruct_weight_from_svd_params(svd_lowrank_left, svd_lowrank_right)
         reconstructed = reconstructed.to(device=original_device, dtype=original_dtype)
 
         # 计算残差并更新权重：residual = original_weight - reconstructed
@@ -138,6 +138,12 @@ class SVDResidualProcessor(AutoSessionProcessor):
         svd_lowrank_left = svd_lowrank_left.to(device=original_device, dtype=original_dtype)
         svd_lowrank_right = svd_lowrank_right.to(device=original_device, dtype=original_dtype)
 
+        self._register_or_update_svd_params(linear_layer, svd_lowrank_left, svd_lowrank_right)
+
+    def _register_or_update_svd_params(
+        self, linear_layer: nn.Linear, svd_lowrank_left: torch.Tensor, svd_lowrank_right: torch.Tensor
+    ) -> None:
+        """注册或更新Linear层上的SVD低秩参数。"""
         # 注册或更新svd_lowrank_left参数
         if hasattr(linear_layer, SVD_LOWRANK_LEFT_PARAM_NAME):
             param = getattr(linear_layer, SVD_LOWRANK_LEFT_PARAM_NAME)
@@ -156,6 +162,17 @@ class SVDResidualProcessor(AutoSessionProcessor):
                 SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(svd_lowrank_right, requires_grad=False)
             )
 
+    def _reconstruct_weight_from_svd_params(
+        self, svd_lowrank_left: torch.Tensor, svd_lowrank_right: torch.Tensor
+    ) -> torch.Tensor:
+        """
+        根据SVD低秩参数重构近似权重矩阵。
+            - svd_lowrank_left  = V^T，形状 [rank, in_dim]
+            - svd_lowrank_right = U * S，形状 [out_dim, rank]
+            - reconstructed = (US@V^T)
+        """
+        return svd_lowrank_right @ svd_lowrank_left
+
     def _perform_svd_decomposition(self, weight: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         执行SVD低秩分解
@@ -165,8 +182,8 @@ class SVDResidualProcessor(AutoSessionProcessor):
 
         Returns:
             (svd_lowrank_left, svd_lowrank_right): 分解后的两个低秩矩阵
-                - svd_lowrank_left: 左矩阵 (U * S)
-                - svd_lowrank_right: 右矩阵 (V^T)
+                - svd_lowrank_left: V^T，形状 [rank, in_dim]
+                - svd_lowrank_right: U * S，形状 [out_dim, rank]
         """
         # 转换为Float32以确保SVD计算的稳定性
         weight_float = weight.float()
@@ -177,9 +194,9 @@ class SVDResidualProcessor(AutoSessionProcessor):
         with torch.amp.autocast(device_type=weight_float.device.type, enabled=False):
             U, S, V = torch.svd_lowrank(weight_float, q=rank)
 
-        # 构建低秩矩阵：svd_lowrank_left = U * S, svd_lowrank_right = V^T
-        svd_lowrank_right = U[:, :rank] * S[:rank]
-        svd_lowrank_left = V[:, :rank].t()
+        # 构建低秩矩阵
+        svd_lowrank_right = U[:, :rank] * S[:rank]  # [out_dim, rank]
+        svd_lowrank_left = V[:, :rank].t()  #  [rank, in_dim]
 
         return svd_lowrank_left, svd_lowrank_right
 
