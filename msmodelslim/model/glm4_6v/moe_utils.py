@@ -36,12 +36,9 @@ import torch.nn as nn
 from transformers.activations import ACT2FN
 from transformers.models.glm4v_moe.modeling_glm4v_moe import (
     Glm4vMoeTextMoE,
-    Glm4vMoeTextNaiveMoe,
-    Glm4vMoeTextTopkRouter,
-    Glm4vMoeTextMLP,
+    Glm4vMoeTextNaiveMoe
 )
 from transformers.models.glm4v_moe.configuration_glm4v_moe import Glm4vMoeTextConfig
-from msmodelslim.utils.logging import get_logger
 from msmodelslim.pytorch.llm_ptq.accelerate_adapter.hook_adapter import PrepareWeight
 
 
@@ -99,39 +96,6 @@ class UnstackedGlm4vNaiveMoe(nn.Module):
             )
             for _ in range(self.num_experts)
         ])
-        self._transform_weights(original_naive_moe)
-
-    def _transform_weights(self, original: "Glm4vMoeTextNaiveMoe"):
-        """Unstack 3D fused weights into per-expert nn.Linear weights (in-place free).
-
-        gate_up_proj[i]   -> (2*D, H)
-          gate_proj.weight = gate_up_proj[i][:D, :]    shape (D, H)  [Linear weight]
-          up_proj.weight   = gate_up_proj[i][D:, :]    shape (D, H)
-        down_proj[i]      -> (H, D)
-          down_proj.weight = down_proj[i]              shape (H, D)
-        """
-        with torch.no_grad():
-            with PrepareWeight(original):
-                full_gate_up = original.gate_up_proj.data.cpu()  # (E, 2D, H)
-                full_down = original.down_proj.data.cpu()        # (E, H, D)
-
-            D = self.intermediate_dim
-            for i in range(self.num_experts):
-                gate_weight = full_gate_up[i, :D, :]   # (D, H)
-                up_weight = full_gate_up[i, D:, :]     # (D, H)
-                down_weight = full_down[i]              # (H, D)
-
-                self.experts[i].gate_proj.weight = nn.Parameter(
-                    gate_weight.contiguous(), requires_grad=False
-                )
-                self.experts[i].up_proj.weight = nn.Parameter(
-                    up_weight.contiguous(), requires_grad=False
-                )
-                self.experts[i].down_proj.weight = nn.Parameter(
-                    down_weight.contiguous(), requires_grad=False
-                )
-
-            del full_gate_up, full_down
 
     def forward(
         self,
@@ -232,7 +196,6 @@ class UnstackedGlm4vMoeTextMoE(nn.Module):
         hidden_states = self.experts(hidden_states, topk_indices, topk_weights).view(*orig_shape)
         hidden_states = hidden_states + self.shared_experts(residuals)
         return hidden_states
-
 
 def _free_naive_moe_weights(naive_moe: "Glm4vMoeTextNaiveMoe"):
     """Release 3D fused weight tensors from original NaiveMoe to save memory."""
