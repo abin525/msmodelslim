@@ -178,8 +178,8 @@ class SVDResidualProcessor(AutoSessionProcessor):
             U, S, V = torch.svd_lowrank(weight_float, q=rank)
 
         # 构建低秩矩阵：svd_lowrank_left = U * S, svd_lowrank_right = V^T
-        svd_lowrank_left = U[:, :rank] * S[:rank]
-        svd_lowrank_right = V[:, :rank].t()
+        svd_lowrank_right = U[:, :rank] * S[:rank]
+        svd_lowrank_left = V[:, :rank].t()
 
         return svd_lowrank_left, svd_lowrank_right
 
