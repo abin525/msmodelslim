@@ -33,7 +33,9 @@ class SVDResidualWrapper(WrapperIR):
     SVD残差包装器：包装Linear层，存储SVD分解后的低秩矩阵
 
     该类继承自WrapperIR，用于包装已进行SVD分解的Linear层，
-    存储分解后的左矩阵(svd_lowrank_left)和右矩阵(svd_lowrank_right)。
+    存储分解后的低秩矩阵 `svd_lowrank_left` 与 `svd_lowrank_right`。
+    - `svd_lowrank_left = V^T` [rank, in_dim]
+    - `svd_lowrank_right = U * S` [out_dim, rank]
     """
 
     def __init__(self, module: nn.Module, svd_lowrank_left: torch.Tensor, svd_lowrank_right: torch.Tensor):
@@ -42,8 +44,8 @@ class SVDResidualWrapper(WrapperIR):
 
         Args:
             module: 被包装的Linear层模块
-            svd_lowrank_left: SVD分解的左矩阵 (U * S)
-            svd_lowrank_right: SVD分解的右矩阵 (V^T)
+            svd_lowrank_left: V^T，形状 [rank, in_dim]
+            svd_lowrank_right: U * S，形状 [out_dim, rank]
         """
         super().__init__(module)
         self.svd_lowrank_left = nn.Parameter(svd_lowrank_left, requires_grad=False)
@@ -61,25 +63,25 @@ class SVDResidualWrapper(WrapperIR):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
-        前向传播
+        前向传播（双通路）：
+        1) 主通路：使用残差权重进行线性变换；
+        2) 旁路：通过 SVD 低秩分解矩阵进行两次线性变换；
+        3) 汇总：主通路与旁路输出相加。
 
         Args:
             x: 输入张量
 
         Returns:
-            加上SVD低秩残差后的输出张量
+            与原始权重近似等价的输出张量
         """
-        # wrapped_module 的权重已经被替换为残差：
-        #   residual = original_weight - (U S V^T)
+        # 主通路：残差权重进行线性变换
         residual_out = self.wrapped_module(x)
 
-        # 利用低秩矩阵重构出的近似权重：
-        #   lowrank_weight = U S V^T
-        lowrank_weight = self.svd_lowrank_left @ self.svd_lowrank_right  # [out_features, in_features]
-        lowrank_out = F.linear(x, lowrank_weight, bias=None)
+        # 旁路（低秩路径）：x -> V^T -> U*S
+        lowrank_hidden = F.linear(x, self.svd_lowrank_left, bias=None)
+        lowrank_out = F.linear(lowrank_hidden, self.svd_lowrank_right, bias=None)
 
-        # 两部分相加，相当于使用近似的原始权重：
-        #   original_weight = residual + U S V^T
+        # 汇总输出：residual_out + lowrank_out ~= F.linear(x, original_weight, bias)
         return residual_out + lowrank_out
 
 
