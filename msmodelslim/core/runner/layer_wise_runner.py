@@ -27,7 +27,6 @@ from msmodelslim.core.base.protocol import DataUnit
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.runner.generated_runner import GeneratedRunner, get_input_datas
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
-from msmodelslim.core.context import ContextFactory, ContextManager
 from msmodelslim.processor import LoadProcessorConfig, AutoProcessorConfig
 from msmodelslim.utils.logging import logger_setter, get_logger
 
@@ -82,15 +81,11 @@ class LayerWiseRunner(GeneratedRunner):
         processor_list = self.process_config_list.copy()
         self.preprocess_processor(processor_list, model, device=device)
 
-        from torch import distributed as dist
-        is_distributed = dist.is_initialized() and dist.get_world_size() > 1
-        context = ContextFactory().create(is_distributed=is_distributed)
-        with ContextManager(context):
-            data_recorder = DataUnit(None, None)
-            process_unit = self.build_process_unit(processor_list,
-                                                   model=model,
-                                                   adapter=self.adapter,
-                                                   calib_data=calib_data,
-                                                   data_recorder=data_recorder)
+        data_recorder = DataUnit(None, None)
+        process_unit = self.build_process_unit(processor_list,
+                                               model=model,
+                                               adapter=self.adapter,
+                                               calib_data=calib_data,
+                                               data_recorder=data_recorder)
 
-            self.generated_schedule(process_unit, data_recorder)
+        self.generated_schedule(process_unit, data_recorder)

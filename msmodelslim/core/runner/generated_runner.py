@@ -30,7 +30,6 @@ from msmodelslim.core.base.protocol import ProcessRequest, BatchProcessRequest, 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.runner.base import BaseRunner
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
-from msmodelslim.core.context import ContextFactory, ContextManager
 from msmodelslim.processor import AutoProcessorConfig
 from msmodelslim.processor.base import AutoSessionProcessor
 from msmodelslim.utils.cache import to_device
@@ -192,16 +191,14 @@ class GeneratedRunner(BaseRunner):
         processor_list = self.process_config_list.copy()
         self.preprocess_processor(processor_list, model, device)
 
-        is_distributed = dist.is_initialized() and dist.get_world_size() > 1
-        context = ContextFactory().create(is_distributed=is_distributed)
-        with ContextManager(context):
-            data_recorder = DataUnit(None, None)
-            process_unit = self.build_process_unit(processor_list,
-                                                   model=model,
-                                                   adapter=self.adapter,
-                                                   calib_data=calib_data,
-                                                   data_recorder=data_recorder)
-            self.generated_schedule(process_unit, data_recorder)
+        data_recorder = DataUnit(None, None)
+        process_unit = self.build_process_unit(processor_list,
+                                               model=model,
+                                               adapter=self.adapter,
+                                               calib_data=calib_data,
+                                               data_recorder=data_recorder)
+
+        self.generated_schedule(process_unit, data_recorder)
 
     @torch.no_grad()
     def generated_schedule(self, process_unit: List[GeneratedProcessUnit], data_recorder: DataUnit):
