@@ -34,8 +34,6 @@ These utilities convert Glm4vMoeTextMoE to an Unstacked layout so that
 _get_state_dict can load safetensors weights directly into named nn.Linear modules.
 """
 
-from __future__ import annotations
-
 import gc
 
 import torch
