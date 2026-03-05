@@ -18,7 +18,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-import gc
 import os
 from collections import defaultdict
 from functools import lru_cache
@@ -46,7 +45,7 @@ from msmodelslim.model.interface_hub import (
 )
 from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
-from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
+from msmodelslim.utils.exception import InvalidDatasetError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
 
@@ -103,7 +102,7 @@ class GLM4_6VModelAdapter(
             image_path = item.image
             text = item.text
             if image_path is None or text is None:
-                raise UnsupportedError(
+                raise InvalidDatasetError(
                     (
                         "GLM-4.6V adapter currently requires both image and text "
                         "for calibration."
@@ -774,6 +773,10 @@ class GLM4_6VModelAdapter(
             get_logger().info(f"Creating decoder layer {idx} structure...")
             decoder = Glm4vMoeTextDecoderLayer(self.config.text_config, layer_idx=idx)
 
+            # 与Qwen3-VL-MoE不同（权重和线性层定义都是三维的），Glm-4.6V只是线性层的定义是三维的nn.Paramter
+            if self._is_moe_layer(idx):
+                decoder.mlp = UnstackedGlm4vMoeTextMoE(self.config.text_config, decoder.mlp)
+            
             # strict=False: Glm4vMoeTextTopkRouter has buffer e_score_correction_bias (L221);
             # _get_state_dict uses module.state_dict() so buffers are included; some checkpoints
             # may omit it, so we allow missing keys and keep the init zeros.
@@ -789,11 +792,6 @@ class GLM4_6VModelAdapter(
 
             get_logger().info(f"Decoder layer {idx} loaded successfully")
 
-        if self._is_moe_layer(idx):
-            get_logger().info(f"Layer {idx} is a MoE layer, performing architecture adaptation...")
-            self._convert_single_moe_layer(decoder, idx)
-            get_logger().info(f"Layer {idx} architecture adaptation completed")
-
         return decoder
 
     def _is_moe_layer(self, layer_idx: int) -> bool:
@@ -801,32 +799,6 @@ class GLM4_6VModelAdapter(
         Return True if this layer uses Glm4vMoeTextMoE (vs plain Glm4vMoeTextMLP).
         """
         return layer_idx >= self.config.text_config.first_k_dense_replace
-
-    def _convert_single_moe_layer(self, layer: nn.Module, layer_idx: int):
-        """Replace fused 3D NaiveMoe experts with individual nn.Linear layers.
-
-        Glm4vMoeTextMoE (modeling_glm4v_moe L269-322) uses Glm4vMoeTextNaiveMoe with
-        gate_up_proj/down_proj as 3D Parameters; quantization expects per-expert
-        nn.Linear. UnstackedGlm4vMoeTextMoE (moe_utils) keeps gate + shared_experts, unstacks
-        experts into nn.Linear and frees the original 3D tensors.
-
-        Args:
-            layer:     Glm4vMoeTextDecoderLayer instance
-            layer_idx: Layer index (used for logging only)
-        """
-        original_moe_block = layer.mlp
-        if not isinstance(original_moe_block, Glm4vMoeTextMoE):
-            get_logger().warning(
-                f"Layer {layer_idx} MLP is not Glm4vMoeTextMoE, skipping conversion. "
-                f"Got: {type(original_moe_block)}"
-            )
-            return
-
-        new_moe_block = UnstackedGlm4vMoeTextMoE(self.config.text_config, original_moe_block)
-        new_moe_block.eval()
-        layer.mlp = new_moe_block
-        del original_moe_block
-        gc.collect()
     
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
