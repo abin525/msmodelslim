@@ -27,7 +27,7 @@ import torch
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.const import QuantType
-from msmodelslim.core.practice.interface import PracticeConfig, config_matches_scenario_tags
+from msmodelslim.core.practice.interface import PracticeConfig
 from msmodelslim.core.quant_service import IQuantService
 from msmodelslim.model import IModelFactory, IModel
 from msmodelslim.utils.exception import SchemaValidateError, ToDoError, UnsupportedError
@@ -194,7 +194,7 @@ class NaiveQuantizationApplication:
                 return True
             return False
 
-        if not scenario_tags or config_matches_scenario_tags(config, model_type, scenario_tags):
+        if not scenario_tags or config.matches_scenario_tags(model_type, scenario_tags):
             return True
         return STANDBY_CONFIG
 
