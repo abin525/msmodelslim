@@ -443,8 +443,7 @@ class NaiveQuantizationApplication:
             config_path=config_path,
             scenario=scenario
         )
-        from msmodelslim.utils.security import yaml_safe_dump
-        yaml_safe_dump(practice_config.extract_quant_config().model_dump(), str(save_path / f"{model_type}_best_practice.yaml"), check_user_stat=False)
+        practice_config.dump_quant_config = True
 
         if config_path is not None:
             config_url = str(config_path)

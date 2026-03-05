@@ -4,6 +4,8 @@
 
 本文档详细介绍一键量化功能生成的输出文件结构，帮助用户理解量化结果的组织方式以及各个文件的作用。
 
+> **提示**：关于量化模式命名规范和支持的量化模式列表，请参考 [大模型支持矩阵](../model_support/foundation_model_support_matrix.md)。
+
 ## 生成文件概述
 
 执行一键量化命令后，会在指定的 `save_path` 目录下生成以下文件：
@@ -12,7 +14,7 @@
 ├── config.json                          # 原始模型配置文件
 ├── generation_config.json               # 原始生成配置文件
 ├── quant_model_description.json         # 量化权重描述文件
-├── quant_model_weight_w8a8.safetensors  # 量化权重文件
+├── quant_model_weight_w8a8.safetensors  # 量化权重文件（若权重较大可能分片，通过 index.json 索引）
 ├── tokenizer_config.json                # 原始分词器配置文件
 ├── tokenizer.json                        # 原始分词器词汇表
 ├── {model_type}_best_practice.yaml    # 量化配置协议
@@ -26,7 +28,7 @@
 | `config.json` | 原始模型的配置文件，包含模型架构、层数、隐藏维度等关键参数 |
 | `generation_config.json` | 原始模型的生成配置文件，包含采样策略、最大生成长度等推理相关参数 |
 | `quant_model_description.json` | **量化权重描述文件**，记录每个权重张量的量化类型和元数据 |
-| `quant_model_weight_w8a8.safetensors` | **量化权重文件**，包含实际存储的量化后的模型权重数据 |
+| `quant_model_weight_w8a8.safetensors` | **量化权重文件**，包含实际存储的量化后的模型权重数据（若权重较大可能分片保存为多个文件，通过 `model.safetensors.index.json` 索引） |
 | `tokenizer_config.json` | 原始分词器的配置文件，包含特殊 token、词表大小等信息 |
 | `tokenizer.json` | 原始分词器的词汇表文件，定义 token 与 ID 的映射关系 |
 | `{model_type}_best_practice.yaml` | **量化配置协议文件**，记录本次量化所使用的完整配置信息，参考[量化配置协议详解](usage.md#量化配置协议详解) |
@@ -74,21 +76,19 @@
 | 枚举值 | 说明 |
 |--------|------|
 | `W8A16` | W8A16量化，权重8bit，激活16bit |
+| `W8A8` | W8A8量化，权重8bit，激活8bit |
+| `W4A8` | W4A8量化，权重4bit，激活8bit |
 | `W4A16` | W4A16量化，权重4bit，激活16bit |
-| `W8A8` | W8A8量化，权重8bit，激活8bit，对称量化 |
+| `W8A8_DYNAMIC` | W8A8动态量化，权重8bit，激活per-token动态量化 |
+| `W4A8_DYNAMIC` | W4A8动态量化，权重4bit，激活per-token动态量化 |
 | `W8A8S` | 稀疏量化，权重8bit，激活8bit，权重经过稀疏处理 |
 | `W8A8SC` | 稀疏量化压缩后的权重 |
-| `W8A8_DYNAMIC` | W8A8静态量化与per-token动态量化混合量化 |
-| `W4A8_DYNAMIC` | W4A8静态量化与per-token动态量化混合量化 |
-| `W8A8_MIX` | W8A8 Per-tensor/Per-token 参数混合导出 |
-| `W8A8_TIMESTEP` | 分时间步量化，常用于扩散模型 |
-| `NF4` | Normal Float 4-Bit量化 |
-| `W16A16S` | W16A16s稀疏量化 |
+| `W16A16S` | W16A16s稀疏量化，权重16bit稀疏 |
 | `W16A16SC` | W16A16s稀疏量化压缩后的权重 |
+| `NF4` | Normal Float 4-Bit量化 |
 | `FLOAT` | 浮点数（未量化） |
-| `KV8` | KV Cache 8bit量化 |
+| `KV8` / `C8` | KV Cache 8bit量化 |
 | `FAQuant` | Flash Attention 8bit量化 |
-| `UNKNOWN` | 未知类型 |
 
 #### 3. 权重张量量化类型
 
@@ -105,77 +105,219 @@
 
 ## 权重类型详解
 
-基于 `quant_model_description.json` 中的字段，本节详细介绍量化权重的类型及其含义。
+基于 `quant_model_description.json` 中的字段，本节详细介绍不同量化模式的参数结构。**不同量化模式的量化参数不同，safetensors权重文件和json描述文件也不同。**
 
-### 量化类型组成
+### 各量化模式参数详解
 
-量化类型通常由 **权重量化（Weight）** 和 **激活量化（Activation）** 两部分组成，格式为 `W{weight_bit}A{activation_bit}`。
+#### 1. w8a16 量化模式
 
-### 权重类型详解
+w8a16 是权重量化模式，只对权重进行 int8 量化，激活值保持浮点精度。
 
-#### 1. `weight` - 量化权重
+**量化参数**（在 safetensors 中的存储）：
 
-`weight` 是指模型中线性层（如 `qkv_proj`、`o_proj`、`mlp.gate_proj` 等）的权重参数经过量化后的数据。
+| 参数名 | 数据类型 | 说明 |
+|--------|----------|------|
+| `weight` | int8 | 量化后的权重数据 |
+| `weight_scale` | float32 | 权重量化缩放因子 |
+| `weight_offset` | float32 | 权重量化偏移因子（对称量化时为全0） |
 
-**存储位置**：`quant_model_weight_w8a8.safetensors` 文件中
-
-**量化特点**：
-- 权重量化通常在离线阶段完成，推理时直接使用量化后的权重
-- 支持多种量化粒度：
-  - **per_channel（逐通道）**：每个输出通道独立量化，精度较高
-  - **per_tensor（逐张量）**：整个权重张量共用量化参数，压缩率高
-
-#### 2. `weight_scale` - 权重量化缩放因子
-
-`weight_scale` 是权重量化过程中用于将量化值还原为浮点值的缩放因子。
-
-**计算公式**：
+**典型权重名称**：
 ```
-float_value = int_value * scale
+model.layers.0.self_attn.qkv_proj.weight
+model.layers.0.self_attn.qkv_proj.weight_scale
+model.layers.0.self_attn.qkv_proj.weight_offset
 ```
 
-**存储方式**：
-- 对于 **per_channel** 量化：scale 的形状为 `[out_channels, 1]`
-- 对于 **per_tensor** 量化：scale 为标量
-
-**在 safetensors 中的典型名称**：
+**反量化公式**：
+```python
+deq_weight = (weight - weight_offset) * weight_scale
 ```
+
+**quant_model_description.json 标识**：`W8A16`
+
+---
+
+#### 2. w8a8 量化模式
+
+w8a8 是静态量化模式，对权重和激活值都进行 int8 量化。
+
+**量化参数**（在 safetensors 中的存储）：
+
+| 参数名 | 数据类型 | 说明 |
+|--------|----------|------|
+| `weight` | int8 | 量化后的权重数据 |
+| `input_scale` | float16/bfloat16 | 激活值量化缩放因子 |
+| `input_offset` | float16/bfloat16 | 激活值量化偏移因子 |
+| `deq_scale` | int64/float32 | 综合反量化缩放因子 (input_scale × weight_scale) |
+| `quant_bias` | int32 | 反量化偏移系数 |
+
+**典型权重名称**：
+```
+model.layers.0.self_attn.qkv_proj.weight
+model.layers.0.self_attn.qkv_proj.input_scale
+model.layers.0.self_attn.qkv_proj.input_offset
+model.layers.0.self_attn.qkv_proj.deq_scale
+model.layers.0.self_attn.qkv_proj.quant_bias
+```
+
+**量化/反量化公式**：
+```python
+# 量化
+input_quant = input_fp / input_scale + input_offset
+output_quant = input_quant * weight + quant_bias
+
+# 反量化
+output_dequant = output_quant * deq_scale
+```
+
+**quant_model_description.json 标识**：`W8A8`
+
+---
+
+#### 3. w4a8 量化模式
+
+w4a8 是权重 int4 量化与激活值 int8 静态量化的混合模式。
+
+**量化参数**（在 safetensors 中的存储）：
+
+| 参数名 | 数据类型 | 说明 |
+|--------|----------|------|
+| `weight` | int8/int4 | 量化后的权重数据（int4 打包存储） |
+| `weight_scale` | float32 | 权重量化缩放因子 |
+
+**典型权重名称**：
+```
+model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.weight_scale
 ```
 
-### 激活值类型详解
+**quant_model_description.json 标识**：`W4A8`
 
-#### 1. `activation` - 激活值
+---
 
-激活值是模型在前向推理过程中，权重与输入数据进行矩阵乘法运算后产生的中间结果。
+#### 4. w4a16 量化模式
 
-**重要说明**：**激活值本身不会被保存到量化权重文件中**。激活值是推理过程中的运行时数据，不需要持久化存储。
+w4a16 是权重量化 int4 模式，激活值保持浮点精度。
 
-**量化特点**：
-- 激活值量化分为 **静态量化** 和 **动态量化** 两种模式
-- **静态量化（per_tensor）**：在校准阶段统计并固定量化参数，推理时直接使用
-- **动态量化（per_token）**：在推理时为每个 token 动态计算量化参数
+**量化参数**（在 safetensors 中的存储）：
 
-#### 2. `activation_scale` - 激活值缩放因子
+| 参数名 | 数据类型 | 说明 |
+|--------|----------|------|
+| `weight` | int8/int4 | 量化后的权重数据（int4 打包存储） |
+| `weight_scale` | float32 | 权重量化缩放因子 |
+| `weight_offset` | float32 | 权数量化偏移因子 |
 
-虽然激活值本身不会被保存，但**激活值的缩放因子会被保存**，用于推理时对激活值进行反量化。
+**典型权重名称**：
+```
+model.layers.0.self_attn.qkv_proj.weight
+model.layers.0.self_attn.qkv_proj.weight_scale
+model.layers.0.self_attn.qkv_proj.weight_offset
+```
 
-根据不同的量化配置，会保存以下缩放因子：
+**quant_model_description.json 标识**：`W4A16` 或 `NF4`
 
-| 缩放因子类型 | 字段名 | 说明 |
-|-------------|--------|------|
-| `input_scale` | `{layer_name}.input_scale` | 激活值量化缩放因子 |
-| `deq_scale` | `{layer_name}.deq_scale` | 综合缩放因子 (input_scale × weight_scale)，常用于 W8A8 量化 |
-| `smooth_scale` | `{layer_name}.smooth_scale` | 平滑算法缩放因子，用于离群值抑制 |
+---
 
-### 其他权重类型
+#### 5. w8a8c8 量化模式
 
-根据不同的量化配置，还可能包含以下类型的权重：
+w8a8c8 在 w8a8 基础上增加了 KV Cache 8bit 量化。
 
-| 权重类型 | 说明 |
-|----------|------|
-| `kv_cache` | KV Cache 量化权重，用于缓存 Key 和 Value |
-| `smooth_scale` | 平滑算法的缩放因子，用于离群值抑制 |
-| `input_scale` | 输入缩放因子 |
-| `output_scale` | 输出缩放因子 |
+**量化参数**：包含 w8a8 的所有参数，加上 KV Cache 量化参数
 
+| 参数名 | 数据类型 | 说明 |
+|--------|----------|------|
+| `weight` | int8 | 量化后的权重数据 |
+| `input_scale` | float16/bfloat16 | 激活值量化缩放因子 |
+| `input_offset` | float16/bfloat16 | 激活值量化偏移因子 |
+| `deq_scale` | int64/float32 | 综合反量化缩放因子 |
+| `quant_bias` | int32 | 反量化偏移系数 |
+| `kv_cache_scale` | float32/float16 | KV Cache 量化缩放因子 |
+| `kv_cache_offset` | float32/float16 | KV Cache 量化偏移因子 |
+
+**quant_model_description.json 标识**：`W8A8`, `KV8` 或 `C8`
+
+---
+
+#### 6. w4a8c8 量化模式
+
+w4a8c8 在 w4a8 基础上增加了 KV Cache 8bit 量化。
+
+**量化参数**：包含 w4a8 的所有参数，加上 KV Cache 量化参数
+
+| 参数名 | 数据类型 | 说明 |
+|--------|----------|------|
+| `weight` | int8/int4 | 量化后的权重数据 |
+| `weight_scale` | float32 | 权重量化缩放因子 |
+| `kv_cache_scale` | float32/float16 | KV Cache 量化缩放因子 |
+| `kv_cache_offset` | float32/float16 | KV Cache 量化偏移因子 |
+
+**quant_model_description.json 标识**：`W4A8`, `KV8` 或 `C8`
+
+---
+
+#### 7. w8a8s 量化模式（稀疏量化）
+
+w8a8s 是稀疏量化模式，在 w8a8 基础上对权重进行稀疏处理。
+
+**量化参数**（在 safetensors 中的存储）：
+
+| 参数名 | 数据类型 | 说明 |
+|--------|----------|------|
+| `weight` | int8 | 量化后的稀疏权重（非零值） |
+| `weight_scale` | float32 | 权重量化缩放因子 |
+| `weight_offset` | float32 | 权数量化偏移因子 |
+| `input_scale` | float16/bfloat16 | 激活值量化缩放因子 |
+| `input_offset` | float16/bfloat16 | 激活值量化偏移因子 |
+| `deq_scale` | int64/float32 | 综合反量化缩放因子 |
+| `quant_bias` | int32 | 反量化偏移系数 |
+
+**quant_model_description.json 标识**：`W8A8S`
+
+---
+
+#### 8. w16a16s 量化模式（浮点稀疏量化）
+
+w16a16s 是权重浮点稀疏量化模式。
+
+**量化参数**（在 safetensors 中的存储）：
+
+| 参数名 | 数据类型 | 说明 |
+|--------|----------|------|
+| `weight` | float16/bfloat16 | 稀疏处理后的权重（非零值） |
+| `weight_scale` | float16/bfloat16 | 缩放因子 |
+| `scales_zp` | float16/bfloat16 | 打包的缩放因子和零点 |
+
+**quant_model_description.json 标识**：`W16A16S`
+
+---
+
+#### 9. w4a4 量化模式（W4A4 动态量化）
+
+w4a4 是极低比特量化模式，权重 int4 量化，激活值 per-token 动态量化。
+
+**量化参数**（在 safetensors 中的存储）：
+
+| 参数名 | 数据类型 | 说明 |
+|--------|----------|------|
+| `weight` | int8/int4 | 量化后的权重数据（int4 打包存储） |
+| `weight_scale` | float32 | 权重量化缩放因子 |
+
+**重要说明**：激活值量化参数在推理时动态计算，不保存到权重文件中。
+
+**quant_model_description.json 标识**：`W4A4_FLATQUANT_DYNAMIC`
+
+### 量化模式参数对比汇总
+
+| 量化模式 | weight | weight_scale | weight_offset | input_scale | input_offset | deq_scale | quant_bias | kv_cache_scale | kv_cache_offset |
+|----------|--------|--------------|---------------|-------------|--------------|-----------|------------|----------------|-----------------|
+| w8a16 | int8 | ✓ | ✓ | - | - | - | - | - | - |
+| w8a8 | int8 | - | - | ✓ | ✓ | ✓ | ✓ | - | - |
+| w4a8 | int4 | ✓ | - | - | - | - | - | - | - |
+| w4a16 | int4 | ✓ | ✓ | - | - | - | - | - | - |
+| w8a8c8 | int8 | - | - | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| w4a8c8 | int4 | ✓ | - | - | - | - | - | ✓ | ✓ |
+| w8a8s | int8 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | - | - |
+| w16a16s | fp16/bf16 | ✓ | - | - | - | - | - | - | - |
+| w4a4 | int4 | ✓ | - | - | - | - | - | - | - |
+
+> 注：✓ 表示该量化模式包含此参数，- 表示不包含

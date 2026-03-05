@@ -41,6 +41,7 @@ class BaseQuantConfig(BaseModel):
     """量化任务配置：apiversion + spec，用于 quantize() 入参。与 QuantServiceConfig 区分。"""
     apiversion: str = "Unknown"
     spec: object = Field(default_factory=dict)
+    dump_quant_config: bool = Field(default=False, description="是否导出量化配置到YAML文件")
 
     model_config = ConfigDict(extra="allow")
 
