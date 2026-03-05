@@ -61,39 +61,16 @@ class QuantConfigExportInfra(ABC):
         导出量化配置到文件
         
         Args:
-            quant_config: 量化配置对象
-            model_type: 模型类型
-            save_path: 保存路径
+            quant_config: 量化配置对象，包含量化任务的配置信息
+            model_type: 模型类型，用于生成输出文件名
+            save_path: 保存路径，配置文件的输出目录
+        
+        Returns:
+            None
+            
+        Raises:
+            NotImplementedError: 子类必须实现此方法
+            IOError: 文件写入失败时可能抛出
+            ValueError: 参数无效时可能抛出
         """
         raise NotImplementedError
-
-
-class DefaultQuantConfigExportInfra(QuantConfigExportInfra):
-    """默认量化配置导出实现"""
-    
-    def export_quant_config(
-        self,
-        quant_config: BaseQuantConfig,
-        model_type: str,
-        save_path: Path
-    ) -> None:
-        """
-        导出量化配置到YAML文件
-        
-        Args:
-            quant_config: 量化配置对象
-            model_type: 模型类型
-            save_path: 保存路径
-        """
-        from msmodelslim.utils.security import yaml_safe_dump
-        
-        # 构建文件名
-        filename = f"{model_type}_best_practice.yaml"
-        file_path = save_path / filename
-        
-        # 导出配置
-        yaml_safe_dump(
-            quant_config.model_dump(),
-            str(file_path),
-            check_user_stat=False
-        )
