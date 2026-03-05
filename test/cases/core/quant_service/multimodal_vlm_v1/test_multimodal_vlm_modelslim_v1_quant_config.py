@@ -104,3 +104,30 @@ def test_multimodal_vlm_modelslim_v1_quant_config_from_base():
     # spec 应当被转换为 MultimodalVLMServiceConfig
     assert isinstance(quant_cfg.spec, MultimodalVLMServiceConfig)
     assert quant_cfg.spec.default_text == "prompt from base"
+
+
+def test_multimodal_vlm_modelslim_v1_quant_config_from_base_with_dump_flag_true():
+    """验证 `from_base` 能够正确传递 dump_quant_config=True。"""
+    base_cfg = Mock(spec=BaseQuantConfig)
+    base_cfg.apiversion = "v1"
+    base_cfg.dump_quant_config = True
+    base_cfg.spec = {
+        "default_text": "prompt from base",
+    }
+
+    quant_cfg = MultimodalVLMModelslimV1QuantConfig.from_base(base_cfg)
+
+    assert quant_cfg.dump_quant_config is True
+
+
+def test_multimodal_vlm_modelslim_v1_quant_config_from_base_with_dump_flag_false():
+    """验证 `from_base` 在未设置 dump_quant_config 时使用默认值 False。"""
+    base_cfg = Mock(spec=BaseQuantConfig)
+    base_cfg.apiversion = "v1"
+    base_cfg.spec = {
+        "default_text": "prompt from base",
+    }
+
+    quant_cfg = MultimodalVLMModelslimV1QuantConfig.from_base(base_cfg)
+
+    assert quant_cfg.dump_quant_config is False

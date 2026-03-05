@@ -20,13 +20,16 @@ See the Mulan PSL v2 for more details.
 """
 
 import pytest
+from unittest.mock import Mock
 
 from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import (
     DumpConfig,
     MultimodalSDConfig,
     MultimodalSDServiceConfig,
+    MultimodalSDModelslimV1QuantConfig,
     load_specific_config
 )
+from msmodelslim.core.quant_service.interface import BaseQuantConfig
 from msmodelslim.utils.exception import SchemaValidateError
 
 
@@ -105,3 +108,30 @@ def test_load_specific_config_invalid_content():
     with pytest.raises(SchemaValidateError):
         # 无效配置（缺少必要字段或类型错误）
         load_specific_config({"multimodal_sd_config": {"dump_config": 123}})
+
+
+def test_multimodal_sd_modelslim_v1_quant_config_from_base_with_dump_flag_true():
+    """验证 `from_base` 能够正确传递 dump_quant_config=True。"""
+    base_cfg = Mock(spec=BaseQuantConfig)
+    base_cfg.apiversion = "v1"
+    base_cfg.dump_quant_config = True
+    base_cfg.spec = {
+        "multimodal_sd_config": {"dump_config": {"capture_mode": "args"}}
+    }
+
+    quant_cfg = MultimodalSDModelslimV1QuantConfig.from_base(base_cfg)
+
+    assert quant_cfg.dump_quant_config is True
+
+
+def test_multimodal_sd_modelslim_v1_quant_config_from_base_with_dump_flag_false():
+    """验证 `from_base` 在未设置 dump_quant_config 时使用默认值 False。"""
+    base_cfg = Mock(spec=BaseQuantConfig)
+    base_cfg.apiversion = "v1"
+    base_cfg.spec = {
+        "multimodal_sd_config": {"dump_config": {"capture_mode": "args"}}
+    }
+
+    quant_cfg = MultimodalSDModelslimV1QuantConfig.from_base(base_cfg)
+
+    assert quant_cfg.dump_quant_config is False
