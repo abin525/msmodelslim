@@ -171,6 +171,13 @@ class ModelslimV1QuantService(IQuantService):
         runner.run(calib_data=dataset, device=device, device_indices=device_indices)
         get_logger().info(f"==========QUANTIZATION: END==========")
 
+        if getattr(quant_config, 'dump_quant_config', False) and save_path:
+            from msmodelslim.utils.security import yaml_safe_dump
+            model_type = model_adapter.get_model_type()
+            yaml_path = save_path / f"{model_type}_best_practice.yaml"
+            yaml_safe_dump(quant_config.model_dump(), str(yaml_path), check_user_stat=False)
+            get_logger().info(f"Dump quant config to {yaml_path} success.")
+
 
 def get_plugin():
     """
