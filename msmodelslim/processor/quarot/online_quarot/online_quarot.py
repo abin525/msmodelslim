@@ -218,16 +218,11 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
                 continue
             
             try:
-                # 获取模块
-                module = request.module.get_submodule(relative_name)
+                # 获取旋转信息
                 rotation_info = self.rotation_infos[full_module_name]
                 
-                # 根据旋转类型应用旋转
-                self._apply_rotation(module, full_module_name, rotation_info, request)
-            except AttributeError:
-                get_logger().warning(
-                    f"Module {relative_name} not found in {request.name}, skipping rotation"
-                )
+                # 根据旋转类型应用旋转（模块获取逻辑移到各个策略函数中）
+                self._apply_rotation(relative_name, full_module_name, rotation_info, request)
             except Exception as e:
                 get_logger().error(
                     f"Failed to apply rotation to {full_module_name}: {e}",
@@ -266,7 +261,7 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
 
     def _apply_input_rotation(
             self,
-            module: nn.Module,
+            relative_name: str,
             full_module_name: str,
             rotation_info: qir.OnlineRotationInfo,
             request: BatchProcessRequest
@@ -274,14 +269,26 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         """
         处理 INPUT 类型旋转：在模块输入处旋转（使用 forward_pre_hook）。
         """
-        hook_ir = qir.OnlineRotationInputHookIR(full_module_name, rotation_info)
-        hook_handle = module.register_forward_pre_hook(hook_ir)
-        hook_ir.set_hook_handle(hook_handle)
-        get_logger().debug(f"Applied input rotation to {full_module_name}")
+        try:
+            # 获取模块
+            module = request.module.get_submodule(relative_name)
+            hook_ir = qir.OnlineRotationInputHookIR(full_module_name, rotation_info)
+            hook_handle = module.register_forward_pre_hook(hook_ir)
+            hook_ir.set_hook_handle(hook_handle)
+            get_logger().debug(f"Applied input rotation to {full_module_name}")
+        except AttributeError:
+            get_logger().warning(
+                f"Module {relative_name} not found for input rotation, skipping"
+            )
+        except Exception as e:
+            get_logger().error(
+                f"Failed to apply rotation to {full_module_name}: {e}",
+                exc_info=True
+            )
 
     def _apply_output_rotation(
             self,
-            module: nn.Module,
+            relative_name: str,
             full_module_name: str,
             rotation_info: qir.OnlineRotationInfo,
             request: BatchProcessRequest
@@ -289,14 +296,26 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         """
         处理 OUTPUT 类型旋转：在模块输出处旋转（使用 forward_hook）。
         """
-        hook_ir = qir.OnlineRotationOutputHookIR(full_module_name, rotation_info)
-        hook_handle = module.register_forward_hook(hook_ir)
-        hook_ir.set_hook_handle(hook_handle)
-        get_logger().debug(f"Applied output rotation to {full_module_name}")
+        try:
+            # 获取模块
+            module = request.module.get_submodule(relative_name)
+            hook_ir = qir.OnlineRotationOutputHookIR(full_module_name, rotation_info)
+            hook_handle = module.register_forward_hook(hook_ir)
+            hook_ir.set_hook_handle(hook_handle)
+            get_logger().debug(f"Applied output rotation to {full_module_name}")
+        except AttributeError:
+            get_logger().warning(
+                f"Module {relative_name} not found for output rotation, skipping"
+            )
+        except Exception as e:
+            get_logger().error(
+                f"Failed to apply rotation to {full_module_name}: {e}",
+                exc_info=True
+            )
 
     def _apply_replace_rotation(
             self,
-            module: nn.Module,
+            relative_name: str,
             full_module_name: str,
             rotation_info: qir.OnlineRotationInfo,
             request: BatchProcessRequest
@@ -304,16 +323,40 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         """
         处理 REPLACE 类型旋转：替换模块，只执行旋转（使用 WrapperIR）。
         """
+        try:
+            # 尝试获取模块
+            module = request.module.get_submodule(relative_name)
+        except AttributeError:
+            # 如果没有找到模块，使用当前模块（request.module）
+            get_logger().warning(
+                f"Module {relative_name} not found for replace rotation, using current module"
+            )
+            module = request.module
+        except Exception as e:
+            get_logger().error(
+                f"Failed to apply rotation to {full_module_name}: {e}",
+                exc_info=True
+            )
+        
+        # 创建包装器
         wrapper = qir.OnlineRotationWrapper(module, full_module_name, rotation_info)
+        
         # 获取相对名称以替换模块
-        relative_name = full_module_name[len(request.name) + 1:] if request.name and full_module_name.startswith(request.name + ".") else full_module_name
-        # 使用 request.module 的 set_submodule 方法
-        request.module.set_submodule(relative_name, wrapper)
+        if relative_name:
+            # 使用 request.module 的 set_submodule 方法
+            request.module.set_submodule(relative_name, wrapper)
+        else:
+            # 如果 relative_name 为空，说明是当前模块本身
+            # 这种情况下，我们无法直接替换，记录警告
+            get_logger().warning(
+                f"Cannot replace root module {full_module_name} with wrapper"
+            )
+        
         get_logger().debug(f"Applied replace rotation to {full_module_name}")
 
     def _apply_offline_rotation(
             self,
-            module: nn.Module,
+            relative_name: str,
             full_module_name: str,
             rotation_info: qir.OnlineRotationInfo,
             request: BatchProcessRequest
@@ -321,29 +364,42 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         """
         处理 OFFLINE 类型旋转：直接作用在模型参数上（使用 rotate_linear）。
         """
-        if not hasattr(module, 'weight') or module.weight is None or module.weight.dim() != 2:
-            raise UnsupportedError(
-                f"Offline rotation only supports modules with weight attribute and weight dimension is 2, "
-                f"got {type(module)} for {full_module_name}",
-                action=f"Please use offline rotation only on modules with weight attribute and weight dimension is 2"
-            )
-        
-        # 获取旋转方向和矩阵
-        rotation_side = rotation_info.rotation_side or "right"
-        right_rotate = (rotation_side == "right")
-        rotation_matrix = rotation_info.rotation_matrix
-        
-        # 应用旋转到线性层权重
         try:
-            rotate_linear(module, rotation_matrix, right_rotate=right_rotate)
-            get_logger().debug(
-                f"Applied offline {rotation_side} rotation to {full_module_name}"
+            # 获取模块
+            module = request.module.get_submodule(relative_name)
+            
+            if not hasattr(module, 'weight') or module.weight is None or module.weight.dim() != 2:
+                raise UnsupportedError(
+                    f"Offline rotation only supports modules with weight attribute and weight dimension is 2, "
+                    f"got {type(module)} for {full_module_name}",
+                    action=f"Please use offline rotation only on modules with weight attribute and weight dimension is 2"
+                )
+            
+            # 获取旋转方向和矩阵
+            rotation_side = rotation_info.rotation_side or "right"
+            right_rotate = (rotation_side == "right")
+            rotation_matrix = rotation_info.rotation_matrix
+            
+            # 应用旋转到线性层权重
+            try:
+                rotate_linear(module, rotation_matrix, right_rotate=right_rotate)
+                get_logger().debug(
+                    f"Applied offline {rotation_side} rotation to {full_module_name}"
+                )
+            except UnsupportedError as e:
+                raise UnsupportedError(
+                    f"Failed to apply offline rotation to {full_module_name}: {e}",
+                    action=f"Please check the rotation matrix size matches the weight dimensions"
+                ) from e
+        except AttributeError:
+            get_logger().warning(
+                f"Module {relative_name} not found for offline rotation, skipping"
             )
-        except UnsupportedError as e:
-            raise UnsupportedError(
-                f"Failed to apply offline rotation to {full_module_name}: {e}",
-                action=f"Please check the rotation matrix size matches the weight dimensions"
-            ) from e
+        except Exception as e:
+            get_logger().error(
+                f"Failed to apply rotation to {full_module_name}: {e}",
+                exc_info=True
+            )
 
     def _handle_unknown_rotation_type(
             self,
@@ -357,7 +413,7 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
 
     def _apply_rotation(
             self,
-            module: nn.Module,
+            relative_name: str,
             full_module_name: str,
             rotation_info: qir.OnlineRotationInfo,
             request: BatchProcessRequest
@@ -373,7 +429,6 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         strategy = self._rotation_strategies.get(rotation_type)
         
         if strategy:
-            strategy(module, full_module_name, rotation_info, request)
+            strategy(relative_name, full_module_name, rotation_info, request)
         else:
             self._handle_unknown_rotation_type(rotation_type, full_module_name)
-

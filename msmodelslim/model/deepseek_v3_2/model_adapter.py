@@ -45,7 +45,7 @@ from .model import Transformer, ModelArgs, weight_dequant
 from .mtp_quant_module import get_mtp_layer, wrap_mtp_decoder, remove_zero_and_shift
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, TransformersForwardBreak
 from ..common.transformers import TransformersModel
-from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, FA3QuantAdapterInterface, FA3QuantPlaceHolder
+from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, FA3QuantAdapterInterface, FA3QuantPlaceHolder, OnlineQuaRotInterface
 
 
 @logger_setter("msmodelslim.model.deepseek_v3_2")
@@ -54,7 +54,8 @@ class DeepSeekV32ModelAdapter(TransformersModel,
                               ModelSlimPipelineInterfaceV1,
                               FlexSmoothQuantInterface,
                               FA3QuantAdapterInterface,  # support FA3 activation quant placeholders
-                              QuaRotInterface
+                              QuaRotInterface,
+                              OnlineQuaRotInterface
                               ):
     def get_model_pedigree(self) -> str:
         return 'deepseek_v3_2'
@@ -402,25 +403,25 @@ class DeepSeekV32ModelAdapter(TransformersModel,
         """
         configs = {}
         
-        # 如果提供了 model，直接挂载 Identity 模块
-        if model is not None:
-            for name, module in model.named_modules():
-                module_type = module.__class__.__name__
+        # # 如果提供了 model，直接挂载 Identity 模块
+        # if model is not None:
+        #     for name, module in model.named_modules():
+        #         module_type = module.__class__.__name__
                 
-                # 只处理 Indexer 模块
-                if module_type != "Indexer":
-                    continue
+        #         # 只处理 Indexer 模块
+        #         if module_type != "Indexer":
+        #             continue
                 
-                try:
-                    # 创建并挂载 q_rot 和 k_rot Identity 模块
-                    if not hasattr(module, 'q_rot'):
-                        module.register_module('q_rot', nn.Identity())
-                    if not hasattr(module, 'k_rot'):
-                        module.register_module('k_rot', nn.Identity())
-                    get_logger().debug(f"Registered q_rot and k_rot Identity modules for {name}")
-                except Exception as e:
-                    get_logger().warning(f"Failed to register rotation modules for {name}: {str(e)}")
-        
+        #         try:
+        #             # 创建并挂载 q_rot 和 k_rot Identity 模块
+        #             if not hasattr(module, 'q_rot'):
+        #                 module.register_module('q_rot', nn.Identity())
+        #             if not hasattr(module, 'k_rot'):
+        #                 module.register_module('k_rot', nn.Identity())
+        #             get_logger().debug(f"Registered q_rot and k_rot Identity modules for {name}")
+        #         except Exception as e:
+        #             get_logger().warning(f"Failed to register rotation modules for {name}: {str(e)}")
+
         # 配置旋转，q_rot 和 k_rot 使用相同的随机数种子，确保生成相同的旋转矩阵
         shared_seed = 1234  # q_rot 和 k_rot 共享的随机数种子
         
@@ -434,30 +435,36 @@ class DeepSeekV32ModelAdapter(TransformersModel,
         head_dim = self.config.index_head_dim if hasattr(self.config, 'index_head_dim') else 128
 
         # 为所有 Indexer 模块配置旋转
-        for name, module in target_model.named_modules():
-            module_type = module.__class__.__name__
+        for layer_idx in range(self.config.num_hidden_layers):
+            name = f"model.layers.{layer_idx}.self_attn.indexer"
+            get_logger().info(f"this name: {name}")
+
+        # for name, module in target_model.named_modules():
+        #     module_type = module.__class__.__name__
             
-            # 只处理 Indexer 模块
-            if module_type != "Indexer":
-                continue
+        #     # 只处理 Indexer 模块
+        #     if module_type != "Indexer":
+        #         continue
+            
+        #     get_logger().info(f"that name: {name}")
             
             # 配置 q_rot
-            q_rot_path = f"{name}.q_rot" if name else "q_rot"
-            configs[q_rot_path] = QuaRotInterface.RotationConfig(
+            q_rot_path = f"{name}.q_rot"
+            configs[q_rot_path] = OnlineQuaRotInterface.RotationConfig(
                 rotation_type="replace",
                 rotation_size=head_dim,
-                rotation_mode=QuaRotInterface.QuaRotMode.HADAMARD,
+                rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
                 block_size=-1,
                 seed=shared_seed,
                 dtype=torch.bfloat16
             )
             
             # 配置 k_rot（使用相同的种子，确保与 q_rot 使用相同的旋转矩阵）
-            k_rot_path = f"{name}.k_rot" if name else "k_rot"
-            configs[k_rot_path] = QuaRotInterface.RotationConfig(
+            k_rot_path = f"{name}.k_rot"
+            configs[k_rot_path] = OnlineQuaRotInterface.RotationConfig(
                 rotation_type="replace",
                 rotation_size=head_dim,
-                rotation_mode=QuaRotInterface.QuaRotMode.HADAMARD,
+                rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
                 block_size=-1,
                 seed=shared_seed,
                 dtype=torch.bfloat16
@@ -472,15 +479,18 @@ class DeepSeekV32ModelAdapter(TransformersModel,
     def inject_fa3_placeholders(self, root_name: str, root_module: nn.Module, should_inject) -> None:
         """为 DeepSeekV3.2 注意力模块和Indexer模块安装 FA3 占位，并包裹 forward 调用这些占位。
         
-        - SFA TODO: 在每个 Attention 模块下注入子模块：fa3_q, fa3_k, fa3_v
-        - 在每个 Indexer 模块下注入子模块：fa3_indexer_q, fa3_indexer_k
-        - 包裹其 forward，在关键计算点插入占位调用
+        ▪ SFA TODO: 在每个 Attention 模块下注入子模块：fa3_q, fa3_k, fa3_v
+
+        ▪ 在每个 Indexer 模块下注入子模块：fa3_indexer_q, fa3_indexer_k
+
+        ▪ 包裹其 forward，在关键计算点插入占位调用
+
         """
         from importlib import import_module
 
         def _wrap_indexer_forward(indexer_mod: nn.Module):
             """包裹Indexer模块的forward方法"""
-            
+
             def new_indexer_forward(
                     self,
                     x: torch.Tensor, 
@@ -524,10 +534,10 @@ class DeepSeekV32ModelAdapter(TransformersModel,
                 # ====================================================
                 
                 # ===== 插入 Indexer 的 FA3 占位 =====
-                if hasattr(self, 'fa3_indexer_q'):
-                    q = self.fa3_indexer_q(q)
-                if hasattr(self, 'fa3_indexer_k'):
-                    k = self.fa3_indexer_k(k)
+                if hasattr(self, 'fa_q'):
+                    q = self.fa3_q(q)
+                if hasattr(self, 'fa_k'):
+                    k = self.fa3_k(k)
                 # ===================================
 
                 q_scale = torch.ones(*q.size()[:-1], q.size(-1) // 128, dtype=torch.float32).npu()
@@ -550,7 +560,12 @@ class DeepSeekV32ModelAdapter(TransformersModel,
         # 遍历并注入占位
         for name, module in root_module.named_modules():
             full_name = f"{root_name}.{name}" if root_name else name
-            if 'indexer' in name and should_inject(full_name):
-                module.add_module('fa3_indexer_q', FA3QuantPlaceHolder(ratio=0.9999))
-                module.add_module('fa3_indexer_k', FA3QuantPlaceHolder(ratio=0.9999))
+            get_logger().info(f"full_name: {full_name}")
+            in_bool = True if 'indexer' in module.__class__.__name__ else False
+            get_logger().info(f"{in_bool}: {module.__class__.__name__}")
+
+            if 'indexer' in module.__class__.__name__ and should_inject(full_name):
+                get_logger().info(f"!!!!!!!!!!!!!!!! Current layer name: {full_name}, {name}")
+                root_module.set_submodule(f'{name}.fa_q', FA3QuantPlaceHolder(ratio=0.9999))
+                root_module.set_submodule(f'{name}.fa_k', FA3QuantPlaceHolder(ratio=0.9999))
                 _wrap_indexer_forward(module)
