@@ -79,16 +79,11 @@
 | `W8A8` | W8A8量化，权重8bit，激活8bit |
 | `W4A8` | W4A8量化，权重4bit，激活8bit |
 | `W4A16` | W4A16量化，权重4bit，激活16bit |
-| `W8A8_DYNAMIC` | W8A8动态量化，权重8bit，激活per-token动态量化 |
-| `W4A8_DYNAMIC` | W4A8动态量化，权重4bit，激活per-token动态量化 |
+| `W8A8C8` | W8A8C8量化，权重8bit，激活8bit，KV Cache 8bit |
+| `W4A8C8` | W4A8C8量化，权重4bit，激活8bit，KV Cache 8bit |
 | `W8A8S` | 稀疏量化，权重8bit，激活8bit，权重经过稀疏处理 |
-| `W8A8SC` | 稀疏量化压缩后的权重 |
 | `W16A16S` | W16A16s稀疏量化，权重16bit稀疏 |
-| `W16A16SC` | W16A16s稀疏量化压缩后的权重 |
-| `NF4` | Normal Float 4-Bit量化 |
-| `FLOAT` | 浮点数（未量化） |
-| `KV8` / `C8` | KV Cache 8bit量化 |
-| `FAQuant` | Flash Attention 8bit量化 |
+| `W4A4` | W4A4动态量化，权重4bit，激活per-token动态量化 |
 
 #### 3. 权重张量量化类型
 
