@@ -196,6 +196,13 @@ class ModelslimV0QuantService(IQuantService):
         # copy .json and .py files
         copy_files(str(model_adapter.model_path), str(save_path))
 
+        if getattr(quant_config, 'dump_quant_config', False) and save_path:
+            from msmodelslim.utils.security import yaml_safe_dump
+            model_type = model_adapter.model_type
+            yaml_path = save_path / f"{model_type}_best_practice.yaml"
+            yaml_safe_dump(quant_config.model_dump(), str(yaml_path), check_user_stat=False)
+            get_logger().info(f"Dump quant config to {yaml_path} success.")
+
         get_logger().info(f"==========QUANTIZATION: END==========")
 
 

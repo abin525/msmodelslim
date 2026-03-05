@@ -230,6 +230,13 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
             except Exception as e:
                 get_logger().warning(f"Failed to save debug info: {e}")
 
+        if getattr(quant_config, 'dump_quant_config', False) and save_path:
+            from msmodelslim.utils.security import yaml_safe_dump
+            model_type = model_adapter.model_type
+            yaml_path = save_path / f"{model_type}_best_practice.yaml"
+            yaml_safe_dump(quant_config.model_dump(), str(yaml_path), check_user_stat=False)
+            get_logger().info(f"Dump quant config to {yaml_path} success.")
+
 
 def get_plugin():
     """

@@ -77,6 +77,7 @@ class MultimodalSDModelslimV1QuantConfig(ModelslimV1QuantConfig):
         return cls(
             apiversion=quant_config.apiversion,
             spec=load_specific_config(quant_config.spec),
+            dump_quant_config=getattr(quant_config, 'dump_quant_config', False),
         )
 
 
