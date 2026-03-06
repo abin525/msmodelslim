@@ -101,6 +101,20 @@ class SVDResidualProcessor(AutoSessionProcessor):
             if self._should_process_module(name, submodule):
                 self._decompose_linear_layer(submodule)
 
+    @torch.no_grad()
+    def set_hook_ir(self, block: torch.nn.Module) -> None:
+        """
+        为已分解的Linear层设置前向钩子
+
+        Args:
+            block: 待处理的模块块
+        """
+        for _, child in list(block.named_children()):
+            if isinstance(child, nn.Linear):
+                self._register_hook_for_linear(child)
+            else:
+                self.set_hook_ir(child)
+
     def _should_process_module(self, name: str, submodule: nn.Module) -> bool:
         """判断是否应该处理该模块"""
         if not isinstance(submodule, nn.Linear):
@@ -199,20 +213,6 @@ class SVDResidualProcessor(AutoSessionProcessor):
         svd_lowrank_left = V[:, :rank].t()  #  [rank, in_dim]
 
         return svd_lowrank_left, svd_lowrank_right
-
-    @torch.no_grad()
-    def set_hook_ir(self, block: torch.nn.Module) -> None:
-        """
-        为已分解的Linear层设置前向钩子
-
-        Args:
-            block: 待处理的模块块
-        """
-        for _, child in list(block.named_children()):
-            if isinstance(child, nn.Linear):
-                self._register_hook_for_linear(child)
-            else:
-                self.set_hook_ir(child)
 
     def _register_hook_for_linear(self, linear_layer: nn.Linear) -> None:
         """
