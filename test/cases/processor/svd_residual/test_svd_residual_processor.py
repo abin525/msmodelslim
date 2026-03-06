@@ -220,14 +220,15 @@ def test_decompose_given_matching_include_when_linear_layers_then_residual_and_s
         assert isinstance(getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME), nn.Parameter)
         left = getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME).data
         right = getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME).data
-        reconstructed = left @ right
+        reconstructed = right @ left
         residual = linear.weight.data
         restored = reconstructed + residual
         assert torch.allclose(restored, original_weights[name], atol=1e-4, rtol=1e-4)
         assert reconstructed.shape[0] == linear.weight.shape[0]
         assert reconstructed.shape[1] == linear.weight.shape[1]
-        assert right.shape[0] == processor_all.config.rank
-        assert right.shape[1] == linear.weight.shape[1]
+        assert right.shape[1] == processor_all.config.rank
+        assert left.shape[0] == processor_all.config.rank
+        assert left.shape[1] == linear.weight.shape[1]
 
 
 def test_decompose_given_exclude_pattern_when_second_linear_excluded_then_only_first_is_modified(processor_custom, simple_model):
@@ -259,7 +260,7 @@ def test__decompose_linear_layer_given_first_call_when_no_params_then_register_n
     right = getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
     assert isinstance(left, nn.Parameter)
     assert isinstance(right, nn.Parameter)
-    reconstructed = left.data @ right.data
+    reconstructed = right.data @ left.data
     residual = linear.weight.data
     restored = reconstructed + residual
     assert torch.allclose(restored, original, atol=1e-4, rtol=1e-4)
@@ -288,9 +289,9 @@ def test__perform_svd_decomposition_given_valid_rank_when_called_then_shapes_and
     weight = torch.randn(4, 6, dtype=torch.float32)
     processor_all.config.rank = 3
     left, right = processor_all._perform_svd_decomposition(weight)
-    assert left.shape == (4, 3)
-    assert right.shape == (3, 6)
-    approx = left @ right
+    assert left.shape == (3, 6)
+    assert right.shape == (4, 3)
+    approx = right @ left
     assert approx.shape == weight.shape
     assert torch.norm(weight - approx) <= torch.norm(weight)
 
@@ -300,7 +301,7 @@ def test__perform_svd_decomposition_given_smaller_rank_when_called_then_higher_e
     full_rank = min(weight.shape)
     processor_all.config.rank = full_rank
     left_full, right_full = processor_all._perform_svd_decomposition(weight)
-    approx_full = left_full @ right_full
+    approx_full = right_full @ left_full
     err_full = torch.norm(weight - approx_full)
 
     processor_all.config.rank = 1
@@ -310,7 +311,7 @@ def test__perform_svd_decomposition_given_smaller_rank_when_called_then_higher_e
         # CPU平台对 rank=1 的 svd_lowrank 有后端限制，跳过这条测试
         pytest.skip("svd_lowrank with rank=1 is not supported on this backend, skip error comparison test")
 
-    approx_low = left_low @ right_low
+    approx_low = right_low @ left_low
     err_low = torch.norm(weight - approx_low)
 
     assert err_low >= err_full - 1e-5
@@ -335,8 +336,8 @@ def test_set_hook_ir_given_linear_with_svd_params_when_called_then_hook_register
 
     model = nn.Module()
     linear = nn.Linear(3, 4, bias=False)
-    setattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(4, 2)))
-    setattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(2, 3)))
+    setattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(2, 3)))
+    setattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(4, 2)))
     model.add_module("proj", linear)
 
     processor_all.set_hook_ir(model)
@@ -390,8 +391,8 @@ def test__register_hook_for_linear_given_svd_params_present_when_called_then_reg
     monkeypatch.setattr(processor_mod.qir, "SVDResidualHookIR", FakeHookIR)
 
     linear = nn.Linear(3, 4, bias=False)
-    setattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(4, 2)))
-    setattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(2, 3)))
+    setattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(2, 3)))
+    setattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(4, 2)))
 
     processor_all._register_hook_for_linear(linear)
     assert len(linear._forward_pre_hooks) == 1
@@ -468,8 +469,8 @@ def test_set_hook_ir_given_nested_modules_when_called_then_recursively_register_
     nested = Nested()
     for m in nested.modules():
         if isinstance(m, nn.Linear):
-            setattr(m, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(m.out_features, 1)))
-            setattr(m, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(1, m.in_features)))
+            setattr(m, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(1, m.in_features)))
+            setattr(m, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(m.out_features, 1)))
 
     processor_all.set_hook_ir(nested)
     linear_count = sum(1 for m in nested.modules() if isinstance(m, nn.Linear))
