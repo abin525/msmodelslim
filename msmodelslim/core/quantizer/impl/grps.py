@@ -107,8 +107,12 @@ class MXWeightDualScaleMinmax(AutoWeightQuantizer):
         dual_scale_axes = [x + 1 for x in axes_] if self.dual_block_size > 0 else axes_
         self.minmax_block_observer.update(weight_value.to(torch.float32), sync=self.sync, shared_exp_axes=dual_scale_axes)
         dual_block_min_val, dual_block_max_val = self.minmax_block_observer.get_min_max()
-        dual_scale = FP4_MAX_NORMAL / dual_block_max_val
-        dual_scale_weight_value = dual_scale * weight_value.to(torch.float32)
+        # dual_scale = FP4_MAX_NORMAL / dual_block_max_val
+        dual_scale = dual_block_max_val / FP4_MAX_NORMAL
+        
+        # dual_scale_weight_value = dual_scale * weight_value.to(torch.float32)
+        dual_scale_weight_value = weight_value.to(torch.float32) / dual_scale
+        
         dual_scale_weight_value = undo_reshape_to_blocks(dual_scale_weight_value, padded_shape, orig_shape, self.target_axes)
 
         self.inner_quantizer.init_weight(QStorage(QDType.FLOAT, dual_scale_weight_value), bias)
@@ -184,3 +188,9 @@ class MXActDualScaleMinmax(AutoActQuantizer):
         if self.q_param is None:
             return QParam(scheme=self.config.to_scheme())
         return self.q_param
+
+    def is_data_free(self) -> bool:
+        """
+        mxfp8、mxfp4的per_block量化为data free场景
+        """
+        return True
