@@ -402,26 +402,6 @@ class DeepSeekV32ModelAdapter(TransformersModel,
             Dict[str, RotationConfig]: 模块名到旋转配置的映射
         """
         configs = {}
-        
-        # # 如果提供了 model，直接挂载 Identity 模块
-        # if model is not None:
-        #     for name, module in model.named_modules():
-        #         module_type = module.__class__.__name__
-                
-        #         # 只处理 Indexer 模块
-        #         if module_type != "Indexer":
-        #             continue
-                
-        #         try:
-        #             # 创建并挂载 q_rot 和 k_rot Identity 模块
-        #             if not hasattr(module, 'q_rot'):
-        #                 module.register_module('q_rot', nn.Identity())
-        #             if not hasattr(module, 'k_rot'):
-        #                 module.register_module('k_rot', nn.Identity())
-        #             get_logger().debug(f"Registered q_rot and k_rot Identity modules for {name}")
-        #         except Exception as e:
-        #             get_logger().warning(f"Failed to register rotation modules for {name}: {str(e)}")
-
         # 配置旋转，q_rot 和 k_rot 使用相同的随机数种子，确保生成相同的旋转矩阵
         shared_seed = 1234  # q_rot 和 k_rot 共享的随机数种子
         
@@ -437,16 +417,6 @@ class DeepSeekV32ModelAdapter(TransformersModel,
         # 为所有 Indexer 模块配置旋转
         for layer_idx in range(self.config.num_hidden_layers):
             name = f"model.layers.{layer_idx}.self_attn.indexer"
-            get_logger().info(f"this name: {name}")
-
-        # for name, module in target_model.named_modules():
-        #     module_type = module.__class__.__name__
-            
-        #     # 只处理 Indexer 模块
-        #     if module_type != "Indexer":
-        #         continue
-            
-        #     get_logger().info(f"that name: {name}")
             
             # 配置 q_rot
             q_rot_path = f"{name}.q_rot"
@@ -487,9 +457,12 @@ class DeepSeekV32ModelAdapter(TransformersModel,
 
         """
         from importlib import import_module
+        from .model import apply_rotary_emb, rotate_activation, fp8_index
 
         def _wrap_indexer_forward(indexer_mod: nn.Module):
             """包裹Indexer模块的forward方法"""
+            deepseek_module = import_module(indexer_mod.forward.__module__)
+            apply_rotary_emb = deepseek_module.apply_rotary_emb
 
             def new_indexer_forward(
                     self,
@@ -508,7 +481,7 @@ class DeepSeekV32ModelAdapter(TransformersModel,
                 q_pe, q_nope = torch.split(q, [self.rope_head_dim, self.head_dim - self.rope_head_dim], dim=-1)
                 q_pe = apply_rotary_emb(q_pe, freqs_cis)
                 q = torch.cat([q_pe, q_nope], dim=-1)
-                
+
                 # K路径：wk(x) → LayerNorm → RoPE → Hadamard旋转 → FA3量化
                 k = self.wk(x)
                 k = self.k_norm(k)
@@ -533,10 +506,13 @@ class DeepSeekV32ModelAdapter(TransformersModel,
                     k = rotate_activation(k)
                 # ====================================================
                 
+                
+                # TODO: 可能对q、k做reshape(-1，128)，再做fa3量化，最后还原回来
+
                 # ===== 插入 Indexer 的 FA3 占位 =====
-                if hasattr(self, 'fa_q'):
+                if hasattr(self, 'fa3_q'):
                     q = self.fa3_q(q)
-                if hasattr(self, 'fa_k'):
+                if hasattr(self, 'fa3_k'):
                     k = self.fa3_k(k)
                 # ===================================
 
@@ -555,17 +531,21 @@ class DeepSeekV32ModelAdapter(TransformersModel,
             # 替换 forward 方法
             indexer_mod.forward = new_indexer_forward.__get__(indexer_mod, indexer_mod.__class__)
 
-        from .model import apply_rotary_emb, rotate_activation, fp8_index
-
-        # 遍历并注入占位
         for name, module in root_module.named_modules():
+            module_type = module.__class__.__name__
+            
+            # 检查是否是目标模块类型
+            if module_type not in ["Indexer"]:
+                continue
+            
             full_name = f"{root_name}.{name}" if root_name else name
-            get_logger().info(f"full_name: {full_name}")
-            in_bool = True if 'indexer' in module.__class__.__name__ else False
-            get_logger().info(f"{in_bool}: {module.__class__.__name__}")
-
-            if 'indexer' in module.__class__.__name__ and should_inject(full_name):
-                get_logger().info(f"!!!!!!!!!!!!!!!! Current layer name: {full_name}, {name}")
-                root_module.set_submodule(f'{name}.fa_q', FA3QuantPlaceHolder(ratio=0.9999))
-                root_module.set_submodule(f'{name}.fa_k', FA3QuantPlaceHolder(ratio=0.9999))
-                _wrap_indexer_forward(module)
+            if not should_inject(full_name):
+                continue
+            
+            if name == "":
+                prefix = ""
+            else:
+                prefix = f"{name}."
+            root_module.set_submodule(f'{name}.fa3_q', FA3QuantPlaceHolder(ratio=0.9999))
+            root_module.set_submodule(f'{name}.fa3_k', FA3QuantPlaceHolder(ratio=0.9999))
+            _wrap_indexer_forward(module)

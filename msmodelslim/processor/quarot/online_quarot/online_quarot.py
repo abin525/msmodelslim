@@ -109,10 +109,14 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
     简化的在线旋转处理器。
     
     支持四种旋转模式：
-    - input: 在模块输入处旋转（使用 forward_pre_hook）
-    - output: 在模块输出处旋转（使用 forward_hook）
-    - replace: 替换模块，只执行旋转（使用 WrapperIR）
-    - offline: 离线旋转，直接作用在模型参数上（使用 rotate_linear）
+    ◦ input: 在模块输入处旋转（使用 forward_pre_hook）
+
+    ◦ output: 在模块输出处旋转（使用 forward_hook）
+
+    ◦ replace: 替换模块，只执行旋转（使用 WrapperIR）
+
+    ◦ offline: 离线旋转，直接作用在模型参数上（使用 rotate_linear）
+
     """
 
     def __init__(
@@ -225,8 +229,7 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
                 self._apply_rotation(relative_name, full_module_name, rotation_info, request)
             except Exception as e:
                 get_logger().error(
-                    f"Failed to apply rotation to {full_module_name}: {e}",
-                    exc_info=True
+                    f"Failed to apply rotation to {full_module_name}: {e}"
                 )
 
     def post_run(self) -> None:
@@ -282,8 +285,7 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
             )
         except Exception as e:
             get_logger().error(
-                f"Failed to apply rotation to {full_module_name}: {e}",
-                exc_info=True
+                f"Failed to apply rotation to {full_module_name}: {e}"
             )
 
     def _apply_output_rotation(
@@ -309,8 +311,7 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
             )
         except Exception as e:
             get_logger().error(
-                f"Failed to apply rotation to {full_module_name}: {e}",
-                exc_info=True
+                f"Failed to apply rotation to {full_module_name}: {e}"
             )
 
     def _apply_replace_rotation(
@@ -322,37 +323,52 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
     ) -> None:
         """
         处理 REPLACE 类型旋转：替换模块，只执行旋转（使用 WrapperIR）。
+        1. 首先尝试获取目标模块并包装替换
+        2. 如果目标模块不存在，在父模块中挂载 Identity 模块后再包装替换
         """
-        try:
-            # 尝试获取模块
-            module = request.module.get_submodule(relative_name)
-        except AttributeError:
-            # 如果没有找到模块，使用当前模块（request.module）
-            get_logger().warning(
-                f"Module {relative_name} not found for replace rotation, using current module"
-            )
-            module = request.module
-        except Exception as e:
-            get_logger().error(
-                f"Failed to apply rotation to {full_module_name}: {e}",
-                exc_info=True
-            )
-        
-        # 创建包装器
-        wrapper = qir.OnlineRotationWrapper(module, full_module_name, rotation_info)
-        
-        # 获取相对名称以替换模块
-        if relative_name:
-            # 使用 request.module 的 set_submodule 方法
-            request.module.set_submodule(relative_name, wrapper)
+        # 计算相对于 request.module 的模块路径
+        if request.name and full_module_name.startswith(request.name + "."):
+            relative_path = full_module_name[len(request.name) + 1:]
         else:
-            # 如果 relative_name 为空，说明是当前模块本身
-            # 这种情况下，我们无法直接替换，记录警告
-            get_logger().warning(
-                f"Cannot replace root module {full_module_name} with wrapper"
-            )
+            relative_path = full_module_name
         
-        get_logger().debug(f"Applied replace rotation to {full_module_name}")
+        try:
+            # 尝试直接获取目标模块
+            target_module = request.module.get_submodule(relative_name)
+            wrapper = qir.OnlineRotationWrapper(target_module, full_module_name, rotation_info)
+            request.module.set_submodule(relative_path, wrapper)
+            get_logger().debug(f"Applied replace rotation to {full_module_name}")
+            
+        except AttributeError:
+            # 模块不存在，尝试在父模块中挂载 Identity
+            parent_path, _, child_name = relative_name.rpartition(".")
+            
+            if not parent_path:  # 如果没有父模块路径
+                get_logger().error(f"Cannot find parent module for {relative_name}")
+                return
+                
+            # 查找父模块
+            parent_module = None
+            for name, module in request.module.named_modules():
+                if name.endswith(parent_path):
+                    parent_module = module
+                    break
+            
+            if not parent_module:
+                get_logger().error(f"Parent module {parent_path} not found")
+                return
+            
+            # 挂载 Identity 模块
+            parent_module.register_module(child_name, nn.Identity())
+            identity_module = parent_module.get_submodule(child_name)
+            
+            # 包装 Identity 模块
+            wrapper = qir.OnlineRotationWrapper(identity_module, child_name, rotation_info)
+            request.module.set_submodule(relative_path, wrapper)
+            get_logger().debug(f"Applied replace rotation to {full_module_name} (with Identity module)")
+
+        except Exception as e:
+            get_logger().error(f"Failed to apply replace rotation to {full_module_name}: {e}")
 
     def _apply_offline_rotation(
             self,
@@ -397,8 +413,7 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
             )
         except Exception as e:
             get_logger().error(
-                f"Failed to apply rotation to {full_module_name}: {e}",
-                exc_info=True
+                f"Failed to apply rotation to {full_module_name}: {e}"
             )
 
     def _handle_unknown_rotation_type(
