@@ -8,6 +8,10 @@ metadata:
         - Atlas_A2_Inference
       - - MindIE
         - Atlas_A3_Inference
+      - - vLLM-Ascend
+        - Atlas_A2_Inference
+      - - vLLM-Ascend
+        - Atlas_A3_Inference
   label:
     w_bit: 8
     a_bit: 8
