@@ -247,16 +247,16 @@ class GLM4_6VModelAdapter(
         """
         Generate model forward pipeline for calibration.
 
-        Replicates the call flow of Glm4vMoeModel.forward + Glm4vMoeTextModel.forward
-        (modeling_glm4v_moe.py L1414-1509, L994-1077), but yields each submodule
+        Replicates the call flow in transformers 5.0.0rc0 of Glm4vMoeModel.forward + Glm4vMoeTextModel.forward
+        (modeling_glm4v_moe.py L1433-1536, L1050-1133), but yields each submodule
         (vision, then decoder layers) as ProcessRequest for layer-wise calibration.
 
         Processing order:
             1. Vision encoder -> image features
-            2. Merge image features into text embeddings (Glm4vMoeModel L1440-1447)
-            3. position_ids via get_rope_index (Glm4vMoeModel L1454-1485, before language_model)
-            4. cache_position, 3D/4D position_ids, causal_mask, rotary_emb (Glm4vMoeTextModel L1015-1058)
-            5. Decoder layers one by one (Glm4vMoeTextModel L1060-1070)
+            2. Merge image features into text embeddings (Glm4vMoeModel L1459-1466)
+            3. position_ids via get_rope_index (Glm4vMoeModel L1474-1518, before language_model)
+            4. cache_position, 3D/4D position_ids, causal_mask, rotary_emb (Glm4vMoeTextModel L1071-1114)
+            5. Decoder layers one by one (Glm4vMoeTextModel L1116-1126)
 
         Args:
             model:  Glm4vMoeForConditionalGeneration instance
@@ -278,9 +278,9 @@ class GLM4_6VModelAdapter(
         video_grid_thw = sample.get('video_grid_thw')
 
         # 3. Run vision encoder to get image features
-        # --- Vision: image features (Glm4vMoeModel.forward L1442-1446) ---
-        # visual(pixel_values, grid_thw) -> pooler_output; then split by image and concat
-        # for masked_scatter. Source: get_image_features + L1443-1447.
+        # --- Vision: image features (Glm4vMoeModel.forward L1384-1388) ---
+        # visual(pixel_values, grid_thw); then split by image and concat
+        # for masked_scatter. Source: get_image_features + L1384-1388.
         image_embeds = yield ProcessRequest(
             name="model.visual",
             module=model.model.visual,
@@ -288,12 +288,12 @@ class GLM4_6VModelAdapter(
             kwargs={}
         )
 
-        # Split pooler_output per image (same as get_image_features L1364-1366).
+        # Split image_embeds per image (same as get_image_features L1386-1387).
         split_sizes = (image_grid_thw.prod(-1) // model.model.visual.spatial_merge_size**2).tolist()
-        image_embeds_split = torch.split(image_embeds["pooler_output"], split_sizes)
+        image_embeds_split = torch.split(image_embeds, split_sizes)
 
         # 4. Get text token embeddings
-        # Text embeddings then merge image features (Glm4vMoeModel L1439-1447).
+        # Text embeddings then merge image features (Glm4vMoeModel L1459-1472).
         # get_placeholder_mask returns masks for image/video token positions; masked_scatter
         # writes image_embeds into those positions so the sequence has [img_tokens, text_tokens].
         inputs_embeds = model.model.get_input_embeddings()(input_ids)
@@ -302,9 +302,9 @@ class GLM4_6VModelAdapter(
         inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds_cat)
 
         # 5. Build position_ids via get_rope_index
-        # --- Glm4vMoeModel.forward: position_ids before calling language_model (L1454-1485) ---
+        # --- Glm4vMoeModel.forward: position_ids before calling language_model (L1474-1518) ---
         # get_rope_index computes 3D RoPE indices (temporal/height/width) for vision+text;
-        # used for rotary embeddings. attention_mask 4D->2D conversion matches L1456-1464.
+        # used for rotary embeddings. attention_mask 4D->2D conversion matches.
         if position_ids is None:
             attention_mask_tensor = (
                 attention_mask if not isinstance(attention_mask, dict) else attention_mask["full_attention"]
@@ -321,15 +321,15 @@ class GLM4_6VModelAdapter(
                 attention_mask=attention_mask_tensor,
             )
 
-        # --- Glm4vMoeTextModel.forward (L1012-1070) ---
+        # --- Glm4vMoeTextModel.forward (L1050-1133) ---
 
         # 6. Build cache_position
-        # cache_position: indices of current chunk in the full sequence (L1015-1019).
+        # cache_position: indices of current chunk in the full sequence (L1071-1075).
         # past_seen_tokens = past_key_values.get_seq_length() if cache else 0; in calibration
         # past_seen_tokens=0 -> [0, 1, ..., seq_len-1].
         cache_position = torch.arange(0, inputs_embeds.shape[1], device=inputs_embeds.device)
 
-        # position_ids: expand to 3D [3, batch, seq] for temporal/h/w; handle packed 4D case (L1022-1042).
+        # position_ids: expand to 3D [3, batch, seq] for temporal/h/w; handle packed 4D case (L1078-1098).
         # If shape is [4, batch, seq], dim 0 is text-only positions for causal mask; 1:4 are 3D RoPE.
         if position_ids.ndim == 2:
             position_ids = position_ids[None, ...].expand(3, position_ids.shape[0], -1)
@@ -340,7 +340,7 @@ class GLM4_6VModelAdapter(
         else:
             text_position_ids = None
 
-        # 7. Get causal mask for attention (L1044-1053).
+        # 7. Get causal mask for attention (L1100-1109).
         mask_kwargs = {
             "config": model.config.text_config,
             "input_embeds": inputs_embeds,
@@ -351,10 +351,10 @@ class GLM4_6VModelAdapter(
         }
         causal_mask = create_causal_mask(**mask_kwargs)
 
-        # 8. Rotary position embeddings, shared by all decoder layers (L1057-1058).
+        # 8. Rotary position embeddings, shared by all decoder layers (L1113-1114).
         position_embeddings = model.model.language_model.rotary_emb(inputs_embeds, position_ids)
 
-        # 9. Run decoder layers (L1060-1070). Kwargs match Glm4vMoeTextDecoderLayer.forward (L377-386).
+        # 9. Run decoder layers (L1116-1126). Kwargs match Glm4vMoeTextDecoderLayer.forward (L545-554).
         hidden_states = inputs_embeds
         for name, layer in self.generate_decoder_layer(model):
             hidden_states = yield ProcessRequest(
@@ -398,47 +398,6 @@ class GLM4_6VModelAdapter(
         Includes both vision encoder and text decoder layers.
         """
         adapter_config = []
-
-        # Vision encoder layers
-        for layer_idx in range(self.config.vision_config.depth):
-            # Norm-Linear: norm1 -> qkv
-            vision_norm_linear_mapping_config = MappingConfig(
-                source=f"model.visual.blocks.{layer_idx}.norm1",
-                targets=[
-                    f"model.visual.blocks.{layer_idx}.attn.qkv",
-                ]
-            )
-            # Skip OV mapping
-
-            vision_norm_mlp_mapping_condig = MappingConfig(
-                source=f"model.visual.blocks.{layer_idx}.norm2",
-                targets=[
-                    f"model.visual.blocks.{layer_idx}.mlp.gate_proj",
-                    f"model.visual.blocks.{layer_idx}.mlp.up_proj",
-                ]
-            )
-
-            vision_up_down_mapping_condig = MappingConfig(
-                source=f"model.visual.blocks.{layer_idx}.mlp.up_proj",
-                targets=[
-                    f"model.visual.blocks.{layer_idx}.mlp.down_proj",
-                ]
-            )
-
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=vision_norm_linear_mapping_config
-                ),
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=vision_norm_mlp_mapping_condig
-                ),
-                AdapterConfig(
-                    subgraph_type="up-down",
-                    mapping=vision_up_down_mapping_condig
-                )
-            ])
         
         # Text decoder layers
         for layer_idx in range(self.config.text_config.num_hidden_layers):
@@ -457,34 +416,6 @@ class GLM4_6VModelAdapter(
                 source=f"model.language_model.layers.{layer_idx}.self_attn.v_proj",
                 targets=[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"]
             )
-            if layer_idx < self.config.text_config.first_k_dense_replace:
-                text_norm_mlp_mapping_config = MappingConfig(
-                    source=f"model.language_model.layers.{layer_idx}.post_attention_layernorm",
-                    targets=[
-                        f"model.language_model.layers.{layer_idx}.mlp.gate_proj",
-                        f"model.language_model.layers.{layer_idx}.mlp.up_proj",
-                    ]
-                )
-
-                text_up_down_mapping_config = MappingConfig(
-                    source=f"model.language_model.layers.{layer_idx}.mlp.up_proj",
-                    targets=[f"model.language_model.layers.{layer_idx}.mlp.down_proj"]
-                )
-            else:
-                for expert_idx in range(self.config.text_config.n_routed_experts):
-                    text_norm_mlp_mapping_config = MappingConfig(
-                        source=f"model.language_model.layers.{layer_idx}.post_attention_layernorm",
-                        targets=[
-                            f"model.language_model.layers.{layer_idx}.mlp.experts.{expert_idx}.gate_proj",
-                            f"model.language_model.layers.{layer_idx}.mlp.experts.{expert_idx}.up_proj",
-                        ]
-                    )
-
-                    text_up_down_mapping_config = MappingConfig(
-                        source=f"model.language_model.layers.{layer_idx}.mlp.experts.{expert_idx}.up_proj",
-                        targets=[f"model.language_model.layers.{layer_idx}.mlp.experts.{expert_idx}.down_proj"]
-                    )
-
 
             adapter_config.extend([
                 AdapterConfig(
@@ -498,15 +429,44 @@ class GLM4_6VModelAdapter(
                         'group_method': 'max'
                     }
                 ),
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=text_norm_mlp_mapping_config
-                ),
-                AdapterConfig(
-                    subgraph_type="up-down",
-                    mapping=text_up_down_mapping_config
-                )
             ])
+
+            if layer_idx < self.config.text_config.first_k_dense_replace:
+                text_norm_mlp_mapping_config = MappingConfig(
+                    source=f"model.language_model.layers.{layer_idx}.post_attention_layernorm",
+                    targets=[
+                        f"model.language_model.layers.{layer_idx}.mlp.gate_proj",
+                        f"model.language_model.layers.{layer_idx}.mlp.up_proj",
+                    ]
+                )
+
+                text_up_down_mapping_config = MappingConfig(
+                    source=f"model.language_model.layers.{layer_idx}.mlp.up_proj",
+                    targets=[f"model.language_model.layers.{layer_idx}.mlp.down_proj"]
+                )
+
+                adapter_config.extend([
+                    AdapterConfig(
+                        subgraph_type="norm-linear",
+                        mapping=text_norm_mlp_mapping_config
+                    ),
+                    AdapterConfig(
+                        subgraph_type="up-down",
+                        mapping=text_up_down_mapping_config
+                    )
+                ])
+            else:
+                for expert_idx in range(self.config.text_config.n_routed_experts):
+                    text_moe_up_down_mapping_config = MappingConfig(
+                        source=f"model.language_model.layers.{layer_idx}.mlp.experts.{expert_idx}.up_proj",
+                        targets=[f"model.language_model.layers.{layer_idx}.mlp.experts.{expert_idx}.down_proj"]
+                    )
+                    adapter_config.extend([
+                        AdapterConfig(
+                            subgraph_type="up-down",
+                            mapping=text_moe_up_down_mapping_config
+                        )
+                    ])
         
         return adapter_config
     
@@ -738,7 +698,7 @@ class GLM4_6VModelAdapter(
         """
         Load a specific decoder layer from safetensors if not already loaded.
 
-        Layer structure matches Glm4vMoeTextDecoderLayer (modeling_glm4v_moe L362-408):
+        Layer structure matches Glm4vMoeTextDecoderLayer (modeling_glm4v_moe L530-576):
         input_layernorm -> self_attn -> residual; post_attention_layernorm -> mlp (MoE or MLP) -> residual.
 
         Steps:
@@ -777,7 +737,7 @@ class GLM4_6VModelAdapter(
             if self._is_moe_layer(idx):
                 decoder.mlp = UnstackedGlm4vMoeTextMoE(self.config.text_config, decoder.mlp)
             
-            # strict=False: Glm4vMoeTextTopkRouter has buffer e_score_correction_bias (L221);
+            # strict=False: Glm4vMoeTextTopkRouter has buffer e_score_correction_bias (L390);
             # _get_state_dict uses module.state_dict() so buffers are included; some checkpoints
             # may omit it, so we allow missing keys and keep the init zeros.
             state_dict = self._get_state_dict(decoder, prefix=name)
