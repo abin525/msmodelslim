@@ -242,31 +242,7 @@ class GLM4_6VModelAdapter(
             model, 
             transformer_blocks=self.generate_decoder_layer(model)
         )
-
-    @staticmethod
-    def _cast_sample_to_model_dtype(sample: Dict[str, Any], model: nn.Module) -> Dict[str, Any]:
-        """
-        Cast floating-point tensors in calibration sample to model parameter dtype.
-
-        handle_dataset returns tensors in processor default (often float32); the model
-        is loaded with torch_dtype='auto' (e.g. bfloat16). Passing float32 into vision
-        causes dtype mismatch (e.g. at vision downsample). This ensures inputs match
-        the model so IterSmooth and other calibration stages run without error.
-        """
-        try:
-            model_dtype = next(model.model.visual.parameters()).dtype
-        except StopIteration:
-            model_dtype = next(model.parameters()).dtype
-        out = {}
-        for k, v in sample.items():
-            if isinstance(v, torch.Tensor) and v.is_floating_point():
-                out[k] = v.to(model_dtype)
-            elif isinstance(v, dict):
-                out[k] = GLM4_6VModelAdapter._cast_sample_to_model_dtype(v, model)
-            else:
-                out[k] = v
-        return out
-
+    
     def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
         """
         Generate model forward pipeline for calibration.
@@ -289,9 +265,9 @@ class GLM4_6VModelAdapter(
         Yields:
             ProcessRequest(name, module, args, kwargs) for vision then each decoder layer
         """
-        # 1. Initialize sample and cast tensors to model dtype
-        sample = self._cast_sample_to_model_dtype(inputs, model)
-
+        # 1. Initialize sample
+        sample = inputs
+    
         # 2. Extract all inputs (following glm4v_moe.forward signature)
         input_ids = sample.get('input_ids')
         attention_mask = sample.get('attention_mask')
