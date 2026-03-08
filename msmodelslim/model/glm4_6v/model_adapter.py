@@ -660,7 +660,7 @@ class GLM4_6VModelAdapter(
             
             # MoE experts rotation
             # Also safe: contained within each layer
-            for i in range(config.text_config.num_experts):
+            for i in range(config.text_config.n_routed_experts):
                 right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
                 right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
                 left_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
