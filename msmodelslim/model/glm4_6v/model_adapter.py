@@ -455,18 +455,6 @@ class GLM4_6VModelAdapter(
                         mapping=text_up_down_mapping_config
                     )
                 ])
-            else:
-                for expert_idx in range(self.config.text_config.n_routed_experts):
-                    text_moe_up_down_mapping_config = MappingConfig(
-                        source=f"model.language_model.layers.{layer_idx}.mlp.experts.{expert_idx}.up_proj",
-                        targets=[f"model.language_model.layers.{layer_idx}.mlp.experts.{expert_idx}.down_proj"]
-                    )
-                    adapter_config.extend([
-                        AdapterConfig(
-                            subgraph_type="up-down",
-                            mapping=text_moe_up_down_mapping_config
-                        )
-                    ])
         
         return adapter_config
     
