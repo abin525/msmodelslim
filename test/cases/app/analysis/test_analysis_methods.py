@@ -536,7 +536,7 @@ class TestAnalysisMethods(unittest.TestCase):
         # 验证排序：应该是从小到大排序
         self.assertEqual(stored_values, sorted([3.0, 1.0, 5.0, 2.0, 4.0]))
 
-    def test_attention_mse_analysis_method(self):
+    def test_attention_mse_set_name_and_hook_when_adapter_valid(self):
         """测试AttentionMSEAnalysisMethod"""
         from msmodelslim.processor.analysis.binary_analysis_methods.attention_mse import AttentionMSEAnalysisMethod
         from msmodelslim.processor.analysis.binary_analysis_methods.interface import AttentionMSEAnalysisInterface
@@ -555,7 +555,7 @@ class TestAnalysisMethods(unittest.TestCase):
         hook = method.get_hook()
         self.assertTrue(callable(hook))
 
-    def test_attention_mse_analysis_method_requires_interface(self):
+    def test_attention_mse_raise_unsupported_error_when_adapter_invalid(self):
         """测试AttentionMSEAnalysisMethod要求adapter实现接口"""
         from msmodelslim.processor.analysis.binary_analysis_methods.attention_mse import AttentionMSEAnalysisMethod
         from msmodelslim.utils.exception import UnsupportedError
@@ -563,7 +563,7 @@ class TestAnalysisMethods(unittest.TestCase):
         with self.assertRaises(UnsupportedError):
             AttentionMSEAnalysisMethod(adapter=object())
 
-    def test_attention_mse_analysis_method_compute_score(self):
+    def test_attention_mse_return_score_when_inputs_valid(self):
         """测试AttentionMSEAnalysisMethod.compute_score"""
         from msmodelslim.processor.analysis.binary_analysis_methods.attention_mse import AttentionMSEAnalysisMethod
         from msmodelslim.processor.analysis.binary_analysis_methods.interface import AttentionMSEAnalysisInterface
@@ -600,7 +600,7 @@ class TestAnalysisMethods(unittest.TestCase):
         self.assertIsInstance(score, float)
         self.assertAlmostEqual(score, expected)
 
-    def test_attention_mse_analysis_method_hook_data_accumulation(self):
+    def test_attention_mse_hook_accumulate_outputs_when_same_layer_called_twice(self):
         """测试AttentionMSEAnalysisMethod.get_hook数据累积行为"""
         from msmodelslim.processor.analysis.binary_analysis_methods.attention_mse import AttentionMSEAnalysisMethod
         from msmodelslim.processor.analysis.binary_analysis_methods.interface import AttentionMSEAnalysisInterface
@@ -634,7 +634,7 @@ class TestAnalysisMethods(unittest.TestCase):
         self.assertEqual(layer_data['attn_output'][0].device.type, 'cpu')
         self.assertEqual(layer_data['attn_output'][1].device.type, 'cpu')
 
-    def test_attention_mse_analysis_method_hook_multiple_layers(self):
+    def test_attention_mse_hook_store_outputs_when_multiple_layers_given(self):
         """测试AttentionMSEAnalysisMethod.get_hook多层处理"""
         from msmodelslim.processor.analysis.binary_analysis_methods.attention_mse import AttentionMSEAnalysisMethod
         from msmodelslim.processor.analysis.binary_analysis_methods.interface import AttentionMSEAnalysisInterface
@@ -663,7 +663,7 @@ class TestAnalysisMethods(unittest.TestCase):
         self.assertEqual(stats_dict['layer1']['attn_output'][0].shape, torch.Size([2, 2]))
         self.assertEqual(stats_dict['layer2']['attn_output'][0].shape, torch.Size([1, 3]))
 
-    def test_attention_mse_analysis_method_matches_attention_module_cls(self):
+    def test_attention_mse_return_match_result_when_module_class_name_checked(self):
         """测试AttentionMSEAnalysisMethod._matches按类名匹配attention模块"""
         from msmodelslim.processor.analysis.binary_analysis_methods.attention_mse import AttentionMSEAnalysisMethod
         from msmodelslim.processor.analysis.binary_analysis_methods.interface import AttentionMSEAnalysisInterface

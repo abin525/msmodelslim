@@ -55,7 +55,7 @@ class TestUnaryAnalysisProcessor(unittest.TestCase):
         return fake_method
 
     @patch("msmodelslim.processor.analysis.unary_analysis_processor.AnalysisMethodFactory.create_method")
-    def test_init(self, mock_create_method):
+    def test_init_return_empty_state_when_config_valid(self, mock_create_method):
         fake_method = self._build_fake_method()
         mock_create_method.return_value = fake_method
 
@@ -70,7 +70,7 @@ class TestUnaryAnalysisProcessor(unittest.TestCase):
         self.assertEqual(processor._hook_handles, {})
 
     @patch("msmodelslim.processor.analysis.unary_analysis_processor.AnalysisMethodFactory.create_method")
-    def test_preprocess_registers_hooks_for_target_linear_layers(self, mock_create_method):
+    def test_preprocess_return_hook_handles_when_target_linear_layers_matched(self, mock_create_method):
         fake_method = self._build_fake_method()
         fake_method.get_target_layers.return_value = [
             "block.linear1",
@@ -93,7 +93,7 @@ class TestUnaryAnalysisProcessor(unittest.TestCase):
         self.assertEqual(len(processor._hook_handles), 1)
 
     @patch("msmodelslim.processor.analysis.unary_analysis_processor.AnalysisMethodFactory.create_method")
-    def test_postprocess_removes_hooks_and_collects_scores(self, mock_create_method):
+    def test_postprocess_return_scores_and_clear_stats_when_target_stats_exist(self, mock_create_method):
         fake_method = self._build_fake_method()
         fake_method.compute_score.return_value = 0.75
         mock_create_method.return_value = fake_method
@@ -123,7 +123,7 @@ class TestUnaryAnalysisProcessor(unittest.TestCase):
         self.assertEqual(processor._hook_handles, {})
 
     @patch("msmodelslim.processor.analysis.unary_analysis_processor.AnalysisMethodFactory.create_method")
-    def test_postprocess_only_handles_current_request_scope(self, mock_create_method):
+    def test_postprocess_return_remaining_hooks_when_request_scope_filtered(self, mock_create_method):
         fake_method = self._build_fake_method()
         mock_create_method.return_value = fake_method
 
@@ -145,7 +145,7 @@ class TestUnaryAnalysisProcessor(unittest.TestCase):
 
     @patch("msmodelslim.processor.analysis.unary_analysis_processor.get_current_context")
     @patch("msmodelslim.processor.analysis.unary_analysis_processor.AnalysisMethodFactory.create_method")
-    def test_post_run_writes_context(self, mock_create_method, mock_get_current_context):
+    def test_post_run_set_context_state_when_scores_ready(self, mock_create_method, mock_get_current_context):
         fake_method = self._build_fake_method()
         fake_method.name = "std"
         mock_create_method.return_value = fake_method
@@ -163,7 +163,7 @@ class TestUnaryAnalysisProcessor(unittest.TestCase):
         self.assertEqual(fake_ctx["layer_analysis"].state["patterns"], self.config.patterns)
 
     @patch("msmodelslim.processor.analysis.unary_analysis_processor.AnalysisMethodFactory.create_method")
-    def test_get_layer_scores(self, mock_create_method):
+    def test_get_layer_scores_return_scores_when_called(self, mock_create_method):
         fake_method = self._build_fake_method()
         mock_create_method.return_value = fake_method
 
@@ -173,7 +173,7 @@ class TestUnaryAnalysisProcessor(unittest.TestCase):
         self.assertEqual(processor.get_layer_scores(), [{"name": "block.linear1", "score": 2.0}])
 
     @patch("msmodelslim.processor.analysis.unary_analysis_processor.AnalysisMethodFactory.create_method")
-    def test_preprocess_with_no_matching_layers(self, mock_create_method):
+    def test_preprocess_return_no_hooks_when_no_matching_layers(self, mock_create_method):
         fake_method = self._build_fake_method()
         fake_method.get_target_layers.return_value = ["block.linear1", "block.linear2"]
         fake_method.filter_layers_by_patterns.return_value = []
