@@ -31,7 +31,6 @@ from safetensors.torch import save_file
 from torch import nn
 from tqdm import tqdm
 import librosa
-from qwen_vl_utils import process_vision_info
 from qwen_omni_utils import process_mm_info
 from transformers import Qwen3OmniMoeProcessor
 from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
