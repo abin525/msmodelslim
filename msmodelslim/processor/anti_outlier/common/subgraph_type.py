@@ -4,7 +4,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -19,15 +19,13 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+from torch import nn as nn
 
 from dataclasses import dataclass
-from typing import Union, List, Dict, Any, Optional, TYPE_CHECKING
-
-from torch import nn as nn
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 if TYPE_CHECKING:
     from msmodelslim.ir import RMSNormBias
-
 
 class Subgraph:
     pass
@@ -39,7 +37,7 @@ class NonFusionSubgraph(Subgraph):
     该子图代表了非融合操作符。
     """
     linears: List[nn.Linear]
-
+    linear_names: Optional[List[str]] = None
 
 @dataclass
 class NormLinearSubgraph(Subgraph):
@@ -56,7 +54,7 @@ class NormLinearSubgraph(Subgraph):
 
     norm: Union["RMSNormBias"]
     linears: List[nn.Linear]
-
+    linear_names: Optional[List[str]] = None
 
 @dataclass
 class LinearLinearSubgraph(Subgraph):
@@ -70,7 +68,8 @@ class LinearLinearSubgraph(Subgraph):
 
     linear1: nn.Linear
     linear2: nn.Linear
-
+    linear1_name: Optional[str] = None
+    linear2_name: Optional[str] = None
 
 @dataclass
 class OVSubgraph(Subgraph):
@@ -93,7 +92,8 @@ class OVSubgraph(Subgraph):
     num_attention_heads: int
     key_value_heads: int
     extra_config: Optional[Dict[str, Any]] = None
-
+    o_proj_name: Optional[str] = None
+    v_proj_name: Optional[str] = None
 
 @dataclass
 class UpDownSubgraph(Subgraph):
@@ -108,3 +108,6 @@ class UpDownSubgraph(Subgraph):
     up_proj: nn.Linear
     down_proj: nn.Linear
     gate_proj: nn.Linear
+    up_proj_name: Optional[str] = None
+    down_proj_name: Optional[str] = None
+    gate_proj_name: Optional[str] = None
