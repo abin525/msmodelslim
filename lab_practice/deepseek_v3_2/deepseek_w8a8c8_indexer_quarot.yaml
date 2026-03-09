@@ -39,13 +39,6 @@ spec:
     - type: "quarot"
     - type: "online_quarot"
       include: ["*"]
-    - type: "fa3_quant"
-      qconfig:
-        dtype: "int8"
-        scope: "per_token"
-        symmetric: True
-        method: "minmax"
-      include: ["*"]
     - type: "flex_smooth_quant"
       enable_subgraph_type:
         - 'norm-linear'
@@ -67,6 +60,13 @@ spec:
         - "*mlp*"
       exclude:
         - "*gate"
+    - type: "fa3_quant"
+      qconfig:
+        dtype: "int8"
+        scope: "per_token"
+        symmetric: True
+        method: "minmax"
+      include: ["*"]
   dataset: mix_calib.jsonl
   save:
     - type: "ascendv1_saver"
