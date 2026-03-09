@@ -26,14 +26,15 @@ import torch
 import torch.nn as nn
 from pydantic import field_validator
 
-from msmodelslim.ir.qal.qregistry import QABCRegistry
+import msmodelslim.ir as qir
 from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
-from .quarot_interface import QuaRotInterface, RotSide, get_rotate_command
 from .laos_online import LAOSOnlineRotationProcessor
+from .quarot_interface import QuaRotInterface, RotSide, get_rotate_command
 from ..common.quarot_utils import fuse_ln_linear, rotate_linear, is_power_of_two, bake_mean_into_linear
 
 
@@ -43,6 +44,8 @@ class QuaRotProcessorConfig(AutoProcessorConfig):
     block_size: int = -1
     down_proj_online_layers: List[int] = []
     max_tp_size: int = 4
+    """为 True 时在 pre_run 中向首个旋转目标模块注入 QuaRotExtraInfoHookIR，用于导出 optional.quarot.global_rotation。"""
+    export_extra_info: bool = True
 
     @field_validator('max_tp_size')
     @classmethod
@@ -87,16 +90,69 @@ class QuaRotProcessor(AutoSessionProcessor):
         return True
 
     def pre_run(self) -> None:
+
         pre_run_fused_ln, self.fused_map = self.adapter.get_ln_fuse_map()
         pre_run_bake_names, self.bake_names = self.adapter.get_bake_names()
         pre_run_pairs, self.rotate_pairs = self.adapter.get_rotate_map(block_size=self.config.block_size)
+
+        self._record_debug_info(pre_run_pairs, self.rotate_pairs)
         pre_run_commands = get_rotate_command(pre_run_pairs)
         self._fuse_norm(pre_run_fused_ln)
         self._bake_mean(pre_run_bake_names)
         self._rotate(pre_run_commands)
         self.rotate_commands = get_rotate_command(self.rotate_pairs)
+
+        self._inject_global_rotation_export_hook(pre_run_commands)
+
         if self.config.online:
             self.online_processor.pre_run()
+
+    def _inject_global_rotation_export_hook(self, pre_run_commands: List) -> None:
+        """向首个旋转目标模块注入 QuaRotExtraInfoHookIR，用于导出 optional.quarot.global_rotation。
+        note: 后续若会对全局旋转矩阵有所调整，如 RotationTune 算法，需要调整此处注入的内容。
+        """
+        if self.config.export_extra_info and pre_run_commands:
+            first_cmd = pre_run_commands[0]
+            global_rotation = first_cmd.rot.detach().clone()
+            rotation_info = qir.QuarotOfflineRotationInfo(global_rotation=global_rotation)
+            hook_ir = qir.QuaRotExtraInfoHookIR(rotation_info)
+            sub_module = self.model.get_submodule(first_cmd.target)
+            hook_handle = sub_module.register_forward_pre_hook(hook_ir)
+            hook_ir.set_hook_handle(hook_handle)
+            get_logger().info("Injected QuaRotExtraInfoHookIR for optional.quarot.global_rotation export")
+        elif self.config.export_extra_info and not pre_run_commands:
+            get_logger().warning(
+                "export_extra_info is True but pre_run_commands is empty; "
+                "no global rotation matrix available for export (optional.quarot.global_rotation)."
+            )
+
+    def _record_debug_info(self,pre_run_pairs, rotate_pairs):
+        from msmodelslim.core.context import get_current_context
+
+        ctx = get_current_context()
+
+        if ctx is not None and ctx.is_enable_debug():
+            ns = ctx["quarot_rotate_matrices"]
+
+            for pre_run in pre_run_pairs:
+                self._record_rotate_pair_mapping(pre_run, ns)
+
+            for rotate_pair in rotate_pairs:
+                self._record_rotate_pair_mapping(rotate_pair, ns)
+
+
+    def _record_rotate_pair_mapping(self, rotate_pair, ns):
+        for side_name, rot_dict in [
+            ("left", rotate_pair.left_rot),
+            ("right", rotate_pair.right_rot),
+        ]:
+            for layer_name, rot_tensor in rot_dict.items():
+                key = f"{layer_name}.{side_name}"
+
+                if isinstance(rot_tensor, list):
+                    ns.debug[key] = [m.cpu().detach() for m in rot_tensor]
+                else:
+                    ns.debug[key] = rot_tensor.cpu().detach()
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         prefix = request.name
@@ -109,7 +165,7 @@ class QuaRotProcessor(AutoSessionProcessor):
         self._rotate(rotate_commands)
         if self.config.online:
             self.online_processor.preprocess(request)
-    
+
     def post_run(self) -> None:
         self._fuse_norm(self.fused_map)
         self.fused_map = {}

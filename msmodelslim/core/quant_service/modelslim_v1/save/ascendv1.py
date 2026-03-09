@@ -21,12 +21,12 @@ See the Mulan PSL v2 for more details.
 
 import os
 from typing import Dict, Any, Optional, List, Literal
+from unittest.mock import patch
 
 import torch
 import torch.distributed as dist
-from pydantic import Field
+from pydantic import Field, BaseModel
 from torch import nn
-from unittest.mock import patch
 
 from ascend_utils.common.security.path import json_safe_load, json_safe_dump
 from msmodelslim import logger, ir as qir
@@ -35,14 +35,14 @@ from msmodelslim.model import IModel
 from msmodelslim.processor.base import AutoSessionProcessor
 from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.exception import ToDoError, SchemaValidateError
-from msmodelslim.utils.security import safe_copy_file
 from msmodelslim.utils.logging import logger_setter
+from msmodelslim.utils.security import safe_copy_file, get_write_directory
 from .interface import AscendV1SaveInterface, AscendV1GlobalModelDtypeInterface
-from .saver import AutoSaverProcessor, AutoSaverBaseConfig
+from .saver import AutoSaverProcessor, AutoSaverBaseConfig, _convert_hookir_to_wrapper
+from .utils.deqscale import deqscale2int64_by_dtype
 from .utils.json import JsonWriter
 from .utils.pack import w4a8_pack_int4, process_scale
 from .utils.safetensors import SafetensorsWriter, BufferedSafetensorsWriter
-from .utils.deqscale import deqscale2int64_by_dtype
 
 
 def copy_files(input_path, output_path):
@@ -52,7 +52,7 @@ def copy_files(input_path, output_path):
     @param output_path: 目标目录
     """
     for file in os.listdir(input_path):
-        if not any((file.endswith(subfix) for subfix in ['.json', '.py'])):
+        if not any((file.endswith(subfix) for subfix in ['.json', '.py', '.txt'])):
             continue
 
         if any((file.endswith(subfix) for subfix in ['index.json'])):
@@ -129,6 +129,9 @@ class AscendV1Config(AutoSaverBaseConfig):
     ext: Dict[str, Any] = Field(default_factory=dict, exclude_if=lambda v: not v)
 
 
+class QuaRotOptionalScopeInfo(BaseModel):
+    rotation_map: Dict[str, str] = Field(default_factory=dict)
+
 ASCENDV1_DESC_JSON_NAME = "quant_model_description.json"
 ASCENDV1_SAFETENSORS_NAME = "quant_model_weights.safetensors"
 
@@ -141,17 +144,24 @@ class AscendV1Saver(AutoSaverProcessor):
 
     关于该格式的更多信息，请参考 AscendV1Config 中的说明。
     """
-    # W4A8_DYNAMIC is hidden.
+    # W4A8_DYNAMIC is hidden（不加入列表，混合时不作为 model_quant_type）。
+    # 比特位数越低优先级越高（列表中越靠后 index 越大，混合时越优先被记录）。
+    # 同比特内：W8A8 优先于 W8A8_DYNAMIC、W8A8_MIX，与 V0 一致。
     QUANT_TYPE_PRIORITY = [
-        'FLOAT', 'W16A16S', 'W8A8', 'W8A8_DYNAMIC', 'W8A8_MIX', 'W8A16',
-        'W4A4_DYNAMIC', 'WFP8AFP8_DYNAMIC', 'W8A8_MXFP8', 'W4A8_MXFP', 'W4A4_MXFP4'
+        'FLOAT', 'W16A16S', 'W8A16',                           # 高比特 → 低优先级
+        'W8A8_DYNAMIC', 'W8A8_MIX', 'W8A8',                    # 8w8a，W8A8 优先于 W8A8_DYNAMIC/W8A8_MIX
+        'WFP8AFP8_DYNAMIC', 'W8A8_MXFP8',                      # 8-bit 浮点量化
+        'W4A8_MXFP',                                           # 4w 浮点量化
+        'W4A4_DYNAMIC', 'W4A4_MXFP4',                          # 4w4a → 高优先级
     ]
 
     def __init__(self, model: nn.Module, config: AscendV1Config, adapter: object, **kwargs: Dict[str, Any]):
         super().__init__(model, config, adapter, **kwargs)
         self.json_append = dict()
         self.metadata = dict()
+        self.json_optional_infos: Dict[str, BaseModel] = dict()
         self.save_directory = self.get_rank_save_directory() if dist.is_initialized() else config.save_directory
+        self.optional_save_directory = get_write_directory(os.path.join(config.save_directory, "optional"))
         self.json_writer = JsonWriter(self.save_directory, ASCENDV1_DESC_JSON_NAME)
         self.safetensors_writer = self.get_safetensors_writer(config)
         self.dist_helper: Optional[DistHelper] = None
@@ -169,8 +179,9 @@ class AscendV1Saver(AutoSaverProcessor):
 
     def post_run(self) -> None:
 
+        _convert_hookir_to_wrapper(self.model)
         for name, sub_module in self.model.named_modules(memo=self.processed_modules):
-            self.on_float_module(name, sub_module)
+            self._process_module_maybe_wrapper_ir(name, sub_module)
 
         for key, val in self.json_append.items():
             self.json_writer.write(key, val)
@@ -182,6 +193,10 @@ class AscendV1Saver(AutoSaverProcessor):
         self.json_writer.write("model_quant_type", self.model_quant_type)
         self.json_writer.write("metadata", self.metadata)
         self.json_writer.write("group_size", self.group_size)
+        self.json_writer.write("optional", {
+            scope: scope_info.model_dump(mode='json')
+            for scope, scope_info in self.json_optional_infos.items()
+        })
 
         self.json_writer.close()
         self.safetensors_writer.close()
@@ -255,7 +270,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(prefix + ".input_offset", "W8A8", input_offset.to(torch.float32))
             self.write_tensor(prefix + ".deq_scale", "W8A8", deq_scale_to_write)
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W8A8", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w8a16_static_per_channel(self, prefix: str, module: qir.W8A16StaticPerChannelFakeQuantLinear):
         self.update_quant_type("W8A16")
@@ -267,7 +282,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(prefix + ".weight_scale", "W8A16", weight_scale.to(torch.float32))
             self.write_tensor(prefix + ".weight_offset", "W8A16", weight_offset.to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W8A16", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
 
     def on_w8a16_static_per_group(self, prefix: str, module: qir.W8A16StaticPerGroupFakeQuantLinear):
@@ -281,7 +296,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(prefix + ".weight_scale", "W8A16", weight_scale.to(torch.float32))
             self.write_tensor(prefix + ".weight_offset", "W8A16", weight_offset.to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W8A16", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w8a8_dynamic_per_channel(self, prefix: str, module: qir.W8A8DynamicPerChannelFakeQuantLinear):
         self.update_quant_type("W8A8_DYNAMIC")
@@ -293,7 +308,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(prefix + ".weight_offset", "W8A8_DYNAMIC",
                               torch.zeros_like(weight_scale).to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W8A8_DYNAMIC", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w8a8_pd_mix(self, prefix: str, module: qir.W8A8PDMixFakeQuantLinear):
         self.update_quant_type("W8A8_MIX")
@@ -325,7 +340,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(prefix + ".weight_offset", "W8A8_MIX",
                               torch.zeros_like(weight_scale).to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W8A8_MIX", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w8a8_dynamic_per_group(self, prefix: str, module: qir.W8A8DynamicPerGroupFakeQuantLinear):
         self.update_quant_type("W8A8_DYNAMIC")
@@ -338,7 +353,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(prefix + ".weight_offset", "W8A8_DYNAMIC",
                               torch.zeros_like(weight_scale).to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W8A8_DYNAMIC", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_wfp8afp8_dynamic_per_channel(self, prefix: str, module: qir.WFP8AFP8DynamicPerChannelFakeQuantLinear):
         self.update_quant_type("WFP8AFP8_DYNAMIC")
@@ -349,7 +364,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(prefix + ".weight_offset", "WFP8AFP8_DYNAMIC",
                               torch.zeros_like(weight_scale).to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "WFP8AFP8_DYNAMIC", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w8a8_mx_dynamic_per_block(self, prefix: str, module: qir.W8A8MXDynamicPerBlockFakeQuantLinear):
         self.update_quant_type("W8A8_MXFP8")
@@ -367,7 +382,7 @@ class AscendV1Saver(AutoSaverProcessor):
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W8A8_MXFP8", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w4a8_dynamic(self, prefix: str, module: qir.W4A8DynamicFakeQuantLinear):
         self.update_quant_type("W4A8_DYNAMIC")
@@ -383,7 +398,7 @@ class AscendV1Saver(AutoSaverProcessor):
                               torch.zeros_like(weight_scale).to(torch.float32))
             self.write_tensor(prefix + '.scale_bias', "W4A8_DYNAMIC", scale_bias.to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W4A8_DYNAMIC", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w4a4_dynamic_per_channel(self, prefix: str, module: qir.W4A4DynamicPerChannelFakeQuantLinear):
         self.update_quant_type("W4A4_DYNAMIC")
@@ -395,7 +410,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(prefix + ".weight_scale", "W4A4_DYNAMIC", weight_scale.to(torch.float32))
             self.write_tensor(prefix + ".weight_offset", "W4A4_DYNAMIC", weight_offset.to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W4A4_DYNAMIC", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w4a4_dynamic_per_group(self, prefix: str, module: qir.W4A4DynamicPerGroupFakeQuantLinear):
         self.update_quant_type("W4A4_DYNAMIC")
@@ -406,7 +421,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(prefix + ".weight_scale", "W4A4_DYNAMIC", module.weight_scale.to(torch.float32))
             self.write_tensor(prefix + ".weight_offset", "W4A4_DYNAMIC", module.weight_offset.to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W4A4_DYNAMIC", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w4a4_mx_dynamic_per_block(self, prefix: str, module: qir.W4A4MXDynamicPerBlockFakeQuantLinear):
         self.update_quant_type("W4A4_MXFP4")
@@ -424,7 +439,7 @@ class AscendV1Saver(AutoSaverProcessor):
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W4A4_MXFP4", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w4a8_mx_dynamic_per_block(self, prefix: str, module: qir.W4A8MXDynamicPerBlockFakeQuantLinear):
         self.update_quant_type("W4A8_MXFP")
@@ -442,7 +457,7 @@ class AscendV1Saver(AutoSaverProcessor):
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:
-                self.write_tensor(prefix + ".bias", "W4A8_MXFP", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_float_linear(self, prefix: str, module: nn.Linear):
         self.update_quant_type("FLOAT")
@@ -523,6 +538,22 @@ class AscendV1Saver(AutoSaverProcessor):
         self.quarot_info = module.rotation_info
         self.safetensors_writer.write(f"{prefix}.kronecker_rotation_m", self.quarot_info.kronecker_rotation_m.clone())
         self.safetensors_writer.write(f"{prefix}.kronecker_rotation_n", self.quarot_info.kronecker_rotation_n.clone())
+
+    def on_quarot_extra_info_wrapper(self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR):
+        """
+        导出 QuaRot 全局旋转矩阵到独立 safetensors 文件，并在 JSON 中写入 optional.quarot.global_rotation 路径。
+        module.rotation_info 类型为 QuarotOfflineRotationInfo，其唯一成员 global_rotation 为 torch.Tensor。
+        """
+        offline_info: qir.QuarotOfflineRotationInfo = module.rotation_info
+        scope = "quarot"
+        scope_tensor_file_name = f"{scope}.safetensors"
+        scope_tensor_file_path = os.path.join(self.optional_save_directory, scope_tensor_file_name)
+        relative_file_path = os.path.relpath(scope_tensor_file_path, self.save_directory)
+        writer = SafetensorsWriter(logger=logger, file_path=scope_tensor_file_path)
+        writer.write("global_rotation", offline_info.global_rotation)
+        writer.close()
+        scope_info = QuaRotOptionalScopeInfo(rotation_map={"global_rotation": relative_file_path})
+        self.json_optional_infos.setdefault(scope, scope_info)
 
     def on_flat_clip_wrapper(self, prefix: str, module: qir.FlatQuantOnlineWrapper):
         """

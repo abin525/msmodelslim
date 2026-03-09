@@ -27,7 +27,7 @@ from msmodelslim.core.tune_strategy.plugin_factory import PluginTuningStrategyFa
 from msmodelslim.cli.utils import parse_device_string
 from msmodelslim.infra.file_dataset_loader import FileDatasetLoader
 from msmodelslim.infra.service_oriented_evaluate_service import ServiceOrientedEvaluateService
-from msmodelslim.infra.vlm_dataset_loader import VLMDatasetLoader
+from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VLMDatasetLoader
 from msmodelslim.infra.yaml_plan_manager import YamlTuningPlanManager
 from msmodelslim.infra.yaml_practice_history_manager import YamlTuningHistoryManager
 from msmodelslim.infra.yaml_practice_accuracy_manager import YamlTuningAccuracyManager
@@ -35,6 +35,7 @@ from msmodelslim.infra.yaml_practice_manager import YamlPracticeManager
 from msmodelslim.model import PluginModelFactory
 from msmodelslim.utils.config import msmodelslim_config
 from msmodelslim.utils.security.path import get_valid_read_path
+from msmodelslim.core.context import ContextFactory
 
 
 def get_practice_dir():
@@ -68,6 +69,7 @@ def main(args):
         QuantServiceProxyConfig(apiversion="proxy"),
         dataset_loader,
         vlm_dataset_loader,
+        context_factory=ContextFactory()
     )
     model_factory = PluginModelFactory()
     tuning_history_manager = YamlTuningHistoryManager()

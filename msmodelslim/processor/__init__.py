@@ -21,8 +21,14 @@ See the Mulan PSL v2 for more details.
 
 
 __all__ = [
+    "AdaptRotationProcessor",
+    "AdaptRotationProcessorConfig",
     "AutoProcessorConfig",
     "AutoroundQuantProcessor",
+    "UnaryAnalysisProcessorConfig",
+    "UnaryAnalysisProcessor",
+    "BinaryAnalysisProcessorConfig",
+    "BinaryAnalysisProcessor",
     "LinearProcessorConfig",
     "LinearQuantProcessor",
     "SmoothQuantProcessorConfig",
@@ -48,8 +54,16 @@ __all__ = [
     "QuaRotProcessor",
     'FlatQuantProcessorConfig', 
     'FlatQuantProcessor',
+    "AWQProcessorConfig",
+    "AWQProcessor"
 ]
 
+from .analysis import (
+    UnaryAnalysisProcessorConfig,
+    UnaryAnalysisProcessor,
+    BinaryAnalysisProcessorConfig,
+    BinaryAnalysisProcessor,
+)
 from .anti_outlier import (
     SmoothQuantProcessorConfig,
     SmoothQuantProcessor,
@@ -68,5 +82,7 @@ from .quant.autoround import AutoProcessorConfig, AutoroundQuantProcessor
 from .quant.fa3 import FA3QuantProcessorConfig, FA3QuantProcessor
 from .quant.linear import LinearProcessorConfig, LinearQuantProcessor
 from .quarot import QuaRotProcessor, QuaRotProcessorConfig
+from .adapt_rotation import AdaptRotationProcessor, AdaptRotationProcessorConfig
 from .sparse.float_sparse import FloatSparseProcessorConfig, FloatSparseProcessor
 from .flat_quant import FlatQuantProcessorConfig, FlatQuantProcessor
+from .anti_outlier import AWQProcessor, AWQProcessorConfig

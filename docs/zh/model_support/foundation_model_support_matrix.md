@@ -10,6 +10,16 @@
 msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device npu --model_type ${模型名称} --quant_type ${量化模式} --trust_remote_code True
 ```
 - 未标记“一键量化”的最佳实践请阅读对应模型类别的最佳实践页面并在 [example](https://gitcode.com/Ascend/msmodelslim/tree/master/example) 目录下对应模型类别的子目录中执行命令，如 [DeepSeek](https://gitcode.com/Ascend/msmodelslim/tree/master/example/DeepSeek)、[Qwen3](https://gitcode.com/Ascend/msmodelslim/tree/master/example/Qwen)。
+
+## 量化模式命名规范
+
+量化模式名称格式为 `W{weight_bit}A{activation_bit}[C{cache_bit}][S]`，含义如下：
+
+- `{weight_bit}`：权重量化位数（如 8、4、16）
+- `{activation_bit}`：激活值量化位数（如 8、16）
+- `{cache_bit}`（可选）：KV Cache 量化位数（如 8）
+- `S`（可选）：表示稀疏量化（Sparse）
+
 ## 大语言模型支持列表
 
 !!! info "提示"
@@ -305,6 +315,86 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
       <td>-</td>
       <td>-</td>
       <td>√(一键量化)</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td rowspan="4"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/Qwen3_5/README.md">Qwen3.5系列</a></strong></td>
+      <td>Qwen3.5-397B-A17B</td>
+      <td>transformers==5.2.0</td>
+      <td>-</td>
+      <td>√(一键量化)</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>Qwen3.5-122B-A10B</td>
+      <td>transformers==5.2.0</td>
+      <td>-</td>
+      <td>√(一键量化)</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>Qwen3.5-35B-A3B</td>
+      <td>transformers==5.2.0</td>
+      <td>-</td>
+      <td>√(一键量化)</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>Qwen3.5-27B</td>
+      <td>transformers==5.2.0</td>
+      <td>-</td>
+      <td>√(一键量化)</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td rowspan="2"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/Qwen3-Omni/README.md">Qwen3-Omni系列</a></strong></td>
+      <td>Qwen3-Omni-30B-A3B-Thinking</td>
+      <td>transformers==4.57.3</td>
+      <td>-</td>
+      <td>√</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>Qwen3-Omni-30B-A3B-Instruct</td>
+      <td>transformers==4.57.3</td>
+      <td>-</td>
+      <td>√</td>
+      <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -758,6 +848,14 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
     <tr>
       <td>Qwen2.5-VL-72B</td>
       <td>transformers==4.49.0, qwen_vl_utils</td>
+      <td>√</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/multimodal_vlm/Qwen2.5-Omni/README.md">Qwen2.5-Omni系列</a></strong></td>
+      <td>Qwen2.5-Omni-7B</td>
+      <td>transformers==4.57.3</td>
       <td>√</td>
       <td>-</td>
       <td>-</td>

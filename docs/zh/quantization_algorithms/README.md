@@ -11,6 +11,7 @@ msModelSlim 支持多种先进的量化算法，涵盖了从离群值抑制到�
 | 算法名称 | 核心思想 | 适用场景 | 详细说明 |
 | :--- | :--- | :--- | :--- |
 | **QuaRot** | 应用正交旋转矩阵平滑激活值分布 | 抑制激活离群值，提升精度 | [查看详情](outlier_suppression_algorithms/quarot.md) |
+| **Adapt Rotation** | 在QuaRot基础上使用基于校准数据迭代优化 Hadamard 旋转矩阵 | 优化旋转矩阵，进一步提升低比特量化精度 | [查看详情](outlier_suppression_algorithms/adapt_rotation.md) |
 | **SmoothQuant** | 协同缩放激活与权重，平滑离群值 | 抑制激活离群值 | [查看详情](outlier_suppression_algorithms/smooth_quant.md) |
 | **Iterative Smooth** | 迭代式平滑缩放，更精细的分布调整 | 复杂分布下的精度优化 | [查看详情](outlier_suppression_algorithms/iterative_smooth.md) |
 | **Flex Smooth Quant** | 二阶段网格搜索自动寻找最优 alpha/beta | 灵活适配不同架构 | [查看详情](outlier_suppression_algorithms/flex_smooth_quant.md) |
@@ -39,7 +40,8 @@ msModelSlim 支持多种先进的量化算法，涵盖了从离群值抑制到�
 
 | 算法名称 | 核心思想 | 适用场景 | 详细说明 |
 | :--- | :--- | :--- | :--- |
-| **Standing High** | 针对特定层的精度保护策略 | 解决关键层量化损失 | [查看详情](auto_tuning_strategies/standing_high.md) |
+| **Standing High** | 结合离群值策略，在满足精度条件下基于二分法尽量减少回退层数 | 需精细控制模板与策略，需要提供完整量化配置 | [查看详情](auto_tuning_strategies/standing_high.md) |
+| **Standing High With Experience** | 仅需量化类型与结构配置，根据专家经验自动生成量化配置 | 熟悉模型结构，无需提供完整量化配置 | [查看详情](auto_tuning_strategies/standing_high_with_experience.md) |
 
 ## 敏感层分析
 评估模型各层对量化的敏感程度，辅助决定精度保护策略。
