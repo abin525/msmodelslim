@@ -68,6 +68,7 @@ msmodelslim quant [ARGS]
 | config_path       | 指定配置路径    | 与"quant_type"二选一  | 1. 类型：Str <br>2. 配置文件格式为yaml <br>3. 当前只支持最佳实践库中已验证的配置，若自定义配置，msModelSlim不为量化结果负责。配置指导可参考[量化配置协议详解](#量化配置协议详解)。 <br> 4. 用户选用config_path后，tag参数无效|
 | quant_type        | 量化类型      | 与"config_path"二选一 | w4a8, w4a8c8, w8a8, w8a8s, w8a8c8, w8a16, w16a16s，请参考[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md)                                   |
 | tag | 校验指定场景标签 | 可选 | 1. 类型：Str <br> 2. 大小写不敏感，支持多个标签，用空格分割；支持用户确定地指定一种场景。<br> 3. 当前支持两类标签，每一类别可指定一种场景：指定使用的推理引擎，包含MindIE、vLLM-Ascend、SGLang等；指定推理用的硬件形态，包含Atlas_A2_Inference、Atlas_A3_Inference、Atlas_A2_Training、Atlas_A3_Training、CPU等。 <br> 4. 如果未找到验证当前场景的配置，则于用户交互是否采用匹配quant_type或model_type的量化配置。|
+| debug | 启用调试模式 | 可选 | 1. 类型：Bool，默认值：False <br>2. 启用后会在量化完成时自动保存量化过程中的上下文信息到 `save_path/debug_info` 目录，用于问题排查和算法分析。详见[调试模式使用指南](debug_mode.md) |
 | trust_remote_code | 是否信任自定义代码 | 可选                | 1. 类型：Bool，默认值：False <br>2. 请确保加载的自定义代码文件的安全性，设置为True有安全风险。                          |
 | h, help           | 命令行参数帮助信息 | 可选                |               -            |
 
@@ -106,9 +107,44 @@ msmodelslim quant \
   --trust_remote_code ${TRUST_REMOTE_CODE}
 ```
 
-#### 示例3：多卡分布式量化
+#### 示例3：启用调试模式
+
+启用调试模式保存量化过程中的上下文信息：
+
+```bash
+msmodelslim quant \
+  --model_path ${MODEL_PATH} \
+  --save_path ${SAVE_PATH} \
+  --device npu \
+  --model_type Qwen2.5-7B-Instruct \
+  --quant_type w8a8 \
+  --trust_remote_code True \
+  --debug
+```
+
+启用调试模式后，量化完成时会在 `${SAVE_PATH}/debug_info` 目录下生成调试信息文件，包括：
+- `debug_info.json`：量化过程中的元数据和非张量信息
+- `debug_info.safetensors`：量化过程中的张量数据
+
+详细说明请参考[调试模式使用指南](debug_mode.md)。
+
+#### 示例4：多卡分布式量化
 
 使用4张NPU卡进行分布式量化：
+
+```bash
+msmodelslim quant \
+  --model_path ${MODEL_PATH} \
+  --save_path ${SAVE_PATH} \
+  --device npu \
+  --model_type ${MODEL_TYPE} \
+  --config_path ${CONFIG_PATH} \
+  --trust_remote_code ${TRUST_REMOTE_CODE}
+```
+
+#### 示例5：多卡分布式量化 + 调试模式
+
+使用4张NPU卡进行分布式量化并启用调试模式：
 
 ```bash
 msmodelslim quant \
@@ -117,7 +153,8 @@ msmodelslim quant \
   --device npu:0,1,2,3 \
   --model_type ${MODEL_TYPE} \
   --quant_type w8a8 \
-  --trust_remote_code True
+  --trust_remote_code True \
+  --debug
 ```
 
 **注意**：在配置DP逐层量化之前，请首先确保配置的算法支持分布式执行，详见[逐层量化及分布式逐层量化](#逐层量化及分布式逐层量化)。
