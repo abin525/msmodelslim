@@ -725,11 +725,10 @@ class GLM4_6VModelAdapter(
             if self._is_moe_layer(idx):
                 decoder.mlp = UnstackedGlm4vMoeTextMoE(self.config.text_config, decoder.mlp)
             
-            # strict=False: Glm4vMoeTextTopkRouter has buffer e_score_correction_bias (L390);
-            # _get_state_dict uses module.state_dict() so buffers are included; some checkpoints
-            # may omit it, so we allow missing keys and keep the init zeros.
+            # Use strict=True here. In unstacked MoE layers, mlp.gate.e_score_correction_bias
+            # is represented as nn.Parameter, so it is loaded and later saved correctly.
             state_dict = self._get_state_dict(decoder, prefix=name)
-            decoder.load_state_dict(state_dict, strict=False)
+            decoder.load_state_dict(state_dict, strict=True)
             decoder.eval()
 
             module_list: nn.ModuleList = model.model.language_model.layers
@@ -768,7 +767,7 @@ class GLM4_6VModelAdapter(
         """
         weight_map = self._get_weight_map()
         
-        # Get all parameter names for this module
+        # For GLM-4.6V unstacked MoE, e_score_correction_bias is promoted to a Parameter
         param_names = [name for name, _ in module.named_parameters()]
         
         # Group by safetensors file

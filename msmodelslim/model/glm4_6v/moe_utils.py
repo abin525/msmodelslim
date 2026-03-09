@@ -38,6 +38,7 @@ import gc
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from transformers.activations import ACT2FN
 from transformers.models.glm4v_moe.modeling_glm4v_moe import (
     Glm4vMoeTextMoE,
@@ -46,6 +47,7 @@ from transformers.models.glm4v_moe.modeling_glm4v_moe import (
 
 __all__ = [
     "UnstackedGlm4vTextExpertMLP",
+    "UnstackedGlm4vTextTopkRouter",
     "UnstackedGlm4vMoeTextMoE",
 ]
 
@@ -62,6 +64,38 @@ class UnstackedGlm4vTextExpertMLP(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))
+
+
+class UnstackedGlm4vTextTopkRouter(nn.Module):
+    """
+    Router compatible with Glm4vMoeTextTopkRouter, but stores e_score_correction_bias
+    as nn.Parameter so the saver can persist it.
+
+    modelslim_v1 saver only writes named_parameters(...), not buffers. If we keep
+    e_score_correction_bias as register_buffer like transformers does, it participates
+    in forward but disappears in exported weights. Promoting it to Parameter preserves
+    the original key path:
+
+        mlp.gate.weight
+        mlp.gate.e_score_correction_bias
+    """
+
+    def __init__(self, config, original_gate: nn.Module):
+        super().__init__()
+        self.config = config
+        self.top_k = config.num_experts_per_tok
+        self.n_routed_experts = config.n_routed_experts
+        self.routed_scaling_factor = config.routed_scaling_factor
+        self.n_group = config.n_group
+        self.topk_group = config.topk_group
+        self.norm_topk_prob = config.norm_topk_prob
+
+        self.weight = nn.Parameter(torch.empty_like(original_gate.weight))
+        self.e_score_correction_bias = nn.Parameter(original_gate.e_score_correction_bias.detach().clone())
+
+    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        hidden_states = hidden_states.view(-1, self.config.hidden_size)
+        return F.linear(hidden_states.type(torch.float32), self.weight.type(torch.float32))
 
 
 class UnstackedGlm4vMoeTextMoE(nn.Module):
@@ -89,8 +123,9 @@ class UnstackedGlm4vMoeTextMoE(nn.Module):
         self.routed_scaling_factor = config.routed_scaling_factor
         self.top_k = config.num_experts_per_tok
 
-        # 复用 gate (TopkRouter) 和 shared_experts，保持行为完全一致
-        self.gate = original_moe.gate
+        # shared_experts 直接复用；gate 改为 Parameter 版本，确保 e_score_correction_bias
+        # 能被 saver 识别并写回导出权重。
+        self.gate = UnstackedGlm4vTextTopkRouter(config, original_moe.gate)
         self.shared_experts = original_moe.shared_experts
 
         # experts: 直接是 ModuleList[UnstackedGlm4vTextExpertMLP]
