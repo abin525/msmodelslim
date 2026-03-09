@@ -4,6 +4,9 @@
   <br />
   <br />
   <img src="docs/assets/modelslim_slogan.png" alt="ModelSlim Slogan" width="340" />
+  <p align="center">
+    <em>Simple, fast, and lean—msModelSlim is all you need.</em>
+  </p>
   <h4>昇腾模型压缩工具</h4>
   <!-- 用分隔线替代背景 -->
 
@@ -32,6 +35,9 @@
 ### 2026年1月
 - msModelSlim 支持 Qwen3-VL-32B-Instruct W8A8 量化
 
+<details>
+<summary>📋 历史更新（点击展开）</summary>
+
 ### 2025年12月
 - msModelSlim 支持量化精度反馈自动调优，可根据精度需求自动搜索最优量化配置
 - msModelSlim 支持自主量化多模态理解模型，支持多模态理解模型的量化接入
@@ -56,6 +62,8 @@
 - msModelSlim 支持 Wan2.1 模型一键量化
 - msModelSlim 支持大模型逐层量化，显著降低大模型量化内存占用
 - msModelSlim 支持大模型 SSZ 权重量化算法，通过迭代搜索最优缩放因子和偏移量提升量化精度
+
+</details>
 
 > 注： **Prototype**特性未经过充分验证，可能存在不稳定和bug问题，**beta**表示非商用特性
 
