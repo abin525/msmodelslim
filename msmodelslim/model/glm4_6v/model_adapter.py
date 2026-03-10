@@ -495,7 +495,7 @@ class GLM4_6VModelAdapter(
             get_logger().info(f"Creating decoder layer {idx} structure...")
             decoder = Glm4vMoeTextDecoderLayer(self.config.text_config, layer_idx=idx)
 
-            # 与Qwen3-VL-MoE不同（权重和线性层定义都是三维的），Glm-4.6V只是线性层的定义是三维的nn.Paramter
+            # 与Qwen3-VL-MoE不同（权重和线性层定义都是三维的），Glm-4.6V只是线性层的定义是三维的nn.Parameter
             if self._is_moe_layer(idx):
                 decoder.mlp = UnstackedGlm4vMoeTextMoE(self.config.text_config, decoder.mlp)
             
