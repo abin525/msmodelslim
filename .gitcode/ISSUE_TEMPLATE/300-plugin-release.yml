@@ -1,0 +1,157 @@
+# 模型支持插件发布 Issue 模板
+# 用于申请将新插件纳入 msmodelslim-plugins 仓库或发布清单。
+# 设计参考：主仓插件化 RFC https://gitcode.com/Ascend/msmodelslim/issues/42
+# 与现有模板格式一致：.gitcode/ISSUE_TEMPLATE/（见主仓 100/400/500 编号）
+
+name: Model Support Plugin Release
+description: 模型支持插件发布（申请发布/登记新模型适配器插件）
+title: "[Plugin]: "
+labels: ["plugin", "release"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 模型支持插件发布说明
+        本模板用于提交**新插件发布申请**，便于维护者审核并纳入 [msmodelslim-plugins](https://gitcode.com/Ascend/msmodelslim-plugins) 仓库或发布清单。  
+        请先阅读 [主仓插件化 RFC](https://gitcode.com/Ascend/msmodelslim/issues/42) 与 [插件开发总览](https://gitcode.com/Ascend/msmodelslim-plugins#readme)。  
+        **Wheel 包为插件的最终发布形式**，二进制可高效传播、简单使用。提交时请**直接上传 wheel 文件作为本 issue 附件**，或提供下载链接。
+
+  - type: input
+    id: plugin_name
+    attributes:
+      label: 插件名称 / Plugin name
+      description: 插件目录名或包名（如 minimax-2-5-w8a8、modelslim-plugin-minimax-2-5-w8a8）
+      placeholder: "例: minimax-2-5-w8a8"
+    validations:
+      required: true
+
+  - type: input
+    id: model_type
+    attributes:
+      label: 模型类型 / Model type
+      description: 适配的模型类型（与 entry point 中注册名称一致）
+      placeholder: "例: Minimax-2.5、Qwen3-8B"
+    validations:
+      required: true
+
+  - type: input
+    id: quant_type
+    attributes:
+      label: 量化类型 / Quantization type
+      description: 当前插件主要支持的量化类型
+      placeholder: "例: w8a8、w4a8"
+    validations:
+      required: true
+
+  - type: textarea
+    id: wheel_link
+    attributes:
+      label: Wheel 包 / Wheel package（必填）
+      description: 请直接将 wheel 文件作为本 issue 的附件上传；若无法上传附件，可在此填写下载链接。
+      placeholder: "若未上传附件，请填写下载链接。例: https://.../xxx-0.1.0-py3-none-any.whl"
+    validations:
+      required: true
+  - type: input
+    id: repo_or_link
+    attributes:
+      label: 代码/仓库链接 / Code or repo link（可选）
+      description: 建议填写插件源码仓库链接，便于审核与协作
+      placeholder: "例: https://gitcode.com/xxx/msmodelslim-plugins 或 plugins/minimax-2-5-w8a8"
+    validations:
+      required: false
+
+  - type: textarea
+    id: adapter_summary
+    attributes:
+      label: 适配器与实现概要 / Adapter summary
+      description: 简述模型适配器实现要点（如 DecoderLayer 结构、是否复用 TransformersModel、QuaRot/Smooth 等）
+      placeholder: |
+        例：基于 model-adapter-template，实现 handle_dataset/init_model/visit/forward；
+        已接入 QuaRot（get_ln_fuse_map、get_rotate_map）；practice_data 下提供 pedigree 与 YAML。
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: release_checklist
+    attributes:
+      label: 发布前自检 / Pre-release checklist
+      description: 请确认以下项已满足（参考 create-release Skill）
+      options:
+        - label: "已注册 entry point：msmodelslim.model_adapter.plugins（模型名 → 适配器类）"
+          required: true
+        - label: "已注册 entry point：msmodelslim.naive_quantization.practice_dirs（可选，提供 get_practice_dir）"
+          required: false
+        - label: "pyproject.toml 中已包含 practice_data/**（及 lab_calib/** 如适用）的 package-data"
+          required: false
+        - label: "适配器类已使用 @require_packages({...}) 声明依赖版本"
+          required: true
+        - label: "已在本地执行 msmodelslim quant 使用该插件完成至少一次量化验证"
+          required: true
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: algorithm_support
+    attributes:
+      label: 算法支持自检 / Algorithm support checklist
+      description: 请勾选本插件已支持或集成的算法（可多选）
+      options:
+        - label: "QuaRot（异常值抑制，如 get_ln_fuse_map、get_rotate_map 等）"
+          required: false
+        - label: "Smooth / FlexSmoothQuant（含 norm-linear、OV、up-down 等子图）"
+          required: false
+        - label: "仅基础线性量化（无 QuaRot/Smooth）"
+          required: false
+        - label: "其他（请在下方「其他说明」中注明）"
+          required: false
+    validations:
+      required: false
+
+  - type: dropdown
+    id: accuracy_level
+    attributes:
+      label: 精度数据 - 最高达标等级 / Accuracy data - highest level achieved（必填）
+      description: 请选择当前插件验证过的最高精度等级
+      options:
+        - "单轮对话正常（Single-turn dialogue works）"
+        - "简单数据集精度达标（Simple dataset accuracy met）"
+        - "复杂数据集精度达标（Complex dataset accuracy met，见下方勾选）"
+    validations:
+      required: true
+  - type: checkboxes
+    id: complex_datasets
+    attributes:
+      label: 复杂数据集精度达标明细 / Complex datasets verified（若上一项选「复杂数据集精度达标」请勾选）
+      description: 在复杂数据集上已验证精度达标的数据集（可多选）
+      options:
+        - label: "AIME 2024"
+          required: false
+        - label: "AIME 2025"
+          required: false
+        - label: "AIME 2026"
+          required: false
+        - label: "GPQA"
+          required: false
+        - label: "LiveCodeBench"
+          required: false
+        - label: "BFCL-Simple"
+          required: false
+        - label: "Other（其他，请在「其他说明」中注明）"
+          required: false
+    validations:
+      required: false
+
+  - type: textarea
+    id: optional_extra
+    attributes:
+      label: 其他说明 / Additional notes
+      description: 可选依赖（extra）、已知限制、文档或示例链接等
+      placeholder: "例：optional-dependencies 中已添加 my_plugin extra；README 已说明安装方式。"
+    validations:
+      required: false
+
+  - type: markdown
+    attributes:
+      value: |
+        感谢您为 msModelSlim 插件生态做出的贡献 🎉  
+        Thank you for contributing to the msModelSlim plugin ecosystem 🎉
