@@ -540,37 +540,37 @@ class GLM4_6VModelAdapter(
             Dict mapping LayerNorm names to Linear layer names
         """
         ln_linear_map = {}
-
-        ln_linear_map[f"model.language_model.layers.0.input_layernorm"] = [
-            f"model.language_model.layers.0.self_attn.q_proj",
-            f"model.language_model.layers.0.self_attn.k_proj",
-            f"model.language_model.layers.0.self_attn.v_proj"
-        ]
         
-        ln_linear_map[f"model.language_model.layers.0.post_attention_layernorm"] = [
-            f"model.language_model.layers.0.mlp.gate_proj",
-            f"model.language_model.layers.0.mlp.up_proj"
-        ]
-        
-        for layer_idx in range(config.first_k_dense_replace, config.num_hidden_layers):
+        for layer_idx in range(config.num_hidden_layers):
             # Attention: input_layernorm → QKV projections
             ln_linear_map[f"model.language_model.layers.{layer_idx}.input_layernorm"] = [
                 f"model.language_model.layers.{layer_idx}.self_attn.q_proj",
                 f"model.language_model.layers.{layer_idx}.self_attn.k_proj",
                 f"model.language_model.layers.{layer_idx}.self_attn.v_proj"
             ]
-            
-            # MoE experts: post_attention_layernorm → gate_proj + up_proj for all experts
-            ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] = [
-                f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.{proj}"
-                for proj in ["gate_proj", "up_proj"]
-                for i in range(config.n_routed_experts)
-            ]
-            
-            # Expert gate (router)
-            ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] += [
-                f"model.language_model.layers.{layer_idx}.mlp.gate"
-            ]
+            if layer_idx < config.first_k_dense_replace:
+                ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] = [
+                    f"model.language_model.layers.{layer_idx}.mlp.gate_proj",
+                    f"model.language_model.layers.{layer_idx}.mlp.up_proj"
+                ]
+            else:
+                # MoE experts: post_attention_layernorm → gate_proj + up_proj for all experts
+                ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] = [
+                    f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.{proj}"
+                    for proj in ["gate_proj", "up_proj"]
+                    for i in range(config.n_routed_experts)
+                ]
+
+                # shared experts
+                ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] += [
+                    f"model.language_model.layers.{layer_idx}.mlp.shared_experts.{proj}"
+                    for proj in ["gate_proj", "up_proj"]
+                ]
+                
+                # Expert gate (router)
+                ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] += [
+                    f"model.language_model.layers.{layer_idx}.mlp.gate"
+                ]
         
         # Final norm → lm_head
         ln_linear_map["model.language_model.norm"] = ['lm_head']
@@ -641,32 +641,28 @@ class GLM4_6VModelAdapter(
         # Add lm_head rotation (visual features will be rotated to match)
         right_rot[f"lm_head"] = rot
 
-        right_rot[f"model.language_model.layers.0.self_attn.q_proj"] = rot
-        right_rot[f"model.language_model.layers.0.self_attn.k_proj"] = rot
-        right_rot[f"model.language_model.layers.0.self_attn.v_proj"] = rot
-        left_rot[f"model.language_model.layers.0.self_attn.o_proj"] = rot
-
-        right_rot[f"model.language_model.layers.0.mlp.gate_proj"] = rot
-        right_rot[f"model.language_model.layers.0.mlp.up_proj"] = rot
-        left_rot[f"model.language_model.layers.0.mlp.down_proj"] = rot
-
-        for layer_idx in range(config.text_config.first_k_dense_replace, config.text_config.num_hidden_layers):
+        for layer_idx in range(config.text_config.num_hidden_layers):
             # Attention: QKV right rotation, O left rotation
-            # This is safe because it's contained within each layer
             right_rot[f"model.language_model.layers.{layer_idx}.self_attn.q_proj"] = rot
             right_rot[f"model.language_model.layers.{layer_idx}.self_attn.k_proj"] = rot
             right_rot[f"model.language_model.layers.{layer_idx}.self_attn.v_proj"] = rot
             left_rot[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"] = rot
-            
-            # MoE experts rotation
-            # Also safe: contained within each layer
-            for i in range(config.text_config.n_routed_experts):
-                right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
-                right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
-                left_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
-            
-            # Expert gate (router)
-            right_rot[f"model.language_model.layers.{layer_idx}.mlp.gate"] = rot
+            if layer_idx < config.text_config.first_k_dense_replace:
+                right_rot[f"model.language_model.layers.{layer_idx}.mlp.gate_proj"] = rot
+                right_rot[f"model.language_model.layers.{layer_idx}.mlp.up_proj"] = rot
+                left_rot[f"model.language_model.layers.{layer_idx}.mlp.down_proj"] = rot
+            else:
+                # MoE experts rotation
+                for i in range(config.text_config.n_routed_experts):
+                    right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
+                    right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
+                    left_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
+                # shared experts
+                right_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_experts.gate_proj"] = rot
+                right_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_experts.up_proj"] = rot
+                left_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_experts.down_proj"] = rot
+                # Expert gate (router)
+                right_rot[f"model.language_model.layers.{layer_idx}.mlp.gate"] = rot
         
         rot_pairs['rot'] = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
         
