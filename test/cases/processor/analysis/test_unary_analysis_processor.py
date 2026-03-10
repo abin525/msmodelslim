@@ -153,14 +153,14 @@ class TestUnaryAnalysisProcessor(unittest.TestCase):
         processor = UnaryAnalysisProcessor(self.model, self.config)
         processor._layer_scores = [{"name": "block.linear1", "score": 1.23}]
 
-        fake_ctx = {"layer_analysis": SimpleNamespace(state={})}
+        fake_ctx = {"layer_analysis": SimpleNamespace(debug={})}
         mock_get_current_context.return_value = fake_ctx
 
         processor.post_run()
 
-        self.assertEqual(fake_ctx["layer_analysis"].state["layer_scores"], processor._layer_scores)
-        self.assertEqual(fake_ctx["layer_analysis"].state["method"], "std")
-        self.assertEqual(fake_ctx["layer_analysis"].state["patterns"], self.config.patterns)
+        self.assertEqual(fake_ctx["layer_analysis"].debug["layer_scores"], processor._layer_scores)
+        self.assertEqual(fake_ctx["layer_analysis"].debug["method"], "std")
+        self.assertEqual(fake_ctx["layer_analysis"].debug["patterns"], self.config.patterns)
 
     @patch("msmodelslim.processor.analysis.unary_operator.processor.AnalysisMethodFactory.create_method")
     def test_get_layer_scores_return_scores_when_called(self, mock_create_method):

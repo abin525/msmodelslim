@@ -269,16 +269,16 @@ class TestBinaryAnalysisProcessor(unittest.TestCase):
 
         processor = BinaryAnalysisProcessor(self.model, self.config, adapter=self.adapter)
         processor._layer_scores = [{"name": "block.attn", "score": 3.0}]
-        fake_ctx = {"layer_analysis": SimpleNamespace(state={})}
+        fake_ctx = {"layer_analysis": SimpleNamespace(debug={})}
         mock_get_current_context.return_value = fake_ctx
 
         processor.post_run()
 
         qp1.post_run.assert_called_once()
         qp2.post_run.assert_called_once()
-        self.assertEqual(fake_ctx["layer_analysis"].state["layer_scores"], processor._layer_scores)
-        self.assertEqual(fake_ctx["layer_analysis"].state["method"], "attention_mse")
-        self.assertEqual(fake_ctx["layer_analysis"].state["patterns"], self.config.patterns)
+        self.assertEqual(fake_ctx["layer_analysis"].debug["layer_scores"], processor._layer_scores)
+        self.assertEqual(fake_ctx["layer_analysis"].debug["method"], "attention_mse")
+        self.assertEqual(fake_ctx["layer_analysis"].debug["patterns"], self.config.patterns)
 
 
 if __name__ == "__main__":
