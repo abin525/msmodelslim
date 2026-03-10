@@ -47,18 +47,18 @@ body:
     id: wheel_link
     attributes:
       label: Wheel 包 / Wheel package（必填）
-      description: 请直接将 wheel 文件作为本 issue 的附件上传；若无法上传附件，可在此填写下载链接。
-      placeholder: "若未上传附件，请填写下载链接。例: https://.../xxx-0.1.0-py3-none-any.whl"
+      description: 当前插件的 Wheel 包
+      placeholder: "请直接将 Wheel 包作为附件上传；若无法上传附件，请填写下载链接。例: https://.../xxx-0.1.0-py3-none-any.whl"
     validations:
       required: true
   - type: input
     id: repo_or_link
     attributes:
-      label: 代码/仓库链接 / Code or repo link（可选）
-      description: 建议填写插件源码仓库链接，便于审核与协作
+      label: 代码/仓库链接 / Code or repo link（必填）
+      description: 请填写插件源码仓库链接，便于审核与协作
       placeholder: "例: https://gitcode.com/xxx/msmodelslim-plugins 或 plugins/minimax-2-5-w8a8"
     validations:
-      required: false
+      required: true
 
   - type: textarea
     id: adapter_summary
@@ -68,25 +68,6 @@ body:
       placeholder: |
         例：基于 model-adapter-template，实现 handle_dataset/init_model/visit/forward；
         已接入 QuaRot（get_ln_fuse_map、get_rotate_map）；practice_data 下提供 pedigree 与 YAML。
-    validations:
-      required: true
-
-  - type: checkboxes
-    id: release_checklist
-    attributes:
-      label: 发布前自检 / Pre-release checklist
-      description: 请确认以下项已满足（参考 create-release Skill）
-      options:
-        - label: "已注册 entry point：msmodelslim.model_adapter.plugins（模型名 → 适配器类）"
-          required: true
-        - label: "已注册 entry point：msmodelslim.naive_quantization.practice_dirs（可选，提供 get_practice_dir）"
-          required: false
-        - label: "pyproject.toml 中已包含 practice_data/**（及 lab_calib/** 如适用）的 package-data"
-          required: false
-        - label: "适配器类已使用 @require_packages({...}) 声明依赖版本"
-          required: true
-        - label: "已在本地执行 msmodelslim quant 使用该插件完成至少一次量化验证"
-          required: true
     validations:
       required: true
 
