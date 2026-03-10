@@ -52,7 +52,7 @@ def main(args):
         # Create analysis service
         analysis_service = PipelineAnalysisService(
             dataset_loader,
-            context_factory=ContextFactory(),
+            context_factory=ContextFactory(enable_debug=True),
             pipeline_loader=pipeline_loader
         )
         # Create model factory
