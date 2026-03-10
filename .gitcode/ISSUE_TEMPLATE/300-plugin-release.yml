@@ -3,7 +3,7 @@
 # 设计参考：主仓插件化 RFC https://gitcode.com/Ascend/msmodelslim/issues/42
 # 与现有模板格式一致：.gitcode/ISSUE_TEMPLATE/（见主仓 100/400/500 编号）
 
-name: Model Support Plugin Release
+name: 📦 Model Support Plugin Release
 description: 模型支持插件发布（申请发布/登记新模型适配器插件）
 title: "[Plugin]: "
 labels: ["plugin", "release"]
