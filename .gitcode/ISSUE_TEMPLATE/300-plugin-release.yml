@@ -114,27 +114,39 @@ body:
       description: 请选择当前插件验证过的最高精度等级
       options:
         - "单轮对话正常（Single-turn dialogue works）"
-        - "简单数据集精度达标（Simple dataset accuracy met）"
+        - "简单数据集精度达标（Simple dataset accuracy met，见下方勾选）"
         - "复杂数据集精度达标（Complex dataset accuracy met，见下方勾选）"
     validations:
       required: true
   - type: checkboxes
+    id: simple_datasets
+    attributes:
+      label: 简单数据集精度达标明细 / Simple datasets verified（若选「简单数据集精度达标」请勾选，精度标准 &lt;1%）
+      description: 简单数据集精度标准为相对 FP16 精度损失 &lt;1%
+      options:
+        - label: "GSM8K（&lt;1%）"
+          required: false
+        - label: "C-Eval（&lt;1%）"
+          required: false
+    validations:
+      required: false
+  - type: checkboxes
     id: complex_datasets
     attributes:
-      label: 复杂数据集精度达标明细 / Complex datasets verified（若上一项选「复杂数据集精度达标」请勾选）
-      description: 在复杂数据集上已验证精度达标的数据集（可多选）
+      label: 复杂数据集精度达标明细 / Complex datasets verified（若选「复杂数据集精度达标」请勾选）
+      description: "精度标准：AIME 系列为 2 题以内；其余（GPQA、LiveCodeBench、BFCL-Simple 等）为 &lt;1%"
       options:
-        - label: "AIME 2024"
+        - label: "AIME 2024（2 题以内）"
           required: false
-        - label: "AIME 2025"
+        - label: "AIME 2025（2 题以内）"
           required: false
-        - label: "AIME 2026"
+        - label: "AIME 2026（2 题以内）"
           required: false
-        - label: "GPQA"
+        - label: "GPQA（&lt;1%）"
           required: false
-        - label: "LiveCodeBench"
+        - label: "LiveCodeBench（&lt;1%）"
           required: false
-        - label: "BFCL-Simple"
+        - label: "BFCL-Simple（&lt;1%）"
           required: false
         - label: "Other（其他，请在「其他说明」中注明）"
           required: false
