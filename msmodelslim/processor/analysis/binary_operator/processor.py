@@ -30,14 +30,14 @@ from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoProcessorConfigList, AutoSessionProcessor
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError
-from .methods_base import AnalysisMethodFactory
+from ..methods_base import AnalysisMethodFactory
 
 
 class BinaryAnalysisProcessorConfig(AutoProcessorConfig):
-    """Configuration for binary layer sensitivity analysis (MSE, float vs quant)."""
+    """Configuration for binary layer sensitivity analysis (attention_mse)."""
 
     type: Literal["binary_analysis"] = "binary_analysis"
-    metrics: str = Field(
+    metrics: Literal["attention_mse"] = Field(
         default="attention_mse",
         description="Analysis method: attention_mse",
     )
@@ -47,7 +47,7 @@ class BinaryAnalysisProcessorConfig(AutoProcessorConfig):
     )
     configs: AutoProcessorConfigList = Field(
         default_factory=list,
-        description="Quant 子处理器配置列表，与 GroupProcessor 一致，用于量化分支（第二遍前向）",
+        description="List of quant sub-processor configs",
     )
 
 

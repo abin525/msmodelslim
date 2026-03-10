@@ -89,10 +89,10 @@ class BinaryAnalysisMethod(LayerAnalysisMethod):
 
 def _get_method_classes():
     """Lazy import to avoid circular dependency."""
-    from .unary_analysis_methods.quantile import QuantileAnalysisMethod
-    from .unary_analysis_methods.std import StdAnalysisMethod
-    from .unary_analysis_methods.kurtosis import KurtosisAnalysisMethod
-    from .binary_analysis_methods.attention_mse import AttentionMSEAnalysisMethod
+    from .unary_operator.metrics.quantile import QuantileAnalysisMethod
+    from .unary_operator.metrics.std import StdAnalysisMethod
+    from .unary_operator.metrics.kurtosis import KurtosisAnalysisMethod
+    from .binary_operator.metrics.attention_mse import AttentionMSEAnalysisMethod
     return {
         'quantile': QuantileAnalysisMethod,
         'std': StdAnalysisMethod,
