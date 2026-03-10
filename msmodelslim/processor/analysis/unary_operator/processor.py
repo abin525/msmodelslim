@@ -28,15 +28,15 @@ from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.context import get_current_context
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
+from msmodelslim.processor.analysis.methods_base import AnalysisMethodFactory
 from msmodelslim.utils.logging import get_logger
-from .methods_base import AnalysisMethodFactory
 
 
 class UnaryAnalysisProcessorConfig(AutoProcessorConfig):
     """Configuration for unary layer sensitivity analysis (std/quantile/kurtosis)."""
 
     type: Literal["unary_analysis"] = "unary_analysis"
-    metrics: str = Field(
+    metrics: Literal["quantile", "std", "kurtosis"] = Field(
         default="kurtosis",
         description="Analysis method: quantile | std | kurtosis",
     )
