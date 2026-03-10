@@ -107,22 +107,22 @@ body:
     validations:
       required: false
 
-  - type: dropdown
-    id: accuracy_level
+  - type: markdown
     attributes:
-      label: 精度数据 - 最高达标等级 / Accuracy data - highest level achieved（必填）
-      description: 请选择当前插件验证过的最高精度等级
+      value: "## 精度数据 / Accuracy data（必填，请按实际验证情况勾选）"
+  - type: checkboxes
+    id: accuracy_dialogue
+    attributes:
+      label: 对话 / Dialogue
       options:
-        - "单轮对话正常（Single-turn dialogue works）"
-        - "简单数据集精度达标（Simple dataset accuracy met，见下方勾选）"
-        - "复杂数据集精度达标（Complex dataset accuracy met，见下方勾选）"
+        - label: "单轮对话正常（Single-turn dialogue works）"
+          required: false
     validations:
-      required: true
+      required: false
   - type: checkboxes
     id: simple_datasets
     attributes:
-      label: 简单数据集精度达标明细 / Simple datasets verified（若选「简单数据集精度达标」请勾选，精度标准 &lt;1%）
-      description: 简单数据集精度标准为相对 FP16 精度损失 &lt;1%
+      label: 简单数据集（LLM）/ Simple datasets - LLM（精度标准相对 FP16 &lt;1%）
       options:
         - label: "GSM8K（&lt;1%）"
           required: false
@@ -131,10 +131,22 @@ body:
     validations:
       required: false
   - type: checkboxes
+    id: multimodal_datasets
+    attributes:
+      label: 多模态理解 / Multimodal understanding（精度标准相对 FP16 &lt;1%，可在下方「其他说明」中上传精度截图）
+      options:
+        - label: "TextVQA（&lt;1%）"
+          required: false
+        - label: "MMMU（&lt;1%）"
+          required: false
+        - label: "MMStar（&lt;1%）"
+          required: false
+    validations:
+      required: false
+  - type: checkboxes
     id: complex_datasets
     attributes:
-      label: 复杂数据集精度达标明细 / Complex datasets verified（若选「复杂数据集精度达标」请勾选）
-      description: "精度标准：AIME 系列为 2 题以内；其余（GPQA、LiveCodeBench、BFCL-Simple 等）为 &lt;1%"
+      label: 复杂数据集 / Complex datasets
       options:
         - label: "AIME 2024（2 题以内）"
           required: false
@@ -157,8 +169,8 @@ body:
     id: optional_extra
     attributes:
       label: 其他说明 / Additional notes
-      description: 可选依赖（extra）、已知限制、文档或示例链接等
-      placeholder: "例：optional-dependencies 中已添加 my_plugin extra；README 已说明安装方式。"
+      description: 可选依赖（extra）、已知限制、文档或示例链接等；多模态/LLM 精度截图可在此处上传或附链接。
+      placeholder: "例：optional-dependencies 中已添加 my_plugin extra；README 已说明安装方式；可上传或粘贴精度截图/链接。"
     validations:
       required: false
 
