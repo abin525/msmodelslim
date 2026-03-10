@@ -79,7 +79,7 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
         self._hook_handles: Dict[str, Any] = {}
 
     def pre_run(self) -> None:
-        # ctx创建命名空间
+        # 校验上下文机制
         ctx = get_current_context()
         if ctx is None:
             raise UnexpectedError("No context is working.")
@@ -143,9 +143,9 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
             processor.post_run()
 
         ctx = get_current_context()
-        ctx["layer_analysis"].state["layer_scores"] = self._layer_scores
-        ctx["layer_analysis"].state["method"] = self._analysis_method.name
-        ctx["layer_analysis"].state["patterns"] = self.config.patterns
+        ctx["layer_analysis"].debug["layer_scores"] = self._layer_scores
+        ctx["layer_analysis"].debug["method"] = self._analysis_method.name
+        ctx["layer_analysis"].debug["patterns"] = self.config.patterns
 
         get_logger().info(
             "BinaryAnalysisProcessor post_run: %d layer scores computed (%s)",

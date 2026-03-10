@@ -30,6 +30,7 @@ from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.processor.analysis.methods_base import AnalysisMethodFactory
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.exception import UnexpectedError
 
 
 class UnaryAnalysisProcessorConfig(AutoProcessorConfig):
@@ -67,6 +68,12 @@ class UnaryAnalysisProcessor(AutoSessionProcessor):
         self._layer_stats: Dict[str, Any] = {}
         self._layer_scores: List[Dict[str, Any]] = []
         self._hook_handles: Dict[str, Any] = {}
+
+    def pre_run(self) -> None:
+        # 校验上下文机制
+        ctx = get_current_context()
+        if ctx is None:
+            raise UnexpectedError("No context is working.")
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         all_layers = self._analysis_method.get_target_layers(request.module, request.name)
@@ -114,9 +121,9 @@ class UnaryAnalysisProcessor(AutoSessionProcessor):
 
     def post_run(self) -> None:
         ctx = get_current_context()
-        ctx["layer_analysis"].state["layer_scores"] = self._layer_scores
-        ctx["layer_analysis"].state["method"] = self._analysis_method.name
-        ctx["layer_analysis"].state["patterns"] = self.config.patterns
+        ctx["layer_analysis"].debug["layer_scores"] = self._layer_scores
+        ctx["layer_analysis"].debug["method"] = self._analysis_method.name
+        ctx["layer_analysis"].debug["patterns"] = self.config.patterns
 
         get_logger().info(
             "UnaryAnalysisProcessor post_run: %d layer scores computed (%s)",
