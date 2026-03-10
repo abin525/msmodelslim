@@ -1,19 +1,20 @@
-# 插件发布 Issue 模板
+# 模型支持插件发布 Issue 模板
 # 用于申请将新插件纳入 msmodelslim-plugins 仓库或发布清单。
 # 设计参考：主仓插件化 RFC https://gitcode.com/Ascend/msmodelslim/issues/42
 # 与现有模板格式一致：.gitcode/ISSUE_TEMPLATE/（见主仓 100/400/500 编号）
 
-name: 📦 Plugin release
-description: 申请发布/登记新模型适配器插件
+name: Model Support Plugin Release
+description: 模型支持插件发布（申请发布/登记新模型适配器插件）
 title: "[Plugin]: "
 labels: ["plugin", "release"]
 body:
   - type: markdown
     attributes:
       value: |
-        ## 插件发布说明
+        ## 模型支持插件发布说明
         本模板用于提交**新插件发布申请**，便于维护者审核并纳入 [msmodelslim-plugins](https://gitcode.com/Ascend/msmodelslim-plugins) 仓库或发布清单。  
-        请先阅读 [主仓插件化 RFC](https://gitcode.com/Ascend/msmodelslim/issues/42) 与 [插件开发总览](https://gitcode.com/Ascend/msmodelslim-plugins#readme)。
+        请先阅读 [主仓插件化 RFC](https://gitcode.com/Ascend/msmodelslim/issues/42) 与 [插件开发总览](https://gitcode.com/Ascend/msmodelslim-plugins#readme)。  
+        **Wheel 包为插件的最终发布形式**，二进制可高效传播、简单使用。提交时请**直接上传 wheel 文件作为本 issue 附件**，或提供下载链接。
 
   - type: input
     id: plugin_name
@@ -42,14 +43,22 @@ body:
     validations:
       required: true
 
+  - type: textarea
+    id: wheel_link
+    attributes:
+      label: Wheel 包 / Wheel package（必填）
+      description: 请直接将 wheel 文件作为本 issue 的附件上传；若无法上传附件，可在此填写下载链接。
+      placeholder: "若未上传附件，请填写下载链接。例: https://.../xxx-0.1.0-py3-none-any.whl"
+    validations:
+      required: true
   - type: input
     id: repo_or_link
     attributes:
-      label: 插件来源 / Plugin source
-      description: 仓库路径、PR 链接或 wheel 下载地址
-      placeholder: "例: plugins/minimax-2-5-w8a8 或 PR #xx 或 https://..."
+      label: 代码/仓库链接 / Code or repo link（可选）
+      description: 建议填写插件源码仓库链接，便于审核与协作
+      placeholder: "例: https://gitcode.com/xxx/msmodelslim-plugins 或 plugins/minimax-2-5-w8a8"
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: adapter_summary
@@ -80,6 +89,57 @@ body:
           required: true
     validations:
       required: true
+
+  - type: checkboxes
+    id: algorithm_support
+    attributes:
+      label: 算法支持自检 / Algorithm support checklist
+      description: 请勾选本插件已支持或集成的算法（可多选）
+      options:
+        - label: "QuaRot（异常值抑制，如 get_ln_fuse_map、get_rotate_map 等）"
+          required: false
+        - label: "Smooth / FlexSmoothQuant（含 norm-linear、OV、up-down 等子图）"
+          required: false
+        - label: "仅基础线性量化（无 QuaRot/Smooth）"
+          required: false
+        - label: "其他（请在下方「其他说明」中注明）"
+          required: false
+    validations:
+      required: false
+
+  - type: dropdown
+    id: accuracy_level
+    attributes:
+      label: 精度数据 - 最高达标等级 / Accuracy data - highest level achieved（必填）
+      description: 请选择当前插件验证过的最高精度等级
+      options:
+        - "单轮对话正常（Single-turn dialogue works）"
+        - "简单数据集精度达标（Simple dataset accuracy met）"
+        - "复杂数据集精度达标（Complex dataset accuracy met，见下方勾选）"
+    validations:
+      required: true
+  - type: checkboxes
+    id: complex_datasets
+    attributes:
+      label: 复杂数据集精度达标明细 / Complex datasets verified（若上一项选「复杂数据集精度达标」请勾选）
+      description: 在复杂数据集上已验证精度达标的数据集（可多选）
+      options:
+        - label: "AIME 2024"
+          required: false
+        - label: "AIME 2025"
+          required: false
+        - label: "AIME 2026"
+          required: false
+        - label: "GPQA"
+          required: false
+        - label: "LiveCodeBench"
+          required: false
+        - label: "BFCL-Simple"
+          required: false
+        - label: "Other（其他，请在「其他说明」中注明）"
+          required: false
+    validations:
+      required: false
 
   - type: textarea
     id: optional_extra
