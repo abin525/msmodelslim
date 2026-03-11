@@ -37,6 +37,7 @@ default_w8a8: &default_w8a8
 spec:
   process:
     - type: "quarot"
+      export_extra_info: True
     - type: "flex_smooth_quant"
       enable_subgraph_type:
         - 'norm-linear'
