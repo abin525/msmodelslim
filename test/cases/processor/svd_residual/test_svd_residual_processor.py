@@ -10,8 +10,8 @@ from msmodelslim.processor.svd_residual.processor import (
     DEFAULT_SEED,
     SVDResidualProcessor,
     SVDResidualProcessorConfig,
-    SVD_LOWRANK_LEFT_PARAM_NAME,
-    SVD_LOWRANK_RIGHT_PARAM_NAME,
+    SVD_LOWRANK_L1_PARAM_NAME,
+    SVD_LOWRANK_L2_PARAM_NAME,
     _warning_unmatched_pattern,
 )
 
@@ -216,10 +216,10 @@ def test_decompose_given_matching_include_when_linear_layers_then_residual_and_s
         ("root.linear1", model_copy.linear1),
         ("root.linear2", model_copy.linear2),
     ]:
-        assert isinstance(getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME), nn.Parameter)
-        assert isinstance(getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME), nn.Parameter)
-        left = getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME).data
-        right = getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME).data
+        assert isinstance(getattr(linear, SVD_LOWRANK_L1_PARAM_NAME), nn.Parameter)
+        assert isinstance(getattr(linear, SVD_LOWRANK_L2_PARAM_NAME), nn.Parameter)
+        left = getattr(linear, SVD_LOWRANK_L1_PARAM_NAME).data
+        right = getattr(linear, SVD_LOWRANK_L2_PARAM_NAME).data
         reconstructed = right @ left
         residual = linear.weight.data
         restored = reconstructed + residual
@@ -242,22 +242,22 @@ def test_decompose_given_exclude_pattern_when_second_linear_excluded_then_only_f
     l2 = model_copy.linear2
 
     assert not torch.allclose(l1.weight.data, original_l1)
-    assert isinstance(getattr(l1, SVD_LOWRANK_LEFT_PARAM_NAME), nn.Parameter)
-    assert isinstance(getattr(l1, SVD_LOWRANK_RIGHT_PARAM_NAME), nn.Parameter)
+    assert isinstance(getattr(l1, SVD_LOWRANK_L1_PARAM_NAME), nn.Parameter)
+    assert isinstance(getattr(l1, SVD_LOWRANK_L2_PARAM_NAME), nn.Parameter)
 
     assert torch.allclose(l2.weight.data, original_l2)
-    assert not hasattr(l2, SVD_LOWRANK_LEFT_PARAM_NAME)
-    assert not hasattr(l2, SVD_LOWRANK_RIGHT_PARAM_NAME)
+    assert not hasattr(l2, SVD_LOWRANK_L1_PARAM_NAME)
+    assert not hasattr(l2, SVD_LOWRANK_L2_PARAM_NAME)
 
 
 def test__decompose_linear_layer_given_first_call_when_no_params_then_register_new_parameters(processor_all):
     linear = nn.Linear(4, 5, bias=False)
     original = linear.weight.detach().clone()
     processor_all._decompose_linear_layer(linear)
-    assert hasattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME)
-    assert hasattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
-    left = getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME)
-    right = getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
+    assert hasattr(linear, SVD_LOWRANK_L1_PARAM_NAME)
+    assert hasattr(linear, SVD_LOWRANK_L2_PARAM_NAME)
+    left = getattr(linear, SVD_LOWRANK_L1_PARAM_NAME)
+    right = getattr(linear, SVD_LOWRANK_L2_PARAM_NAME)
     assert isinstance(left, nn.Parameter)
     assert isinstance(right, nn.Parameter)
     reconstructed = right.data @ left.data
@@ -269,16 +269,16 @@ def test__decompose_linear_layer_given_first_call_when_no_params_then_register_n
 def test__decompose_linear_layer_given_second_call_when_params_exist_then_update_parameter_data_only(processor_all):
     linear = nn.Linear(4, 5, bias=False)
     processor_all._decompose_linear_layer(linear)
-    left1 = getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME)
-    right1 = getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
+    left1 = getattr(linear, SVD_LOWRANK_L1_PARAM_NAME)
+    right1 = getattr(linear, SVD_LOWRANK_L2_PARAM_NAME)
     id_left1 = id(left1)
     id_right1 = id(right1)
     data_left1 = left1.data.clone()
     data_right1 = right1.data.clone()
 
     processor_all._decompose_linear_layer(linear)
-    left2 = getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME)
-    right2 = getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
+    left2 = getattr(linear, SVD_LOWRANK_L1_PARAM_NAME)
+    right2 = getattr(linear, SVD_LOWRANK_L2_PARAM_NAME)
     assert id(left2) == id_left1
     assert id(right2) == id_right1
     assert not torch.allclose(left2.data, data_left1)
@@ -336,8 +336,8 @@ def test_set_hook_ir_given_linear_with_svd_params_when_called_then_hook_register
 
     model = nn.Module()
     linear = nn.Linear(3, 4, bias=False)
-    setattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(2, 3)))
-    setattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(4, 2)))
+    setattr(linear, SVD_LOWRANK_L1_PARAM_NAME, nn.Parameter(torch.randn(2, 3)))
+    setattr(linear, SVD_LOWRANK_L2_PARAM_NAME, nn.Parameter(torch.randn(4, 2)))
     model.add_module("proj", linear)
 
     processor_all.set_hook_ir(model)
@@ -345,8 +345,8 @@ def test_set_hook_ir_given_linear_with_svd_params_when_called_then_hook_register
     assert len(linear._forward_pre_hooks) == 1
     hook = list(linear._forward_pre_hooks.values())[0]
     assert isinstance(hook, FakeHookIR)
-    assert hook.left is getattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME)
-    assert hook.right is getattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME)
+    assert hook.left is getattr(linear, SVD_LOWRANK_L1_PARAM_NAME)
+    assert hook.right is getattr(linear, SVD_LOWRANK_L2_PARAM_NAME)
     assert hook.handle is not None
 
 
@@ -391,8 +391,8 @@ def test__register_hook_for_linear_given_svd_params_present_when_called_then_reg
     monkeypatch.setattr(processor_mod.qir, "SVDResidualHookIR", FakeHookIR)
 
     linear = nn.Linear(3, 4, bias=False)
-    setattr(linear, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(2, 3)))
-    setattr(linear, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(4, 2)))
+    setattr(linear, SVD_LOWRANK_L1_PARAM_NAME, nn.Parameter(torch.randn(2, 3)))
+    setattr(linear, SVD_LOWRANK_L2_PARAM_NAME, nn.Parameter(torch.randn(4, 2)))
 
     processor_all._register_hook_for_linear(linear)
     assert len(linear._forward_pre_hooks) == 1
@@ -437,8 +437,8 @@ def test_decompose_given_no_matching_include_when_pattern_mismatch_then_no_linea
     proc.decompose("root", model_copy)
     assert torch.allclose(model_copy.linear1.weight.data, original_l1)
     assert torch.allclose(model_copy.linear2.weight.data, original_l2)
-    assert not hasattr(model_copy.linear1, SVD_LOWRANK_LEFT_PARAM_NAME)
-    assert not hasattr(model_copy.linear2, SVD_LOWRANK_LEFT_PARAM_NAME)
+    assert not hasattr(model_copy.linear1, SVD_LOWRANK_L1_PARAM_NAME)
+    assert not hasattr(model_copy.linear2, SVD_LOWRANK_L1_PARAM_NAME)
 
 
 def test_set_hook_ir_given_nested_modules_when_called_then_recursively_register_on_all_linear(monkeypatch, processor_all):
@@ -469,8 +469,8 @@ def test_set_hook_ir_given_nested_modules_when_called_then_recursively_register_
     nested = Nested()
     for m in nested.modules():
         if isinstance(m, nn.Linear):
-            setattr(m, SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(torch.randn(1, m.in_features)))
-            setattr(m, SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(torch.randn(m.out_features, 1)))
+            setattr(m, SVD_LOWRANK_L1_PARAM_NAME, nn.Parameter(torch.randn(1, m.in_features)))
+            setattr(m, SVD_LOWRANK_L2_PARAM_NAME, nn.Parameter(torch.randn(m.out_features, 1)))
 
     processor_all.set_hook_ir(nested)
     linear_count = sum(1 for m in nested.modules() if isinstance(m, nn.Linear))
