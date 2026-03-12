@@ -33,23 +33,23 @@ class SVDResidualWrapper(WrapperIR):
     SVD残差包装器：包装Linear层，存储SVD分解后的低秩矩阵
 
     该类继承自WrapperIR，用于包装已进行SVD分解的Linear层，
-    存储分解后的低秩矩阵 `svd_lowrank_left` 与 `svd_lowrank_right`。
-    - `svd_lowrank_left = V^T` [rank, in_dim]
-    - `svd_lowrank_right = U * S` [out_dim, rank]
+    存储分解后的低秩矩阵 `svd_lowrank_l1` 与 `svd_lowrank_l2`。
+    - `svd_lowrank_l1 = V^T` [rank, in_dim]
+    - `svd_lowrank_l2 = U * S` [out_dim, rank]
     """
 
-    def __init__(self, module: nn.Module, svd_lowrank_left: torch.Tensor, svd_lowrank_right: torch.Tensor):
+    def __init__(self, module: nn.Module, svd_lowrank_l1: torch.Tensor, svd_lowrank_l2: torch.Tensor):
         """
         初始化SVD残差包装器
 
         Args:
             module: 被包装的Linear层模块
-            svd_lowrank_left: V^T，形状 [rank, in_dim]
-            svd_lowrank_right: U * S，形状 [out_dim, rank]
+            svd_lowrank_l1: V^T，形状 [rank, in_dim]
+            svd_lowrank_l2: U * S，形状 [out_dim, rank]
         """
         super().__init__(module)
-        self.svd_lowrank_left = nn.Parameter(svd_lowrank_left, requires_grad=False)
-        self.svd_lowrank_right = nn.Parameter(svd_lowrank_right, requires_grad=False)
+        self.svd_lowrank_l1 = nn.Parameter(svd_lowrank_l1, requires_grad=False)
+        self.svd_lowrank_l2 = nn.Parameter(svd_lowrank_l2, requires_grad=False)
 
     @staticmethod
     def is_atomic() -> bool:
@@ -78,8 +78,8 @@ class SVDResidualWrapper(WrapperIR):
         residual_out = self.wrapped_module(x)
 
         # 旁路（低秩路径）：x -> V^T -> U*S
-        lowrank_hidden = F.linear(x, self.svd_lowrank_left, bias=None)
-        lowrank_out = F.linear(lowrank_hidden, self.svd_lowrank_right, bias=None)
+        lowrank_hidden = F.linear(x, self.svd_lowrank_l1, bias=None)
+        lowrank_out = F.linear(lowrank_hidden, self.svd_lowrank_l2, bias=None)
 
         # 汇总输出：residual_out + lowrank_out ~= F.linear(x, original_weight, bias)
         return residual_out + lowrank_out
@@ -93,17 +93,17 @@ class SVDResidualHookIR(HookIR):
     将Linear层包装为SVDResidualWrapper。
     """
 
-    def __init__(self, svd_lowrank_left: torch.Tensor, svd_lowrank_right: torch.Tensor):
+    def __init__(self, svd_lowrank_l1: torch.Tensor, svd_lowrank_l2: torch.Tensor):
         """
         初始化SVDResidualHookIR
 
         Args:
-            svd_lowrank_left: SVD分解的左矩阵 (U * S)
-            svd_lowrank_right: SVD分解的右矩阵 (V^T)
+            svd_lowrank_l1: SVD分解的左矩阵 (U * S)
+            svd_lowrank_l2: SVD分解的右矩阵 (V^T)
         """
         super().__init__()
-        self.svd_lowrank_left = svd_lowrank_left
-        self.svd_lowrank_right = svd_lowrank_right
+        self.svd_lowrank_l1 = svd_lowrank_l1
+        self.svd_lowrank_l2 = svd_lowrank_l2
 
     def __call__(
         self,
@@ -141,4 +141,4 @@ class SVDResidualHookIR(HookIR):
             SVDResidualWrapper实例
         """
         self.remove_hook()
-        return SVDResidualWrapper(module, self.svd_lowrank_left, self.svd_lowrank_right)
+        return SVDResidualWrapper(module, self.svd_lowrank_l1, self.svd_lowrank_l2)
