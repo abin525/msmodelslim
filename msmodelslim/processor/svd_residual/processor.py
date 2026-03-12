@@ -34,8 +34,8 @@ from msmodelslim.utils.logging import get_logger, logger_setter
 
 # 常量定义
 DEFAULT_SEED = 42
-SVD_LOWRANK_LEFT_PARAM_NAME = "svd_lowrank_left"
-SVD_LOWRANK_RIGHT_PARAM_NAME = "svd_lowrank_right"
+SVD_LOWRANK_L1_PARAM_NAME = "svd_lowrank_l1"
+SVD_LOWRANK_L2_PARAM_NAME = "svd_lowrank_l2"
 
 
 class SVDResidualProcessorConfig(AutoProcessorConfig):
@@ -138,54 +138,54 @@ class SVDResidualProcessor(AutoSessionProcessor):
         original_device = original_weight.device
 
         # 执行SVD分解
-        svd_lowrank_left, svd_lowrank_right = self._perform_svd_decomposition(original_weight)
+        svd_lowrank_l1, svd_lowrank_l2 = self._perform_svd_decomposition(original_weight)
 
         # 计算重构矩阵
-        reconstructed = self._reconstruct_weight_from_svd_params(svd_lowrank_left, svd_lowrank_right)
+        reconstructed = self._reconstruct_weight_from_svd_params(svd_lowrank_l1, svd_lowrank_l2)
         reconstructed = reconstructed.to(device=original_device, dtype=original_dtype)
 
         # 计算残差并更新权重：residual = original_weight - reconstructed
         residual = original_weight - reconstructed
         linear_layer.weight.data = residual
 
-        # 注册svd_lowrank_left和svd_lowrank_right参数
-        svd_lowrank_left = svd_lowrank_left.to(device=original_device, dtype=original_dtype)
-        svd_lowrank_right = svd_lowrank_right.to(device=original_device, dtype=original_dtype)
+        # 注册svd_lowrank_l1和svd_lowrank_l2参数
+        svd_lowrank_l1 = svd_lowrank_l1.to(device=original_device, dtype=original_dtype)
+        svd_lowrank_l2 = svd_lowrank_l2.to(device=original_device, dtype=original_dtype)
 
-        self._register_or_update_svd_params(linear_layer, svd_lowrank_left, svd_lowrank_right)
+        self._register_or_update_svd_params(linear_layer, svd_lowrank_l1, svd_lowrank_l2)
 
     def _register_or_update_svd_params(
-        self, linear_layer: nn.Linear, svd_lowrank_left: torch.Tensor, svd_lowrank_right: torch.Tensor
+        self, linear_layer: nn.Linear, svd_lowrank_l1: torch.Tensor, svd_lowrank_l2: torch.Tensor
     ) -> None:
         """注册或更新Linear层上的SVD低秩参数。"""
-        # 注册或更新svd_lowrank_left参数
-        if hasattr(linear_layer, SVD_LOWRANK_LEFT_PARAM_NAME):
-            param = getattr(linear_layer, SVD_LOWRANK_LEFT_PARAM_NAME)
-            param.data = svd_lowrank_left
+        # 注册或更新svd_lowrank_l1参数
+        if hasattr(linear_layer, SVD_LOWRANK_L1_PARAM_NAME):
+            param = getattr(linear_layer, SVD_LOWRANK_L1_PARAM_NAME)
+            param.data = svd_lowrank_l1
         else:
             linear_layer.register_parameter(
-                SVD_LOWRANK_LEFT_PARAM_NAME, nn.Parameter(svd_lowrank_left, requires_grad=False)
+                SVD_LOWRANK_L1_PARAM_NAME, nn.Parameter(svd_lowrank_l1, requires_grad=False)
             )
 
-        # 注册或更新svd_lowrank_right参数
-        if hasattr(linear_layer, SVD_LOWRANK_RIGHT_PARAM_NAME):
-            param = getattr(linear_layer, SVD_LOWRANK_RIGHT_PARAM_NAME)
-            param.data = svd_lowrank_right
+        # 注册或更新svd_lowrank_l2参数
+        if hasattr(linear_layer, SVD_LOWRANK_L2_PARAM_NAME):
+            param = getattr(linear_layer, SVD_LOWRANK_L2_PARAM_NAME)
+            param.data = svd_lowrank_l2
         else:
             linear_layer.register_parameter(
-                SVD_LOWRANK_RIGHT_PARAM_NAME, nn.Parameter(svd_lowrank_right, requires_grad=False)
+                SVD_LOWRANK_L2_PARAM_NAME, nn.Parameter(svd_lowrank_l2, requires_grad=False)
             )
 
     def _reconstruct_weight_from_svd_params(
-        self, svd_lowrank_left: torch.Tensor, svd_lowrank_right: torch.Tensor
+        self, svd_lowrank_l1: torch.Tensor, svd_lowrank_l2: torch.Tensor
     ) -> torch.Tensor:
         """
         根据SVD低秩参数重构近似权重矩阵。
-            - svd_lowrank_left  = V^T，形状 [rank, in_dim]
-            - svd_lowrank_right = U * S，形状 [out_dim, rank]
+            - svd_lowrank_l1  = V^T，形状 [rank, in_dim]
+            - svd_lowrank_l2 = U * S，形状 [out_dim, rank]
             - reconstructed = (US@V^T)
         """
-        return svd_lowrank_right @ svd_lowrank_left
+        return svd_lowrank_l2 @ svd_lowrank_l1
 
     def _perform_svd_decomposition(self, weight: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """
@@ -195,9 +195,9 @@ class SVDResidualProcessor(AutoSessionProcessor):
             weight: 权重张量
 
         Returns:
-            (svd_lowrank_left, svd_lowrank_right): 分解后的两个低秩矩阵
-                - svd_lowrank_left: V^T，形状 [rank, in_dim]
-                - svd_lowrank_right: U * S，形状 [out_dim, rank]
+            (svd_lowrank_l1, svd_lowrank_l2): 分解后的两个低秩矩阵
+                - svd_lowrank_l1: V^T，形状 [rank, in_dim]
+                - svd_lowrank_l2: U * S，形状 [out_dim, rank]
         """
         # 转换为Float32以确保SVD计算的稳定性
         weight_float = weight.float()
@@ -209,10 +209,10 @@ class SVDResidualProcessor(AutoSessionProcessor):
             U, S, V = torch.svd_lowrank(weight_float, q=rank)
 
         # 构建低秩矩阵
-        svd_lowrank_right = U[:, :rank] * S[:rank]  # [out_dim, rank]
-        svd_lowrank_left = V[:, :rank].t()  #  [rank, in_dim]
+        svd_lowrank_l2 = U[:, :rank] * S[:rank]  # [out_dim, rank]
+        svd_lowrank_l1 = V[:, :rank].t()  #  [rank, in_dim]
 
-        return svd_lowrank_left, svd_lowrank_right
+        return svd_lowrank_l1, svd_lowrank_l2
 
     def _register_hook_for_linear(self, linear_layer: nn.Linear) -> None:
         """
@@ -221,13 +221,13 @@ class SVDResidualProcessor(AutoSessionProcessor):
         Args:
             linear_layer: Linear层
         """
-        svd_lowrank_left = getattr(linear_layer, SVD_LOWRANK_LEFT_PARAM_NAME, None)
-        svd_lowrank_right = getattr(linear_layer, SVD_LOWRANK_RIGHT_PARAM_NAME, None)
+        svd_lowrank_l1 = getattr(linear_layer, SVD_LOWRANK_L1_PARAM_NAME, None)
+        svd_lowrank_l2 = getattr(linear_layer, SVD_LOWRANK_L2_PARAM_NAME, None)
 
-        # 仅当同时存在有效的svd_lowrank_left和svd_lowrank_right时才注册hook
-        if svd_lowrank_left is None or svd_lowrank_right is None:
+        # 仅当同时存在有效的svd_lowrank_l1和svd_lowrank_l2时才注册hook
+        if svd_lowrank_l1 is None or svd_lowrank_l2 is None:
             return
 
-        hook_ir = qir.SVDResidualHookIR(svd_lowrank_left, svd_lowrank_right)
+        hook_ir = qir.SVDResidualHookIR(svd_lowrank_l1, svd_lowrank_l2)
         hook_handle = linear_layer.register_forward_pre_hook(hook_ir)
         hook_ir.set_hook_handle(hook_handle)
