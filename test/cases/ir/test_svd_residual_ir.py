@@ -20,11 +20,11 @@ def test_SVDResidualWrapper_forward_given_residual_and_lowrank_when_called_then_
     original_weight = torch.randn(out_features, in_features, dtype=torch.float32)
 
     # 构造低秩分解 U S V^T（与当前实现一致）：
-    # svd_lowrank_left = V^T [rank, in_features]
-    # svd_lowrank_right = U*S [out_features, rank]
-    svd_lowrank_left = torch.randn(rank, in_features, dtype=torch.float32)
-    svd_lowrank_right = torch.randn(out_features, rank, dtype=torch.float32)
-    lowrank_weight = svd_lowrank_right @ svd_lowrank_left
+    # svd_lowrank_l1 = V^T [rank, in_features]
+    # svd_lowrank_l2 = U*S [out_features, rank]
+    svd_lowrank_l1 = torch.randn(rank, in_features, dtype=torch.float32)
+    svd_lowrank_l2 = torch.randn(out_features, rank, dtype=torch.float32)
+    lowrank_weight = svd_lowrank_l2 @ svd_lowrank_l1
 
     # 让 wrapped_module 的权重 = 原始权重 - 低秩部分，即 residual
     residual_weight = original_weight - lowrank_weight
@@ -32,7 +32,7 @@ def test_SVDResidualWrapper_forward_given_residual_and_lowrank_when_called_then_
     with torch.no_grad():
         linear.weight.copy_(residual_weight)
 
-    wrapper = SVDResidualWrapper(linear, svd_lowrank_left, svd_lowrank_right)
+    wrapper = SVDResidualWrapper(linear, svd_lowrank_l1, svd_lowrank_l2)
 
     x = torch.randn(4, in_features, dtype=torch.float32)
     expected = F.linear(x, original_weight, bias=None)
@@ -50,10 +50,10 @@ def test_SVDResidualWrapper_forward_given_mismatched_lowrank_shape_when_forward_
 
     # 当前实现语义：left=V^T[rank, in_features], right=U*S[out_features, rank]
     # 这里让 left 的 in_features 维度故意错一维，触发形状不匹配
-    svd_lowrank_left = torch.randn(rank, in_features + 1, dtype=torch.float32)
-    svd_lowrank_right = torch.randn(out_features, rank, dtype=torch.float32)
+    svd_lowrank_l1 = torch.randn(rank, in_features + 1, dtype=torch.float32)
+    svd_lowrank_l2 = torch.randn(out_features, rank, dtype=torch.float32)
 
-    wrapper = SVDResidualWrapper(linear, svd_lowrank_left, svd_lowrank_right)
+    wrapper = SVDResidualWrapper(linear, svd_lowrank_l1, svd_lowrank_l2)
     x = torch.randn(2, in_features, dtype=torch.float32)
 
     with pytest.raises(RuntimeError):
@@ -67,14 +67,14 @@ def test_SVDResidualWrapper_forward_given_zero_lowrank_when_called_then_equal_re
 
     residual_weight = torch.randn(out_features, in_features, dtype=torch.float32)
     # 当前实现语义：left=V^T, right=U*S
-    svd_lowrank_left = torch.zeros(rank, in_features, dtype=torch.float32)
-    svd_lowrank_right = torch.zeros(out_features, rank, dtype=torch.float32)
+    svd_lowrank_l1 = torch.zeros(rank, in_features, dtype=torch.float32)
+    svd_lowrank_l2 = torch.zeros(out_features, rank, dtype=torch.float32)
 
     linear = nn.Linear(in_features, out_features, bias=False)
     with torch.no_grad():
         linear.weight.copy_(residual_weight)
 
-    wrapper = SVDResidualWrapper(linear, svd_lowrank_left, svd_lowrank_right)
+    wrapper = SVDResidualWrapper(linear, svd_lowrank_l1, svd_lowrank_l2)
 
     x = torch.randn(3, in_features, dtype=torch.float32)
     out_linear = linear(x)
@@ -85,13 +85,13 @@ def test_SVDResidualWrapper_forward_given_zero_lowrank_when_called_then_equal_re
 
 def test_SVDResidualHookIR___init___given_lowrank_tensors_when_created_then_store_internal_state():
     # 与当前实现语义一致：left=V^T [rank, in]，right=U*S [out, rank]
-    svd_lowrank_left = torch.randn(2, 5, dtype=torch.float32)
-    svd_lowrank_right = torch.randn(3, 2, dtype=torch.float32)
+    svd_lowrank_l1 = torch.randn(2, 5, dtype=torch.float32)
+    svd_lowrank_l2 = torch.randn(3, 2, dtype=torch.float32)
 
-    hook = SVDResidualHookIR(svd_lowrank_left, svd_lowrank_right)
+    hook = SVDResidualHookIR(svd_lowrank_l1, svd_lowrank_l2)
 
-    assert torch.allclose(hook.svd_lowrank_left, svd_lowrank_left)
-    assert torch.allclose(hook.svd_lowrank_right, svd_lowrank_right)
+    assert torch.allclose(hook.svd_lowrank_l1, svd_lowrank_l1)
+    assert torch.allclose(hook.svd_lowrank_l2, svd_lowrank_l2)
 
 
 def test_SVDResidualHookIR___call___given_module_and_args_when_invoked_then_return_same_args():
@@ -114,9 +114,9 @@ def test_SVDResidualHookIR___call___given_module_and_args_when_invoked_then_retu
 
 
 def test_SVDResidualHookIR_wrapper_module_given_linear_module_when_called_then_return_wrapper_and_remove_hook(monkeypatch):
-    svd_lowrank_left = torch.randn(2, 4, dtype=torch.float32)
-    svd_lowrank_right = torch.randn(3, 2, dtype=torch.float32)
-    hook = SVDResidualHookIR(svd_lowrank_left, svd_lowrank_right)
+    svd_lowrank_l1 = torch.randn(2, 4, dtype=torch.float32)
+    svd_lowrank_l2 = torch.randn(3, 2, dtype=torch.float32)
+    hook = SVDResidualHookIR(svd_lowrank_l1, svd_lowrank_l2)
 
     # 监控 remove_hook 是否被调用
     called = {"flag": False}
@@ -131,6 +131,6 @@ def test_SVDResidualHookIR_wrapper_module_given_linear_module_when_called_then_r
 
     assert isinstance(wrapper, SVDResidualWrapper)
     assert wrapper.wrapped_module is linear
-    assert torch.allclose(wrapper.svd_lowrank_left.data, svd_lowrank_left)
-    assert torch.allclose(wrapper.svd_lowrank_right.data, svd_lowrank_right)
+    assert torch.allclose(wrapper.svd_lowrank_l1.data, svd_lowrank_l1)
+    assert torch.allclose(wrapper.svd_lowrank_l2.data, svd_lowrank_l2)
     assert called["flag"] is True

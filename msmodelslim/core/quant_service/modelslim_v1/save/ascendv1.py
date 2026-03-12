@@ -638,7 +638,7 @@ class AscendV1Saver(AutoSaverProcessor):
         """
         处理 SVDResidualWrapper 类型的模块。
 
-        保存 svd_lowrank_left、svd_lowrank_right 参数，并在JSON中添加相应的描述。
+        保存 svd_lowrank_l1、svd_lowrank_l2 参数，并在JSON中添加相应的描述。
 
         Args:
             prefix: 模块名称前缀
