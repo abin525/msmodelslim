@@ -81,6 +81,7 @@ class SubgraphFusionStrategy(ABC):
 
 
 class OVSubgraphFusion(SubgraphFusionStrategy):
+    @torch.no_grad()
     def apply_fusion(
         self, 
         subgraph: OVSubgraph, 
@@ -109,6 +110,7 @@ class OVSubgraphFusion(SubgraphFusionStrategy):
 
 
 class UpDownSubgraphFusion(SubgraphFusionStrategy):
+    @torch.no_grad()
     def apply_fusion(
         self, 
         subgraph: UpDownSubgraph, 
@@ -136,6 +138,7 @@ class UpDownSubgraphFusion(SubgraphFusionStrategy):
 
 
 class LinearLinearSubgraphFusion(SubgraphFusionStrategy):
+    @torch.no_grad()
     def apply_fusion(
         self, 
         subgraph: LinearLinearSubgraph, 
@@ -166,6 +169,7 @@ class LinearLinearSubgraphFusion(SubgraphFusionStrategy):
 
 
 class NormLinearSubgraphFusion(SubgraphFusionStrategy):
+    @torch.no_grad()
     def apply_fusion(
         self, 
         subgraph: NormLinearSubgraph, 
