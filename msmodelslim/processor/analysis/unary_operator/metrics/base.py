@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 from abc import abstractmethod
 from typing import Any, Dict
 
-from msmodelslim.processor.analysis.methods_base import LayerAnalysisMethod
+from msmodelslim.processor.analysis.methods_base import BaseMethodFactory, LayerAnalysisMethod
 
 
 class UnaryAnalysisMethod(LayerAnalysisMethod):
@@ -32,3 +32,25 @@ class UnaryAnalysisMethod(LayerAnalysisMethod):
     def compute_score(self, layer_data: Dict[str, Any]) -> float:
         """Compute analysis score for a layer given collected data."""
         ...
+
+
+def _get_unary_method_classes() -> Dict[str, type[UnaryAnalysisMethod]]:
+    """Lazy import unary methods to avoid circular dependency."""
+    from .quantile import QuantileAnalysisMethod
+    from .std import StdAnalysisMethod
+    from .kurtosis import KurtosisAnalysisMethod
+
+    return {
+        "quantile": QuantileAnalysisMethod,
+        "std": StdAnalysisMethod,
+        "kurtosis": KurtosisAnalysisMethod,
+    }
+
+
+UnaryAnalysisMethodFactory = BaseMethodFactory(loader=_get_unary_method_classes)
+
+
+__all__ = [
+    "UnaryAnalysisMethod",
+    "UnaryAnalysisMethodFactory",
+]
