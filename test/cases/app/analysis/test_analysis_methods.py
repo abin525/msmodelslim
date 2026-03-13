@@ -538,8 +538,8 @@ class TestAnalysisMethods(unittest.TestCase):
 
     def test_attention_mse_set_name_and_hook_when_adapter_valid(self):
         """测试AttentionMSEAnalysisMethod"""
-        from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse import AttentionMSEAnalysisMethod
-        from msmodelslim.processor.analysis.binary_operator.metrics.interface import AttentionMSEAnalysisInterface
+        from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse.impl import AttentionMSEAnalysisMethod
+        from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse.interface import AttentionMSEAnalysisInterface
 
         class FakeAdapter(AttentionMSEAnalysisInterface):
             def get_attention_module_cls(self) -> str:
@@ -566,7 +566,7 @@ class TestAnalysisMethods(unittest.TestCase):
     def test_attention_mse_return_score_when_inputs_valid(self):
         """测试AttentionMSEAnalysisMethod.compute_score"""
         from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse import AttentionMSEAnalysisMethod
-        from msmodelslim.processor.analysis.binary_operator.metrics.interface import AttentionMSEAnalysisInterface
+        from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse.interface import AttentionMSEAnalysisInterface
 
         class FakeAdapter(AttentionMSEAnalysisInterface):
             def get_attention_module_cls(self) -> str:
@@ -603,7 +603,7 @@ class TestAnalysisMethods(unittest.TestCase):
     def test_attention_mse_hook_accumulate_outputs_when_same_layer_called_twice(self):
         """测试AttentionMSEAnalysisMethod.get_hook数据累积行为"""
         from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse import AttentionMSEAnalysisMethod
-        from msmodelslim.processor.analysis.binary_operator.metrics.interface import AttentionMSEAnalysisInterface
+        from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse.interface import AttentionMSEAnalysisInterface
 
         class FakeAdapter(AttentionMSEAnalysisInterface):
             def get_attention_module_cls(self) -> str:
@@ -637,7 +637,7 @@ class TestAnalysisMethods(unittest.TestCase):
     def test_attention_mse_hook_store_outputs_when_multiple_layers_given(self):
         """测试AttentionMSEAnalysisMethod.get_hook多层处理"""
         from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse import AttentionMSEAnalysisMethod
-        from msmodelslim.processor.analysis.binary_operator.metrics.interface import AttentionMSEAnalysisInterface
+        from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse.interface import AttentionMSEAnalysisInterface
 
         class FakeAdapter(AttentionMSEAnalysisInterface):
             def get_attention_module_cls(self) -> str:
@@ -665,8 +665,8 @@ class TestAnalysisMethods(unittest.TestCase):
 
     def test_attention_mse_return_match_result_when_module_class_name_checked(self):
         """测试AttentionMSEAnalysisMethod._matches按类名匹配attention模块"""
-        from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse import AttentionMSEAnalysisMethod
-        from msmodelslim.processor.analysis.binary_operator.metrics.interface import AttentionMSEAnalysisInterface
+        from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse.impl import AttentionMSEAnalysisMethod
+        from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse.interface import AttentionMSEAnalysisInterface
 
         class FakeAdapter(AttentionMSEAnalysisInterface):
             def get_attention_module_cls(self) -> str:
@@ -687,16 +687,16 @@ class TestAnalysisMethods(unittest.TestCase):
         self.assertFalse(method._matches(OtherModule()))
 
     def test_analysis_method_factory(self):
-        """测试AnalysisMethodFactory"""
-        from msmodelslim.processor.analysis.methods_base import AnalysisMethodFactory
+        """测试AnalysisMethodFactory（unary/binary factories）"""
+        from msmodelslim.processor.analysis.unary_operator.metrics.base import UnaryAnalysisMethodFactory
 
         # 测试create_method方法
-        method = AnalysisMethodFactory.create_method('std')
+        method = UnaryAnalysisMethodFactory.create_method('std')
         self.assertEqual(method.name, 'std')
 
         # 测试无效方法名
         with self.assertRaises(ValueError):
-            AnalysisMethodFactory.create_method('invalid_method')
+            UnaryAnalysisMethodFactory.create_method('invalid_method')
 
         # 测试register_method方法
         from msmodelslim.processor.analysis.methods_base import LayerAnalysisMethod
@@ -712,12 +712,12 @@ class TestAnalysisMethods(unittest.TestCase):
             def compute_score(self, layer_data):
                 return 0.0
 
-        AnalysisMethodFactory.register_method('test', TestMethod)
-        method = AnalysisMethodFactory.create_method('test')
+        UnaryAnalysisMethodFactory.register_method('test', TestMethod)
+        method = UnaryAnalysisMethodFactory.create_method('test')
         self.assertIsInstance(method, TestMethod)
 
         # 测试get_supported_methods方法
-        supported = AnalysisMethodFactory.get_supported_methods()
+        supported = UnaryAnalysisMethodFactory.get_supported_methods()
         self.assertIn('std', supported)
         self.assertIn('test', supported)
 
