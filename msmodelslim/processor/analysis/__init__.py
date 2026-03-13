@@ -27,7 +27,7 @@ __all__ = [
     "AttentionMSEAnalysisInterface",
 ]
 
-from .binary_operator.metrics.interface import AttentionMSEAnalysisInterface
+from .binary_operator.metrics.attention_mse.interface import AttentionMSEAnalysisInterface
 from .unary_operator.processor import (
     UnaryAnalysisProcessorConfig,
     UnaryAnalysisProcessor,

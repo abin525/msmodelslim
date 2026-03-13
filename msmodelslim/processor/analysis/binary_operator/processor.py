@@ -30,14 +30,14 @@ from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoProcessorConfigList, AutoSessionProcessor
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError
-from ..methods_base import AnalysisMethodFactory
+from msmodelslim.processor.analysis.binary_operator.metrics.base import BinaryAnalysisMethodFactory
 
 
 class BinaryAnalysisProcessorConfig(AutoProcessorConfig):
     """Configuration for binary layer sensitivity analysis (attention_mse)."""
 
     type: Literal["binary_analysis"] = "binary_analysis"
-    metrics: Literal["attention_mse"] = Field(
+    metrics: str = Field(
         default="attention_mse",
         description="Analysis method: attention_mse",
     )
@@ -69,7 +69,7 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
         self.config = config
         self.adapter = adapter
         self.quant_processors = [AutoSessionProcessor.from_config(model, cfg, adapter) for cfg in config.configs]
-        self._analysis_method = AnalysisMethodFactory.create_method(
+        self._analysis_method = BinaryAnalysisMethodFactory.create_method(
             config.metrics, adapter=self.adapter
         )
         self._target_layers: List[str] = []
