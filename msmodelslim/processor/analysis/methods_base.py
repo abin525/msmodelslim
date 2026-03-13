@@ -68,25 +68,6 @@ class LayerAnalysisMethod(ABC):
         """Get the hook function to collect data during model inference."""
         ...
 
-
-class UnaryAnalysisMethod(LayerAnalysisMethod):
-    """一元分析方法基类"""
-
-    @abstractmethod
-    def compute_score(self, layer_data: Dict[str, Any]) -> float:
-        """Compute analysis score for a layer given collected data"""
-        ...
-
-
-class BinaryAnalysisMethod(LayerAnalysisMethod):
-    """二元分析方法基类"""
-
-    @abstractmethod
-    def compute_score(self, layer_data_before: Dict[str, Any], layer_data_after: Dict[str, Any]) -> float:
-        """Compute analysis score for a layer given collected data before and after"""
-        ...
-
-
 def _get_method_classes():
     """Lazy import to avoid circular dependency."""
     from .unary_operator.metrics.quantile import QuantileAnalysisMethod

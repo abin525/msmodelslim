@@ -23,7 +23,8 @@ from typing import Dict, Any, Callable
 import torch
 import torch.nn as nn
 
-from msmodelslim.processor.analysis.methods_base import AnalysisTargetMatcher, UnaryAnalysisMethod
+from msmodelslim.processor.analysis.methods_base import AnalysisTargetMatcher
+from .base import UnaryAnalysisMethod
 
 
 class KurtosisAnalysisMethod(UnaryAnalysisMethod, AnalysisTargetMatcher):
