@@ -18,3 +18,11 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
+__all__ = [
+    "AttentionMSEAnalysisMethod",
+    "AttentionMSEAnalysisInterface",
+]
+
+from .impl import AttentionMSEAnalysisMethod
+from .interface import AttentionMSEAnalysisInterface
