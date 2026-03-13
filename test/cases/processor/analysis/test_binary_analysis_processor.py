@@ -70,7 +70,7 @@ class TestBinaryAnalysisProcessor(unittest.TestCase):
         return fake_method
 
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.from_config")
-    @patch("msmodelslim.processor.analysis.binary_operator.processor.AnalysisMethodFactory.create_method")
+    @patch("msmodelslim.processor.analysis.binary_operator.processor.BinaryAnalysisMethodFactory.create_method")
     def test_init_set_empty_state_when_config_valid(self, mock_create_method, mock_from_config):
         fake_method = self._build_fake_method()
         qp1 = MagicMock()
@@ -96,7 +96,7 @@ class TestBinaryAnalysisProcessor(unittest.TestCase):
 
     @patch("msmodelslim.processor.analysis.binary_operator.processor.get_current_context")
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.from_config")
-    @patch("msmodelslim.processor.analysis.binary_operator.processor.AnalysisMethodFactory.create_method")
+    @patch("msmodelslim.processor.analysis.binary_operator.processor.BinaryAnalysisMethodFactory.create_method")
     def test_pre_run_call_quant_processors_when_context_exists(self, mock_create_method, mock_from_config, mock_get_current_context):
         fake_method = self._build_fake_method()
         qp1 = MagicMock()
@@ -113,7 +113,7 @@ class TestBinaryAnalysisProcessor(unittest.TestCase):
 
     @patch("msmodelslim.processor.analysis.binary_operator.processor.get_current_context")
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.from_config")
-    @patch("msmodelslim.processor.analysis.binary_operator.processor.AnalysisMethodFactory.create_method")
+    @patch("msmodelslim.processor.analysis.binary_operator.processor.BinaryAnalysisMethodFactory.create_method")
     def test_pre_run_raise_unexpected_error_when_context_missing(self, mock_create_method, mock_from_config, mock_get_current_context):
         fake_method = self._build_fake_method()
         mock_create_method.return_value = fake_method
@@ -126,7 +126,7 @@ class TestBinaryAnalysisProcessor(unittest.TestCase):
             processor.pre_run()
 
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.from_config")
-    @patch("msmodelslim.processor.analysis.binary_operator.processor.AnalysisMethodFactory.create_method")
+    @patch("msmodelslim.processor.analysis.binary_operator.processor.BinaryAnalysisMethodFactory.create_method")
     def test_register_hooks_set_hook_handles_when_target_layers_matched(self, mock_create_method, mock_from_config):
         fake_method = self._build_fake_method()
         mock_create_method.return_value = fake_method
@@ -147,7 +147,7 @@ class TestBinaryAnalysisProcessor(unittest.TestCase):
 
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.process")
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.from_config")
-    @patch("msmodelslim.processor.analysis.binary_operator.processor.AnalysisMethodFactory.create_method")
+    @patch("msmodelslim.processor.analysis.binary_operator.processor.BinaryAnalysisMethodFactory.create_method")
     def test_preprocess_call_float_forward_and_clear_hooks_when_targets_matched(
         self, mock_create_method, mock_from_config, mock_super_process
     ):
@@ -171,7 +171,7 @@ class TestBinaryAnalysisProcessor(unittest.TestCase):
         self.assertEqual(processor._layer_scores, [])
 
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.from_config")
-    @patch("msmodelslim.processor.analysis.binary_operator.processor.AnalysisMethodFactory.create_method")
+    @patch("msmodelslim.processor.analysis.binary_operator.processor.BinaryAnalysisMethodFactory.create_method")
     def test_process_call_quant_processors_in_order_when_quant_processors_exist(self, mock_create_method, mock_from_config):
         fake_method = self._build_fake_method()
         qp1 = MagicMock()
@@ -191,7 +191,7 @@ class TestBinaryAnalysisProcessor(unittest.TestCase):
 
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.process")
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.from_config")
-    @patch("msmodelslim.processor.analysis.binary_operator.processor.AnalysisMethodFactory.create_method")
+    @patch("msmodelslim.processor.analysis.binary_operator.processor.BinaryAnalysisMethodFactory.create_method")
     def test_postprocess_return_scores_and_clear_stats_when_both_stats_exist(
         self, mock_create_method, mock_from_config, mock_super_process
     ):
@@ -226,7 +226,7 @@ class TestBinaryAnalysisProcessor(unittest.TestCase):
         self.assertEqual(processor._hook_handles, {})
 
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.from_config")
-    @patch("msmodelslim.processor.analysis.binary_operator.processor.AnalysisMethodFactory.create_method")
+    @patch("msmodelslim.processor.analysis.binary_operator.processor.BinaryAnalysisMethodFactory.create_method")
     def test_postprocess_return_remaining_hooks_when_request_scope_filtered(self, mock_create_method, mock_from_config):
         fake_method = self._build_fake_method()
         mock_create_method.return_value = fake_method
@@ -256,7 +256,7 @@ class TestBinaryAnalysisProcessor(unittest.TestCase):
 
     @patch("msmodelslim.processor.analysis.binary_operator.processor.get_current_context")
     @patch("msmodelslim.processor.analysis.binary_operator.processor.AutoSessionProcessor.from_config")
-    @patch("msmodelslim.processor.analysis.binary_operator.processor.AnalysisMethodFactory.create_method")
+    @patch("msmodelslim.processor.analysis.binary_operator.processor.BinaryAnalysisMethodFactory.create_method")
     def test_post_run_call_quant_processors_and_set_context_when_scores_ready(
         self, mock_create_method, mock_from_config, mock_get_current_context
     ):
