@@ -28,7 +28,7 @@ from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.context import get_current_context
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
-from msmodelslim.processor.analysis.methods_base import AnalysisMethodFactory
+from msmodelslim.processor.analysis.unary_operator.metrics.base import UnaryAnalysisMethodFactory
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError
 
@@ -37,7 +37,7 @@ class UnaryAnalysisProcessorConfig(AutoProcessorConfig):
     """Configuration for unary layer sensitivity analysis (std/quantile/kurtosis)."""
 
     type: Literal["unary_analysis"] = "unary_analysis"
-    metrics: Literal["quantile", "std", "kurtosis"] = Field(
+    metrics: str = Field(
         default="kurtosis",
         description="Analysis method: quantile | std | kurtosis",
     )
@@ -63,7 +63,7 @@ class UnaryAnalysisProcessor(AutoSessionProcessor):
     ):
         super().__init__(model)
         self.config = config
-        self._analysis_method = AnalysisMethodFactory.create_method(config.metrics)
+        self._analysis_method = UnaryAnalysisMethodFactory.create_method(config.metrics)
         self._target_layers: List[str] = []
         self._layer_stats: Dict[str, Any] = {}
         self._layer_scores: List[Dict[str, Any]] = []
