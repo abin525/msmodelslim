@@ -48,7 +48,7 @@ body:
     validations:
       required: true
 
-  - type: textarea
+  - type: input
     id: wheel_link
     attributes:
       label: Wheel 包下载链接 / Wheel package link（必填）
@@ -63,17 +63,6 @@ body:
       label: 代码/仓库链接 / Code or repo link（必填）
       description: 请填写插件源码仓库链接，便于社区参考与协作
       placeholder: "例: https://gitcode.com/xxx/msmodelslim-plugins 或 plugins/minimax-2-5-w8a8"
-    validations:
-      required: true
-
-  - type: textarea
-    id: adapter_summary
-    attributes:
-      label: 适配器与实现概要 / Adapter summary
-      description: 简述模型适配器实现要点（如 DecoderLayer 结构、是否复用 TransformersModel、QuaRot/Smooth 等）
-      placeholder: |
-        例：基于 model-adapter-template，实现 handle_dataset/init_model/visit/forward；
-        已接入 QuaRot（get_ln_fuse_map、get_rotate_map）；practice_data 下提供 pedigree 与 YAML。
     validations:
       required: true
 
