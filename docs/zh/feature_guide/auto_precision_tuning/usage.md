@@ -14,7 +14,7 @@ toc_depth: 3
 使用自动调优功能前，需要完成以下工具的安装：
 
 1. **vLLM-Ascend**：用于量化后模型拉起服务化。自动调优功能在评估量化后模型精度时，需要使用 vLLM-Ascend 将量化后的模型以服务化方式启动。建议直接使用官方提供的镜像进行安装，详细安装说明请参考 [vLLM-Ascend 安装文档](https://docs.vllm.ai/projects/vllm-ascend-cn/zh-cn/latest/installation/installation_ascend.html)。
-2. **AISbench**：用于量化后模型测试。自动调优功能使用 [AISbench](https://gitee.com/aisbench/benchmark) 对量化后的模型进行精度评估和测试。**支持版本：**`AISBench-3.0-benchmark-20250930-master`。完成安装后，还需要参考 AISbench 指南准备对应的数据集。
+2. **AISbench**：用于量化后模型测试。自动调优功能使用 [AISbench](https://github.com/AISBench/benchmark) 对量化后的模型进行精度评估和测试。完成安装后，还需要参考 AISbench 指南准备对应的数据集。
 
 请确保上述工具已正确安装并配置，否则自动调优功能将无法正常进行模型评估。
 

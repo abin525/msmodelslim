@@ -217,7 +217,7 @@ demand:
 | precheck | 预检查配置 | list | 可选 | 定义正式评估前的预检查配置，空列表表示跳过预检查。默认值：`[]` |
 | aisbench | AISbench 测评工具配置 | object | 必选 | AISbench 测评工具的详细配置参数。 |
 | datasets | 数据集配置 | dict | 必选 | 数据集配置，定义需要评估的数据集及其配置。必须至少包含 `demand.expectations` 中指定的所有数据集。 |
-| host | 服务主机地址 | string | 可选 | 服务主机地址。默认值：`"localhost"` |
+| host | 服务主机地址 | string | 可选 | 服务主机地址，支持 localhost、IPv4、IPv6 格式。默认值：`"localhost"` |
 | port | 服务端口 | int | 可选 | 服务端口，范围：1-65535。默认值：`1234` |
 | served_model_name | 服务化模型名称 | string | 可选 | 服务化模型名称，非空字符串。默认值：`"served_model_name"` |
 
@@ -388,7 +388,7 @@ precheck:
 | entrypoint | 指定服务入口点 | string | 可选 | 服务入口点，非空字符串。默认值：`"vllm.entrypoints.openai.api_server"` |
 | env_vars | 配置环境变量 | dict | 可选 | 环境变量配置。默认值：`{}` |
 | served_model_name | 指定服务化模型名称 | string | 可选 | 服务化模型名称，非空字符串。默认值：`"served_model_name"` |
-| host | 指定服务主机地址 | string | 可选 | 服务主机地址。默认值：`"localhost"` |
+| host | 指定服务主机地址 | string | 可选 | 服务主机地址，支持 localhost、IPv4、IPv6 格式。默认值：`"localhost"` |
 | port | 指定服务端口 | int | 可选 | 服务端口，范围：1-65535。默认值：`1234` |
 | health_check_endpoint | 指定健康检查端点 | string | 可选 | 健康检查端点，用于检查 vLLM-Ascend 是否能正常拉起模型，必须以 `/` 开头。默认值：`"/v1/models"` |
 | startup_timeout | 设置启动超时时间 | int | 可选 | 启动超时时间（秒），必须大于 0。默认值：`600` |
