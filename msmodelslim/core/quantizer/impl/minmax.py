@@ -49,16 +49,12 @@ class ActPerTensorMinmax(AutoActQuantizer):
     def __init__(self, config: QConfig):
         super().__init__()
         self.config = config
-
-        #新增=====起点=======
         aggregation_type = config.ext.get("aggregation_type", "max")
         minmax_config = MinMaxObserverConfig(
             dim=[],
             keepdim=False,
             aggregation_type=aggregation_type
         )
-        #新增=====终点=======
-
         self.minmax_observer = MsMinMaxObserver(minmax_config)
         self.q_param: Optional[QParam] = None
 
@@ -94,15 +90,11 @@ class ActPerTokenMinmax(AutoActQuantizer):
     def __init__(self, config: QConfig):
         super().__init__()
         self.config = config
-
-        #新增=====起点=======
         minmax_config = MinMaxObserverConfig(
             dim=[],
             keepdim=False,
             aggregation_type="max"
         )
-        #新增=====终点=======
-
         self.minmax_observer = MsMinMaxObserver(minmax_config)
         self.q_param: Optional[QParam] = None
 
@@ -145,16 +137,12 @@ class ActPerChannelMinmax(AutoActQuantizer):
     def __init__(self, config: QConfig):
         super().__init__()
         self.config = config
-
-        #新增=====起点=======
         aggregation_type = config.ext.get("aggregation_type", "max")
         minmax_config = MinMaxObserverConfig(
             dim=[0],
             keepdim=False,
             aggregation_type=aggregation_type
         )
-        #新增=====终点=======
-
         self.minmax_observer = MsMinMaxObserver(minmax_config)
         self.q_param: Optional[QParam] = None
 
@@ -191,27 +179,19 @@ class ActPDMixMinmax(AutoActQuantizer):
     def __init__(self, config: QConfig):
         super().__init__()
         self.config = config
-        
-        #新增=====起点=======
-        # 从 ext 获取聚合模式，但只应用于 decoding 观察器
         aggregation_type = config.ext.get("aggregation_type", "max")
-        # prefilling 观察器：固定 MAX 聚合（因为每次 reset）
         prefilling_config = MinMaxObserverConfig(
             dim=[],
             keepdim=False,
             aggregation_type="max"
         )
-        # decoding 观察器：使用用户配置
         decoding_config = MinMaxObserverConfig(
             dim=[],
             keepdim=False,
             aggregation_type=aggregation_type
         )
-
         self.prefilling_observer = MsMinMaxObserver(prefilling_config)
         self.decoding_observer = MsMinMaxObserver(decoding_config)
-        #新增=====终点=======
-
         self.q_param: Optional[QParam] = None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -259,15 +239,11 @@ class ActPDMixMinmax(AutoActQuantizer):
 class WeightPerChannelMinmax(AutoWeightQuantizer):
     def __init__(self, config: QConfig):
         super().__init__()
-
-        #新增=====起点=======
         minmax_config = MinMaxObserverConfig(
             dim=[0],
             keepdim=False,
             aggregation_type="max"
         )
-        #新增=====终点=======
-
         self.config = config
         self.minmax_observer = MsMinMaxObserver(minmax_config)
         self.weight: Optional[QStorage] = None
