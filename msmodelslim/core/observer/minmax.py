@@ -43,28 +43,24 @@ class MsMinMaxObserver(nn.Module):
         self.config = config
         
         #新增=====起点=======
-        # MAX聚合专用变量
         if self.config.aggregation_type == "max":                 
-            self.min_val = None  # 存储历史最小值
-            self.max_val = None  # 存储历史最大值
-        # MEAN聚合专用变量
+            self.min_val = None 
+            self.max_val = None
         else:
-            self.min_sum = None  # 最小值累加和
-            self.max_sum = None  # 最大值累加和
-            self.batch_count = 0  # 已处理的batch数
-            self.mean_min = None  #平均值
+            self.min_sum = None 
+            self.max_sum = None
+            self.batch_count = 0
+            self.mean_min = None
             self.mean_max = None
         #新增=====终点=======
 
     def update(self, x: torch.Tensor, sync: bool = False, group: Optional[dist.ProcessGroup] = None):
         
         #新增=====起点=======
-        # 计算当前batch的统计值
         current_min = torch.amin(x, self.config.dim, self.config.keepdim)
         current_max = torch.amax(x, self.config.dim, self.config.keepdim)
         
         if self.config.aggregation_type == "max":
-            # MAX聚合逻辑
             if self.min_val is None:
                 self.min_val = current_min
             else:
@@ -75,7 +71,6 @@ class MsMinMaxObserver(nn.Module):
             else:
                 self.max_val = torch.max(self.max_val, current_max)
         else:
-            # MEAN聚合逻辑
             self.batch_count += 1
             if self.min_sum is None:
                 self.min_sum = current_min
@@ -90,20 +85,16 @@ class MsMinMaxObserver(nn.Module):
         #新增=====起点=======
         if sync and dist.is_initialized():
             if self.config.aggregation_type == "max":
-                # MAX聚合：同步全局最小/最大值
                 sync_base_operation(self.min_val, op='min')
                 sync_base_operation(self.max_val, op='max')
                 
             else:
-                # MEAN聚合：同步累加和与batch数量，然后重新计算平均值。(不用sync_base_operation函数的mean聚合是因为该方法分母为进程数量而不为batch数量)
                 if self.min_sum is not None and self.max_sum is not None:
-                    # 1. 同步min_sum和max_sum
                     temp_min_sum = self.min_sum.clone()
                     temp_max_sum = self.max_sum.clone()
                     sync_base_operation(temp_min_sum, op='sum')
                     sync_base_operation(temp_max_sum, op='sum')
                     
-                    # 2. 同步batch_count
                     batch_count_tensor = torch.tensor(
                         [self.batch_count], 
                         device=x.device, 
@@ -112,7 +103,6 @@ class MsMinMaxObserver(nn.Module):
                     sync_base_operation(batch_count_tensor, op='sum')
                     global_batch_count = batch_count_tensor.item()
 
-                    # 3. 重新计算全局平均值
                     if global_batch_count > 0:
                         self.mean_min = temp_min_sum / global_batch_count
                         self.mean_max = temp_max_sum / global_batch_count
