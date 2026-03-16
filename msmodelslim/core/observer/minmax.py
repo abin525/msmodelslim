@@ -28,12 +28,12 @@ from torch import distributed as dist, nn
 
 from msmodelslim.utils.distributed import sync_base_operation
 from msmodelslim.utils.exception import SpecError
-from typing import Union, List, Literal #新增
+from typing import Union, List, Literal
 
 class MinMaxObserverConfig(BaseModel):
     dim: Union[int, List[int]] = []
     keepdim: bool = False
-    aggregation_type: Literal["max", "mean"] = "max" #新增
+    aggregation_type: Literal["max", "mean"] = "max"
 
 
 class MsMinMaxObserver(nn.Module):
@@ -41,8 +41,6 @@ class MsMinMaxObserver(nn.Module):
     def __init__(self, config: MinMaxObserverConfig):
         super().__init__()
         self.config = config
-        
-        #新增=====起点=======
         if self.config.aggregation_type == "max":                 
             self.min_val = None 
             self.max_val = None
@@ -52,14 +50,10 @@ class MsMinMaxObserver(nn.Module):
             self.batch_count = 0
             self.mean_min = None
             self.mean_max = None
-        #新增=====终点=======
 
     def update(self, x: torch.Tensor, sync: bool = False, group: Optional[dist.ProcessGroup] = None):
-        
-        #新增=====起点=======
         current_min = torch.amin(x, self.config.dim, self.config.keepdim)
         current_max = torch.amax(x, self.config.dim, self.config.keepdim)
-        
         if self.config.aggregation_type == "max":
             if self.min_val is None:
                 self.min_val = current_min
@@ -80,9 +74,7 @@ class MsMinMaxObserver(nn.Module):
                 self.max_sum = self.max_sum + current_max
             self.mean_min = self.min_sum / self.batch_count
             self.mean_max = self.max_sum / self.batch_count
-        #新增=====终点=======
 
-        #新增=====起点=======
         if sync and dist.is_initialized():
             if self.config.aggregation_type == "max":
                 sync_base_operation(self.min_val, op='min')
@@ -106,10 +98,8 @@ class MsMinMaxObserver(nn.Module):
                     if global_batch_count > 0:
                         self.mean_min = temp_min_sum / global_batch_count
                         self.mean_max = temp_max_sum / global_batch_count
-        #新增=====终点=======
 
     def reset(self):
-        #新增=====起点=======
         if self.config.aggregation_type == "max":
             self.min_val = None
             self.max_val = None
@@ -119,10 +109,8 @@ class MsMinMaxObserver(nn.Module):
             self.batch_count = 0
             self.mean_min = None
             self.mean_max = None
-        #新增=====终点=======
 
     def get_min_max(self) -> Tuple[torch.Tensor, torch.Tensor]: 
-        #新增=====起点=======
         if self.config.aggregation_type == "max":
             if self.min_val is None or self.max_val is None:
                 raise SpecError(
@@ -138,7 +126,6 @@ class MsMinMaxObserver(nn.Module):
                     action="Please check your model and quant config."
                 )
             return self.mean_min, self.mean_max
-        #新增=====终点=======
 
 
 class MinMaxBlockObserverConfig(BaseModel):
