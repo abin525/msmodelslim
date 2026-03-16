@@ -51,9 +51,7 @@ class ActPerTensorMinmax(AutoActQuantizer):
         self.config = config
 
         #新增=====起点=======
-        # 从ext字段获取聚合模式，默认为MAX聚合
         aggregation_type = config.ext.get("aggregation_type", "max")
-        # 创建观察器配置
         minmax_config = MinMaxObserverConfig(
             dim=[],
             keepdim=False,
@@ -149,9 +147,7 @@ class ActPerChannelMinmax(AutoActQuantizer):
         self.config = config
 
         #新增=====起点=======
-        # 从ext字段获取聚合模式，默认为MAX聚合
         aggregation_type = config.ext.get("aggregation_type", "max")
-        # 创建观察器配置
         minmax_config = MinMaxObserverConfig(
             dim=[0],
             keepdim=False,
@@ -198,9 +194,8 @@ class ActPDMixMinmax(AutoActQuantizer):
         
         #新增=====起点=======
         # 从 ext 获取聚合模式，但只应用于 decoding 观察器
-        # prefilling 观察器固定使用 MAX 聚合（因为每次 reset）
         aggregation_type = config.ext.get("aggregation_type", "max")
-        # prefilling 观察器：固定 MAX 聚合
+        # prefilling 观察器：固定 MAX 聚合（因为每次 reset）
         prefilling_config = MinMaxObserverConfig(
             dim=[],
             keepdim=False,
