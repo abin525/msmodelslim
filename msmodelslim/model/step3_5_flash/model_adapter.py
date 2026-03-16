@@ -2,8 +2,12 @@ from typing import List, Any, Generator, Dict
 import os
 import json
 from collections import defaultdict
+from pathlib import Path
+from functools import lru_cache
 
 from torch import nn
+import torch
+from tqdm import tqdm
 from transformers import AutoModelForCausalLM
 from safetensors import safe_open
 
@@ -68,7 +72,7 @@ class Step3_5FlashModelAdapter(
         # This prevents KeyError when layers access ALL_ATTENTION_FUNCTIONS[config._attn_implementation]
         # self.config._attn_implementation = 'eager'
 
-        state_dict = self._get_state_dict(model, "model") # load weight
+        state_dict = self._get_state_dict(model) # load weight
         model.load_state_dict(state_dict)
 
         if hasattr(model.config, 'num_attention_heads'):
