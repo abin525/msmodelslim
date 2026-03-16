@@ -36,13 +36,6 @@ try:
 except ImportError:
     raise ImportError("Please install qwen_omni_utils by: pip install qwen_omni_utils")
 
-
-from transformers import Qwen3OmniMoeProcessor
-from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
-    Qwen3OmniMoeThinkerTextDecoderLayer
-)
-from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
-
 from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -71,6 +64,11 @@ class Qwen3OmniMoeThinkerModelAdapter(
     Adapter for Qwen3-Omni-Moe model.
     Focuses on quantizing the 'thinker' (LLM) part for ASR scenarios.
     """
+    from transformers import Qwen3OmniMoeProcessor
+    from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
+        Qwen3OmniMoeThinkerTextDecoderLayer
+    )
+    from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
 
     def __init__(self, model_type: str, model_path: str, trust_remote_code: bool = False):
         self._processor = None
