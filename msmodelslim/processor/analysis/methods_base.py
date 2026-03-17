@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import fnmatch
 from abc import ABC, abstractmethod
-from typing import Callable, Dict, Generic, List, Optional, TypeVar
+from typing import Callable, Dict, Generic, List, TypeVar
 
 import torch.nn as nn
 
@@ -79,15 +79,13 @@ class BaseMethodFactory(Generic[TMethod]):
     Generic method factory backed by a registry.
 
     The registry maps `metrics` string -> method class.
+    Register methods via register_method(); no loader.
     """
 
-    def __init__(self, *, loader: Callable[[], Dict[str, type[TMethod]]]):
-        self._loader = loader
-        self._methods: Optional[Dict[str, type[TMethod]]] = None
+    def __init__(self) -> None:
+        self._methods: Dict[str, type[TMethod]] = {}
 
     def _get_methods(self) -> Dict[str, type[TMethod]]:
-        if self._methods is None:
-            self._methods = self._loader()
         return self._methods
 
     def create_method(self, method_name: str, **kwargs) -> TMethod:
