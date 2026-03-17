@@ -690,7 +690,7 @@ class TestAnalysisMethods(unittest.TestCase):
 
     def test_analysis_method_factory(self):
         """测试AnalysisMethodFactory（unary/binary factories）"""
-        from msmodelslim.processor.analysis.unary_operator.metrics.base import UnaryAnalysisMethodFactory
+        from msmodelslim.processor.analysis.unary_operator.metrics.factory import UnaryAnalysisMethodFactory
 
         # 测试create_method方法
         method = UnaryAnalysisMethodFactory.create_method('std')

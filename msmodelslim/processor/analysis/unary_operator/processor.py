@@ -28,7 +28,7 @@ from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.context import get_current_context
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
-from msmodelslim.processor.analysis.unary_operator.metrics.base import UnaryAnalysisMethodFactory
+from msmodelslim.processor.analysis.unary_operator.metrics.factory import UnaryAnalysisMethodFactory
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError
 
