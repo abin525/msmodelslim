@@ -110,6 +110,16 @@ def _make_thinker_config(
         num_experts = _experts
         num_attention_heads = 8
         num_key_value_heads = 8
+        hidden_size = 64
+        intermediate_size = 128
+        rms_norm_eps = 1e-6
+        vocab_size = 1000
+        pad_token_id = 0
+        bos_token_id = 1
+        eos_token_id = 2
+        attention_bias = False
+        attention_dropout = 0.0
+        hidden_act = "silu"
 
     class AudioConfig:
         num_hidden_layers = _audio_layers
@@ -183,13 +193,12 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         mock_processor.return_value = mock_inputs
 
         with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.Qwen3OmniMoeProcessor",
-            create=True,
-        ) as mock_cls, patch(
+            "transformers.Qwen3OmniMoeProcessor.from_pretrained",
+            return_value=mock_processor,
+        ), patch(
             "msmodelslim.model.qwen3_omni_moe.model_adapter.process_mm_info",
             return_value=([], [], []),
         ):
-            mock_cls.from_pretrained.return_value = mock_processor
             adapter._collect_inputs_to_device = MagicMock(return_value={"input_ids": mock_inputs["input_ids"]})
             sample = MagicMock()
             sample.text = "hello"
@@ -209,16 +218,15 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         mock_processor.apply_chat_template.return_value = "text"
         mock_processor.return_value = {"input_ids": torch.tensor([[1]])}
         with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.Qwen3OmniMoeProcessor",
-            create=True,
-        ) as mock_cls, patch(
+            "transformers.Qwen3OmniMoeProcessor.from_pretrained",
+            return_value=mock_processor,
+        ), patch(
             "msmodelslim.model.qwen3_omni_moe.model_adapter.process_mm_info",
             return_value=([], [], []),
         ), patch(
             "msmodelslim.model.qwen3_omni_moe.model_adapter.get_valid_read_path",
             side_effect=lambda x: x,
         ):
-            mock_cls.from_pretrained.return_value = mock_processor
             adapter._collect_inputs_to_device = MagicMock(return_value={})
             sample = MagicMock()
             sample.text = "hi"
@@ -652,14 +660,32 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         mock_model.get_submodule.side_effect = AttributeError("no layers")
         mock_model.config.text_config = adapter.config.thinker_config.text_config
         mock_model.model.layers = nn.ModuleList()
+        
+        # Create a real decoder layer to get its state_dict keys
+        from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
+            Qwen3OmniMoeThinkerTextDecoderLayer
+        )
+        
+        def create_decoder_and_state_dict():
+            with patch.object(nn.Linear, "reset_parameters", lambda self: None):
+                real_decoder = Qwen3OmniMoeThinkerTextDecoderLayer(
+                    config=adapter.config.thinker_config.text_config,
+                    layer_idx=0,
+                )
+                # Create a mock state_dict with all required keys
+                mock_state_dict = {name: torch.randn(*param.shape) for name, param in real_decoder.named_parameters()}
+                # Patch load_state_dict to avoid strict checking issues
+                real_decoder.load_state_dict = MagicMock(return_value=None)
+                return real_decoder, mock_state_dict
+        
+        real_decoder, mock_state_dict = create_decoder_and_state_dict()
+        
         with patch(
             "msmodelslim.model.qwen3_omni_moe.model_adapter.Qwen3OmniMoeThinkerTextDecoderLayer",
-            return_value=nn.Linear(64, 64),
+            return_value=real_decoder,
             create=True,
         ), patch.object(nn.Linear, "reset_parameters", lambda self: None):
-            adapter._get_state_dict = MagicMock(
-                return_value={"weight": torch.randn(64, 64), "bias": torch.randn(64)}
-            )
+            adapter._get_state_dict = MagicMock(return_value=mock_state_dict)
             result = adapter._load_decoder_if_not_exist(model=mock_model, name="model.layers.0", idx=0)
         self.assertIsInstance(result, nn.Module)
         self.assertEqual(len(mock_model.model.layers), 1)
@@ -678,14 +704,32 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         mock_model.get_submodule.return_value = mock_decoder
         mock_model.config.text_config = adapter.config.thinker_config.text_config
         mock_model.model.layers = nn.ModuleList([nn.Linear(1, 1)])
+        
+        # Create a real decoder layer to get its state_dict keys
+        from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
+            Qwen3OmniMoeThinkerTextDecoderLayer
+        )
+        
+        def create_decoder_and_state_dict():
+            with patch.object(nn.Linear, "reset_parameters", lambda self: None):
+                real_decoder = Qwen3OmniMoeThinkerTextDecoderLayer(
+                    config=adapter.config.thinker_config.text_config,
+                    layer_idx=0,
+                )
+                # Create a mock state_dict with all required keys
+                mock_state_dict = {name: torch.randn(*param.shape) for name, param in real_decoder.named_parameters()}
+                # Patch load_state_dict to avoid strict checking issues
+                real_decoder.load_state_dict = MagicMock(return_value=None)
+                return real_decoder, mock_state_dict
+        
+        real_decoder, mock_state_dict = create_decoder_and_state_dict()
+        
         with patch(
             "msmodelslim.model.qwen3_omni_moe.model_adapter.Qwen3OmniMoeThinkerTextDecoderLayer",
-            return_value=nn.Linear(64, 64),
+            return_value=real_decoder,
             create=True,
         ), patch.object(nn.Linear, "reset_parameters", lambda self: None):
-            adapter._get_state_dict = MagicMock(
-                return_value={"weight": torch.randn(64, 64), "bias": torch.randn(64)}
-            )
+            adapter._get_state_dict = MagicMock(return_value=mock_state_dict)
             result = adapter._load_decoder_if_not_exist(model=mock_model, name="model.layers.0", idx=0)
         self.assertIsInstance(result, nn.Module)
         adapter._get_state_dict.assert_called_once()
