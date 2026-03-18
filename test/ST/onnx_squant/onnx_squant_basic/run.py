@@ -43,7 +43,6 @@ config = QuantConfig(disable_names=disable_names,
                      disable_last_layer=False)
 
 calib_data = get_calib_data()
-calib = OnnxCalibrator(input_model, config)
-calib.run()
-calib.export_quant_onnx(output_path)
-del calib
+with OnnxCalibrator(input_model, config) as calib:
+    calib.run()
+    calib.export_quant_onnx(output_path)

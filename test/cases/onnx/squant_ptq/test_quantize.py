@@ -78,9 +78,9 @@ def init_testing_models():
 def test_reduce_redundant_quant_node_given_onnx_when_data_free_then_pass():
     quant_model_path = "./test_ascend_squant_model.onnx"
     quant_config = QuantConfig(quant_mode=0, disable_first_layer=False, disable_last_layer=False)
-    calib = OnnxCalibrator(ASCEND_QUANT_MODEL_PATH, quant_config)
-    calib.run()
-    calib.export_quant_onnx(quant_model_path)
+    with OnnxCalibrator(ASCEND_QUANT_MODEL_PATH, quant_config) as calib:
+        calib.run()
+        calib.export_quant_onnx(quant_model_path)
 
     model = onnx.load(quant_model_path)
     nodes = model.graph.node
@@ -94,15 +94,14 @@ def test_reduce_redundant_quant_node_given_onnx_when_data_free_then_pass():
     assert ascend_dequant_num - ascend_quant_num == 1
     if os.path.exists(quant_model_path):
         os.remove(quant_model_path)
-    CALIBS.append(calib)
 
 
 def test_quant_node_given_onnx_when_amp_num_then_pass():
     quant_model_path = "./test_ascend_squant_model.onnx"
     quant_config = QuantConfig(quant_mode=0, amp_num=2, disable_first_layer=False, disable_last_layer=False)
-    calib = OnnxCalibrator(ASCEND_QUANT_MODEL_PATH, quant_config)
-    calib.run()
-    calib.export_quant_onnx(quant_model_path)
+    with OnnxCalibrator(ASCEND_QUANT_MODEL_PATH, quant_config) as calib:
+        calib.run()
+        calib.export_quant_onnx(quant_model_path)
 
     model = onnx.load(quant_model_path)
     nodes = model.graph.node
@@ -118,7 +117,6 @@ def test_quant_node_given_onnx_when_amp_num_then_pass():
     assert ascend_quant_num == 1
     if os.path.exists(quant_model_path):
         os.remove(quant_model_path)
-    CALIBS.append(calib)
 
 
 def test_run_quantize_given_onnx_when_label_free_then_pass():
@@ -126,37 +124,34 @@ def test_run_quantize_given_onnx_when_label_free_then_pass():
     quant_config = QuantConfig(quant_mode=1, act_method=1)
     calib_data = [np.random.random((1, 3, 32, 32)).astype("float32")]
 
-    calib = OnnxCalibrator(ONNX_MODEL_PATH, quant_config, calib_data=[calib_data])
-    calib.run()
-    calib.export_quant_onnx(quant_model_path)
+    with OnnxCalibrator(ONNX_MODEL_PATH, quant_config, calib_data=[calib_data]) as calib:
+        calib.run()
+        calib.export_quant_onnx(quant_model_path)
 
     assert os.path.exists(quant_model_path)
     os.remove(quant_model_path)
-    CALIBS.append(calib)
 
 
 @pytest.mark.skip()
 def test_run_quantize_given_onnx_when_graph_optimize_level_is_2_then_pass():
     quant_model_path = "./test_squant_df.onnx"
     quant_config = QuantConfig(graph_optimize_level=2)
-    calib = OnnxCalibrator(ONNX_MODEL_PATH, quant_config)
-    calib.run()
-    calib.export_quant_onnx(quant_model_path)
+    with OnnxCalibrator(ONNX_MODEL_PATH, quant_config) as calib:
+        calib.run()
+        calib.export_quant_onnx(quant_model_path)
     assert os.path.exists(quant_model_path)
     os.remove(quant_model_path)
-    CALIBS.append(calib)
 
 
 @pytest.mark.skip()
 def test_run_quantize_given_onnx_when_graph_optimize_level_is_2_and_om_method_is_atc_then_pass():
     quant_model_path = "./test_squant_df.onnx"
     quant_config = QuantConfig(graph_optimize_level=2, om_method="atc")
-    calib = OnnxCalibrator(ONNX_MODEL_PATH, quant_config)
-    calib.run()
-    calib.export_quant_onnx(quant_model_path)
+    with OnnxCalibrator(ONNX_MODEL_PATH, quant_config) as calib:
+        calib.run()
+        calib.export_quant_onnx(quant_model_path)
     assert os.path.exists(quant_model_path)
     os.remove(quant_model_path)
-    CALIBS.append(calib)
 
 
 def test_valid_input_shape():

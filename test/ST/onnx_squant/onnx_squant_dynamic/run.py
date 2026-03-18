@@ -35,7 +35,6 @@ config = QuantConfig(disable_names=disable_names,
                      input_shape = [[1,3,224,224]])
 
 
-calib = OnnxCalibrator(input_model, config)
-calib.run()
-calib.export_quant_onnx(output_path)
-del calib
+with OnnxCalibrator(input_model, config) as calib:
+    calib.run()
+    calib.export_quant_onnx(output_path)

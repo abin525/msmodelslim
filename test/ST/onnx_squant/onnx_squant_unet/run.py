@@ -42,6 +42,6 @@ t = torch.tensor([1]).to(torch.int64)
 encoder_hidden_size = torch.ones(1,77,1024).to(torch.float32)
 calib_data = [[latent_model_input,t,encoder_hidden_size]]
 
-calib = OnnxCalibrator(input_model, config, calib_data=calib_data)
-calib.run()
-calib.export_quant_onnx(f"{os.environ['PROJECT_PATH']}/output/onnx_squant/unet_quant.onnx", use_external=True)
+with OnnxCalibrator(input_model, config, calib_data=calib_data) as calib:
+    calib.run()
+    calib.export_quant_onnx(f"{os.environ['PROJECT_PATH']}/output/onnx_squant/unet_quant.onnx", use_external=True)

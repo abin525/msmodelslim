@@ -51,6 +51,9 @@ class OnnxCalibrator(object):
 
     def __init__(self, input_model, cfg: QuantConfig, calib_data=None):
         check_type(cfg, QuantConfig, param_name="cfg")
+        self._acl_initialized = False
+        self._closed = False
+        self.graph_optimize_level = 0
         self.cfg = cfg
         self.logger = logger
         self.input_path = get_valid_read_path(input_model, extensions=".onnx")
@@ -60,6 +63,7 @@ class OnnxCalibrator(object):
 
         if not self.use_onnx or cfg.graph_optimize_level > 0:
             acl_inference.init_acl(device_id=self.device_id)
+            self._acl_initialized = True
 
         self.aok_configuration(cfg)
 
@@ -100,8 +104,29 @@ class OnnxCalibrator(object):
 
 
     def __del__(self):
-        if not self.use_onnx or self.graph_optimize_level > 0:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+    def __enter__(self):
+        return self
+
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
+        return False
+
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+
+        if self._acl_initialized:
             acl_inference.release_acl(self.device_id)
+            self._acl_initialized = False
 
 
     def aok_configuration(self, cfg):

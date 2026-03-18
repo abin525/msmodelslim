@@ -27,6 +27,6 @@ config = QuantConfig(is_dynamic_shape = True, input_shape = [[1,3,640,640]])
 input_model_path = f"{os.environ['PROJECT_PATH']}/resource/onnx_squant/yolov5m.onnx" # 配置待量化模型的输入路径，请根据实际路径配置
 output_model_path = f"{os.environ['PROJECT_PATH']}/output/onnx_squant/yolov5m_quant.onnx" # 配置量化后模型的名称及输出路径，请根据实际路径配置
 
-calib = OnnxCalibrator(input_model_path, config) # 使用OnnxCalibrator接口，输入待量化模型路径，量化
-calib.run() # 执行量化
-calib.export_quant_onnx(output_model_path) # 导出量化后模
+with OnnxCalibrator(input_model_path, config) as calib: # 使用OnnxCalibrator接口，输入待量化模型路径，量化
+    calib.run() # 执行量化
+    calib.export_quant_onnx(output_model_path) # 导出量化后模
