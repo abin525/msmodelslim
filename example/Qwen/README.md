@@ -218,6 +218,12 @@
   ```shell
   python3 w4a4.py --model_path {浮点权重路径} --save_directory {w4a4量化权重路径} --calib_file ../common/qwen_qwen3_cot_w4a4.json --trust_remote_code True --batch_size 1
   ```
+
+#### <span id="qwen3-32b-w4a4-dynamic量化">Qwen3-32b W4A4 Dynamic量化</span> 
+  ```shell
+  msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device npu --model_type Qwen3-32B --quant_type w4a4 --trust_remote_code True
+  ```
+
 #### <span id="qwen3-14b-w8a8量化">Qwen3-14B W8A8量化</span>
 
 该模型的量化已经集成至[一键量化](../../docs/zh/feature_guide/quick_quantization/usage.md)。
