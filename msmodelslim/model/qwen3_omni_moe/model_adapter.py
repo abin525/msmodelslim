@@ -69,9 +69,7 @@ class Qwen3OmniMoeThinkerModelAdapter(
         self._processor = None
         self._tokenizer = None
         super().__init__(model_type, model_path, trust_remote_code)
-        from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
-            Qwen3OmniMoeThinkerTextDecoderLayer
-        )
+
         from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
 
     def get_model_pedigree(self) -> str:
@@ -704,7 +702,9 @@ class Qwen3OmniMoeThinkerModelAdapter(
 
         # 2. 禁用 reset_parameters
         with patch.object(nn.Linear, "reset_parameters", lambda _self: None):
-
+            from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
+                Qwen3OmniMoeThinkerTextDecoderLayer
+            )
             # 3. 正确创建 Decoder
             decoder = Qwen3OmniMoeThinkerTextDecoderLayer(
                 config=model.config.text_config,
