@@ -27,12 +27,12 @@ __all__ = [
     "AttentionMSEAnalysisInterface",
 ]
 
-from .binary_analysis_methods.interface import AttentionMSEAnalysisInterface
-from .unary_analysis_processor import (
+from .binary_operator.metrics.attention_mse.interface import AttentionMSEAnalysisInterface
+from .unary_operator.processor import (
     UnaryAnalysisProcessorConfig,
     UnaryAnalysisProcessor,
 )
-from .binary_analysis_processor import (
+from .binary_operator.processor import (
     BinaryAnalysisProcessorConfig,
     BinaryAnalysisProcessor,
 )
