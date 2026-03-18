@@ -66,8 +66,6 @@ class Qwen25OmniThinkerModelAdapter(
         self._tokenizer = None
         super().__init__(model_type, model_path, trust_remote_code)
 
-        from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
-
     def get_model_pedigree(self) -> str:
         """Return model pedigree for best practice matching"""
         return 'qwen2_5_omni_thinker'
@@ -317,7 +315,7 @@ class Qwen25OmniThinkerModelAdapter(
         Yields:
             ProcessRequest with forward results
         """
-        
+        from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
         # 1. Initialize sample
         sample = inputs
         
