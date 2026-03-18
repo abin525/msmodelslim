@@ -137,7 +137,7 @@ def _clamp_out(out, a, max_norm):
 
 
 @QFuncRegistry.register(dispatch_key=(QDType.MXFP4, QScope.PER_BLOCK, True), api_name="calculate_qparam")
-def calculate_mx_qparam(
+def calculate_mxfp4_qparam(
         min_val: torch.Tensor,
         max_val: torch.Tensor,
         q_dtype: QDType,
@@ -166,7 +166,7 @@ def calculate_mx_qparam(
 
 
 @QFuncRegistry.register(dispatch_key=(QDType.FLOAT, QDType.MXFP4, QScope.PER_BLOCK, True), api_name="quantize")
-def mxfp_per_block_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
+def mxfp4_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
     mx_finfo = q_param.scheme.dtype.mx_finfo
     inp = tensor.value
     dtype = inp.dtype
@@ -182,8 +182,8 @@ def mxfp_per_block_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
     private_exp = torch.clip(private_exp_with_bias, min_exp, mx_finfo.emax)
 
     man_shift_bit = mx_finfo.mbits - 2
-    mant_lshift = x_biased / (2 ** private_exp) * (2 ** man_shift_bit)
-    mant_trunc = torch.floor(mant_lshift + 0.5)
+    mant_lshifted = x_biased / (2 ** private_exp) * (2 ** man_shift_bit)
+    mant_trunc = torch.floor(mant_lshifted + 0.5)
     fp_value = mant_trunc / (2 ** man_shift_bit) * (2 ** private_exp)
 
     fp_val_max = 2 ** mx_finfo.emax * float(2 ** (man_shift_bit + 1) - 1) / 2 ** man_shift_bit
