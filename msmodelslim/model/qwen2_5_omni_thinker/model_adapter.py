@@ -65,7 +65,6 @@ class Qwen25OmniThinkerModelAdapter(
         self._processor = None
         self._tokenizer = None
         super().__init__(model_type, model_path, trust_remote_code)
-        from transformers import Qwen2_5OmniProcessor
         from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import (
             Qwen2_5OmniDecoderLayer
         )
@@ -88,7 +87,7 @@ class Qwen25OmniThinkerModelAdapter(
         """
         Prepare calibration dataset for Qwen2.5-Omni.
         """
-
+        from transformers import Qwen2_5OmniProcessor
         # 1. Init processor (once)
         self._processor = Qwen2_5OmniProcessor.from_pretrained(
             self.model_path,

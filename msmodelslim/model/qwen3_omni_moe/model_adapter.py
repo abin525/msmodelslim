@@ -69,7 +69,6 @@ class Qwen3OmniMoeThinkerModelAdapter(
         self._processor = None
         self._tokenizer = None
         super().__init__(model_type, model_path, trust_remote_code)
-        from transformers import Qwen3OmniMoeProcessor
         from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
             Qwen3OmniMoeThinkerTextDecoderLayer
         )
@@ -91,6 +90,7 @@ class Qwen3OmniMoeThinkerModelAdapter(
         """
         Prepare calibration dataset for Qwen3-Omni-Moe.
         """
+        from transformers import Qwen3OmniMoeProcessor
         # 1. Init processor (once)
         self._processor = Qwen3OmniMoeProcessor.from_pretrained(
             self.model_path,
