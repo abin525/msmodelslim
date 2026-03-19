@@ -43,9 +43,9 @@
 |---------------------|---------|---------|---------|-----------|---------|-----------|--------|
 | **QuaRot (offline)** | 异常值抑制 | **极高** | ✅ | ✅ 确定性操作天然一致 | ⚠️ 串行MM旋转 | **基本完备** | **P0（效率优化）** |
 | **OnlineQuaRot** | 异常值抑制 | 中 | ✅ | ✅ Hook方式天然一致 | ✅ 高效 | **完备** | 无需改造 |
-| **IterSmooth** | 异常值抑制 | **极高** | ✅ | ⚠️ 统计量同步但样本未聚合 | ⚠️ 串行搜索 | **不完备** | **P0** |
-| **FlexSmoothQuant** | 异常值抑制 | **极高** | ✅ | ⚠️ 样本聚合但通信量大 | ⚠️ 串行搜索 | **不完备** | **P0** |
-| **SmoothQuant** | 异常值抑制 | 高 | ✅ | ⚠️ 同IterSmooth | ⚠️ 串行 | **不完备** | P1 |
+| **IterSmooth** | 异常值抑制 | **极高** | ✅ | ⚠️ **统计量同步但样本未聚合** | ✅ **轻量串行，效率可接受** | **不完备** | **P0（正确性修复）** |
+| **FlexSmoothQuant** | 异常值抑制 | **极高** | ✅ | ⚠️ 样本聚合但通信量大 | ⚠️ **任务重，串行效率低** | **不完备** | **P0（效率优化）** |
+| **SmoothQuant** | 异常值抑制 | 高 | ✅ | ⚠️ 同IterSmooth | ✅ 轻量串行 | **不完备** | P1（正确性修复） |
 | **LinearQuant+MinMax** | 量化 | **极高** | ✅ | ✅ all_reduce同步 | ✅ 高效 | **完备** | 无需改造 |
 | **LinearQuant+SSZ** | 量化 | 中 | ⚠️ sync未透传 | ❌ 多rank结果不一致 | ❌ | **不完备** | P1（非核心算法） |
 | **LinearQuant+Histogram** | 量化 | **低** | ⚠️ sync未透传 | ❌ 多rank结果不一致 | ❌ | **不完备** | P2（不常用） |
@@ -59,6 +59,8 @@
 | **FlatQuant** | 量化 | 低 | ❌ | N/A | N/A | **不支持** | P3（训练式） |
 
 > **注**：常用性评估基于社区使用频率和官方推荐策略
+> 
+> **关键更新**：IterSmooth/SmoothQuant 的搜索任务为**轻量级**，串行执行效率可接受，优先级从"效率优化"调整为"正确性修复"
 
 ### 2.3 优先级调整说明
 
@@ -69,7 +71,8 @@
 | Histogram/SSZ sync修复 | **P2/P1** → **P2** | 非MinMax类quantizer使用频率低 |
 | AWQ多卡支持 | **P0** → **P2** | 非Smooth/QuaRot主流算法，使用频率低 |
 | QuaRot效率优化 | P1 → **P0** | 极高频使用，任务并行收益明确 |
-| FlexSmooth/IterSmooth | **P0** | 保持最高优先级，核心算法+效率瓶颈 |
+| FlexSmooth | **P0** | 保持最高优先级，任务重+串行效率低 |
+| **IterSmooth** | P0（效率） → **P0（正确性）** | **搜索任务轻量，串行效率可接受；但样本未聚合导致结果不一致，必须修复** |
 
 ---
 
@@ -120,23 +123,22 @@
 
 | 优化方向 | 目标算法 | 预期收益 | 实现复杂度 |
 |---------|---------|---------|-----------|
-| **任务级并行框架** | QuaRot/FlexSmooth/IterSmooth | 2-8x加速 | 中 |
+| **任务级并行框架** | QuaRot/FlexSmooth | 2-8x加速 | 中 |
 | **通信优化** | FlexSmooth（样本聚合） | 通信量↓10x | 低-中 |
-| **结果一致性保障** | IterSmooth（样本聚合） | 消除多rank差异 | 中 |
+| **结果一致性保障** | IterSmooth/SmoothQuant（样本聚合） | 消除多rank差异 | 中 |
 
 ---
 
 ## 四、重点算法优化详解
 
-### 4.1 P0级：FlexSmoothQuant + IterSmooth（极高频使用）
+### 4.1 P0级：FlexSmoothQuant（极高频使用 + 任务重效率低）
 
 #### 4.1.1 现状问题
 
 | 问题 | 影响 | 严重程度 |
 |-----|------|---------|
-| alpha/beta搜索串行执行 | 多subgraph场景效率低下 | 严重（常用算法） |
-| 样本聚合通信量大（FlexSmooth） | 大模型场景通信瓶颈 | 中 |
-| IterSmooth仅同步统计量 | 多rank平滑参数不一致 | 严重（结果正确性） |
+| alpha/beta搜索串行执行 | 多subgraph场景效率低下 | 严重（任务计算量大） |
+| 样本聚合通信量大 | 大模型场景通信瓶颈 | 中 |
 
 #### 4.1.2 优化方案
 
@@ -189,7 +191,7 @@ class SmoothTaskScheduler:
         self._sync_batch_results()  # 最后一批同步
 ```
 
-**方案B：通信优化（FlexSmooth）**
+**方案B：通信优化**
 
 ```python
 # 当前：全量样本gather
@@ -208,38 +210,16 @@ else:
     tensors = sync_gather_tensor_lists(local_tensors)
 ```
 
-**方案C：IterSmooth样本聚合**
-
-```python
-# processor/anti_outlier/iter_smooth/processor.py
-
-class IterSmoothProcessor(BaseSmoothProcessor):
-    def _build_smooth_context(self, linear_names):
-        # 当前：仅使用本地样本
-        local_tensors = self.stats_collector.get_tensors(linear_name)
-        
-        # 优化后：对共享模块聚合样本
-        if self.dist_helper and self.dist_helper.is_shared(linear_name):
-            # 关键修复：all_gather样本tensor
-            all_tensors = sync_gather_tensor_lists(local_tensors)
-            tensors = all_tensors  # 使用全局样本搜索alpha/beta
-        else:
-            tensors = local_tensors
-        
-        return IterSmoothContext(a_smooth_scale=a_smooth_scale, tensors=tensors)
-```
-
 #### 4.1.3 预期收益
 
 | 优化项 | 场景 | 加速比/收益 |
 |-------|------|-----------|
 | Subgraph并行 | 多subgraph模型（如LLaMA） | 2-8x（取决于subgraph数和GPU数） |
 | 通信优化 | 大hidden_size模型 | 通信量↓10-100x，精度损失<0.1% |
-| 样本聚合 | 共享模块多的MoE模型 | 消除rank间差异，结果一致性100% |
 
 ---
 
-### 4.2 P0级：QuaRot（极高频使用）
+### 4.2 P0级：QuaRot（极高频使用 + MM旋转可并行）
 
 #### 4.2.1 现状问题
 
@@ -302,15 +282,7 @@ class QuaRotProcessor(AutoSessionProcessor):
         self._verify_rotations_complete(results, commands)
 ```
 
-#### 4.2.3 关键设计要点
-
-| 设计点 | 原因 | 实现 |
-|-------|------|------|
-| 按module哈希分发 | 避免同一module在多个rank被重复旋转 | `task_id = hash(module_name) % world_size` |
-| 执行后同步 | 确保所有rank知道全部旋转完成 | `dist.barrier() + all_gather_object` |
-| 保持preprocess逻辑 | 处理层间依赖 | `preprocess`阶段继续使用filter逻辑 |
-
-#### 4.2.4 预期收益
+#### 4.2.3 预期收益
 
 | 场景 | 当前耗时 | 优化后（4卡） | 加速比 |
 |------|---------|-------------|--------|
@@ -319,31 +291,103 @@ class QuaRotProcessor(AutoSessionProcessor):
 
 ---
 
+### 4.3 P0级：IterSmooth/SmoothQuant（正确性修复，非效率优化）
+
+#### 4.3.1 澄清：效率 vs 正确性
+
+| 维度 | 评估 | 说明 |
+|-----|------|------|
+| **效率** | ✅ **可接受** | alpha/beta搜索任务轻量，串行执行耗时短，无需并行优化 |
+| **正确性** | ❌ **有问题** | 仅同步统计量(min/max)，未聚合样本，导致多rank平滑参数不一致 |
+
+> **关键更新**：基于反馈调整，IterSmooth/SmoothQuant **不需要效率优化**，但需要**正确性修复**。
+
+#### 4.3.2 问题根因
+
+```python
+# processor/anti_outlier/iter_smooth/processor.py
+
+class IterSmoothProcessor(BaseSmoothProcessor):
+    def _build_smooth_context(self, linear_names):
+        # 当前：仅使用本地样本
+        if linear_name in self.stats_collector.act_stats:
+            stats = self.stats_collector.act_stats[linear_name]
+            a_smooth_scale = stats[StatKey.STAT_KEY_SMOOTH_SCALE]  # 仅本地min/max
+            # ❌ 问题：没有聚合其他rank的样本
+            
+        # 创建上下文（仅基于本地统计）
+        smooth_context = IterSmoothContext(
+            a_smooth_scale=a_smooth_scale,  # 可能与其他rank不一致
+            shift=shift
+        )
+        return smooth_context
+```
+
+#### 4.3.3 修复方案（正确性保障）
+
+```python
+# processor/anti_outlier/iter_smooth/processor.py
+
+class IterSmoothProcessor(BaseSmoothProcessor):
+    def _build_smooth_context(self, linear_names):
+        linear_name = linear_names[0]
+        
+        if linear_name in self.stats_collector.act_stats:
+            stats = self.stats_collector.act_stats[linear_name]
+            
+            # 获取本地统计
+            a_smooth_scale = stats[StatKey.STAT_KEY_SMOOTH_SCALE]
+            local_tensors = stats.get(StatKey.TENSOR, None)
+            
+            # 🔧 修复：对共享模块聚合样本（正确性保障，非效率优化）
+            if (self.dist_helper is not None and 
+                self.dist_helper.is_shared(linear_name) and
+                local_tensors is not None):
+                
+                # all_gather所有rank的样本tensor
+                all_tensors = sync_gather_tensor_lists(local_tensors)
+                
+                # 使用全局样本重新计算smooth_scale（确保一致性）
+                global_smooth_scale = self._compute_smooth_scale_from_tensors(all_tensors)
+                a_smooth_scale = global_smooth_scale
+        
+        return IterSmoothContext(a_smooth_scale=a_smooth_scale, shift=shift)
+```
+
+#### 4.3.4 修复后效果
+
+| 修复项 | 修复前 | 修复后 |
+|-------|-------|-------|
+| 多rank平滑参数 | 可能不一致 | **完全一致** |
+| 量化结果等价性 | 多卡 vs 单卡有差异 | **多卡 = 单卡** |
+| 性能开销 | N/A | 仅增加一次样本聚合通信（一次性） |
+
+---
+
 ## 五、增强路线图（调整后）
 
-### 5.1 P0级：核心算法完备性与效率（1-2月）
+### 5.1 P0级：核心算法效率优化 + 正确性保障（1-2月）
 
 ```mermaid
 graph LR
     A[FlexSmooth搜索并行] --> B[核心算法效率提升]
-    C[IterSmooth样本聚合] --> D[结果一致性保障]
-    E[QuaRot MM并行] --> B
+    C[QuaRot MM并行] --> B
+    D[IterSmooth/SmoothQuant样本聚合] --> E[结果一致性保障]
     B --> F[多卡量化增强完成]
-    D --> F
+    E --> F
 ```
 
-| 任务 | 目标算法 | 交付物 | 验收标准 |
-|-----|---------|-------|---------|
-| **Subgraph搜索并行** | FlexSmooth | PR合并 | 多subgraph场景2-8x加速 |
-| **样本聚合修复** | IterSmooth | PR合并 | 共享模块alpha/beta多rank一致 |
-| **MM旋转并行** | QuaRot | PR合并 | MM旋转阶段2-4x加速 |
-| **通信优化** | FlexSmooth | PR合并 | 大模型通信量↓10x |
+| 任务 | 目标算法 | 优化类型 | 交付物 | 验收标准 |
+|-----|---------|---------|-------|---------|
+| **Subgraph搜索并行** | FlexSmooth | 效率优化 | PR合并 | 多subgraph场景2-8x加速 |
+| **MM旋转并行** | QuaRot | 效率优化 | PR合并 | MM旋转阶段2-4x加速 |
+| **样本聚合修复** | IterSmooth/SmoothQuant | **正确性保障** | PR合并 | 共享模块alpha/beta多rank一致 |
+| **通信优化** | FlexSmooth | 效率优化 | PR合并 | 大模型通信量↓10x |
 
 ### 5.2 P1级：次要算法支持（2-3月）
 
 | 任务 | 目标算法 | 优先级说明 |
 |-----|---------|-----------|
-| SmoothQuant一致性修复 | SmoothQuant | 同IterSmooth机制，复用方案 |
 | AdaptRotationStage1支持 | AdaptRotation | 中等使用频率，但Stage2依赖 |
 | DynamicCacheQuant支持 | KV Cache量化 | 特定场景需求 |
 | SSZ sync修复 | SSZ Quantizer | 非MinMax类，使用频率中等 |
@@ -513,7 +557,7 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
 |-------|------|---------|
 | 任务并行引入竞态条件 | 模型参数修改冲突 | 按module哈希分发，确保同module只在单rank处理 |
 | 通信开销抵消并行收益 | 效率提升不达预期 | 设置并行阈值（如subgraph数<4保持串行） |
-| 不同rank样本差异 | 平滑参数不一致 | 严格barrier+样本聚合验证 |
+| 不同rank样本差异 | 平滑参数不一致 | **严格样本聚合修复**（IterSmooth/SmoothQuant） |
 | 异常值抑制效果退化 | 通信优化导致精度损失 | 提供精确/近似双模式，用户可选 |
 
 ### 7.2 测试策略
@@ -521,8 +565,9 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
 | 测试类型 | 测试内容 | 通过标准 |
 |---------|---------|---------|
 | **一致性测试** | 单卡 vs 多卡结果对比 | 旋转矩阵、平滑scale、量化参数完全一致 |
-| **性能测试** | 多GPU加速比 | 2卡≥1.8x, 4卡≥3.5x, 8卡≥7x |
+| **性能测试** | 多GPU加速比 | 2卡≥1.8x, 4卡≥3.5x, 8卡≥7x（FlexSmooth/QuaRot） |
 | **精度测试** | 通信优化后模型精度 | 困惑度(PPL)差异<0.5% |
+| **正确性测试** | IterSmooth/SmoothQuant多rank一致性 | 所有rank的alpha/beta参数完全一致 |
 | **压力测试** | 大规模模型（70B+） | 通信无OOM，任务调度无死锁 |
 | **回退测试** | 单卡/非分布式环境 | 功能正常，无额外开销 |
 
@@ -535,31 +580,42 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
 | 优先级 | 文件路径 | 修改类型 | 修改内容 |
 |-------|---------|---------|---------|
 | **P0** | `processor/anti_outlier/flex_smooth/processor.py` | 架构升级 | 引入TaskScheduler实现subgraph搜索并行 |
-| **P0** | `processor/anti_outlier/iter_smooth/processor.py` | 功能增强 | 共享模块样本tensor的`all_gather` |
 | **P0** | `processor/quarot/offline_quarot/quarot.py` | 架构升级 | 引入TaskScheduler实现MM旋转并行 |
 | **P0** | `processor/anti_outlier/flex_smooth/processor.py` | 通信优化 | 统计特征提取 + 轻量同步选项 |
-| P1 | `processor/anti_outlier/smooth_quant/processor.py` | 功能增强 | 复用IterSmooth样本聚合方案 |
+| **P0** | `processor/anti_outlier/iter_smooth/processor.py` | **正确性修复** | 共享模块样本tensor的`all_gather`（非效率优化） |
+| **P0** | `processor/anti_outlier/smooth_quant/processor.py` | **正确性修复** | 复用IterSmooth样本聚合方案 |
 | P1 | `processor/adapt_rotation/adapt_rotation_stage1.py` | 功能支持 | 跨layer样本聚合设计 |
 | P1 | `processor/quant/attention.py` | 功能支持 | DynamicCacheQuant多卡方案 |
 | P2 | `core/quantizer/impl/ssz.py:241` | Bug修复 | 添加`sync=self.sync`（非核心算法） |
 | P2 | `core/quantizer/impl/histogram.py:97` | Bug修复 | 添加`sync=self.sync`（不常用算法） |
-| P3 | `processor/anti_outlier/awq/processor.py` | 功能支持 | 设计文档（社区需求评估后实施） |
+| P2 | `processor/anti_outlier/awq/processor.py` | 功能支持 | 设计文档（社区需求评估后实施） |
 
-### 8.2 优先级评估依据
+### 8.2 关键概念区分：效率优化 vs 正确性修复
+
+| 算法 | 问题类型 | 问题描述 | 解决方案 | 优先级 |
+|-----|---------|---------|---------|--------|
+| **FlexSmooth** | 效率优化 | subgraph搜索任务重，串行效率低 | 任务并行化 | P0 |
+| **QuaRot** | 效率优化 | MM旋转量大，各rank重复执行 | 任务分发并行 | P0 |
+| **IterSmooth** | **正确性修复** | 样本未聚合，多rank结果不一致 | 样本all_gather | **P0** |
+| **SmoothQuant** | **正确性修复** | 同IterSmooth | 复用修复方案 | P1 |
+
+> **重要更新**：基于反馈，IterSmooth/SmoothQuant 的 alpha/beta 搜索任务为**轻量级**，串行执行效率可接受，**无需并行优化**。但**样本未聚合导致的结果不一致问题**是正确性缺陷，必须修复。
+
+### 8.3 优先级评估依据
 
 | 算法 | 常用性评估 | 数据来源 |
 |------|-----------|---------|
-| FlexSmooth/IterSmooth | **极高** | 官方W8A8/W4A8推荐策略 |
+| FlexSmooth | **极高** | 官方W8A8/W4A8推荐策略 |
 | QuaRot | **极高** | LLM量化社区主流方案 |
 | SmoothQuant | 高 | 早期算法，仍广泛使用 |
+| IterSmooth | **极高** | 官方W8A8/W4A8推荐策略 |
 | MinMax | **极高** | 最基础的量化方法 |
 | SSZ | 中 | 特定精度要求场景 |
 | Histogram | **低** | 大模型场景计算开销大，使用少 |
 | AWQ | **低** | 社区使用率低，官方策略未主推 |
-| GPTQ | 中 | 社区有一定使用，但实现复杂 |
 
 ---
 
-*文档版本：v2.0（根据反馈调整优先级）*  
+*文档版本：v3.0（根据反馈调整：IterSmooth从效率优化调整为正确性修复）*  
 *分析范围：msmodelslim core + processor*  
-*核心原则：聚焦常用算法（FlexSmooth/IterSmooth/QuaRot），非核心算法降级处理*
+*核心原则：聚焦常用算法（FlexSmooth/QuaRot/IterSmooth），区分效率优化与正确性修复*
