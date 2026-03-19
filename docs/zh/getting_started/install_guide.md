@@ -1,12 +1,12 @@
 # msModelSlim工具安装指南
 
 ## 安装说明
-本文介绍msModelSlim工具的安装。
+本文介绍msModelSlim工具的安装。当前支持从PyPI安装、下载whl包安装和编译安装三种方式。
 
 ## 安装前准备
 准备python环境：需要 Python 3.8 或更高版本。
 
-## 安装步骤
+## 源码安装
 
 > [!NOTE] 说明
 > - 使用 `msModelslim` 命令行工具时，请勿在 `msModelslim` 的源码目录下直接运行命令。这可能会因 Python 在导入模块时出现源码路径和安装路径冲突，导致命令执行失败。
@@ -54,6 +54,25 @@ sudo bash build.sh ${install_path}/ascend-toolkit/latest
 
 # 5.上一步编译操作会得到build文件夹，给build文件夹相关权限
 chmod -R 550 build
+```
+
+## 从PyPI安装
+```bash
+pip install msmodelslim
+```
+
+## 下载whl包安装
+
+请参考[版本说明](../appendix/release_notes.md)中的“whl包获取”章节，下载msmodelslim的whl软件包。
+
+获取到whl软件包后执行如下命令进行安装。
+
+```bash
+sha256sum {name}.whl # 验证whl包，若校验码一致，则whl包在下载中没有受损
+```
+
+```bash
+pip install ./msmodelslim-{version}-py3-none-any.whl # 安装whl包
 ```
 
 ## 安装后配置
