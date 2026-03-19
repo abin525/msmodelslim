@@ -98,7 +98,7 @@ def compress_weight_fun(weights, record_detail_root='./', sparse_type=None):
             raise ValueError(f"Invalid sparse type: {sparse_type}")
 
         with SafeWriteUmask(umask=0o077):
-            process = subprocess.Popen(command.split(), shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            process = subprocess.Popen(command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
                 stdout, stderr = process.communicate(timeout=600)
             except subprocess.TimeoutExpired:
