@@ -19,7 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 import importlib.util
-import importlib
 import json
 import os
 import sys
@@ -51,17 +50,27 @@ if not hasattr(transformers, "Qwen3OmniMoeProcessor"):
     transformers.Qwen3OmniMoeProcessor = MagicMock()
 if not hasattr(transformers, "Qwen3OmniMoeThinkerForConditionalGeneration"):
     transformers.Qwen3OmniMoeThinkerForConditionalGeneration = MagicMock()
-# Ensure submodules exist for model_adapter imports.
-# Prefer real transformers modules when available; fallback to fake modules only when import fails.
-try:
-    importlib.import_module("transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe")
-except Exception:
-    if "transformers.models.qwen3_omni_moe" not in sys.modules:
-        sys.modules["transformers.models.qwen3_omni_moe"] = types.ModuleType("transformers.models.qwen3_omni_moe")
-    if "transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe" not in sys.modules:
-        _modeling = types.ModuleType("transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe")
-        _modeling.Qwen3OmniMoeThinkerTextDecoderLayer = MagicMock()
-        sys.modules["transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe"] = _modeling
+
+def _ensure_module_chain(module_name: str):
+    """Ensure module exists in sys.modules and is attached to its parent module."""
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    module = types.ModuleType(module_name)
+    sys.modules[module_name] = module
+    parent_name, _, child_name = module_name.rpartition(".")
+    if parent_name and parent_name in sys.modules:
+        setattr(sys.modules[parent_name], child_name, module)
+    return module
+
+# Ensure qwen3 omni moe module chain exists without relying on transformers version details.
+if hasattr(transformers, "models") and "transformers.models" not in sys.modules:
+    sys.modules["transformers.models"] = transformers.models
+qwen3_mod = _ensure_module_chain("transformers.models.qwen3_omni_moe")
+modeling_mod = _ensure_module_chain("transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe")
+if not hasattr(qwen3_mod, "modeling_qwen3_omni_moe"):
+    setattr(qwen3_mod, "modeling_qwen3_omni_moe", modeling_mod)
+if not hasattr(modeling_mod, "Qwen3OmniMoeThinkerTextDecoderLayer"):
+    modeling_mod.Qwen3OmniMoeThinkerTextDecoderLayer = MagicMock()
 # masking_utils: add mocks if missing
 _masking = sys.modules.get("transformers.masking_utils")
 if _masking is None:
@@ -684,8 +693,9 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         real_decoder = _DummyDecoder()
         mock_state_dict = {name: torch.randn_like(param) for name, param in real_decoder.named_parameters()}
         real_decoder.load_state_dict = MagicMock(return_value=None)
-        with patch(
-            "transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe.Qwen3OmniMoeThinkerTextDecoderLayer",
+        with patch.object(
+            sys.modules["transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe"],
+            "Qwen3OmniMoeThinkerTextDecoderLayer",
             return_value=real_decoder,
             create=True,
         ), patch.object(nn.Linear, "reset_parameters", lambda self: None):
@@ -727,8 +737,9 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         real_decoder = _DummyDecoder()
         mock_state_dict = {name: torch.randn_like(param) for name, param in real_decoder.named_parameters()}
         real_decoder.load_state_dict = MagicMock(return_value=None)
-        with patch(
-            "transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe.Qwen3OmniMoeThinkerTextDecoderLayer",
+        with patch.object(
+            sys.modules["transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe"],
+            "Qwen3OmniMoeThinkerTextDecoderLayer",
             return_value=real_decoder,
             create=True,
         ), patch.object(nn.Linear, "reset_parameters", lambda self: None):
