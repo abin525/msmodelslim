@@ -237,7 +237,7 @@ int main(int argc, char *argv[])
     int64_t tileNumN = (inputWeightShape[1] + 8 - 1) / 8;
     int64_t tileNumK = (inputWeightShape[0] + 8 - 1) / 8;
     int64_t indexBaseSize;
-    if (isTight) {
+    if (isTight != 0) {
         indexBaseSize = 8;
     } else {
         indexBaseSize = 2;
