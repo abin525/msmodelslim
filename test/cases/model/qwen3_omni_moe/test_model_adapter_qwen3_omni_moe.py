@@ -659,7 +659,7 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         mock_model = MagicMock()
         mock_model.get_submodule.side_effect = AttributeError("no layers")
         mock_model.config.text_config = adapter.config.thinker_config.text_config
-        mock_model.model.layers = nn.ModuleList()
+        mock_model.model = types.SimpleNamespace(layers=nn.ModuleList())
         
         # Create a real decoder layer to get its state_dict keys
         from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
@@ -703,7 +703,7 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         mock_model = MagicMock()
         mock_model.get_submodule.return_value = mock_decoder
         mock_model.config.text_config = adapter.config.thinker_config.text_config
-        mock_model.model.layers = nn.ModuleList([nn.Linear(1, 1)])
+        mock_model.model = types.SimpleNamespace(layers=nn.ModuleList([nn.Linear(1, 1)]))
         
         # Create a real decoder layer to get its state_dict keys
         from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
