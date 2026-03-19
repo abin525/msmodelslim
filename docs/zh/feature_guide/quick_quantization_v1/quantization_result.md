@@ -12,11 +12,14 @@
 ├── config.json                          # 原始模型配置文件
 ├── generation_config.json               # 原始生成配置文件
 ├── quant_model_description.json         # 量化权重描述文件
-├── quant_model_weights.safetensors  # 量化权重文件（若权重较大可能分片，通过 index.json 索引）
+├── quant_model_weights.safetensors      # 量化权重文件（若权重较大可能分片，通过 index.json 索引）
 ├── tokenizer_config.json                # 原始分词器配置文件
-├── tokenizer.json                        # 原始分词器词汇表
-├── {model_type}_best_practice.yaml    # 量化配置协议
-└── vocab.json                            # 原始词汇映射文件（部分模型）
+├── tokenizer.json                       # 原始分词器词汇表
+├── {model_type}_best_practice.yaml      # 量化配置协议
+├── vocab.json                           # 原始词汇映射文件（部分模型）
+└── debug_info/                          # 调试信息目录（仅在启用 --debug 参数时生成）
+    ├── debug_info.json                  # 调试信息元数据（JSON格式）
+    └── debug_info.safetensors           # 调试信息张量数据（SafeTensors格式）
 ```
 
 ### 文件说明
@@ -31,6 +34,7 @@
 | `tokenizer.json` | 原始分词器的词汇表文件，定义 token 与 ID 的映射关系 |
 | `{model_type}_best_practice.yaml` | **量化配置协议文件**，记录本次量化所使用的完整配置信息，参考[量化配置协议详解](usage.md#量化配置协议详解) |
 | `vocab.json` | 原始词汇映射文件，部分模型（如 GPT 风格模型）会包含此文件 |
+| `debug_info/` | **调试信息目录**（仅在启用 `--debug` 参数时生成），包含量化过程中的上下文信息，用于问题排查和算法分析。详见[调试信息输出](#调试信息输出) |
 
 > **注意**：文件名中的 `w8a8` 表示量化类型（权重8bit，激活8bit），实际名称取决于用户选择的量化类型，如 `w4a8`、`w8a16` 等。
 
@@ -539,3 +543,114 @@ model.layers.0.self_attn.q_proj.offset
 > 1. ✓ 表示该量化模式包含此参数，- 表示不包含，✓ (+127) 表示需要 +127 偏移处理
 > 2. NonFusionSmoothQuant 的参数由内部 Linear 层的量化类型决定，额外包含 `div.mul_scale` 参数
 > 3. QuaRot 的旋转矩阵参数根据具体实现可能包含部分或全部旋转矩阵
+
+## 调试信息输出
+
+当在量化命令中添加 `--debug` 参数时，工具会在量化完成后自动保存量化过程中的上下文信息到 `debug_info` 目录。
+
+### 调试信息目录结构
+
+```bash
+debug_info/
+├── debug_info.json                  # 调试信息元数据（JSON格式）
+└── debug_info.safetensors           # 调试信息张量数据（SafeTensors格式）
+```
+
+### 调试信息文件说明
+
+#### debug_info.json
+
+包含量化过程中的非张量数据和张量元数据，采用分命名空间（namespace）的结构组织：
+
+**文件结构示例**：
+
+```json
+{
+  "linear_quant_namespace": {
+    "layer_name": "model.layers.0.self_attn.qkv_proj",
+    "quant_config": {
+      "weight_dtype": "int8",
+      "act_dtype": "int8"
+    },
+    "statistics": {
+      "weight_min": -0.5,
+      "weight_max": 0.5
+    },
+    "scale_tensor": {
+      "_type": "tensor",
+      "_file": "debug_info.safetensors",
+      "_key": "tensor_0"
+    }
+  },
+  "iter_smooth_namespace": {
+    "smoothing_factors": {
+      "_type": "tensor",
+      "_file": "debug_info.safetensors",
+      "_key": "tensor_1"
+    }
+  }
+}
+```
+
+**字段说明**：
+
+- **命名空间（namespace）**：每个处理器或模块会创建独立的命名空间，用于隔离不同阶段的调试信息
+- **普通字段**：直接存储标量值（整数、浮点数、字符串、布尔值等）
+- **张量引用**：对于 PyTorch 张量，存储引用信息：
+  - `_type`: 固定值 `"tensor"`，标识这是一个张量引用
+  - `_file`: 张量数据所在的文件名（`debug_info.safetensors`）
+  - `_key`: 张量在 SafeTensors 文件中的键名
+
+#### debug_info.safetensors
+
+以 SafeTensors 格式存储量化过程中的所有张量数据，包括：
+
+- 量化参数（scale、zero_point 等）
+- 统计信息（最小值、最大值、直方图等）
+- 中间结果张量
+- 离群值抑制算法的平滑因子
+- 其他调试用张量
+
+**特点**：
+
+- **高效存储**：SafeTensors 格式支持快速加载和内存映射
+- **跨平台兼容**：可在不同框架和平台间共享
+- **安全性**：相比 pickle 格式更安全，避免代码注入风险
+
+### 调试信息的使用
+
+调试信息可用于以下场景：
+
+1. **量化精度调优**：分析哪些层的量化误差较大，离群值抑制算法是否生效
+2. **算法研究与开发**：对比不同量化算法的效果，开发新的量化策略
+3. **问题排查与报告**：快速定位问题所在，向技术支持提供详细的诊断信息
+4. **模型分析与优化**：了解模型各层的激活值分布特征，识别量化敏感层
+
+**加载调试信息示例**：
+
+```python
+import json
+from safetensors import safe_open
+
+# 加载 JSON 元数据
+with open("debug_info/debug_info.json", "r") as f:
+    debug_meta = json.load(f)
+
+# 加载 SafeTensors 张量数据
+with safe_open("debug_info/debug_info.safetensors", framework="pt") as f:
+    # 获取所有张量的键名
+    tensor_keys = f.keys()
+    
+    # 加载特定张量
+    for key in tensor_keys:
+        tensor = f.get_tensor(key)
+        print(f"{key}: shape={tensor.shape}, dtype={tensor.dtype}")
+```
+
+**注意事项**：
+
+- 调试信息可能占用较大的磁盘空间（通常为模型大小的 10%-50%）
+- 启用调试模式会略微增加量化时间（通常增加 5%-10%）
+- 调试信息可能包含模型的敏感信息，请妥善保管
+
+详细使用说明请参考[调试模式使用指南](debug_mode.md)。
