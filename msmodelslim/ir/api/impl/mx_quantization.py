@@ -31,7 +31,6 @@ FP32_MIN_NORMAL = 2 ** (-FP32_EXPONENT_BIAS + 1)
 
 
 @QFuncRegistry.register(dispatch_key=(QDType.MXFP8, QScope.PER_BLOCK, True), api_name="calculate_qparam")
-# @QFuncRegistry.register(dispatch_key=(QDType.MXFP4, QScope.PER_BLOCK, True), api_name="calculate_qparam")
 def calculate_mx_qparam(
         min_val: torch.Tensor,
         max_val: torch.Tensor,
@@ -74,7 +73,6 @@ def calculate_mx_qparam(
 
 
 @QFuncRegistry.register(dispatch_key=(QDType.FLOAT, QDType.MXFP8, QScope.PER_BLOCK, True), api_name="quantize")
-# @QFuncRegistry.register(dispatch_key=(QDType.FLOAT, QDType.MXFP4, QScope.PER_BLOCK, True), api_name="quantize")
 def mxfp_per_block_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
     mx_finfo = q_param.scheme.dtype.mx_finfo
     inp = tensor.value
