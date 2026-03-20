@@ -160,7 +160,6 @@ def calculate_mxfp4_qparam(
         ),
         ext={
             "scale": shared_exp,
-            "offset": torch.zeros_like(shared_exp),
         }
     )
 
