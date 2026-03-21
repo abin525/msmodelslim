@@ -178,8 +178,7 @@ class GeneratedRunner(BaseRunner):
         return process_unit
 
     def run(self, model: nn.Module = None, calib_data: Optional[List[Any]] = None,
-            device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None,
-            worker_size: int = 1):
+            device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None):
 
         # to avoid oom
         _ = get_input_datas(self.adapter, calib_data, device)

@@ -64,16 +64,13 @@ class ModelslimV1QuantService(IQuantService):
     @staticmethod
     def _choose_runner_type(quant_config: ModelslimV1QuantConfig,
                             model_adapter: PipelineInterface,
-                            device_indices: Optional[List[int]] = None,
-                            worker_size: int = 1) -> Literal[
-        RunnerType.MODEL_WISE, RunnerType.LAYER_WISE, RunnerType.DP_LAYER_WISE]:
+                            device_indices: Optional[List[int]] = None) -> Literal[
+        RunnerType.MODEL_WISE, RunnerType.LAYER_WISE]:
         """根据模型和配置确定使用的pipeline类型。
 
         Args:
             quant_config: 量化配置
             model_adapter: 模型适配器
-            device_indices: 物理设备下标列表
-            worker_size: 每设备进程数（与 device_indices 组合决定是否走分布式）
 
         Returns:
             Literal['model_wise', 'layer_wise']: 确定的pipeline类型
@@ -90,15 +87,8 @@ class ModelslimV1QuantService(IQuantService):
             get_logger().info("Distributed layer-wise runner detected, using distributed layer-wise pipeline.")
             return RunnerType.DP_LAYER_WISE
 
-        if (
-            quant_config.spec.runner == RunnerType.AUTO
-            and device_indices is not None
-            and len(device_indices) * max(worker_size, 1) > 1
-        ):
-            get_logger().info(
-                "multi-process configuration detected (devices × worker_size > 1), "
-                "using distributed layer-wise pipeline."
-            )
+        if quant_config.spec.runner == RunnerType.AUTO and device_indices is not None and len(device_indices) > 1:
+            get_logger().info("multi device configuration detected, using distributed layer-wise pipeline.")
             return RunnerType.DP_LAYER_WISE
 
         get_logger().info("Runner type not detected, using layer-wise pipeline.")
@@ -110,8 +100,7 @@ class ModelslimV1QuantService(IQuantService):
             model_adapter: IModel,
             save_path: Optional[Path] = None,
             device: DeviceType = DeviceType.NPU,
-            device_indices: Optional[List[int]] = None,
-            worker_size: int = 1,
+            device_indices: Optional[List[int]] = None
     ):
         if not isinstance(quant_config, BaseQuantConfig):
             raise SchemaValidateError("task is NOT BaseQuantConfig",
@@ -128,7 +117,7 @@ class ModelslimV1QuantService(IQuantService):
 
         return self.quant_process(
             ModelslimV1QuantConfig.from_base(quant_config),
-            model_adapter, save_path, device, device_indices, worker_size
+            model_adapter, save_path, device, device_indices
         )
 
     def quant_process(self,
@@ -137,7 +126,6 @@ class ModelslimV1QuantService(IQuantService):
                       save_path: Optional[Path],
                       device: DeviceType = DeviceType.NPU,
                       device_indices: Optional[List[int]] = None,
-                      worker_size: int = 1,
                       ):
         # clear quant_model_path before quantization
         if save_path and save_path.exists():
@@ -160,13 +148,7 @@ class ModelslimV1QuantService(IQuantService):
                 save_cfg.set_save_directory(save_path)
             get_logger().info(f"prepare Persistence to {save_path} success")
 
-        if worker_size < 1:
-            raise SchemaValidateError(
-                "worker_size must be >= 1",
-                action="Please pass worker_size >= 1 or omit it (default 1).",
-            )
-
-        runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices, worker_size)
+        runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices)
         ctx = self.context_factory.create(is_distributed=(runner_type == RunnerType.DP_LAYER_WISE))
 
         def _create_runner():
@@ -194,10 +176,7 @@ class ModelslimV1QuantService(IQuantService):
                 runner = _create_runner()
                 for process_cfg in prior_stage.process:
                     runner.add_processor(processor_cfg=process_cfg)
-                runner.run(
-                    calib_data=prior_dataset, device=device, device_indices=device_indices,
-                    worker_size=worker_size,
-                )
+                runner.run(calib_data=prior_dataset, device=device, device_indices=device_indices)
 
             # 主阶段：process + save，使用 spec.dataset（可读取 prior 写入的 context）
             get_logger().info(f"==========QUANTIZATION: Run Quantization==========")
@@ -210,7 +189,7 @@ class ModelslimV1QuantService(IQuantService):
             if save_path is not None:
                 for save_cfg in quant_config.spec.save:
                     runner.add_processor(processor_cfg=save_cfg)
-            runner.run(calib_data=dataset, device=device, device_indices=device_indices, worker_size=worker_size)
+            runner.run(calib_data=dataset, device=device, device_indices=device_indices)
         get_logger().info(f"==========QUANTIZATION: END==========")
 
         # Save context if persistence is provided

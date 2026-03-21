@@ -97,6 +97,5 @@ def main(args):
         quant_type=args.quant_type,
         config_path=args.config_path,
         trust_remote_code=args.trust_remote_code,
-        tag=getattr(args, 'tag', None),
-        worker_size=getattr(args, 'worker_size', 1),
+        tag=getattr(args, 'tag', None)
     )

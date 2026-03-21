@@ -72,7 +72,6 @@ class QuantServiceProxy(IQuantService):
             save_path: Optional[Path] = None,
             device: DeviceType = DeviceType.NPU,
             device_indices: Optional[List[int]] = None,
-            worker_size: int = 1,
     ) -> None:
         api_version = quant_config.apiversion
         dataset_loader = self._dataset_loader_for_apiversion(api_version)
@@ -92,7 +91,6 @@ class QuantServiceProxy(IQuantService):
             save_path=save_path,
             device=device,
             device_indices=device_indices,
-            worker_size=worker_size,
         )
 
     def _dataset_loader_for_apiversion(self, apiversion: str) -> DatasetLoaderInfra:

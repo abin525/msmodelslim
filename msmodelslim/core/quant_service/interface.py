@@ -53,7 +53,6 @@ class IQuantService(ABC):
             model_adapter: IModel,
             save_path: Optional[Path] = None,
             device: DeviceType = DeviceType.NPU,
-            device_indices: Optional[List[int]] = None,
-            worker_size: int = 1,
+            device_indices: Optional[List[int]] = None
     ) -> None:
         ...

@@ -39,16 +39,6 @@ from msmodelslim.core.context import ContextManager, get_current_context
 from msmodelslim.processor.quant.linear import clear_ssz_work_queue, set_ssz_work_queue
 
 
-def expand_rank_device_indices(device_indices: List[int], worker_size: int) -> List[int]:
-    """
-    将「每张物理卡一个下标」展开为「每卡 worker_size 个进程」对应的设备下标列表。
-
-    例如 ``[0, 1]`` + ``worker_size=2`` -> ``[0, 0, 1, 1]``（rank 0..3 依次绑定）。
-    """
-    if worker_size < 1:
-        raise ValueError(f"worker_size must be >= 1, got {worker_size}")
-    return [d for d in device_indices for _ in range(worker_size)]
-
 
 @logger_setter()
 class DPLayerWiseRunner(LayerWiseRunner):
@@ -113,7 +103,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
         Args:
             rank: Process rank (0-based index in the process group)
             world_size: Total number of processes
-            device_indices: 与 rank 一一对应的设备下标列表（可能已由 ``expand_rank_device_indices`` 展开，同一物理卡可重复出现）
+            device_indices: List of device indices to use (e.g., [0, 1, 2, 3])
             model: Model to quantize (optional)
             calib_data: Calibration data (optional)
             device: Target device type
@@ -187,8 +177,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 dist.destroy_process_group()
 
     def run(self, model: nn.Module = None, calib_data: Optional[List[Any]] = None,
-            device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None,
-            worker_size: int = 1):
+            device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None):
         """
         Run distributed quantization.
         
@@ -199,37 +188,16 @@ class DPLayerWiseRunner(LayerWiseRunner):
             model: Model to quantize (optional)
             calib_data: Calibration data (optional)
             device: Target device type
-            device_indices: 物理卡下标列表（例如 ``[0, 1, 2, 3]``）
-            worker_size: 每张卡启动的进程数，总进程数 ``len(device_indices) * worker_size``；默认 ``1`` 与旧行为一致。
+            device_indices: List of device indices to use (e.g., [0, 1, 2, 3])
         """
-        if device_indices is None:
-            get_logger().warning("device_indices is None, falling back to single-device execution")
-            return super().run(
-                model=model, calib_data=calib_data, device=device, device_indices=device_indices,
-                worker_size=worker_size,
-            )
-
-        if worker_size < 1:
-            raise ValueError(f"worker_size must be >= 1, got {worker_size}")
-
-        rank_device_indices = expand_rank_device_indices(device_indices, worker_size)
-
-        if len(rank_device_indices) <= 1:
-            get_logger().warning(
-                "Total process count <= 1 (single device or worker_size=1 on one card), "
-                "falling back to single-device execution"
-            )
-            return super().run(
-                model=model, calib_data=calib_data, device=device, device_indices=device_indices,
-                worker_size=worker_size,
-            )
+        if device_indices is None or len(device_indices) <= 1:
+            get_logger().warning("Number of devices <= 1, falling back to single-device execution")
+            return super().run(model=model, calib_data=calib_data, device=device, device_indices=device_indices)
         
-        world_size = len(rank_device_indices)
-        num_cards = len(device_indices)
+        world_size = len(device_indices)
 
         get_logger().info(
-            f"Starting distributed execution: {world_size} processes on {num_cards} device(s), "
-            f"worker_size={worker_size} per device, rank_device_indices={rank_device_indices}."
+            f"Starting distributed execution with {world_size} devices: {device_indices}. "
         )
         
         try:
@@ -256,7 +224,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
             # Start distributed execution
             mp.spawn(
                 self.distributed_worker,
-                args=(world_size, rank_device_indices, model, calib_data, device, master_port, shared_ctx, work_queue),
+                args=(world_size, device_indices, model, calib_data, device, master_port, shared_ctx, work_queue),
                 nprocs=world_size,
                 join=True
             )

@@ -87,7 +87,6 @@ class ModelslimV0QuantService(IQuantService):
             save_path: Optional[Path] = None,
             device: DeviceType = DeviceType.NPU,
             device_indices: Optional[List[int]] = None,
-            worker_size: int = 1,
     ) -> None:
         if not isinstance(quant_config, BaseQuantConfig):
             raise SchemaValidateError("task must be a BaseTask",
@@ -107,11 +106,6 @@ class ModelslimV0QuantService(IQuantService):
                 "Specifying device indices is not supported in %s quant_service. "
                 "Device indices will be ignored.",
                 self.backend_name
-            )
-        if worker_size != 1:
-            get_logger().warning(
-                "worker_size is not supported in %s quant_service and will be ignored.",
-                self.backend_name,
             )
 
         return self.quant_process(ModelslimV0QuantConfig.from_base(quant_config), model_adapter, save_path, device)
