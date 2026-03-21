@@ -20,6 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 
 from typing import List, Optional, Literal
+import os
 import time
 
 import torch
@@ -34,8 +35,15 @@ from msmodelslim.ir.qal import QDType
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
+from msmodelslim.utils.config import ENV_VAR_SSZ_SHARED_SERIAL
 from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.logging import get_logger, logger_setter
+
+
+def _ssz_shared_serial_reference_mode() -> bool:
+    """环境变量 ``MSMODELSLIM_SSZ_SHARED_SERIAL`` 为真时走参考路径：各 rank 本地 SSZ forward，无 broadcast。"""
+    v = os.environ.get(ENV_VAR_SSZ_SHARED_SERIAL, "").strip().lower()
+    return v in ("1", "true", "yes", "on")
 
 
 class LinearProcessorConfig(AutoProcessorConfig):
@@ -289,8 +297,11 @@ class LinearQuantProcessor(AutoSessionProcessor):
         对「共享模块 + data-free 权重量化器」：按 rank 分片只在一部分 rank 上执行首次 SSZ 计算（WeightPerChannelSsz），
         再广播量化状态到所有 rank；其它 data-free 权重量化器在各 rank 独立执行 forward 以触发计算（确定性）。
 
-        分两段执行：① 各 rank 先完成自己负责的 SSZ forward，以及非 SSZ 的本地 forward；② ``dist.barrier()`` 后，
-        再按模块顺序对所有 SSZ 依次 ``broadcast``，避免「每模块 forward 完立刻同步」打乱阶段边界。
+        并行路径（默认）：分两段执行：① 各 rank 先完成自己负责的 SSZ forward，以及非 SSZ 的本地 forward；② ``dist.barrier()`` 后，
+        再按模块顺序对所有 SSZ 依次 ``broadcast``。
+
+        参考路径：设置 ``MSMODELSLIM_SSZ_SHARED_SERIAL=1`` 时，各 rank 对共享 SSZ 模块**各自**做完整 ``forward``，
+        **不**做跨 rank 广播，语义对齐并行优化前；用于与默认并行路径的量化产物做 ``mstool cmp`` 对照。
 
         细粒度耗时（owner forward / hdr+scale+offset+stor broadcast / load）见 DEBUG 日志；
         需设置环境变量 ``MSMODELSLIM_LOG_LEVEL=debug``（见 msmodelslim.utils.config）。
@@ -341,7 +352,57 @@ class LinearQuantProcessor(AutoSessionProcessor):
             )
             return
 
-        # 阶段 1：各 rank 只跑自己负责的 SSZ forward；非 SSZ 的共享 data-free 在各 rank 独立 forward
+        if _ssz_shared_serial_reference_mode():
+            _log.info(
+                "%s: shared data-free SSZ 使用参考路径（各 rank 本地 forward，无 broadcast），rank=%s/%s",
+                ENV_VAR_SSZ_SHARED_SERIAL,
+                rank,
+                world_size,
+            )
+            _t_serial = time.perf_counter()
+            for name in candidates:
+                lq = self.model.get_submodule(name)
+                wq = lq.weight_quantizer
+                if isinstance(wq, WeightPerChannelSsz):
+                    _dev = wq.weight.value.device
+                    _sync_device_for_profile(_dev)
+                    _t0 = time.perf_counter()
+                    with torch.no_grad():
+                        _ = wq.forward(None)
+                    _sync_device_for_profile(_dev)
+                    _log.debug(
+                        "LinearQuantProcessor SSZ serial-ref forward: module=%s rank=%s ms=%.3f",
+                        name,
+                        rank,
+                        (time.perf_counter() - _t0) * 1000.0,
+                    )
+                else:
+                    _dev = wq.weight.value.device
+                    _sync_device_for_profile(_dev)
+                    _t0 = time.perf_counter()
+                    with torch.no_grad():
+                        _ = wq.forward(None)
+                    _sync_device_for_profile(_dev)
+                    _log.debug(
+                        "LinearQuantProcessor non-SSZ data-free forward (serial-ref): module=%s rank=%s ms=%.3f",
+                        name,
+                        rank,
+                        (time.perf_counter() - _t0) * 1000.0,
+                    )
+            dist.barrier()
+            _log.debug(
+                "LinearQuantProcessor: serial-ref materialize done rank=%s wall_ms=%.3f",
+                rank,
+                (time.perf_counter() - _t_serial) * 1000.0,
+            )
+            _log.debug(
+                "LinearQuantProcessor: shared data-free materialize done, total_ms=%.3f modules=%s",
+                (time.perf_counter() - _t_total) * 1000.0,
+                len(candidates),
+            )
+            return
+
+        # 并行路径 — 阶段 1：各 rank 只跑自己负责的 SSZ forward；非 SSZ 的共享 data-free 在各 rank 独立 forward
         _t_phase1 = time.perf_counter()
         for idx, name in enumerate(candidates):
             owner_rank = idx % world_size
