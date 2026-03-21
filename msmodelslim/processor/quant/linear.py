@@ -20,13 +20,17 @@ See the Mulan PSL v2 for more details.
 """
 
 from typing import List, Optional, Literal
+import time
 
+import torch
 from pydantic import Field, ConfigDict, model_validator
 from torch import distributed as dist
 from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.core.quantizer.impl.ssz import WeightPerChannelSsz, get_ext_offset, get_ext_scale
 from msmodelslim.core.quantizer.linear import LinearQuantizer, LinearQConfig
+from msmodelslim.ir.qal import QDType
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
@@ -47,6 +51,161 @@ class LinearProcessorConfig(AutoProcessorConfig):
         """校验qconfig字段中的量化配置"""
         LinearQuantizer(self.qconfig).validate_config()
         return self
+
+
+# torch.dtype <-> int，仅用于 HCCL 下纯 tensor broadcast 的元数据头（避免 broadcast_object_list 与 HCCL 混用）
+_TORCH_DTYPE_TO_ID = {
+    torch.float32: 1,
+    torch.float16: 2,
+    torch.bfloat16: 3,
+    torch.int8: 4,
+    torch.int32: 5,
+    torch.int64: 6,
+}
+_TORCH_ID_TO_DTYPE = {v: k for k, v in _TORCH_DTYPE_TO_ID.items()}
+
+# QStorage 语义 dtype（QDType）与 int
+_QDTYPE_TO_ID = {
+    QDType.INT8: 1,
+    QDType.INT4: 2,
+}
+_QID_TO_QDTYPE = {v: k for k, v in _QDTYPE_TO_ID.items()}
+
+_HDR_MAGIC = 0x53535A5A  # 'SSZZ'
+_HDR_LEN = 64
+_MAX_SHAPE_DIMS = 8
+# 布局: [0]=magic [1]=n_scale [2:10]=scale_shape [10]=n_off [11:19]=off_shape [19]=n_stor [20:28]=stor_shape
+# [28]=qstorage_qdtype_id [29:32]=torch dtype id for scale/offset/stor
+
+
+def _sync_device_for_profile(device: torch.device) -> None:
+    """DEBUG 计时时在 NPU 侧同步，使耗时更接近真实墙钟（仅用于日志）。"""
+    if device.type == "npu" and hasattr(torch, "npu"):
+        torch.npu.synchronize()
+
+
+def _broadcast_ssz_quantizer_state(
+    wq: WeightPerChannelSsz, owner_rank: int, module_name: str = ""
+) -> None:
+    """
+    Owner rank 已完成 SSZ forward；仅用 dist.broadcast（张量）同步状态，兼容 HCCL/NPU。
+    不使用 broadcast_object_list，避免与 HCCL 进程组/Store 交互异常。
+    """
+    _log = get_logger()
+    rank = dist.get_rank()
+    if rank == owner_rank:
+        assert wq.is_quantized
+        scale = get_ext_scale(wq.w_q_param)
+        offset = get_ext_offset(wq.w_q_param)
+        stor = wq.w_q_storage.value
+        dev = stor.device
+        qstor = wq.w_q_storage.dtype
+        qid = _QDTYPE_TO_ID.get(qstor, _QDTYPE_TO_ID[QDType.INT8])
+    else:
+        dev = wq.weight.value.device
+        qid = 0
+
+    hdr = torch.zeros(_HDR_LEN, dtype=torch.long, device=dev)
+    if rank == owner_rank:
+        hdr[0] = _HDR_MAGIC
+        ns, no, nw = len(scale.shape), len(offset.shape), len(stor.shape)
+        hdr[1] = ns
+        for i, d in enumerate(scale.shape[:_MAX_SHAPE_DIMS]):
+            hdr[2 + i] = d
+        hdr[10] = no
+        for i, d in enumerate(offset.shape[:_MAX_SHAPE_DIMS]):
+            hdr[11 + i] = d
+        hdr[19] = nw
+        for i, d in enumerate(stor.shape[:_MAX_SHAPE_DIMS]):
+            hdr[20 + i] = d
+        hdr[28] = qid
+        hdr[29] = _TORCH_DTYPE_TO_ID.get(scale.dtype, 1)
+        hdr[30] = _TORCH_DTYPE_TO_ID.get(offset.dtype, 1)
+        hdr[31] = _TORCH_DTYPE_TO_ID.get(stor.dtype, 4)
+
+    _sync_device_for_profile(dev)
+    _t0 = time.perf_counter()
+    dist.broadcast(hdr, src=owner_rank)
+    _sync_device_for_profile(dev)
+    _ms_hdr = (time.perf_counter() - _t0) * 1000.0
+
+    if int(hdr[0].item()) != _HDR_MAGIC:
+        raise RuntimeError("SSZ broadcast header magic mismatch after broadcast")
+
+    def _read_shape(start: int) -> tuple:
+        n = int(hdr[start].item())
+        return tuple(int(hdr[start + 1 + i].item()) for i in range(n))
+
+    shape_s = _read_shape(1)
+    shape_o = _read_shape(10)
+    shape_w = _read_shape(19)
+    qid = int(hdr[28].item())
+    dts = _TORCH_ID_TO_DTYPE[int(hdr[29].item())]
+    dto = _TORCH_ID_TO_DTYPE[int(hdr[30].item())]
+    dtw = _TORCH_ID_TO_DTYPE[int(hdr[31].item())]
+
+    if rank == owner_rank:
+        scale = get_ext_scale(wq.w_q_param)
+        offset = get_ext_offset(wq.w_q_param)
+        stor = wq.w_q_storage.value
+    else:
+        scale = torch.empty(shape_s, dtype=dts, device=dev)
+        offset = torch.empty(shape_o, dtype=dto, device=dev)
+        stor = torch.empty(shape_w, dtype=dtw, device=dev)
+
+    # HCCL 要求 broadcast 张量 contiguous（scale/offset 可能为 view）
+    scale = scale.contiguous()
+    offset = offset.contiguous()
+    stor = stor.contiguous()
+
+    _ns = scale.numel()
+    _no = offset.numel()
+    _nw = stor.numel()
+
+    _sync_device_for_profile(dev)
+    _t0 = time.perf_counter()
+    dist.broadcast(scale, src=owner_rank)
+    _sync_device_for_profile(dev)
+    _ms_s = (time.perf_counter() - _t0) * 1000.0
+
+    _sync_device_for_profile(dev)
+    _t0 = time.perf_counter()
+    dist.broadcast(offset, src=owner_rank)
+    _sync_device_for_profile(dev)
+    _ms_o = (time.perf_counter() - _t0) * 1000.0
+
+    _sync_device_for_profile(dev)
+    _t0 = time.perf_counter()
+    dist.broadcast(stor, src=owner_rank)
+    _sync_device_for_profile(dev)
+    _ms_w = (time.perf_counter() - _t0) * 1000.0
+
+    _ms_load = 0.0
+    if rank != owner_rank:
+        _sync_device_for_profile(dev)
+        _t0 = time.perf_counter()
+        wq.load_quantized_from_broadcast_tensors(
+            scale, offset, stor, _QID_TO_QDTYPE.get(qid, QDType.INT8)
+        )
+        _sync_device_for_profile(dev)
+        _ms_load = (time.perf_counter() - _t0) * 1000.0
+
+    _log.debug(
+        "LinearQuantProcessor SSZ broadcast: module=%s rank=%s owner=%s "
+        "hdr_ms=%.3f scale_ms=%.3f(numel=%s) offset_ms=%.3f(numel=%s) stor_ms=%.3f(numel=%s) "
+        "load_ms=%.3f(non-owner only)",
+        module_name or "<unknown>",
+        rank,
+        owner_rank,
+        _ms_hdr,
+        _ms_s,
+        _ns,
+        _ms_o,
+        _no,
+        _ms_w,
+        _nw,
+        _ms_load,
+    )
 
 
 def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
@@ -104,6 +263,7 @@ class LinearQuantProcessor(AutoSessionProcessor):
         if dist.is_initialized():
             self.dist_helper = DistHelper(request.module, prefix=request.name)
         self._install_quantizer(request.name, request.module)
+        self._materialize_shared_data_free_weights(request.name, request.module)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         self._deploy(request.name, request.module)
@@ -123,6 +283,111 @@ class LinearQuantProcessor(AutoSessionProcessor):
                 continue
 
             self._process_linear(name, submodule)
+
+    def _materialize_shared_data_free_weights(self, prefix: str, module: nn.Module) -> None:
+        """
+        对「共享模块 + data-free 权重量化器」：按 rank 分片只在一部分 rank 上执行首次 SSZ 计算（WeightPerChannelSsz），
+        再广播量化状态到所有 rank；其它 data-free 权重量化器在各 rank 独立执行 forward 以触发计算（确定性）。
+
+        细粒度耗时（owner forward / hdr+scale+offset+stor broadcast / load）见 DEBUG 日志；
+        需设置环境变量 ``MSMODELSLIM_LOG_LEVEL=debug``（见 msmodelslim.utils.config）。
+        """
+        if not dist.is_initialized() or self.dist_helper is None:
+            return
+
+        candidates: List[str] = []
+        for name, submodule in module.named_modules(prefix=prefix):
+            if not isinstance(submodule, LinearQuantizer):
+                continue
+            if name not in self.include:
+                continue
+            if name in self.exclude:
+                continue
+            wq = submodule.weight_quantizer
+            if not wq.is_data_free():
+                continue
+            if not self.dist_helper.is_shared(name):
+                continue
+            candidates.append(name)
+
+        candidates.sort()
+        if not candidates:
+            return
+
+        world_size = dist.get_world_size()
+        rank = dist.get_rank()
+        _log = get_logger()
+        _t_total = time.perf_counter()
+        _log.debug(
+            "LinearQuantProcessor: shared data-free weight materialize start, "
+            "modules=%s rank=%s/%s names=%s",
+            len(candidates),
+            rank,
+            world_size,
+            candidates[:16] if len(candidates) <= 16 else candidates[:16] + ["..."],
+        )
+
+        if world_size == 1:
+            for name in candidates:
+                wq = self.model.get_submodule(name).weight_quantizer
+                with torch.no_grad():
+                    _ = wq.forward(None)
+            _log.debug(
+                "LinearQuantProcessor: shared data-free materialize done (world_size=1), total_ms=%.3f",
+                (time.perf_counter() - _t_total) * 1000.0,
+            )
+            return
+
+        for idx, name in enumerate(candidates):
+            owner_rank = idx % world_size
+            lq = self.model.get_submodule(name)
+            wq = lq.weight_quantizer
+            if isinstance(wq, WeightPerChannelSsz):
+                _ms_fwd = 0.0
+                if rank == owner_rank:
+                    _dev = wq.weight.value.device
+                    _sync_device_for_profile(_dev)
+                    _t0 = time.perf_counter()
+                    with torch.no_grad():
+                        _ = wq.forward(None)
+                    _sync_device_for_profile(_dev)
+                    _ms_fwd = (time.perf_counter() - _t0) * 1000.0
+                    _log.debug(
+                        "LinearQuantProcessor SSZ owner forward: module=%s rank=%s owner_ms=%.3f",
+                        name,
+                        rank,
+                        _ms_fwd,
+                    )
+                _t_bc = time.perf_counter()
+                _broadcast_ssz_quantizer_state(wq, owner_rank, module_name=name)
+                _log.debug(
+                    "LinearQuantProcessor SSZ module total (forward+broadcast): module=%s rank=%s "
+                    "owner=%s owner_forward_ms=%.3f broadcast_total_ms=%.3f",
+                    name,
+                    rank,
+                    owner_rank,
+                    _ms_fwd,
+                    (time.perf_counter() - _t_bc) * 1000.0,
+                )
+            else:
+                _dev = wq.weight.value.device
+                _sync_device_for_profile(_dev)
+                _t0 = time.perf_counter()
+                with torch.no_grad():
+                    _ = wq.forward(None)
+                _sync_device_for_profile(_dev)
+                _log.debug(
+                    "LinearQuantProcessor non-SSZ data-free forward: module=%s rank=%s ms=%.3f",
+                    name,
+                    rank,
+                    (time.perf_counter() - _t0) * 1000.0,
+                )
+
+        _log.debug(
+            "LinearQuantProcessor: shared data-free materialize done, total_ms=%.3f modules=%s",
+            (time.perf_counter() - _t_total) * 1000.0,
+            len(candidates),
+        )
 
     def _deploy(self, prefix: str, module: nn.Module) -> None:
         for name, submodule in module.named_modules(prefix=prefix):
