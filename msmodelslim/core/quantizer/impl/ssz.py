@@ -27,6 +27,7 @@ from pydantic import validate_call
 import msmodelslim.ir as qir
 from msmodelslim.ir.api import fake_quantize, quantize, dequantize, calculate_qparam
 from msmodelslim.ir.qal import QABCRegistry, QDType, QStorage, QParam, QScope
+from msmodelslim.ir.qal.qbase import QScheme
 from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
 from msmodelslim.utils.exception import SpecError
 from msmodelslim.utils.logging import logger_setter
@@ -263,6 +264,31 @@ class WeightPerChannelSsz(AutoWeightQuantizer):
 
         # 返回反量化后的权重（用于推理）
         return dequantize(self.w_q_storage.T, self.w_q_param).T.value
+
+    def load_quantized_from_broadcast_tensors(
+        self,
+        scale: torch.Tensor,
+        offset: torch.Tensor,
+        w_q_storage_value: torch.Tensor,
+        q_storage_dtype: QDType,
+    ) -> None:
+        """
+        在其它 rank 上恢复由 owner rank 完成 SSZ 后的量化状态（与 forward 首次量化后一致）。
+        """
+        scheme = QScheme(
+            scope=QScope(self.config.scope),
+            dtype=QDType(self.config.dtype),
+            symmetric=self.config.symmetric,
+        )
+        q_param = QParam(scheme=scheme, ext={})
+        q_param = set_ext_scale(q_param, scale)
+        q_param = set_ext_offset(q_param, offset)
+        self.w_q_param = q_param
+        self.w_q_storage = QStorage(dtype=q_storage_dtype, value=w_q_storage_value)
+        self.is_quantized = True
+        if self.weight is not None:
+            del self.weight
+            self.weight = None
 
     @validate_call(config=dict(arbitrary_types_allowed=True))
     def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
