@@ -94,10 +94,13 @@ def _sync_device_for_profile(device: torch.device) -> None:
 
 def _broadcast_ssz_quantizer_state(
     wq: WeightPerChannelSsz, owner_rank: int, module_name: str = ""
-) -> None:
+) -> tuple[float, float]:
     """
     Owner rank 已完成 SSZ forward；仅用 dist.broadcast（张量）同步状态，兼容 HCCL/NPU。
     不使用 broadcast_object_list，避免与 HCCL 进程组/Store 交互异常。
+
+    Returns:
+        (comm_broadcast_ms, load_ms): 四次 ``broadcast`` 合计毫秒数；非 owner 上 ``load_quantized_from_broadcast_tensors`` 毫秒数（owner 为 0）。
     """
     _log = get_logger()
     rank = dist.get_rank()
@@ -198,10 +201,11 @@ def _broadcast_ssz_quantizer_state(
         _sync_device_for_profile(dev)
         _ms_load = (time.perf_counter() - _t0) * 1000.0
 
+    _comm_total = _ms_hdr + _ms_s + _ms_o + _ms_w
     _log.debug(
         "LinearQuantProcessor SSZ broadcast: module=%s rank=%s owner=%s "
         "hdr_ms=%.3f scale_ms=%.3f(numel=%s) offset_ms=%.3f(numel=%s) stor_ms=%.3f(numel=%s) "
-        "load_ms=%.3f(non-owner only)",
+        "comm_sum_ms=%.3f load_ms=%.3f(non-owner only)",
         module_name or "<unknown>",
         rank,
         owner_rank,
@@ -212,8 +216,10 @@ def _broadcast_ssz_quantizer_state(
         _no,
         _ms_w,
         _nw,
+        _comm_total,
         _ms_load,
     )
+    return _comm_total, _ms_load
 
 
 def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
@@ -303,8 +309,8 @@ class LinearQuantProcessor(AutoSessionProcessor):
         参考路径：设置 ``MSMODELSLIM_SSZ_SHARED_SERIAL=1`` 时，各 rank 对共享 SSZ 模块**各自**做完整 ``forward``，
         **不**做跨 rank 广播，语义对齐并行优化前；用于与默认并行路径的量化产物做 ``mstool cmp`` 对照。
 
-        细粒度耗时（owner forward / hdr+scale+offset+stor broadcast / load）见 DEBUG 日志；
-        需设置环境变量 ``MSMODELSLIM_LOG_LEVEL=debug``（见 msmodelslim.utils.config）。
+        汇总行 ``SSZ profile summary``（计算 vs 通信 vs barrier）见 **DEBUG**；
+        需 ``export MSMODELSLIM_LOG_LEVEL=debug``（见 ``msmodelslim.utils.config``）。
         """
         if not dist.is_initialized() or self.dist_helper is None:
             return
@@ -360,6 +366,7 @@ class LinearQuantProcessor(AutoSessionProcessor):
                 world_size,
             )
             _t_serial = time.perf_counter()
+            _compute_serial_ms = 0.0
             for name in candidates:
                 lq = self.model.get_submodule(name)
                 wq = lq.weight_quantizer
@@ -370,11 +377,13 @@ class LinearQuantProcessor(AutoSessionProcessor):
                     with torch.no_grad():
                         _ = wq.forward(None)
                     _sync_device_for_profile(_dev)
+                    _m = (time.perf_counter() - _t0) * 1000.0
+                    _compute_serial_ms += _m
                     _log.debug(
                         "LinearQuantProcessor SSZ serial-ref forward: module=%s rank=%s ms=%.3f",
                         name,
                         rank,
-                        (time.perf_counter() - _t0) * 1000.0,
+                        _m,
                     )
                 else:
                     _dev = wq.weight.value.device
@@ -383,13 +392,26 @@ class LinearQuantProcessor(AutoSessionProcessor):
                     with torch.no_grad():
                         _ = wq.forward(None)
                     _sync_device_for_profile(_dev)
+                    _m = (time.perf_counter() - _t0) * 1000.0
+                    _compute_serial_ms += _m
                     _log.debug(
                         "LinearQuantProcessor non-SSZ data-free forward (serial-ref): module=%s rank=%s ms=%.3f",
                         name,
                         rank,
-                        (time.perf_counter() - _t0) * 1000.0,
+                        _m,
                     )
+            _t_barrier0 = time.perf_counter()
             dist.barrier()
+            _barrier_serial_ms = (time.perf_counter() - _t_barrier0) * 1000.0
+            _log.debug(
+                "LinearQuantProcessor SSZ profile summary (serial-ref, no HCCL broadcast) rank=%s/%s: "
+                "compute_forward_ms=%.3f barrier_ms=%.3f phase_wall_ms=%.3f",
+                rank,
+                world_size,
+                _compute_serial_ms,
+                _barrier_serial_ms,
+                (time.perf_counter() - _t_serial) * 1000.0,
+            )
             _log.debug(
                 "LinearQuantProcessor: serial-ref materialize done rank=%s wall_ms=%.3f",
                 rank,
@@ -404,6 +426,7 @@ class LinearQuantProcessor(AutoSessionProcessor):
 
         # 并行路径 — 阶段 1：各 rank 只跑自己负责的 SSZ forward；非 SSZ 的共享 data-free 在各 rank 独立 forward
         _t_phase1 = time.perf_counter()
+        _compute_phase1_ms = 0.0
         for idx, name in enumerate(candidates):
             owner_rank = idx % world_size
             lq = self.model.get_submodule(name)
@@ -416,11 +439,13 @@ class LinearQuantProcessor(AutoSessionProcessor):
                     with torch.no_grad():
                         _ = wq.forward(None)
                     _sync_device_for_profile(_dev)
+                    _m = (time.perf_counter() - _t0) * 1000.0
+                    _compute_phase1_ms += _m
                     _log.debug(
                         "LinearQuantProcessor SSZ owner forward (phase1): module=%s rank=%s owner_ms=%.3f",
                         name,
                         rank,
-                        (time.perf_counter() - _t0) * 1000.0,
+                        _m,
                     )
             else:
                 _dev = wq.weight.value.device
@@ -429,23 +454,35 @@ class LinearQuantProcessor(AutoSessionProcessor):
                 with torch.no_grad():
                     _ = wq.forward(None)
                 _sync_device_for_profile(_dev)
+                _m = (time.perf_counter() - _t0) * 1000.0
+                _compute_phase1_ms += _m
                 _log.debug(
                     "LinearQuantProcessor non-SSZ data-free forward (phase1): module=%s rank=%s ms=%.3f",
                     name,
                     rank,
-                    (time.perf_counter() - _t0) * 1000.0,
+                    _m,
                 )
 
+        _phase1_wall_ms = (time.perf_counter() - _t_phase1) * 1000.0
         _log.debug(
-            "LinearQuantProcessor: phase1 (all local forwards) done rank=%s wall_ms=%.3f",
+            "LinearQuantProcessor: phase1 (all local forwards) done rank=%s wall_ms=%.3f sum_forward_ms=%.3f",
             rank,
-            (time.perf_counter() - _t_phase1) * 1000.0,
+            _phase1_wall_ms,
+            _compute_phase1_ms,
         )
+        _t_barrier = time.perf_counter()
         dist.barrier()
-        _log.debug("LinearQuantProcessor: barrier after phase1, rank=%s", rank)
+        _barrier_ms = (time.perf_counter() - _t_barrier) * 1000.0
+        _log.debug(
+            "LinearQuantProcessor: barrier after phase1, rank=%s barrier_ms=%.3f",
+            rank,
+            _barrier_ms,
+        )
 
         # 阶段 2：按固定顺序对所有 SSZ 做广播（各 rank 在同一序列上调用 broadcast，顺序一致）
         _t_phase2 = time.perf_counter()
+        _comm_broadcast_sum_ms = 0.0
+        _load_nonowner_sum_ms = 0.0
         for idx, name in enumerate(candidates):
             owner_rank = idx % world_size
             lq = self.model.get_submodule(name)
@@ -453,19 +490,48 @@ class LinearQuantProcessor(AutoSessionProcessor):
             if not isinstance(wq, WeightPerChannelSsz):
                 continue
             _t_bc = time.perf_counter()
-            _broadcast_ssz_quantizer_state(wq, owner_rank, module_name=name)
+            _c_ms, _l_ms = _broadcast_ssz_quantizer_state(wq, owner_rank, module_name=name)
+            _comm_broadcast_sum_ms += _c_ms
+            _load_nonowner_sum_ms += _l_ms
             _log.debug(
-                "LinearQuantProcessor SSZ broadcast (phase2): module=%s rank=%s owner=%s broadcast_ms=%.3f",
+                "LinearQuantProcessor SSZ broadcast (phase2): module=%s rank=%s owner=%s wall_ms=%.3f comm_ms=%.3f load_ms=%.3f",
                 name,
                 rank,
                 owner_rank,
                 (time.perf_counter() - _t_bc) * 1000.0,
+                _c_ms,
+                _l_ms,
             )
 
+        _phase2_wall_ms = (time.perf_counter() - _t_phase2) * 1000.0
         _log.debug(
-            "LinearQuantProcessor: phase2 (all SSZ sync) wall_ms=%.3f rank=%s",
-            (time.perf_counter() - _t_phase2) * 1000.0,
+            "LinearQuantProcessor: phase2 (all SSZ sync) wall_ms=%.3f rank=%s sum_comm_broadcast_ms=%.3f sum_load_nonowner_ms=%.3f",
+            _phase2_wall_ms,
             rank,
+            _comm_broadcast_sum_ms,
+            _load_nonowner_sum_ms,
+        )
+        _log.info(
+            "LinearQuantProcessor SSZ timing: phase1_wall_ms=%.3f phase2_wall_ms=%.3f barrier_after_phase1_ms=%.3f rank=%s/%s",
+            _phase1_wall_ms,
+            _phase2_wall_ms,
+            _barrier_ms,
+            rank,
+            world_size,
+        )
+        _compute_total_ms = _compute_phase1_ms + _load_nonowner_sum_ms
+        _log.debug(
+            "LinearQuantProcessor SSZ profile summary (parallel) rank=%s/%s: "
+            "compute_ms=%.3f (phase1_forward=%.3f phase2_load_nonowner=%.3f) "
+            "comm_hccl_broadcast_ms=%.3f barrier_ms=%.3f total_wall_ms=%.3f",
+            rank,
+            world_size,
+            _compute_total_ms,
+            _compute_phase1_ms,
+            _load_nonowner_sum_ms,
+            _comm_broadcast_sum_ms,
+            _barrier_ms,
+            (time.perf_counter() - _t_total) * 1000.0,
         )
         _log.debug(
             "LinearQuantProcessor: shared data-free materialize done, total_ms=%.3f modules=%s",
