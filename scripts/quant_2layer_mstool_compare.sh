@@ -21,6 +21,9 @@
 #   # D) 单次 2 层量化
 #   ./scripts/quant_2layer_mstool_compare.sh run-once
 #
+# 两阶段 SSZ 物化耗时（INFO 日志、MR 性能说明）见：
+#   docs/zh/case_studies/distributed_linear_ssz_shared_broadcast_perf.md
+#
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
