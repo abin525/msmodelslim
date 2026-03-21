@@ -36,6 +36,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger, set_logger_leve
 from msmodelslim.core.runner.generated_runner import get_input_datas
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.core.context import ContextManager, get_current_context
+from msmodelslim.processor.quant.linear import clear_ssz_work_queue, set_ssz_work_queue
 
 
 
@@ -95,7 +96,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
     def distributed_worker(self, rank: int, world_size: int, device_indices: List[int],
                           model: Optional[nn.Module], calib_data: Optional[List[Any]], 
                           device: DeviceType, master_port: int = 29500,
-                          shared_ctx=None):
+                          shared_ctx=None, work_queue=None):
         """
         Worker function for distributed execution.
         
@@ -108,6 +109,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
             device: Target device type
             master_port: Master port for distributed communication
             shared_ctx: Shared context instance
+            work_queue: ``multiprocessing.Queue`` created in parent before ``spawn``，用于 SSZ phase1 各 rank 抢任务（见 ``linear.set_ssz_work_queue``）。
         """
         try:
             with ContextManager(ctx=shared_ctx):
@@ -119,6 +121,9 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 # Setup distributed environment
                 # rank is used for process group communication, actual_device_idx is used for device selection
                 setup_distributed(rank, world_size, self.backend, device_index=actual_device_idx, master_port=master_port)
+
+                if work_queue is not None:
+                    set_ssz_work_queue(work_queue)
                 
                 get_logger().info(
                     f"Rank {rank}/{world_size} initialized on device {actual_device_idx} "
@@ -167,6 +172,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
             get_logger().error(f"Error in rank {rank}: {e}")
             raise
         finally:
+            clear_ssz_work_queue()
             if dist.is_initialized():
                 dist.destroy_process_group()
 
@@ -211,10 +217,14 @@ class DPLayerWiseRunner(LayerWiseRunner):
             
             shared_ctx = get_current_context()
 
+            # 进程间共享任务队列：必须在 spawn 之前于父进程创建，再传给各 rank（见 linear.py SSZ phase1）
+            ctx = mp.get_context("spawn")
+            work_queue = ctx.Queue()
+
             # Start distributed execution
             mp.spawn(
                 self.distributed_worker,
-                args=(world_size, device_indices, model, calib_data, device, master_port, shared_ctx),
+                args=(world_size, device_indices, model, calib_data, device, master_port, shared_ctx, work_queue),
                 nprocs=world_size,
                 join=True
             )

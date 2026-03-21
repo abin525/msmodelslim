@@ -40,6 +40,8 @@ ENV_VAR_LOG_LEVEL = 'MSMODELSLIM_LOG_LEVEL'
 ENV_VAR_NUM_HIDDEN_LAYERS = 'MSMODELSLIM_NUM_HIDDEN_LAYERS'
 # 设为 1/true：共享+data-free SSZ 在各 rank 各自完整 forward，不做跨 rank broadcast（对照「并行优化前」语义，供 mstool 对比）
 ENV_VAR_SSZ_SHARED_SERIAL = 'MSMODELSLIM_SSZ_SHARED_SERIAL'
+# 共享 SSZ phase1 的 owner 分配：round_robin（默认，按候选全局下标 idx%world_size）或 shared_queue（仅对 SSZ 模块建 FIFO 队列按轮分发，见 linear.py）
+ENV_VAR_SSZ_SHARED_OWNER_STRATEGY = 'MSMODELSLIM_SSZ_SHARED_OWNER_STRATEGY'
 ENV_VAR_CUSTOM_PRACTICE_REPO = 'MSMODELSLIM_CUSTOM_PRACTICE_REPO'
 
 VALID_LOG_LEVELS = ['info', 'debug']
