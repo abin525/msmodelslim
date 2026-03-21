@@ -336,7 +336,8 @@ class NaiveQuantizationApplication:
               quant_type: Optional[QuantType] = None,
               config_path: Optional[str] = None,
               trust_remote_code: bool = False,
-              tag: Optional[List[str]] = None):
+              tag: Optional[List[str]] = None,
+              worker_size: int = 1):
         """
         Run the naive quantization application.
         Args:
@@ -352,6 +353,7 @@ class NaiveQuantizationApplication:
             config_path: Optional[str], the path to config file, config_path and quant_type only one can be provided
             trust_remote_code: bool, whether to trust the remote code
             tag: Optional[List[str]], e.g. ['vLLM-Ascend','Atlas_A2_Inference'], tags to match configs with verified_tags
+            worker_size: 每张加速卡（device）上启动的分布式 worker 进程数；仅 ``modelslim_v1`` 多进程量化生效，默认 ``1`` 保持兼容。
         """
         # 字符串类型与长度校验
         str_params = [
@@ -391,6 +393,11 @@ class NaiveQuantizationApplication:
                 raise SchemaValidateError(f"tag must be a list or None, but got {type(tag)}")
             if len(tag) == 0:
                 tag = None
+        if not isinstance(worker_size, int) or worker_size < 1:
+            raise SchemaValidateError(
+                "worker_size must be an integer >= 1",
+                action="Use e.g. worker_size=2 for two processes per device, or omit for default 1.",
+            )
 
         # Log parameters
         get_logger().info(f'quantization with following parameters:')
@@ -414,10 +421,11 @@ class NaiveQuantizationApplication:
         get_logger().info(f"trust_remote_code: {trust_remote_code}")
         if tag:
             get_logger().info(f"tag: {tag}")
+        get_logger().info(f"worker_size: {worker_size}")
 
         self._quant(
             model_type, model_path, save_path, device_type,
-            device_index, quant_type, config_path, trust_remote_code, tag
+            device_index, quant_type, config_path, trust_remote_code, tag, worker_size
         )
 
     def _quant(
@@ -431,6 +439,7 @@ class NaiveQuantizationApplication:
             config_path: Optional[Path] = None,
             trust_remote_code: bool = False,
             tag: Optional[List[str]] = None,
+            worker_size: int = 1,
     ):
         get_logger().info(f"===========ANALYSE MODEL===========")
         model_adapter = self.model_factory.create(
@@ -472,6 +481,7 @@ class NaiveQuantizationApplication:
             model_adapter=model_adapter,
             save_path=save_path,
             device=device_type,
-            device_indices=device_index
+            device_indices=device_index,
+            worker_size=worker_size,
         )
         get_logger().info(f"===========SUCCESS===========")

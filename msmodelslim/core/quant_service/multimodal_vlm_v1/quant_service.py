@@ -112,7 +112,8 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         return RunnerType.LAYER_WISE
 
     def quantize(self, quant_config: BaseQuantConfig, model_adapter: Any, save_path: Optional[Path] = None,
-                 device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None):
+                 device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None,
+                 worker_size: int = 1):
         """
         Main quantization entry point.
         
@@ -141,6 +142,11 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
                 "Specifying device indices is not supported in %s quant_service. "
                 "Device indices will be ignored.",
                 self.backend_name
+            )
+        if worker_size != 1:
+            get_logger().warning(
+                "worker_size is not supported in %s quant_service and will be ignored.",
+                self.backend_name,
             )
 
         return self.quant_process(

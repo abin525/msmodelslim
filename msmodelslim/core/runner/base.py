@@ -53,7 +53,8 @@ class BaseRunner:
 
     @abc.abstractmethod
     def run(self, model: Optional[nn.Module] = None, calib_data: Optional[List[Any]] = None,
-            device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None):
+            device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None,
+            worker_size: int = 1):
         """
         执行推理调度流程。
         

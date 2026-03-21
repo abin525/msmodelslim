@@ -58,6 +58,13 @@ def main():
                                    "Note: Format 'device_type:index1,index2,...' is only supported "
                                    "when apiversion is 'modelslim_v1'. "
                                    "Default: 'npu' (single device)")
+    quant_parser.add_argument(
+        '--worker_size',
+        type=int,
+        default=1,
+        help="Number of distributed worker processes per device (modelslim_v1 multi-NPU only). "
+             "Total ranks = len(device_indices) × worker_size. Default: 1 (one process per card).",
+    )
     quant_parser.add_argument('--config_path', type=str,
                               help="Explicit path to quantization config file")
     quant_parser.add_argument('--quant_type', type=QuantType, choices=QuantType,

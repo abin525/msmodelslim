@@ -67,7 +67,8 @@ class LayerWiseRunner(GeneratedRunner):
         processor_list.append(LoadProcessorConfig(device=self.offload_device, mode="offload", cleanup=True))
 
     def run(self, model: nn.Module = None, calib_data: Optional[List[Any]] = None,
-            device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None):
+            device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None,
+            worker_size: int = 1):
         _ = get_input_datas(self.adapter, calib_data, DeviceType.CPU)
 
         if model is None:

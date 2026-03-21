@@ -31,10 +31,15 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 @logger_setter()
 class PPRunner(GeneratedRunner):
     def run(self, model: nn.Module = None, calib_data: Optional[List[Any]] = None,
-                    device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None):
+                    device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None,
+                    worker_size: int = 1):
             if device_indices is not None:
                 get_logger().warning(
                     "Specifying device indices is not supported in model_wise runner. "
                     "Device indices will be ignored. "
                 )
-            super().run(model, calib_data, device, device_indices)
+            if worker_size != 1:
+                get_logger().warning(
+                    "worker_size is not supported in model_wise runner and will be ignored."
+                )
+            super().run(model, calib_data, device, device_indices, worker_size=worker_size)
