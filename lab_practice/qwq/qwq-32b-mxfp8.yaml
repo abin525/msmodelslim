@@ -1,0 +1,37 @@
+apiversion: modelslim_v1
+metadata:
+  config_id: qwq-32b-mxfp8
+  score: 90
+  verified_model_types:
+    - Qwen-QwQ-32B
+    - QwQ-32B
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+default_mxfp8: &default_mxfp8
+  act:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+
+spec:
+  process:
+    - type: "linear_quant"
+      qconfig: *default_mxfp8
+      include:
+        - "*"
+      exclude:
+        - "model.layers.*.mlp.down_proj"
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
+  dataset: boolq.jsonl
