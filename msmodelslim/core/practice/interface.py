@@ -25,6 +25,8 @@ from pydantic import Field, BaseModel
 
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
 
+STANDBY_CONFIG = 'standby'
+
 
 class Metadata(BaseModel):
     # ID of the quantization config, e.g., 'Qwen3-32B W8A8'
@@ -47,7 +49,7 @@ class PracticeConfig(BaseQuantConfig):
     def extract_quant_config(self) -> BaseQuantConfig:
         return self
 
-    def matches_scenario_tags(self, model_type: str, scenario_tags: Optional[List[str]]) -> bool:
+    def matches_scenario_tags(self, model_type: str, scenario_tags: Optional[List[str]]):
         """
         Return True if config's verified_tags has at least one scenario (for model_type)
         that contains ALL effective tags.
@@ -63,4 +65,4 @@ class PracticeConfig(BaseQuantConfig):
             scenario_lower = [str(t).lower() for t in scenario_tags_list]
             if all(ut in scenario_lower for ut in user_lower):
                 return True
-        return False
+        return STANDBY_CONFIG
