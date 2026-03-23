@@ -1,5 +1,4 @@
 
-
 <div align="center">
   <br />
   <br />
@@ -27,9 +26,11 @@
 ## 最新消息
 
 ### 2026年3月
+
 - msModelSlim 支持 Glm-4.6V W8A8 量化
 
 ### 2026年2月
+
 - msModelSlim 支持 Qwen3-Omni-30B-A3B-Thinking、Qwen3-Omni-30B-A3B-Instruct W8A8量化
 - msModelSlim 支持 Qwen2.5-Omni-7B W8A8 量化
 - msModelSlim 支持 Qwen3.5-397B-A17B W8A8 量化
@@ -37,12 +38,14 @@
 - msModelSlim 优化一键量化场景推荐
 
 ### 2026年1月
+
 - msModelSlim 支持 Qwen3-VL-32B-Instruct W8A8 量化
 
 <details>
 <summary>📋 历史更新（点击展开）</summary>
 
 ### 2025年12月
+
 - msModelSlim 支持量化精度反馈自动调优，可根据精度需求自动搜索最优量化配置
 - msModelSlim 支持自主量化多模态理解模型，支持多模态理解模型的量化接入
 - msModelSlim 一键量化支持多卡量化，支持分布式逐层量化，提升大模型量化效率
@@ -51,18 +54,22 @@
 - msModelSlim 支持 Qwen3-VL-235B-A22B W8A8 量化
 
 ### 2025年11月
+
 - msModelSlim 模型适配支持插件化和配置注册，支持依赖预检
 
 ### 2025年10月
+
 - msModelSlim 支持 Qwen3-235B-A22B W4A8、Qwen3-30B-A3B W4A8 量化。vLLM Ascend已支持量化模型推理部署 部署指导
 
 ### 2025年9月
+
 - msModelSlim 支持 DeepSeek-V3.2-Exp W8A8 量化，单卡64G显存，100G内存即可执行
 - msModelSlim 现已解决Qwen3-235B-A22B在W8A8量化下频繁出现"游戏副本"等异常token的问题 Qwen3-MoE 量化推荐实践
 - msModelSlim 支持DeepSeek R1 W4A8 per-channel 量化【Prototype】
 - msModelSlim 支持大模型量化敏感层分析
 
 ### 2025年8月
+
 - msModelSlim 支持 Wan2.1 模型一键量化
 - msModelSlim 支持大模型逐层量化，显著降低大模型量化内存占用
 - msModelSlim 支持大模型 SSZ 权重量化算法，通过迭代搜索最优缩放因子和偏移量提升量化精度
@@ -78,8 +85,10 @@ MindStudio ModelSlim（昇腾模型压缩工具，msModelSlim），一个以加�
 昇腾AI模型开发用户可以灵活调用Python API接口，适配算法和模型，完成精度性能调优，并支持导出不同格式模型，通过MindIE、vLLM Ascend等推理框架在昇腾AI处理器上运行。
 
 ## 目录结构
+
 关键目录如下，详细目录可以参考[目录文件](docs/zh/dir_structure.md)
-```
+
+```text
 ├─config             # 配置文件
 ├─docs               # 文档目录
 ├─example            # 案例目录
@@ -120,13 +129,14 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 
 具体模型支持矩阵请查看[模型支持矩阵](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/model_support/foundation_model_support_matrix/)。
 
-### 功能指南	
+### 功能指南
 
-功能指南基于msModelSlim不同架构下的功能支持情况，提供功能介绍和使用说明。	
+功能指南基于msModelSlim不同架构下的功能支持情况，提供功能介绍和使用说明。
 
-具体功能指南请查看[功能指南](https://msmodelslim.readthedocs.io/zh-cn/latest/)。	
+具体功能指南请查看[工具文档](https://msmodelslim.readthedocs.io/zh-cn/latest/)，在左侧导航栏选择查看具体功能介绍。
 
-### 自主量化	
+### 自主量化
+
 面向需要将自有模型接入 msModelSlim 的开发者，提供自主将模型接入msModelSlim一键量化的指导。
 
 具体模型接入指南请查看[模型接入指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/developer_guide/integrating_models/)。
@@ -179,10 +189,13 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
   </tbody>
 </table>
 
-
 ## FAQ
 
 相关FAQ请参考链接：[FAQ](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/faq/)。
+
+## 贡献指南
+
+请参考[贡献指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/CONTRIBUTING/)
 
 ## 安全声明
 
@@ -208,9 +221,11 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 - 在使用本工具之前，请谨慎阅读并理解以上免责声明的内容。对于使用本工具所产生的任何问题或疑问，请及时联系开发者。
 
 ### 致数据所有者
+
 如果您不希望您的数据集在msModelSlim中的模型被提及，或希望更新msModelSlim中的模型关于您的数据集的描述，请在Gitcode提issue，msModelSlim将根据您的issue要求删除或更新您的数据集描述。衷心感谢您对msModelSlim的理解和贡献。
 
 ## LICENSE
+
 msModelSlim产品的使用许可证，具体请参见[LICENSE](LICENSE)。
 
 msModelSlim产品docs目录下的文档适用CC-BY 4.0许可证，具体请参见[LICENSE](docs/zh/LICENSE)。
@@ -232,12 +247,12 @@ msModelSlim产品docs目录下的文档适用CC-BY 4.0许可证，具体请参�
   h. 当您的PR获得足够数量的检视者批准后，Committer会进行最终审核。  
   i. 审核和测试通过后，CI会将您的PR合并入到项目的主干分支。
 
-
 ## 建议与交流
 
 欢迎大家为社区做贡献。如果有任何疑问或建议，请提交[Issues](https://gitcode.com/Ascend/msmodelslim/issues)，我们会尽快回复。感谢您的支持。
 
 ## 致谢
+
 msModelSlim 由华为公司的下列部门及昇腾生态合作伙伴联合贡献：
 
 华为公司：
