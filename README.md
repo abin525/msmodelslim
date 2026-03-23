@@ -124,7 +124,7 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 
 功能指南基于msModelSlim不同架构下的功能支持情况，提供功能介绍和使用说明。	
 
-具体功能指南请查看[功能指南](https://msmodelslim.readthedocs.io/zh-cn/latest/)。	
+具体功能指南请查看[工具文档](https://msmodelslim.readthedocs.io/zh-cn/latest/)，在左侧导航栏选择查看具体功能介绍。	
 
 ### 自主量化	
 面向需要将自有模型接入 msModelSlim 的开发者，提供自主将模型接入msModelSlim一键量化的指导。
@@ -183,6 +183,10 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 ## FAQ
 
 相关FAQ请参考链接：[FAQ](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/faq/)。
+
+## 贡献指南
+
+请参考[贡献指南](https://msmodelslim.readthedocs.io/zh-cn/latest/CONTRIBUTING)
 
 ## 安全声明
 

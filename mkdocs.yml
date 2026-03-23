@@ -127,6 +127,7 @@ nav:
       - 常见问题: "zh/appendix/faq.md"
       - 版本说明: "zh/appendix/release_notes.md"
       - 安全声明: "zh/appendix/security_statement.md"
+      - 贡献指南: "CONTRIBUTING.md"
 
 markdown_extensions:
   - admonition
