@@ -376,7 +376,7 @@ W4A8_MXFP 是权重 int4 + 激活 int8 的 MXFP 量化模式。
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.weight_scale
 ```
@@ -399,7 +399,7 @@ W4A4_MXFP4 是极低比特的 MXFP4 量化模式。
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.weight_scale
 ```
@@ -421,7 +421,7 @@ KV Cache 8bit 量化是针对 Key-Value 缓存的量化模式。
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.k_proj.kv_cache_scale
 model.layers.0.self_attn.k_proj.kv_cache_offset
 model.layers.0.self_attn.v_proj.kv_cache_scale
@@ -448,7 +448,7 @@ W4A8_DYNAMIC 是权重 int4 量化、激活值 per-token 动态量化的模式�
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.weight_scale
 model.layers.0.self_attn.qkv_proj.weight_offset
@@ -508,7 +508,7 @@ NonFusionSmoothQuant 是一种平滑量化模式，用于减少量化误差。
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.q_proj.div.mul_scale
 model.layers.0.self_attn.q_proj.linear.weight
 ```
@@ -553,7 +553,7 @@ FAQuant 是 Flash Attention 量化模式。
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.q_proj.scale
 model.layers.0.self_attn.q_proj.offset
 ```
