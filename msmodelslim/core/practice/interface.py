@@ -19,11 +19,14 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from dataclasses import field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Union, Literal
 
 from pydantic import Field, BaseModel
 
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
+
+STANDBY_CONFIG = 'standby'
+ScenarioTagMatch = Union[bool, Literal[STANDBY_CONFIG]]
 
 
 class Metadata(BaseModel):
@@ -47,10 +50,14 @@ class PracticeConfig(BaseQuantConfig):
     def extract_quant_config(self) -> BaseQuantConfig:
         return self
 
-    def matches_scenario_tags(self, model_type: str, scenario_tags: Optional[List[str]]) -> bool:
+    def matches_scenario_tags(self, model_type: str, scenario_tags: Optional[List[str]]) -> ScenarioTagMatch:
         """
-        Return True if config's verified_tags has at least one scenario (for model_type)
-        that contains ALL effective tags.
+        Match scenario tags against verified tags for a model.
+
+        Returns:
+            - False: no verified scenarios are available for this model_type.
+            - True: at least one verified scenario contains all requested scenario_tags.
+            - STANDBY_CONFIG ("standby"): verified scenarios exist, but none match requested tags.
         """
         model_scenario = getattr(self.metadata, 'verified_tags', None) or {}
         scenarios = model_scenario.get(model_type, [])
@@ -63,4 +70,4 @@ class PracticeConfig(BaseQuantConfig):
             scenario_lower = [str(t).lower() for t in scenario_tags_list]
             if all(ut in scenario_lower for ut in user_lower):
                 return True
-        return False
+        return STANDBY_CONFIG
