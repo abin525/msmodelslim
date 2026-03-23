@@ -82,6 +82,7 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
 ```
 
 其中：
+
 - `${MODEL_PATH}` 为 Qwen2.5-7B-Instruct 原始浮点权重路径
 - `${SAVE_PATH}` 为用户自定义的量化权重保存路径
 
@@ -131,9 +132,11 @@ python3 example/Qwen/quant_qwen.py \
 ```
 
 **说明：**
+
 - 不同模型的量化脚本位于 `example/` 目录下对应的模型子目录中，如 `example/Qwen/quant_qwen.py`、`example/Llama/quant_llama.py` 等
 - 各模型的具体量化参数和最佳实践请参考对应模型目录下的 README.md 文件
 - 如果需要使用 NPU 多卡量化，请先配置环境变量：
+
   ```shell
   export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
   export PYTORCH_NPU_ALLOC_CONF=expandable_segments:False
@@ -154,6 +157,7 @@ python3 example/Qwen/quant_qwen.py \
 ```
 
 **文件说明：**
+
 - `quant_model_description.json`（或 `quant_model_description_{quant_type}.json`）- 包含量化参数和配置信息，描述了每个权重的量化类型（W8A8、FLOAT 等）
 - `quant_model_weight_{quant_type}.safetensors` - 实际的量化模型权重文件
 - 其他文件为模型推理所需的配置和词汇表文件，来自原始浮点目录
@@ -164,7 +168,7 @@ python3 example/Qwen/quant_qwen.py \
 
 ### 1. 在 vllm-ascend 中使用
 
-可参考 vllm-ascend 官方文档 [Qwen3-32B-W4A4 教程](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/Qwen3-32B-W4A4.html)运行Docker容器。
+可参考 vllm-ascend 官方文档 [Qwen3-32B-W4A4 教程](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/Qwen3-32B-W4A4.html)运行Docker容器。
 
 #### 1.1 环境准备与模型目录结构
 
@@ -259,6 +263,7 @@ for output in outputs:
 ### 大模型量化建议
 
 对于过大的模型（7B 及以上），如果遇到显存不足的问题，可以尝试：
+
 1. **使用逐层量化**：在一键量化中默认生效[逐层量化](../feature_guide/quick_quantization_v1/usage.md#逐层量化及分布式逐层量化)，传统量化中不支持
 2. **使用 CPU 量化**：设置 `--device cpu`（一键量化）或 `--device_type cpu`（传统量化），速度较慢但显存占用低
 
@@ -271,12 +276,14 @@ for output in outputs:
 **Q: 量化过程中出现显存不足怎么办？**
 
 A: 可以尝试以下方法：
+
 1. 使用逐层量化，在一键量化中默认生效，传统量化中不支持
 2. 使用 CPU 进行量化（`--device cpu` 或 `--device_type cpu`，速度较慢但显存占用低）
 
 **Q: 量化后的模型精度下降明显怎么办？**
 
 A: 可以尝试：
+
 1. 使用更高精度的量化类型（如从 w4a8 改为 w8a8）
 2. 参考 `msmodelslim/lab_practice`路径下模型对应的最佳实践配置
 3. 检查离群值抑制算法、量化策略、校准数据集等是否合适，参考[量化精度调优指南](../case_studies/quantization_precision_tuning_guide.md)
@@ -288,11 +295,13 @@ A: 可以使用推理框架在线/离线推理，在相同输入下对比量化�
 **Q: 如何选择使用哪种量化方式？**
 
 A: 量化方式选择建议：
+
 - 如果模型支持一键量化，建议使用一键量化
 - 如果模型不支持一键量化，建议使用传统量化（已停止演进）
 
 **Q: 一键量化和传统量化生成的权重文件有什么区别？**
 
 A: 两种方式生成的权重文件格式相同，都可以用于推理。主要区别在于：
+
 - 一键量化使用最佳实践配置，可能包含一些优化
 - 传统量化支持生成MindIE推理框架独占格式，可用于老版本兼容；一键量化支持AscendV1格式（关于该格式的更多信息，请参考 AscendV1Config 中的说明），可用于多框架（MindIE、vllm-ascend、SGLang）使用。
