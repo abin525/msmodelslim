@@ -130,7 +130,7 @@ FLOAT 表示未进行量化处理的权重，保持原始浮点精度。
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.q_proj.weight
 model.layers.0.self_attn.q_proj.bias
 ```
@@ -152,7 +152,7 @@ W16A16S 是权重浮点稀疏量化模式，权重保持浮点精度并进行稀
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.mlp.gate_proj.weight
 model.layers.0.mlp.gate_proj.scale
 ```
@@ -178,7 +178,7 @@ W8A8 是静态量化模式，对权重和激活值都进行 int8 量化。
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.quant_bias
 model.layers.0.self_attn.qkv_proj.input_scale
@@ -205,7 +205,7 @@ W8A8_DYNAMIC 是权重 int8 量化、激活值 per-token 动态量化的模式�
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.weight_scale
 model.layers.0.self_attn.qkv_proj.weight_offset
@@ -240,7 +240,7 @@ W8A8_MIX 是结合静态和动态量化的混合模式。
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.quant_bias
 model.layers.0.self_attn.qkv_proj.input_scale
@@ -269,7 +269,7 @@ W8A16 是权重量化模式，只对权重进行 int8 量化，激活值保持�
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.weight_scale
 model.layers.0.self_attn.qkv_proj.weight_offset
@@ -300,7 +300,7 @@ W4A4_DYNAMIC 是权重 int4 量化、激活值 per-token 动态量化的极低�
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.weight_scale
 model.layers.0.self_attn.qkv_proj.weight_offset
@@ -327,7 +327,7 @@ WFP8AFP8_DYNAMIC 是 FP8 浮点动态量化模式。
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.weight_scale
 model.layers.0.self_attn.qkv_proj.weight_offset
@@ -353,7 +353,7 @@ W8A8_MXFP8 是使用 MX（Mixtral 格式）FP8 的量化模式。
 
 **典型权重名称**：
 
-```
+```text
 model.layers.0.self_attn.qkv_proj.weight
 model.layers.0.self_attn.qkv_proj.weight_scale
 ```
@@ -561,6 +561,7 @@ model.layers.0.self_attn.q_proj.offset
 **quant_model_description.json 标识**：`FAQuant`
 
 > 注：
+>
 > 1. ✓ 表示该量化模式包含此参数，- 表示不包含，✓ (+127) 表示需要 +127 偏移处理
 > 2. NonFusionSmoothQuant 的参数由内部 Linear 层的量化类型决定，额外包含 `div.mul_scale` 参数
 > 3. QuaRot 的旋转矩阵参数根据具体实现可能包含部分或全部旋转矩阵
