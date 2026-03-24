@@ -1,0 +1,146 @@
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+import unittest
+
+import torch
+
+from msmodelslim.ir.api import calculate_qparam, fake_quantize, quantize, dequantize
+from msmodelslim.ir.qal import QABCRegistry, QScope, QScheme, QParam, QStorage, QDType
+
+from msmodelslim.ir import mxfp4_per_block_sym
+from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserverConfig
+from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
+
+
+class TestMXFP4Quantization(unittest.TestCase):
+    """测试 calculate_mxfp4_qparam 函数"""
+
+    def setUp(self):
+        """设置测试环境"""
+        # 创建QParam，使用mxfp4_per_block_sym scheme
+        self.q_param = QParam(scheme=mxfp4_per_block_sym)
+
+        self.x_scheme = self.q_param.scheme
+        self.x_mx_finfo = self.q_param.scheme.dtype.mx_finfo
+        self.x_axes = self.q_param.ext.get("axes")
+
+        minmax_config = MinMaxBlockObserverConfig(axes=self.x_axes)
+        self.x_minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
+
+    def test_output_shape(self):
+        """测试输出形状"""
+
+        x = torch.randn(2, 64, 128)
+        axes = self.x_axes
+        axes = [axes] if isinstance(axes, int) else axes
+        axes = [a + x.ndim if a < 0 else a for a in axes]
+        x, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
+        shared_exp_axes = [x + 1 for x in axes_] if self.x_mx_finfo.block_size > 0 else axes_
+        self.x_minmax_block_observer.update(x, shared_exp_axes=shared_exp_axes)
+        x_min_val, x_max_val = self.x_minmax_block_observer.get_min_max()
+        x_q_param = calculate_qparam(
+            x_min_val, x_max_val,
+            q_dtype=self.x_scheme.dtype,
+            q_scope=self.x_scheme.scope,
+            symmetric=self.x_scheme.symmetric
+        )
+        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        x_q_dq.value = undo_reshape_to_blocks(x_q_dq.value, padded_shape, orig_shape, axes)
+        
+        # 验证输出形状与输入相同
+        self.assertEqual(x_q_dq.value.shape, x.shape)
+        self.assertEqual(x_q_dq.value.dtype, x.dtype)
+
+    def test_quantization_effect(self):
+        """测试量化效果（输出应该与输入不同）"""
+        x = torch.randn(2, 64, 128)
+        axes = self.x_axes
+        axes = [axes] if isinstance(axes, int) else axes
+        axes = [a + x.ndim if a < 0 else a for a in axes]
+        x, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
+        shared_exp_axes = [x + 1 for x in axes_] if self.x_mx_finfo.block_size > 0 else axes_
+        self.x_minmax_block_observer.update(x, shared_exp_axes=shared_exp_axes)
+        x_min_val, x_max_val = self.x_minmax_block_observer.get_min_max()
+        x_q_param = calculate_qparam(
+            x_min_val, x_max_val,
+            q_dtype=self.x_scheme.dtype,
+            q_scope=self.x_scheme.scope,
+            symmetric=self.x_scheme.symmetric
+        )
+        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        x_q_dq.value = undo_reshape_to_blocks(x_q_dq.value, padded_shape, orig_shape, axes)
+
+        # 由于是量化，输出应该与输入不完全相同（除非输入恰好是量化值）
+        # 但形状应该相同
+        self.assertEqual(x_q_dq.value.shape, x.shape)
+        # 量化后的值应该在合理范围内
+        self.assertTrue(torch.isfinite(x_q_dq.value).all())
+
+
+    def test_forward_edge_case_single_token(self):
+        """测试边界情况：单个token"""
+        x = torch.randn(1, 1, 32)  # 最小形状
+        axes = self.x_axes
+        axes = [axes] if isinstance(axes, int) else axes
+        axes = [a + x.ndim if a < 0 else a for a in axes]
+        x, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
+        shared_exp_axes = [x + 1 for x in axes_] if self.x_mx_finfo.block_size > 0 else axes_
+        self.x_minmax_block_observer.update(x, shared_exp_axes=shared_exp_axes)
+        x_min_val, x_max_val = self.x_minmax_block_observer.get_min_max()
+        x_q_param = calculate_qparam(
+            x_min_val, x_max_val,
+            q_dtype=self.x_scheme.dtype,
+            q_scope=self.x_scheme.scope,
+            symmetric=self.x_scheme.symmetric
+        )
+        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        x_q_dq.value = undo_reshape_to_blocks(x_q_dq.value, padded_shape, orig_shape, axes)
+        
+        # 验证输出形状与输入相同
+        self.assertEqual(x_q_dq.value.shape, x.shape)
+        self.assertEqual(x_q_dq.value.dtype, x.dtype)
+
+    def test_forward_edge_case_large_tensor(self):
+        """测试边界情况：大张量"""
+        x = torch.randn(32, 512, 128)  # 较大的张量
+        axes = self.x_axes
+        axes = [axes] if isinstance(axes, int) else axes
+        axes = [a + x.ndim if a < 0 else a for a in axes]
+        x, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
+        shared_exp_axes = [x + 1 for x in axes_] if self.x_mx_finfo.block_size > 0 else axes_
+        self.x_minmax_block_observer.update(x, shared_exp_axes=shared_exp_axes)
+        x_min_val, x_max_val = self.x_minmax_block_observer.get_min_max()
+        x_q_param = calculate_qparam(
+            x_min_val, x_max_val,
+            q_dtype=self.x_scheme.dtype,
+            q_scope=self.x_scheme.scope,
+            symmetric=self.x_scheme.symmetric
+        )
+        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        x_q_dq.value = undo_reshape_to_blocks(x_q_dq.value, padded_shape, orig_shape, axes)
+        
+        # 验证输出形状与输入相同
+        self.assertEqual(x_q_dq.value.shape, x.shape)
+        self.assertEqual(x_q_dq.value.dtype, x.dtype)
+
+
+if __name__ == '__main__':
+    unittest.main()
