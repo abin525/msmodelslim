@@ -15,7 +15,7 @@
 
 Flex Smooth Quant算法使用以下公式计算平滑缩放因子：
 
-```
+```text
 scales = (A_scale**alpha / W_scale**beta).clamp(min=1e-5)
 ```
 
