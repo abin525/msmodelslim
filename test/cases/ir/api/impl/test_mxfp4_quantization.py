@@ -52,9 +52,9 @@ class TestMXFP4Quantization(unittest.TestCase):
         axes = self.x_axes
         axes = [axes] if isinstance(axes, int) else axes
         axes = [a + x.ndim if a < 0 else a for a in axes]
-        x, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
+        x_shaped, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
         shared_exp_axes = [x + 1 for x in axes_] if self.x_mx_finfo.block_size > 0 else axes_
-        self.x_minmax_block_observer.update(x, shared_exp_axes=shared_exp_axes)
+        self.x_minmax_block_observer.update(x_shaped, shared_exp_axes=shared_exp_axes)
         x_min_val, x_max_val = self.x_minmax_block_observer.get_min_max()
         x_q_param = calculate_qparam(
             x_min_val, x_max_val,
@@ -62,9 +62,11 @@ class TestMXFP4Quantization(unittest.TestCase):
             q_scope=self.x_scheme.scope,
             symmetric=self.x_scheme.symmetric
         )
-        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x_shaped), x_q_param)
         x_q_dq.value = undo_reshape_to_blocks(x_q_dq.value, padded_shape, orig_shape, axes)
-        
+
+        self.assertEqual(x_q_param.ext['scale'].shape[-1], x.shape[-1])
+
         # 验证输出形状与输入相同
         self.assertEqual(x_q_dq.value.shape, x.shape)
         self.assertEqual(x_q_dq.value.dtype, x.dtype)
@@ -75,9 +77,9 @@ class TestMXFP4Quantization(unittest.TestCase):
         axes = self.x_axes
         axes = [axes] if isinstance(axes, int) else axes
         axes = [a + x.ndim if a < 0 else a for a in axes]
-        x, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
+        x_shaped, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
         shared_exp_axes = [x + 1 for x in axes_] if self.x_mx_finfo.block_size > 0 else axes_
-        self.x_minmax_block_observer.update(x, shared_exp_axes=shared_exp_axes)
+        self.x_minmax_block_observer.update(x_shaped, shared_exp_axes=shared_exp_axes)
         x_min_val, x_max_val = self.x_minmax_block_observer.get_min_max()
         x_q_param = calculate_qparam(
             x_min_val, x_max_val,
@@ -85,7 +87,7 @@ class TestMXFP4Quantization(unittest.TestCase):
             q_scope=self.x_scheme.scope,
             symmetric=self.x_scheme.symmetric
         )
-        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x_shaped), x_q_param)
         x_q_dq.value = undo_reshape_to_blocks(x_q_dq.value, padded_shape, orig_shape, axes)
 
         # 由于是量化，输出应该与输入不完全相同（除非输入恰好是量化值）
@@ -101,9 +103,9 @@ class TestMXFP4Quantization(unittest.TestCase):
         axes = self.x_axes
         axes = [axes] if isinstance(axes, int) else axes
         axes = [a + x.ndim if a < 0 else a for a in axes]
-        x, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
+        x_shaped, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
         shared_exp_axes = [x + 1 for x in axes_] if self.x_mx_finfo.block_size > 0 else axes_
-        self.x_minmax_block_observer.update(x, shared_exp_axes=shared_exp_axes)
+        self.x_minmax_block_observer.update(x_shaped, shared_exp_axes=shared_exp_axes)
         x_min_val, x_max_val = self.x_minmax_block_observer.get_min_max()
         x_q_param = calculate_qparam(
             x_min_val, x_max_val,
@@ -111,7 +113,7 @@ class TestMXFP4Quantization(unittest.TestCase):
             q_scope=self.x_scheme.scope,
             symmetric=self.x_scheme.symmetric
         )
-        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x_shaped), x_q_param)
         x_q_dq.value = undo_reshape_to_blocks(x_q_dq.value, padded_shape, orig_shape, axes)
         
         # 验证输出形状与输入相同
@@ -124,9 +126,9 @@ class TestMXFP4Quantization(unittest.TestCase):
         axes = self.x_axes
         axes = [axes] if isinstance(axes, int) else axes
         axes = [a + x.ndim if a < 0 else a for a in axes]
-        x, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
+        x_shaped, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
         shared_exp_axes = [x + 1 for x in axes_] if self.x_mx_finfo.block_size > 0 else axes_
-        self.x_minmax_block_observer.update(x, shared_exp_axes=shared_exp_axes)
+        self.x_minmax_block_observer.update(x_shaped, shared_exp_axes=shared_exp_axes)
         x_min_val, x_max_val = self.x_minmax_block_observer.get_min_max()
         x_q_param = calculate_qparam(
             x_min_val, x_max_val,
@@ -134,7 +136,7 @@ class TestMXFP4Quantization(unittest.TestCase):
             q_scope=self.x_scheme.scope,
             symmetric=self.x_scheme.symmetric
         )
-        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x_shaped), x_q_param)
         x_q_dq.value = undo_reshape_to_blocks(x_q_dq.value, padded_shape, orig_shape, axes)
         
         # 验证输出形状与输入相同
