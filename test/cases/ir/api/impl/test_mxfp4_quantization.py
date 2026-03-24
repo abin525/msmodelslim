@@ -65,7 +65,7 @@ class TestMXFP4Quantization(unittest.TestCase):
         x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x_shaped), x_q_param)
         x_q_dq.value = undo_reshape_to_blocks(x_q_dq.value, padded_shape, orig_shape, axes)
 
-        self.assertEqual(x_q_param.ext['scale'].shape[-1], x.shape[-1])
+        self.assertEqual(x_q_param.ext['scale'].shape[-2], x_shaped.shape[-2])
 
         # 验证输出形状与输入相同
         self.assertEqual(x_q_dq.value.shape, x.shape)
