@@ -36,7 +36,7 @@ class TestMXFP4Quantization(unittest.TestCase):
     def setUp(self):
         """设置测试环境"""
         # 创建QParam，使用mxfp4_per_block_sym scheme
-        self.q_param = QParam(scheme=mxfp4_per_block_sym)
+        self.q_param = QParam(scheme=mxfp4_per_block_sym, ext={'axes': -1})
 
         self.x_scheme = self.q_param.scheme
         self.x_mx_finfo = self.q_param.scheme.dtype.mx_finfo
