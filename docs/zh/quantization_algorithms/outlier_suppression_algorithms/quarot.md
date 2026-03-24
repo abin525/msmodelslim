@@ -62,7 +62,11 @@ pre_run阶段在Runner开始逐层调度前执行，主要完成以下操作：
 
 **导出全局旋转信息（可选）：**
 
-- 若配置项`export_extra_info`为 True 且存在旋转命令，则向首个旋转目标模块注册`QuaRotExtraInfoHookIR`，在保存阶段由 Saver 将全局旋转矩阵写入 `optional.quarot.global_rotation`（独立 safetensors 及 JSON 描述），便于推理侧加载；若为 False 则不注入该 Hook，不导出上述信息。
+- 若配置项`export_extra_info`为 True 且存在旋转命令，则向首个旋转目标模块注册`QuaRotExtraInfoHookIR`，在保存阶段额外导出 QuaRot 全局旋转矩阵信息。
+- 导出后在量化保存目录中会新增：
+  - `optional/quarot.safetensors`：包含 key 为 `global_rotation` 的 tensor，该 tensor 即 QuaRot 使用的全局旋转矩阵 `Q`。
+  - `quant_model_description.json` 中新增 `optional.quarot` 域：用于描述上述额外导出件，便于推理侧按描述加载。
+- 若 `export_extra_info` 为 False，则不注入该 Hook，也不会导出上述信息。
 
 **在线旋转初始化（可选）：**
 

@@ -153,9 +153,17 @@ python3 example/Qwen/quant_qwen.py \
 └── vocab.json                            # 原始词汇映射文件（部分模型）
 ```
 
+当策略启用了额外导出（例如 QuaRot 的 `export_extra_info: True`）时，还会额外生成：
+
+```yaml
+└── optional/
+    └── quarot.safetensors               # 额外导出件，包含 key 为 global_rotation 的全局旋转矩阵 Q
+```
+
 **文件说明：**
 - `quant_model_description.json`（或 `quant_model_description_{quant_type}.json`）- 包含量化参数和配置信息，描述了每个权重的量化类型（W8A8、FLOAT 等）
 - `quant_model_weight_{quant_type}.safetensors` - 实际的量化模型权重文件
+- 对于 QuaRot 额外导出场景，`quant_model_description.json` 中会新增 `optional.quarot` 域，用于描述 `optional/quarot.safetensors` 及其内容
 - 其他文件为模型推理所需的配置和词汇表文件，来自原始浮点目录
 
 ## 量化后权重的使用
