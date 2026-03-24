@@ -15,7 +15,7 @@
 
 AWQ算法使用以下公式计算缩放因子：
 
-```
+```text
 scales = act_mean.pow(ratio).clamp(min=1e-4)
 scales = scales / sqrt(scales.max() * scales.min())
 ```

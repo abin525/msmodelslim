@@ -39,7 +39,6 @@
 
 Pull Request需要依次集齐如下四个标签即可完成代码合入：
 
-
    1. ascend-cla/yes：CLA检查，首次开发时需要完成CLA的签署，完成后每次提交自动获得此标签。
    2. ci-pipeline-passed：CI流水线，在Pull Request流程中评论`compile`触发，若CI流水线检查不通过，则需要根据提示修改后重新提交。
    3. lgtm：由Reviewers提供，Reviewers审核通过后，会在Pull Request流程中评论`/lgtm`触发lgtm标签。
@@ -47,7 +46,7 @@ Pull Request需要依次集齐如下四个标签即可完成代码合入：
 
    当您的Pull Request集齐四个标签后，您的PR将被合并到主干分支。
 
-#### Pull Request最佳实践
+## Pull Request最佳实践
 
 - 保持PR的大小适中，便于审查
 - 一个PR只解决一个问题或实现一个功能

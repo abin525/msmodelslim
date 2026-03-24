@@ -1,4 +1,4 @@
-# 
+# msModelSlim
 
 <div align="center">
   <br />
