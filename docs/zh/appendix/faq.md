@@ -79,3 +79,25 @@ pip install accelerate
 ### 解决方法
 
 修改模型权重路径下`config.json`中的`torch_dtype`为`float16`进行量化。
+
+## 5. 为什么在300I/300T系列硬件上量化权重时会报错**RuntimeError: The Inner error is reported as above. The process exits for this inner error, and the current working operator name is InplaceIndexAdd.**
+
+### 问题原因
+
+在300I/300T系列硬件上进行传统量化（V0）时，由于JIT编译模式与该系列硬件存在兼容性问题，导致`InplaceIndexAdd`算子编译失败，从而引发运行时错误。
+
+### 解决方法
+
+在传统量化（V0）模型量化脚本（`msmodelslim/example`路径下）中，添加`torch_npu.npu.set_compile_mode(jit_compile=False)`来禁用JIT编译模式。
+
+**示例代码：**
+
+```python
+import torch_npu
+
+# 在量化脚本开头添加以下代码
+torch_npu.npu.set_compile_mode(jit_compile=False)
+
+# 然后执行量化操作
+# ... 后续的量化代码
+```
