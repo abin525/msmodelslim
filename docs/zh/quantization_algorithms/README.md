@@ -17,6 +17,7 @@ msModelSlim 支持多种先进的量化算法，涵盖了从离群值抑制到�
 | **Flex Smooth Quant** | 二阶段网格搜索自动寻找最优 alpha/beta | 灵活适配不同架构 | [查看详情](outlier_suppression_algorithms/flex_smooth_quant.md) |
 | **Flex AWQ SSZ** | 结合 AWQ 与 SSZ，使用真实量化器评估误差 | 自动搜索最优平滑参数 | [查看详情](outlier_suppression_algorithms/flex_awq_ssz.md) |
 | **KV Smooth** | 针对 KV Cache 的平滑抑制算法 | 降低 KV Cache 显存占用 | [查看详情](outlier_suppression_algorithms/kv_smooth.md) |
+|  **AWQ** | 基于激活值统计特征网格搜索最优缩放因子 | 自动搜索最优平滑参数 | [查看详情](outlier_suppression_algorithms/awq_smooth.md) |
 
 ## 量化算法
 包含权重量化、激活量化以及针对特定结构的量化方案。
@@ -42,16 +43,6 @@ msModelSlim 支持多种先进的量化算法，涵盖了从离群值抑制到�
 | :--- | :--- | :--- | :--- |
 | **Standing High** | 结合离群值策略，在满足精度条件下基于二分法尽量减少回退层数 | 需精细控制模板与策略，需要提供完整量化配置 | [查看详情](auto_tuning_strategies/standing_high.md) |
 | **Standing High With Experience** | 仅需量化类型与结构配置，根据专家经验自动生成量化配置 | 熟悉模型结构，无需提供完整量化配置 | [查看详情](auto_tuning_strategies/standing_high_with_experience.md) |
-
-## 敏感层分析
-评估模型各层对量化的敏感程度，辅助决定精度保护策略。
-
-| 算法名称 | 核心思想 | 适用场景 | 详细说明 |
-| :--- | :--- | :--- | :--- |
-| **std** | 基于标准差评估数据的变异程度与量程关系 | 常规量化场景，首选基准评估方法 | [查看详情](sensitive_layer_analysis/algorithms.md#1-std-standard-deviation---标准差算法) |
-| **quantile** | 基于分位数和四分位距（IQR）评估分布稳健性 | 数据分布存在长尾效应或极端离群值 | [查看详情](sensitive_layer_analysis/algorithms.md#2-quantile-quantile-based---分位数算法) |
-| **kurtosis** | 基于峰度衡量分布的尖锐程度和尾部厚度 | 识别极端值影响，追求极致精度的场景 | [查看详情](sensitive_layer_analysis/algorithms.md#3-kurtosis-kurtosis-based---峰度算法) |
-
 
 ## 算法选择建议
 
