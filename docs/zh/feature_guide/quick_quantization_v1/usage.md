@@ -21,7 +21,7 @@ toc_depth: 3
   - [modelslim_v0 配置说明](#modelslim_v0-配置说明)
 - [附录](#附录)
 
-## 简介 {#简介}
+## 简介
 
 一键量化功能面向零基础用户，集成热门开源模型量化功能，具备“开箱即用”的特性。本功能支持全局调用量化命令，用户指定必要参数后，即可对目标原始权重执行指定的量化操作。
 
@@ -80,7 +80,7 @@ msmodelslim quant [ARGS]
 | trust_remote_code | 是否信任自定义代码 | 可选                | 1. 类型：Bool，默认值：False <br>2. 请确保加载的自定义代码文件的安全性，设置为True有安全风险。                                                                                                                                                                                                                         |
 | h, help           | 命令行参数帮助信息 | 可选                | -                                                                                                                                                                                                                                                                                   |
 
-### 使用示例 {#使用示例}
+### 使用示例
 
 #### 示例1：使用量化类型参数（推荐方式）
 
@@ -275,7 +275,7 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 - 支持逐层量化，大幅降低资源消耗。
 - 不依赖特定版本的CANN。
 
-#### runner - 量化调度器类型 {#runner---量化调度器类型}
+#### runner - 量化调度器类型
 
 **作用**: 定义量化处理的调度器类型。
 **类型**: `string`。
@@ -288,7 +288,7 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 | dp_layer_wise | 分布式逐层量化 | 大模型（≥32B）多卡场景 | 多设备并行，显著提升量化效率|
 | model_wise | 非逐层量化 | 小模型（<32B） | 内存占用较高，兼容性好 |
 
-#### prior - 前置阶段配置 {#prior---前置阶段配置}
+#### prior - 前置阶段配置
 
 **作用**: 在**主流程**（`spec.process`）之前执行的一个或多个前置阶段，用于需要多阶段的算法（例如'adapt_rotation'算法）。
 
@@ -306,7 +306,7 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 
 **典型用法**: 使用 [Adapt Rotation](../../quantization_algorithms/outlier_suppression_algorithms/adapt_rotation.md) 时，将 Stage1 放在 `prior` 的某一阶段的 `process` 中并配置该阶段的 `dataset`，将 Stage2 与后续量化放在 `spec.process` 中。示例见 Adapt Rotation 文档中的 YAML 配置示例。
 
-#### process - 处理器配置字段 {#process---处理器配置字段}
+#### process - 处理器配置字段
 
 **作用**: 定义量化处理的处理器列表，按顺序执行每个处理器。
 
@@ -486,7 +486,7 @@ multimodal_sd_modelslim_v1是专门为多模态生成模型（如Wan2.1等）设
 
 此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 配置详解/process - 处理器配置字段](#process---处理器配置字段)
 
-#### save - 保存器配置字段 {#save---保存器配置字段-sd}
+#### <span id="save---保存器配置字段-sd">save - 保存器配置字段</span>
 
 **作用**: 定义量化结果的保存器列表。
 
@@ -607,18 +607,18 @@ multimodal_vlm_modelslim_v1是专门为多模态视觉语言模型（VLM）设�
 
 当前多模态VLM模型考虑到显存占用问题，默认且仅支持layer_wise（逐层量化）形式。runner默认无需配置，配置为非'layer_wise'字段时，会警告提示并自动转换为layer_wise（逐层量化）形式。
 
-#### process - 处理器配置字段 {#process---处理器配置字段-vlm}
+#### <span id="process---处理器配置字段-vlm">process - 处理器配置字段</span>
 
 此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 配置详解/process - 处理器配置字段](#process---处理器配置字段)
 
-#### default_text - 默认文本prompt配置 {#default_text---默认文本prompt配置}
+#### default_text - 默认文本prompt配置
 
 **作用**: 统一指定所有校准图像的默认文本prompt。
 **类型**: `string`
 **默认值**: `"Describe this image in detail."`
 **限制**：不能使用空字符串作为文本prompt，当dataset字段配置为包含JSON/JSONL文件（用于描述每个图像的自定义文本prompt）的图像目录时，此字段失效。
 
-#### save - 保存器配置字段 {#save---保存器配置字段-vlm}
+#### <span id="save---保存器配置字段-vlm">save - 保存器配置字段</span>
 
 此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 配置详解/save - 保存器配置字段](#save---保存器配置字段)
 
