@@ -18,16 +18,16 @@
 
 - [good-first-issue](https://gitcode.com/Ascend/msmodelslim/issues?categorysearch=%255B%257B%22field%22:%22order_by_sort%22,%22value%22:%22created_at_desc%22,%22label%22:%22%E6%9C%80%E8%BF%91%E5%88%9B%E5%BB%BA%22%257D,%257B%22field%22:%22labels%22,%22value%22:%255B%257B%22id%22:22797,%22name%22:%22good-first-issue%22%257D%255D,%22label%22:%22good-first-issue%22%257D%255D&state=all&order_by=created_at&sort=desc&scope=all&page=1)
 - [help-wanted](https://gitcode.com/Ascend/msmodelslim/issues?categorysearch=%255B%257B%22field%22:%22order_by_sort%22,%22value%22:%22created_at_desc%22,%22label%22:%22%E6%9C%80%E8%BF%91%E5%88%9B%E5%BB%BA%22%257D,%257B%22field%22:%22labels%22,%22value%22:%255B%257B%22id%22:22796,%22name%22:%22help-wanted%22%257D%255D,%22label%22:%22help-wanted%22%257D%255D&state=all&order_by=created_at&sort=desc&scope=all&page=1)
-- 除了上述两个新手友好issue外，我们也提供了其他的[issue模板](.gitcode/ISSUE_TEMPLATE)来作为参考。
+- 除了上述两个新手友好issue外，我们也提供了其他的[issue模板](https://gitcode.com/Ascend/msmodelslim/tree/master/.gitcode/ISSUE_TEMPLATE)来作为参考。
 - 此外，您也可以通过 [RFC](https://gitcode.com/Ascend/msmodelslim/issues?categorysearch=%255B%257B%22field%22:%22order_by_sort%22,%22value%22:%22created_at_desc%22,%22label%22:%22%E6%9C%80%E8%BF%91%E5%88%9B%E5%BB%BA%22%257D,%257B%22field%22:%22labels%22,%22value%22:%255B%257B%22id%22:25328,%22name%22:%22rfc%22%257D%255D,%22label%22:%22rfc%22%257D%255D&state=all&order_by=created_at&sort=desc&scope=all&page=1) 和 [Roadmap](https://gitcode.com/Ascend/msmodelslim/issues?categorysearch=%255B%257B%22field%22:%22labels%22,%22value%22:%255B%257B%22id%22:22807,%22name%22:%22roadmap%22%257D%255D,%22label%22:%22roadmap%22%257D,%257B%22field%22:%22order_by_sort%22,%22value%22:%22created_at_desc%22,%22label%22:%22%E6%8E%92%E5%BA%8F%22%257D%255D&state=all&order_by=created_at&sort=desc&scope=all&page=1)来了解开发计划与规划。
 
 # Pull Requests 与 Code Reviews
 
 感谢您提交 PR！为优化审查流程，请遵循以下指南：
 
-遵循我们的 Pull Request [模板与规范](.gitcode/PULL_REQUEST_TEMPLATE.md)
+遵循我们的 Pull Request [模板与规范](https://gitcode.com/Ascend/msmodelslim/blob/master/.gitcode/PULL_REQUEST_TEMPLATE.md)
 
-参考开发者文档 [模型接入指南](docs/zh/developer_guide/integrating_models.md)
+参考开发者文档 [模型接入指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/developer_guide/integrating_models/)
 
 对涉及用户端功能的改动，请同步更新对应的用户和开发者文档
 
@@ -39,7 +39,6 @@
 
 Pull Request需要依次集齐如下四个标签即可完成代码合入：
 
-
    1. ascend-cla/yes：CLA检查，首次开发时需要完成CLA的签署，完成后每次提交自动获得此标签。
    2. ci-pipeline-passed：CI流水线，在Pull Request流程中评论`compile`触发，若CI流水线检查不通过，则需要根据提示修改后重新提交。
    3. lgtm：由Reviewers提供，Reviewers审核通过后，会在Pull Request流程中评论`/lgtm`触发lgtm标签。
@@ -47,16 +46,12 @@ Pull Request需要依次集齐如下四个标签即可完成代码合入：
 
    当您的Pull Request集齐四个标签后，您的PR将被合并到主干分支。
 
-#### Pull Request最佳实践
+## Pull Request最佳实践
 
 - 保持PR的大小适中，便于审查
 - 一个PR只解决一个问题或实现一个功能
 - 及时响应审查意见
 - 保持与主分支同步，及时解决冲突
-
-# License
-
-请参阅 [LICENSE](./License) 文件以获取完整详细信息。
 
 # 构建与测试
 
