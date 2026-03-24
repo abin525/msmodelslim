@@ -163,7 +163,19 @@ python3 example/Qwen/quant_qwen.py \
 **文件说明：**
 - `quant_model_description.json`（或 `quant_model_description_{quant_type}.json`）- 包含量化参数和配置信息，描述了每个权重的量化类型（W8A8、FLOAT 等）
 - `quant_model_weight_{quant_type}.safetensors` - 实际的量化模型权重文件
-- 对于 QuaRot 额外导出场景，`quant_model_description.json` 中会新增 `optional.quarot` 域，用于描述 `optional/quarot.safetensors` 及其内容
+- 对于 QuaRot 额外导出场景，`quant_model_description.json` 中会新增 `optional.quarot` 域，示例片段如下：
+
+  ```jsonc
+  {
+    "optional": { // 可选导出件总入口
+      "quarot": { // QuaRot 额外导出域
+        "rotation_map": { // 旋转信息映射表
+          "global_rotation": "optional/quarot.safetensors" // 全局旋转矩阵 Q 文件（相对路径）
+        }
+      }
+    }
+  }
+  ```
 - 其他文件为模型推理所需的配置和词汇表文件，来自原始浮点目录
 
 ## 量化后权重的使用

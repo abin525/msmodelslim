@@ -66,6 +66,19 @@ pre_run阶段在Runner开始逐层调度前执行，主要完成以下操作：
 - 导出后在量化保存目录中会新增：
   - `optional/quarot.safetensors`：包含 key 为 `global_rotation` 的 tensor，该 tensor 即 QuaRot 使用的全局旋转矩阵 `Q`。
   - `quant_model_description.json` 中新增 `optional.quarot` 域：用于描述上述额外导出件，便于推理侧按描述加载。
+- `optional.quarot` 的结构如下（示例 JSON 片段 + 注释）：
+
+```jsonc
+{
+  "optional": { // 可选导出件总入口
+    "quarot": { // QuaRot 额外导出域
+      "rotation_map": { // 旋转信息映射表
+        "global_rotation": "optional/quarot.safetensors" // 全局旋转矩阵文件（相对路径）
+      }
+    }
+  }
+}
+```
 - 若 `export_extra_info` 为 False，则不注入该 Hook，也不会导出上述信息。
 
 **在线旋转初始化（可选）：**
