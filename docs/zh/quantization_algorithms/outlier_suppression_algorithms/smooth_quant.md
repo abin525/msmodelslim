@@ -121,7 +121,7 @@ y = torch.cat([linear(x) for linear in linears], dim=-1)
 
 **注意**：SmoothQuant 仅支持 `norm-linear` 子图类型，不支持其他子图类型（如 `ov`、`up-down`、`linear-linear`），因而不支持指定 `enable_subgraph_type` 字段。
 
-### YAML配置示例 {#yaml配置示例}
+### YAML配置示例
 
 ```yaml
 spec:
