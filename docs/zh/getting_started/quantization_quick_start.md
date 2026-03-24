@@ -150,6 +150,7 @@ python3 example/Qwen/quant_qwen.py \
 ├── quant_model_weight_w8a8.safetensors  # 量化权重文件
 ├── tokenizer_config.json                # 原始分词器配置文件
 ├── tokenizer.json                        # 原始分词器词汇表
+├── {model_type}_best_practice.yaml       # 量化配置协议 
 └── vocab.json                            # 原始词汇映射文件（部分模型）
 ```
 
@@ -295,4 +296,4 @@ A: 量化方式选择建议：
 
 A: 两种方式生成的权重文件格式相同，都可以用于推理。主要区别在于：
 - 一键量化使用最佳实践配置，可能包含一些优化
-- 传统量化支持生成MindIE推理框架独占格式，可用于老版本兼容；一键量化支持AscendV1格式（关于该格式的更多信息，请参考 AscendV1Config 中的说明），可用于多框架（MindIE、vllm-ascend、SGLang）使用。
+- 传统量化支持生成MindIE推理框架独占格式，可用于老版本兼容；一键量化支持AscendV1格式（关于该格式的更多信息，请参考 [AscendV1Config](../../../msmodelslim/core/quant_service/modelslim_v1/save/ascendv1.py#L87) 中的说明），可用于多框架（MindIE、vllm-ascend、SGLang）使用。
