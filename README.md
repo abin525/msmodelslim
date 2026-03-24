@@ -156,7 +156,7 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
   </thead>
   <tbody>
     <tr>
-      <td rowspan="3"><strong>量化精度调优</strong></td>
+      <td rowspan="4"><strong>量化精度调优</strong></td>
       <td>w8a8精度调优策略</td>
       <td><a href="https://msmodelslim.readthedocs.io/zh-cn/latest/zh/case_studies/w8a8_accuracy_tuning_policy/">w8a8精度调优策略指南</a></td>
     </tr>
@@ -167,6 +167,10 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
     <tr>
       <td>v1框架量化精度调优</td>
       <td><a href="https://msmodelslim.readthedocs.io/zh-cn/latest/zh/case_studies/quantization_precision_tuning_guide/">v1框架量化精度调优指南</a></td>
+    </tr>
+    <tr>
+      <td>v1框架Qwen3-32B 精度调优</td>
+      <td><a href="https://msmodelslim.readthedocs.io/zh-cn/latest/zh/case_studies/qwen3-32B_w8a8_precision_tuning_case/">v1框架Qwen3-32B w8a8精度调优案例</a></td>
     </tr>
     <tr>
       <td><strong>稀疏量化调试</strong></td>
@@ -189,6 +193,10 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 ## FAQ
 
 相关FAQ请参考链接：[FAQ](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/faq/)。
+
+## 贡献指南
+
+请参考[贡献指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/CONTRIBUTING/)
 
 ## 安全声明
 
