@@ -170,7 +170,21 @@ quant_model(model, session_cfg)
 
 ### FLUX FA3 量化
 
-#### 量化启动命令
+该模型的FA3+W8A8动态量化已经集成至一键量化。
+
+#### 使用config_path参数指定配置文件进行一键量化
+
+```bash
+msmodelslim quant \
+    --model_path /path/to/flux1_float_weights \
+    --save_path /path/to/flux1_quantized_weights \
+    --device npu \
+    --model_type FLUX.1-dev \
+    --config_path /lab_pratice/flux1/flux1_w8a8f8_mxfp.yaml \
+    --trust_remote_code True
+```
+
+#### 脚本量化启动命令
 
 我们提供了完整的量化启动脚本示例：[Flux/inference_flux.py](./inference_flux.py)，其启动命令可参考(请提前确保calib_prompts.txt权限不大于'0o640')：
 
