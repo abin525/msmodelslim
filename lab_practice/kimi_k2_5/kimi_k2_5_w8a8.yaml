@@ -1,0 +1,40 @@
+apiversion: multimodal_vlm_modelslim_v1
+metadata:
+  config_id: kimi_k2_5_w8a8
+  score: 80
+  verified_model_types:
+    - Kimi-K2.5
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+spec:
+  process:
+    - type: "iter_smooth"
+      include:
+        - "*"
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "per_token"
+          dtype: "int8"
+          symmetric: True
+          method: "minmax"
+        weight:
+          scope: "per_channel"
+          dtype: "int8"
+          symmetric: True
+          method: "minmax"
+      include:
+        - "*"
+        # - "language_model.model.layers.*"
+      # exclude:
+        # - "*embed_tokens*"
+        # - "*lm_head*"
+        # - "*gate*"
+  dataset: calibImages
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
