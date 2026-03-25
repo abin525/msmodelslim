@@ -79,6 +79,7 @@ pre_run阶段在Runner开始逐层调度前执行，主要完成以下操作：
   }
 }
 ```
+
 - 若 `export_extra_info` 为 False，则不注入该 Hook，也不会导出上述信息。
 
 **在线旋转初始化（可选）：**
@@ -250,14 +251,14 @@ class QuaRotInterface:
                            eye_step: tuple = (-1,)) -> torch.Tensor:
         """
         创建旋转矩阵
-        
+
         Args:
             mode: 旋转模式（如HADAMARD、BLOCK_HADAMARD等）
             size: 矩阵大小
             block_size: 块大小，-1表示不使用块对角矩阵
             rot_step: 旋转步长
             eye_step: 单位矩阵步长
-            
+
         Returns:
             旋转矩阵
         """
@@ -267,7 +268,7 @@ class QuaRotInterface:
     def get_ln_fuse_map(self) -> Tuple[Dict[str, List[str]], Dict[str, List[str]]]:
         """
         获取LayerNorm与Linear层的融合映射
-        
+
         Returns:
             包含两个字典的元组：
             - pre_run_fused_ln (Dict[str, List[str]]): pre_run阶段的融合映射
@@ -280,10 +281,10 @@ class QuaRotInterface:
     def get_bake_names(self) -> Tuple[List[str], List[str]]:
         """
         获取需要mean融合的Linear层名称列表
-        
+
         当模型使用nn.LayerNorm时，需要在LayerNorm之前的Linear层进行mean融合。
         通常不需要配置。
-        
+
         Returns:
             包含两个列表的元组：
             - pre_run_bake_names (List[str]): pre_run阶段的bake名称列表

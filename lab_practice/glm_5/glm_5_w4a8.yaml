@@ -11,7 +11,7 @@ metadata:
       - - SGLang
         - Atlas_A2_Inference
       - - SGLang
-        - Atlas_A3_Inference 
+        - Atlas_A3_Inference
   label:
     w_bit: 4
     a_bit: 8
