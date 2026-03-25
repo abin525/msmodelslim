@@ -45,6 +45,43 @@ class TestMXFP4Quantization(unittest.TestCase):
         minmax_config = MinMaxBlockObserverConfig(axes=self.x_axes)
         self.x_minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
 
+
+    def test_mxfp4_quantize_positive(self):
+        """测试正数的量化"""
+
+        x = torch.Tensor([0.6672])
+        shared_exp = torch.Tensor([-2])
+        x_q_param = QParam(
+            scheme=QScheme(
+                dtype=self.x_scheme.dtype,
+                scope=self.x_scheme.scope,
+                symmetric=self.x_scheme.symmetric,
+            ),
+            ext={
+                "scale": shared_exp,
+            }
+        )
+        x_q = quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        self.assertEqual(x_q.value, 3.0)
+
+    def test_mxfp4_quantize_negative(self):
+        """测试负数的量化"""
+
+        x = torch.Tensor([-2.7230])
+        shared_exp = torch.Tensor([-1])
+        x_q_param = QParam(
+            scheme=QScheme(
+                dtype=self.x_scheme.dtype,
+                scope=self.x_scheme.scope,
+                symmetric=self.x_scheme.symmetric,
+            ),
+            ext={
+                "scale": shared_exp,
+            }
+        )
+        x_q = quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        self.assertEqual(x_q.value, -6.0)
+
     def test_output_shape(self):
         """测试输出形状"""
 
