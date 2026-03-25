@@ -175,7 +175,21 @@ with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=True):
 
 ### <span id="hunyuanvideo-fa3-量化">HunyuanVideo fa3 量化</span>
 
-#### 量化启动命令
+该模型的FA3+W8A8动态量化已经集成至一键量化。
+
+#### 使用config_path参数指定配置文件进行一键量化
+
+```bash
+msmodelslim quant \
+    --model_path /path/to/hunyuan_float_weights \
+    --save_path /path/to/hunyuan_quantized_weights \
+    --device npu \
+    --model_type hunyuan_video \
+    --config_path /lab_pratice/hunyuan_video/hunyuan_video_w8a8f8_mxfp.yaml \
+    --trust_remote_code True
+```
+
+#### 脚本量化启动命令
 **注意：** 
 Atlas 800I A2(8*64G)推理设备：支持4卡量化、6卡量化、8卡量化。
 
