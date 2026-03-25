@@ -209,12 +209,6 @@ def convert_step35_moe_to_unpacked(
             
             down_weight = original_moe_block.down_proj.weight[expert_idx]  # (hidden_size, intermediate_size)
             new_moe_block.experts[expert_idx].down_proj.weight.copy_(down_weight)
-    
-    # Copy device and dtype
-    new_moe_block = new_moe_block.to(
-        device=original_moe_block.gate.weight.device,
-        dtype=original_moe_block.gate.weight.dtype,
-    )
 
     logger.info(
         f"Converted Step3p5MoEMLP to Step3p5MoEMLPWithUnpackExperts: "
