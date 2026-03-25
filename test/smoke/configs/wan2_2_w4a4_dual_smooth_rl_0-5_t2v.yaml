@@ -83,4 +83,4 @@ spec:
       # 模型加载参数
       convert_model_dtype: True
       task: "t2v-A14B"
-      # sample_steps: 2
+      sample_steps: 2
