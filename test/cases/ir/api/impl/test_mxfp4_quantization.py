@@ -22,8 +22,8 @@ import unittest
 
 import torch
 
-from msmodelslim.ir.api import calculate_qparam, fake_quantize, quantize, dequantize
-from msmodelslim.ir.qal import QABCRegistry, QScope, QScheme, QParam, QStorage, QDType
+from msmodelslim.ir.api import calculate_qparam, fake_quantize, quantize
+from msmodelslim.ir.qal import QScheme, QParam, QStorage, QDType
 
 from msmodelslim.ir import mxfp4_per_block_sym
 from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserverConfig
@@ -46,7 +46,7 @@ class TestMXFP4Quantization(unittest.TestCase):
         self.x_minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
 
 
-    def test_mxfp4_quantize_positive(self):
+    def test_quantize_with_positive_value_should_return_correct_result(self):
         """测试正数的量化"""
 
         x = torch.Tensor([0.6672])
@@ -64,7 +64,7 @@ class TestMXFP4Quantization(unittest.TestCase):
         x_q = quantize(QStorage(QDType.FLOAT, x), x_q_param)
         self.assertEqual(x_q.value, 3.0)
 
-    def test_mxfp4_quantize_negative(self):
+    def test_quantize_with_negative_value_should_return_correct_result(self):
         """测试负数的量化"""
 
         x = torch.Tensor([-2.7230])
@@ -82,7 +82,7 @@ class TestMXFP4Quantization(unittest.TestCase):
         x_q = quantize(QStorage(QDType.FLOAT, x), x_q_param)
         self.assertEqual(x_q.value, -6.0)
 
-    def test_output_shape(self):
+    def test_fake_quantize_should_preserve_input_shape_and_dtype(self):
         """测试输出形状"""
 
         x = torch.randn(2, 64, 128)
@@ -108,8 +108,8 @@ class TestMXFP4Quantization(unittest.TestCase):
         self.assertEqual(x_q_dq.value.shape, x.shape)
         self.assertEqual(x_q_dq.value.dtype, x.dtype)
 
-    def test_quantization_effect(self):
-        """测试量化效果（输出应该与输入不同）"""
+    def test_fake_quantize_should_produce_valid_values(self):
+        """测试量化效果（量化后的值应该在合理范围内）"""
         x = torch.randn(2, 64, 128)
         axes = self.x_axes
         axes = [axes] if isinstance(axes, int) else axes
@@ -134,7 +134,7 @@ class TestMXFP4Quantization(unittest.TestCase):
         self.assertTrue(torch.isfinite(x_q_dq.value).all())
 
 
-    def test_forward_edge_case_single_token(self):
+    def test_fake_quantize_with_single_element_tensor_should_preserve_shape_and_dtype(self):
         """测试边界情况：单个token"""
         x = torch.randn(1, 1, 32)  # 最小形状
         axes = self.x_axes
@@ -157,7 +157,7 @@ class TestMXFP4Quantization(unittest.TestCase):
         self.assertEqual(x_q_dq.value.shape, x.shape)
         self.assertEqual(x_q_dq.value.dtype, x.dtype)
 
-    def test_forward_edge_case_large_tensor(self):
+    def test_fake_quantize_with_large_tensor_should_preserve_shape_and_dtype(self):
         """测试边界情况：大张量"""
         x = torch.randn(32, 512, 128)  # 较大的张量
         axes = self.x_axes
