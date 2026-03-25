@@ -1,0 +1,2 @@
+# Local secrets (GitCode / HF tokens, etc.)
+.env

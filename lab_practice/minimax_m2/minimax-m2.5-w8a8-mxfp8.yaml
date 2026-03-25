@@ -1,0 +1,45 @@
+# MiniMax-M2.5 W8A8 MXFP8（Ascend / quant_model_description: W8A8_MXFP8）
+# 权重与激活均为 per_block + mxfp8 + minmax，与 test/smoke/configs/w8a8_mx_dynamic_per_block.yaml 同源策略。
+# 模型权重: https://huggingface.co/MiniMaxAI/MiniMax-M2.5
+#
+# 使用方式见 example/MiniMax/quant_minimax_m2_5_mxfp8.sh
+# 量化命令需: --model_type default --trust_remote_code True（本模型未在 config.ini 注册专用 adapter）
+apiversion: modelslim_v1
+metadata:
+  config_id: minimax-m2.5-w8a8-mxfp8
+  score: 0
+  verified_model_types:
+    - MiniMax-M2.5
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+default_mxfp8: &default_mxfp8
+  act:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+
+spec:
+  # 约 230GB 级模型建议改为 dp_layer_wise / layer_wise，并按卡数设置 --device npu:0,1,...
+  # runner: "dp_layer_wise"
+  process:
+    - type: "linear_quant"
+      qconfig: *default_mxfp8
+      include:
+        - "*"
+      exclude:
+        - "*lm_head*"
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
+  # lab_calib 下存在的通用校准集；若有 mix_calib.jsonl 可改回 mix_calib.jsonl
+  dataset: "teacher_qualification.jsonl"
