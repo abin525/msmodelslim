@@ -23,11 +23,14 @@ from typing import Optional
 
 import torch
 from pydantic import validate_call
+from torch import distributed as dist
 
 import msmodelslim.ir as qir
 from msmodelslim.ir.api import fake_quantize, quantize, dequantize, calculate_qparam
 from msmodelslim.ir.qal import QABCRegistry, QDType, QStorage, QParam, QScope
+from msmodelslim.ir.qal.qbase import QScheme
 from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
+from msmodelslim.core.runner.distributed_task_scheduler import TaskDescriptor, TaskExecutionRecord, TaskSyncContext
 from msmodelslim.utils.exception import SpecError
 from msmodelslim.utils.logging import logger_setter
 from ..base import AutoWeightQuantizer, QConfig
@@ -55,6 +58,68 @@ def get_ext_scale(q_param: QParam) -> torch.Tensor:
 
 def get_ext_offset(q_param: QParam) -> torch.Tensor:
     return q_param.ext[EXT_OFFSET_NAME]
+
+
+def broadcast_weight_per_channel_ssz_state(
+    wq: "WeightPerChannelSsz", owner_rank: int, module_name: str = ""
+) -> None:
+    """Owner rank 已完成 SSZ forward；小元数据走 object 广播，张量值走 tensor 广播。"""
+    if not dist.is_initialized():
+        return
+    _ = module_name
+    rank = dist.get_rank()
+    sync_meta = [None]
+    if rank == owner_rank:
+        assert wq.is_quantized
+        scale = get_ext_scale(wq.w_q_param)
+        offset = get_ext_offset(wq.w_q_param)
+        stor = wq.w_q_storage.value
+        sync_meta[0] = {
+            "scale_shape": tuple(scale.shape),
+            "offset_shape": tuple(offset.shape),
+            "storage_shape": tuple(stor.shape),
+            "scale_dtype": scale.dtype,
+            "offset_dtype": offset.dtype,
+            "storage_dtype": stor.dtype,
+            "qstorage_dtype": wq.w_q_storage.dtype,
+        }
+    else:
+        scale = None
+        offset = None
+        stor = None
+    dist.broadcast_object_list(sync_meta, src=owner_rank)
+    meta = sync_meta[0]
+    if meta is None:
+        raise RuntimeError("SSZ broadcast metadata missing after broadcast_object_list.")
+
+    def _infer_device() -> torch.device:
+        if wq.w_q_storage is not None and wq.w_q_storage.value is not None:
+            return wq.w_q_storage.value.device
+        if wq.weight is not None and wq.weight.value is not None:
+            return wq.weight.value.device
+        return torch.device("cpu")
+
+    dev = _infer_device()
+
+    if rank == owner_rank:
+        scale = get_ext_scale(wq.w_q_param)
+        offset = get_ext_offset(wq.w_q_param)
+        stor = wq.w_q_storage.value
+    else:
+        scale = torch.empty(meta["scale_shape"], dtype=meta["scale_dtype"], device=dev)
+        offset = torch.empty(meta["offset_shape"], dtype=meta["offset_dtype"], device=dev)
+        stor = torch.empty(meta["storage_shape"], dtype=meta["storage_dtype"], device=dev)
+
+    scale = scale.contiguous()
+    offset = offset.contiguous()
+    stor = stor.contiguous()
+
+    dist.broadcast(scale, src=owner_rank)
+    dist.broadcast(offset, src=owner_rank)
+    dist.broadcast(stor, src=owner_rank)
+
+    if rank != owner_rank:
+        wq.load_quantized_from_broadcast_tensors(scale, offset, stor, meta["qstorage_dtype"])
 
 
 def ssz_calculate_qparam(
@@ -263,6 +328,39 @@ class WeightPerChannelSsz(AutoWeightQuantizer):
 
         # 返回反量化后的权重（用于推理）
         return dequantize(self.w_q_storage.T, self.w_q_param).T.value
+
+    def load_quantized_from_broadcast_tensors(
+        self,
+        scale: torch.Tensor,
+        offset: torch.Tensor,
+        w_q_storage_value: torch.Tensor,
+        q_storage_dtype: QDType,
+    ) -> None:
+        """
+        在其它 rank 上恢复由 owner rank 完成 SSZ 后的量化状态（与 forward 首次量化后一致）。
+        """
+        scheme = QScheme(
+            scope=QScope(self.config.scope),
+            dtype=QDType(self.config.dtype),
+            symmetric=self.config.symmetric,
+        )
+        q_param = QParam(scheme=scheme, ext={})
+        q_param = set_ext_scale(q_param, scale)
+        q_param = set_ext_offset(q_param, offset)
+        self.w_q_param = q_param
+        self.w_q_storage = QStorage(dtype=q_storage_dtype, value=w_q_storage_value)
+        self.is_quantized = True
+        if self.weight is not None:
+            del self.weight
+            self.weight = None
+
+    def __distributed_sync__(self, task: TaskDescriptor, record: TaskExecutionRecord, sync_ctx: TaskSyncContext) -> None:
+        """实例级分布式同步：以 owner rank 为准广播 SSZ 量化状态。"""
+        if not dist.is_initialized() or sync_ctx.world_size <= 1:
+            return
+        _ = sync_ctx
+        module_name = task.payload.get("module_name", "") if isinstance(task.payload, dict) else ""
+        broadcast_weight_per_channel_ssz_state(self, record.executor_rank, module_name=module_name)
 
     @validate_call(config=dict(arbitrary_types_allowed=True))
     def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:

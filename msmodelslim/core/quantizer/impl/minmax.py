@@ -223,6 +223,12 @@ class WeightPerChannelMinmax(AutoWeightQuantizer):
         self.w_q_param: Optional[QParam] = None
         self.w_q_storage: Optional[QStorage] = None
 
+    def is_data_free(self) -> bool:
+        """
+        权重量化 MinMax 基于权重本身做统计，不依赖校准数据，属于 data-free 场景。
+        """
+        return True
+
     def forward(self, x: Optional[torch.Tensor] = None) -> torch.Tensor:
         if self.weight is None:
             raise SpecError("No weight was set", action="please call init_weight first")

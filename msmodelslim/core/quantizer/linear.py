@@ -59,11 +59,11 @@ class LinearQuantizer(nn.Module):
         self.q_weight: Optional[QStorage] = None
 
     def enable_sync(self):
-        """启用同步操作，并递归启用所有子量化器的同步"""
+        """启用同步：仅对非 data-free 的激活/权重量化器开启同步（如 MinMax observer 的 all_reduce）。"""
         self.sync = True
-        if hasattr(self.input_quantizer, 'enable_sync'):
+        if hasattr(self.input_quantizer, 'enable_sync') and not self.input_quantizer.is_data_free():
             self.input_quantizer.enable_sync()
-        if hasattr(self.weight_quantizer, 'enable_sync'):
+        if hasattr(self.weight_quantizer, 'enable_sync') and not self.weight_quantizer.is_data_free():
             self.weight_quantizer.enable_sync()
 
     @validate_call(config=dict(arbitrary_types_allowed=True))
