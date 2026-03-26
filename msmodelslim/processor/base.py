@@ -19,16 +19,18 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Any, List, Type, ClassVar, Union, Set, Literal, get_origin, get_args
+from typing import Any, List, Type, ClassVar, Union, Set, Literal, get_origin, get_args, Optional
 
 from pydantic import BaseModel, ConfigDict, BeforeValidator, TypeAdapter, Field, model_validator, SerializeAsAny
 from torch import nn
+from torch import distributed as dist
 from typing_extensions import Annotated
 from typing_extensions import Self
 
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.processor import BaseProcessor
 from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.logging import get_logger
 
 
@@ -101,6 +103,7 @@ class AutoSessionProcessor(BaseProcessor):
 
     def __init__(self, model: nn.Module):
         super().__init__(model)
+        self.dist_helper: Optional[DistHelper] = None
 
     def __repr__(self):
         return self.__class__.__name__
@@ -122,6 +125,26 @@ class AutoSessionProcessor(BaseProcessor):
 
     def need_kv_cache(self):
         return False
+
+    def _init_dist_helper(self, request: BatchProcessRequest) -> None:
+        """
+        初始化（创建）分布式辅助类实例。
+
+        在 preprocess 阶段调用，用于初始化 DistHelper，传入模块和名称前缀信息。
+
+        Args:
+            request: 批处理请求，包含 module 和 name 信息
+        """
+        if dist.is_initialized():
+            self.dist_helper = DistHelper(request.module, prefix=request.name)
+
+    def _uninit_dist_helper(self) -> None:
+        """
+        反初始化（销毁）分布式辅助类实例。
+
+        在 postprocess 阶段调用，用于清理 DistHelper，释放相关资源。
+        """
+        self.dist_helper = None
 
     def process(self, request: BatchProcessRequest) -> None:
         if self.is_data_free():

@@ -139,7 +139,7 @@ class AdaptRotationStage2Processor(QuaRotProcessor):
         pre_run_commands = get_rotate_command(pre_run_pairs)
         self._fuse_norm(pre_run_fused_ln)
         self._bake_mean(pre_run_bake_names)
-        self._rotate(pre_run_commands)
+        self._rotate(pre_run_commands, disable_parallel=True)
         self.rotate_commands = get_rotate_command(self.rotate_pairs)
         if self.config.online:
             self.online_processor.pre_run()
