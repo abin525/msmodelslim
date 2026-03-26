@@ -19,8 +19,10 @@ See the Mulan PSL v2 for more details.
 __all__ = [
     'AdaptRotationProcessor',
     'AdaptRotationProcessorConfig',
+    'AdaptRotationInterface',
 ]
 
 # Parent module imports stage1/stage2 for registration; only parent is public API
 from .adapt_rotation import AdaptRotationProcessor, AdaptRotationProcessorConfig
+from .interface import AdaptRotationInterface
 

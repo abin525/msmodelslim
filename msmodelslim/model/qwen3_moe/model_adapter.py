@@ -26,6 +26,7 @@ from torch import nn
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph import AdapterConfig, MappingConfig
+from msmodelslim.processor.adapt_rotation import AdaptRotationInterface
 from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.logging import logger_setter
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
@@ -41,7 +42,7 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
                            ModelSlimPipelineInterfaceV1,
                            IterSmoothInterface,
                            FlexSmoothQuantInterface,
-                           QuaRotInterface,
+                           AdaptRotationInterface,
                            ):
     def get_model_type(self) -> str:
         return self.model_type
