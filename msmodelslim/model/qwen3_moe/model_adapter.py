@@ -49,6 +49,9 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
     def get_model_pedigree(self) -> str:
         return 'qwen3_moe'
 
+    def get_hidden_dim(self):
+        return self.config.hidden_size
+
     def load_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
         return self._load_model(device)
 
