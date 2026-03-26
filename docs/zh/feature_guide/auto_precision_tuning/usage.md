@@ -88,7 +88,7 @@ msmodelslim tune --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --config ${
 
     | 环境变量                        | 解释                    | 是否可选 | 范围             |
     |-----------------------------|-----------------------|------|----------------|
-    | MSMODELSLIM_LOG_LEVEL       | 打印同级及以上日志            | 可选   | INFO(默认),DEBUG |
+    | MSMODELSLIM_LOG_LEVEL       | 打印同级及以上日志（全局）。 | 可选   | INFO(默认),DEBUG |
     | MSMODELSLIM_CUSTOM_PRACTICE_REPO | 自定义最佳实践库配置文件保存路径 | 可选   | 类型：Str。设置此环境变量后，当精度达标时会将最终量化配置Yaml保存到指定路径；如果不设置，只能在 `save_path/history` 中找到量化配置 |
 
 ## 调优流程说明

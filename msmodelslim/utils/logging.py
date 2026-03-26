@@ -70,23 +70,25 @@ def filter_logger(cur_logger: Logger):
 def get_logger(name: str = ''):
     """
     获取指定名称的日志记录器。
-    
+
     如果名称为空，返回当前全局日志记录器（初始为根日志记录器，可能已被logger_setter更改）。
     如果指定了名称，会获取或创建对应名称的日志记录器并应用特殊字符过滤功能。
-    
+
+    如果配置了模块级别日志级别，首次创建时会自动应用对应的日志级别。
+
     Args:
         name (str, optional): 日志记录器的名称。默认为空字符串。
-        
+
     Returns:
         Logger: 配置好的日志记录器实例。
-        
+
     Examples:
         >>> # 获取当前全局日志记录器（初始为根日志记录器，可能已被logger_setter更改）
         >>> current_logger = get_logger()
-        
+
         >>> # 获取指定名称的日志记录器（如果已存在则返回已存在的）
         >>> custom_logger = get_logger("msmodelslim.utils.logging")
-        
+
         >>> # 使用日志记录器
         >>> custom_logger.info("这是一条信息日志")
     """
@@ -94,6 +96,7 @@ def get_logger(name: str = ''):
         return logger
     cur_logger = logging.getLogger(name)
     filter_logger(cur_logger)
+
     return cur_logger
 
 
