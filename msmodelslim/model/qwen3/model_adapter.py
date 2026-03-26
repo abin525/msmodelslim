@@ -32,6 +32,7 @@ from msmodelslim.processor.quarot import (
     QuaRotInterface,
     LAOSOnlineRotationInterface
 )
+from msmodelslim.processor.adapt_rotation import AdaptRotationInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
@@ -58,7 +59,7 @@ class Qwen3ModelAdapter(DefaultModelAdapter,
                         SmoothQuantInterface,
                         IterSmoothInterface,
                         FlexSmoothQuantInterface,
-                        QuaRotInterface,
+                        AdaptRotationInterface,
                         LAOSOnlineRotationInterface,
                         FlatQuantInterface,
                         AWQInterface
