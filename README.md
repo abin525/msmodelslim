@@ -1,4 +1,4 @@
-<h1 align="center">MindStudio ModelSlim</h1>
+<h1 align="center">🚀 MindStudio ModelSlim</h1>
 
 <div align="center">
   <br />
@@ -10,10 +10,6 @@
   <h4>昇腾模型压缩工具</h4>
   <!-- 用分隔线替代背景 -->
 
-[![Release](https://img.shields.io/badge/dynamic/json?logo=gitcode&label=release&logoColor=blue&color=green&query=$.name&url=https://gitcode.com/api/v5/repos/Ascend/msmodelslim/releases/latest)](https://gitcode.com/Ascend/msmodelslim/releases)<br>
-[![Forks](https://img.shields.io/badge/dynamic/json?logo=forgejo&label=forks&logoColor=blue&color=blue&query=$.forks_count&url=https://gitcode.com/api/v5/repos/Ascend/msmodelslim?)](https://gitcode.com/Ascend/msmodelslim/members)
-[![Stars](https://img.shields.io/badge/dynamic/json?logo=ReverbNation&label=stars&logoColor=yellow&color=yellow&query=$.stargazers_count&url=https://gitcode.com/api/v5/repos/Ascend/msmodelslim)](https://gitcode.com/Ascend/msmodelslim/stargazers)
-[![Issues](https://img.shields.io/badge/dynamic/json?logo=gitcode&label=issues&logoColor=blue&color=red&query=$.open_issues_count&url=https://gitcode.com/api/v5/repos/Ascend/msmodelslim)](https://gitcode.com/Ascend/msmodelslim/issues)<br>
 [![License](https://img.shields.io/badge/license-MulanPSL--2.0-blue)](https://gitcode.com/Ascend/msmodelslim/blob/master/LICENSE)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Keithwwa/msmodelslim)
 <br><br>
@@ -24,13 +20,13 @@
 <br><br>
 </div>
 
-## 最新消息
+## 🔥 最新消息
 
-### 2026年3月
+### 🗓️ 2026年3月
 
 - msModelSlim 支持 Glm-4.6V W8A8 量化
 
-### 2026年2月
+### 🗓️ 2026年2月
 
 - msModelSlim 支持 Qwen3-Omni-30B-A3B-Thinking、Qwen3-Omni-30B-A3B-Instruct W8A8量化
 - msModelSlim 支持 Qwen2.5-Omni-7B W8A8 量化
@@ -38,14 +34,14 @@
 - msModelSlim 支持 GLM-5 W4A8 量化
 - msModelSlim 优化一键量化场景推荐
 
-### 2026年1月
+### 🗓️ 2026年1月
 
 - msModelSlim 支持 Qwen3-VL-32B-Instruct W8A8 量化
 
 <details>
 <summary>📋 历史更新（点击展开）</summary>
 
-### 2025年12月
+### 🗓️ 2025年12月
 
 - msModelSlim 支持量化精度反馈自动调优，可根据精度需求自动搜索最优量化配置
 - msModelSlim 支持自主量化多模态理解模型，支持多模态理解模型的量化接入
@@ -54,22 +50,22 @@
 - msModelSlim 支持 DeepSeek-V3.2-Exp W4A8 量化，单卡64G显存、100G内存即可执行
 - msModelSlim 支持 Qwen3-VL-235B-A22B W8A8 量化
 
-### 2025年11月
+### 🗓️ 2025年11月
 
 - msModelSlim 模型适配支持插件化和配置注册，支持依赖预检
 
-### 2025年10月
+### 🗓️ 2025年10月
 
 - msModelSlim 支持 Qwen3-235B-A22B W4A8、Qwen3-30B-A3B W4A8 量化。vLLM Ascend已支持量化模型推理部署 部署指导
 
-### 2025年9月
+### 🗓️ 2025年9月
 
 - msModelSlim 支持 DeepSeek-V3.2-Exp W8A8 量化，单卡64G显存，100G内存即可执行
 - msModelSlim 现已解决Qwen3-235B-A22B在W8A8量化下频繁出现"游戏副本"等异常token的问题 Qwen3-MoE 量化推荐实践
 - msModelSlim 支持DeepSeek R1 W4A8 per-channel 量化【Prototype】
 - msModelSlim 支持大模型量化敏感层分析
 
-### 2025年8月
+### 🗓️ 2025年8月
 
 - msModelSlim 支持 Wan2.1 模型一键量化
 - msModelSlim 支持大模型逐层量化，显著降低大模型量化内存占用
@@ -79,13 +75,13 @@
 
 > 注： **Prototype**特性未经过充分验证，可能存在不稳定和bug问题，**beta**表示非商用特性
 
-## 简介
+## 📖 简介
 
 MindStudio ModelSlim（昇腾模型压缩工具，msModelSlim），一个以加速为目标、压缩为技术、昇腾为根本的亲和压缩工具。包含量化和压缩等一系列推理优化技术，旨在加速大语言稠密模型、MoE模型、多模态理解模型、多模态生成模型等。
 
 昇腾AI模型开发用户可以灵活调用Python API接口，适配算法和模型，完成精度性能调优，并支持导出不同格式模型，通过MindIE、vLLM Ascend等推理框架在昇腾AI处理器上运行。
 
-## 目录结构
+## 🗂️ 目录结构
 
 关键目录如下，详细目录可以参考[目录文件](docs/zh/dir_structure.md)
 
@@ -108,41 +104,41 @@ MindStudio ModelSlim（昇腾模型压缩工具，msModelSlim），一个以加�
 └─test               # 测试目录
 ```
 
-## 版本说明
+## 🧾 版本说明
 
 msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件包下载以及每个版本的特性变更说明，具体参见[版本说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/release_notes/)。
 
-## 环境部署
+## 🛠️ 环境部署
 
 具体安装步骤请查看[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)。
 
-## 快速入门
+## 🚀 快速入门
 
 快速入门旨在帮助用户快速通过一键量化的方式完成大模型量化功能。
 
 具体快速入门请查看[快速入门](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/quantization_quick_start/)。
 
-## 功能介绍
+## ✨ 功能介绍
 
-### 模型支持矩阵
+### 🧩 模型支持矩阵
 
 模型支持矩阵旨在以表格形式呈现不同功能和模型已适配场景的情况。
 
 具体模型支持矩阵请查看[模型支持矩阵](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/model_support/foundation_model_support_matrix/)。
 
-### 功能指南
+### 📘 功能指南
 
 功能指南基于msModelSlim不同架构下的功能支持情况，提供功能介绍和使用说明。
 
 具体功能指南请查看[工具文档](https://msmodelslim.readthedocs.io/zh-cn/latest/)，在左侧导航栏选择查看具体功能介绍。
 
-### 自主量化
+### ⚙️ 自主量化
 
 面向需要将自有模型接入 msModelSlim 的开发者，提供自主将模型接入msModelSlim一键量化的指导。
 
 具体模型接入指南请查看[模型接入指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/developer_guide/integrating_models/)。
 
-### 案例集
+### 🧪 案例集
 
 案例集通过具体的文字说明和代码示例，以实际应用场景为基础，旨在指导用户快速熟悉特定场景下msModelSlim工具的使用，包括一些精度调优方法等，msModelSlim将持续完善案例集。
 
@@ -190,21 +186,27 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
   </tbody>
 </table>
 
-## FAQ
+## ❓ FAQ
 
 相关FAQ请参考链接：[FAQ](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/faq/)。
 
-## 贡献指南
+## 🤝 贡献指南
 
 请参考[贡献指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/CONTRIBUTING/)
 
-## 安全声明
+## 📌 相关说明
+
+<details>
+<summary>🛡️ 安全声明</summary>
 
 描述msModelSlim产品的安全加固信息、公网地址信息及通信矩阵等内容。详情请参见[msModelSlim工具安全声明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/security_statement/)。
 
-## 免责声明
+</details>
 
-### 致msModelSlim使用者
+<details>
+<summary>⚠️ 免责声明</summary>
+
+### 👤 致msModelSlim使用者
 
 - 本工具仅供调试和开发之用，使用者需自行承担使用风险，并理解以下内容：
   - msModelSlim工具依赖的transformers、PyTorch等第三方开源软件，均由第三方社区提供和维护，因第三方开源软件导致的问题的修复依赖相关社区的贡献和反馈。您应理解，msModelSlim仓库不保证第三方开源软件本身的问题进行修复，也不保证会测试或纠正所有第三方开源软件的漏洞和错误。
@@ -221,17 +223,14 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 - 免责声明范围：本免责声明适用于所有使用本工具的个人或实体。使用本工具即表示您同意并接受本声明的内容，并愿意承担因使用该功能而产生的风险和责任，如有异议请停止使用本工具。
 - 在使用本工具之前，请谨慎阅读并理解以上免责声明的内容。对于使用本工具所产生的任何问题或疑问，请及时联系开发者。
 
-### 致数据所有者
+### 📦 致数据所有者
 
 如果您不希望您的数据集在msModelSlim中的模型被提及，或希望更新msModelSlim中的模型关于您的数据集的描述，请在Gitcode提issue，msModelSlim将根据您的issue要求删除或更新您的数据集描述。衷心感谢您对msModelSlim的理解和贡献。
 
-## LICENSE
+</details>
 
-msModelSlim产品的使用许可证，具体请参见[LICENSE](LICENSE)。
-
-msModelSlim产品docs目录下的文档适用CC-BY 4.0许可证，具体请参见[LICENSE](docs/zh/LICENSE)。
-
-## 贡献声明
+<details>
+<summary>📜 贡献声明</summary>
 
 1. 提交错误报告：如果您在msModelSlim中发现了一个不存在安全问题的漏洞，请在msModelSlim仓库中的Issues中搜索，以防该漏洞已被提交，如果找不到漏洞可以创建一个新的Issues。如果发现了一个安全问题请不要将其公开，请参阅安全问题处理方式。提交错误报告时应该包含完整信息。
 2. 安全问题处理：本项目中对安全问题处理的形式，请通过邮箱通知项目核心人员确认编辑。
@@ -248,11 +247,22 @@ msModelSlim产品docs目录下的文档适用CC-BY 4.0许可证，具体请参�
   h. 当您的PR获得足够数量的检视者批准后，Committer会进行最终审核。  
   i. 审核和测试通过后，CI会将您的PR合并入到项目的主干分支。
 
-## 建议与交流
+</details>
+
+<details>
+<summary>📄 LICENSE</summary>
+
+msModelSlim产品的使用许可证，具体请参见[LICENSE](LICENSE)。
+
+msModelSlim产品docs目录下的文档适用CC-BY 4.0许可证，具体请参见[LICENSE](docs/zh/LICENSE)。
+
+</details>
+
+## 💬 建议与交流
 
 欢迎大家为社区做贡献。如果有任何疑问或建议，请提交[Issues](https://gitcode.com/Ascend/msmodelslim/issues)，我们会尽快回复。感谢您的支持。
 
-## 致谢
+## 🙏 致谢
 
 msModelSlim 由华为公司的下列部门及昇腾生态合作伙伴联合贡献：
 
@@ -263,19 +273,19 @@ msModelSlim 由华为公司的下列部门及昇腾生态合作伙伴联合贡�
 
 感谢来自社区的每一个PR，欢迎贡献 msModelSlim 。
 
-## 关于MindStudio团队
+## 👥 关于MindStudio团队
 
 华为MindStuido全流程开发工具链团队致力于提供端到端的昇腾AI应用开发解决方案，使能开发者高效完成训练开发、推理开发和算子开发。您可以通过以下渠道更深入了解华为MindStudio团队：
 <div style="display: flex; align-items: center; gap: 10px;">
-    <span>昇腾论坛：</span>
-    <a href="https://www.hiascend.com/forum/" rel="nofollow">
-        <img src="https://camo.githubusercontent.com/dd0b7ef70793ab93ce46688c049386e0755a18faab780e519df5d7f61153655e/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f576562736974652d2532333165333766663f7374796c653d666f722d7468652d6261646765266c6f676f3d6279746564616e6365266c6f676f436f6c6f723d7768697465" data-canonical-src="https://img.shields.io/badge/Website-%231e37ff?style=for-the-badge&amp;logo=bytedance&amp;logoColor=white" style="max-width: 100%;">
-    </a>
+    <span>MindStuido公众号：</span>
+    <img width="100" src="./docs/assets/officialAccount.jpg"/>
     <span style="margin-left: 20px;">昇腾小助手：</span>
     <a href="https://gitcode.com/Ascend/msmodelslim/blob/master/docs/assets/assistant.png">
         <img src="https://camo.githubusercontent.com/22bbaa8aaa1bd0d664b5374d133c565213636ae50831af284ef901724e420f8f/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f5765436861742d3037433136303f7374796c653d666f722d7468652d6261646765266c6f676f3d776563686174266c6f676f436f6c6f723d7768697465" data-canonical-src="./docs/assets/assistant.png" style="max-width: 100%;">
     </a>
-    <span style="margin-left: 20px;">MindStuido公众号：</span>
-    <img width="100" src="./docs/assets/officialAccount.jpg"/>
+    <span style="margin-left: 20px;">昇腾论坛：</span>
+    <a href="https://www.hiascend.com/forum/" rel="nofollow">
+        <img src="https://camo.githubusercontent.com/dd0b7ef70793ab93ce46688c049386e0755a18faab780e519df5d7f61153655e/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f576562736974652d2532333165333766663f7374796c653d666f722d7468652d6261646765266c6f676f3d6279746564616e6365266c6f676f436f6c6f723d7768697465" data-canonical-src="https://img.shields.io/badge/Website-%231e37ff?style=for-the-badge&amp;logo=bytedance&amp;logoColor=white" style="max-width: 100%;">
+    </a>
 </div>
 在公众号中私信【交流群】，可以获取技术交流群二维码
