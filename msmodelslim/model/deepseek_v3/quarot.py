@@ -19,7 +19,30 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 import torch
+import torch.distributed as dist
 from ..interface_hub import QuaRotInterface
+
+
+def _get_expert_range(n_routed_experts):
+    """Get the expert range for current rank in EP mode.
+
+    In EP (Expert Parallelism) distributed mode, each rank only has part of the experts.
+    This function returns the range of expert indices that belong to the current rank.
+
+    Args:
+        n_routed_experts: Total number of routed experts
+
+    Returns:
+        Tuple of (experts_start_idx, experts_end_idx)
+    """
+    if dist.is_initialized():
+        rank = dist.get_rank()
+        world_size = dist.get_world_size()
+        n_local_experts = n_routed_experts // world_size
+        experts_start_idx = rank * n_local_experts
+        experts_end_idx = experts_start_idx + n_local_experts
+        return experts_start_idx, experts_end_idx
+    return 0, n_routed_experts
 
 
 def get_ln_fuse_map(config, num_hidden_layers=None):
@@ -44,11 +67,13 @@ def get_ln_fuse_map(config, num_hidden_layers=None):
                 f"model.layers.{layer_idx}.mlp.up_proj"
             ]
         else:
+            # Get expert range for current rank in EP mode
+            experts_start_idx, experts_end_idx = _get_expert_range(config.n_routed_experts)
             # routed experts
             ln_linear_map[f"model.layers.{layer_idx}.post_attention_layernorm"] = [
                 f"model.layers.{layer_idx}.mlp.experts.{i}.{proj}"
                 for proj in ["gate_proj", "up_proj"]
-                for i in range(config.n_routed_experts)
+                for i in range(experts_start_idx, experts_end_idx)
             ]
             # shared experts
             ln_linear_map[f"model.layers.{layer_idx}.post_attention_layernorm"] += [
@@ -113,7 +138,9 @@ def get_rotate_map(config, block_size, num_hidden_layers=None):
             right_rot[f"model.layers.{layer_idx}.mlp.up_proj"] = rot
             left_rot[f"model.layers.{layer_idx}.mlp.down_proj"] = rot
         else:
-            for i in range(config.n_routed_experts):
+            # Get expert range for current rank in EP mode
+            experts_start_idx, experts_end_idx = _get_expert_range(config.n_routed_experts)
+            for i in range(experts_start_idx, experts_end_idx):
                 right_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
                 right_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
                 left_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
