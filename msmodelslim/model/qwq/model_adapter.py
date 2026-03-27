@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 from typing import Any, List, Generator
 
 from torch import nn
+from transformers import PreTrainedTokenizerBase
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
@@ -28,6 +29,7 @@ from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
 from msmodelslim.processor.quarot import QuaRotInterface, LAOSOnlineRotationInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
+from msmodelslim.utils.security.model import SafeGenerator
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
 from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV0, ModelSlimPipelineInterfaceV1, \
@@ -52,6 +54,16 @@ class QwqModelAdapter(DefaultModelAdapter,
 
     def load_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
         return self._load_model(device)
+
+    def _load_tokenizer(self, trust_remote_code=False) -> PreTrainedTokenizerBase:
+        return SafeGenerator.get_tokenizer_from_pretrained(
+            model_path=str(self.model_path),
+            use_fast=False,
+            legacy=False,
+            padding_side='left',
+            pad_token='<|extra_0|>',
+            eos_token='<|endoftext|>',
+            trust_remote_code=trust_remote_code)
 
     def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
         return self._get_tokenized_data(dataset, device)
@@ -136,11 +148,6 @@ class QwqModelAdapter(DefaultModelAdapter,
                 ],
             )
 
-            ov_mapping_config = MappingConfig(
-                source=f"model.layers.{layer_idx}.self_attn.v_proj",
-                targets=[f"model.layers.{layer_idx}.self_attn.o_proj"],
-            )
-
             up_down_mapping_config = MappingConfig(
                 source=f"model.layers.{layer_idx}.mlp.up_proj",
                 targets=[f"model.layers.{layer_idx}.mlp.down_proj"],
@@ -154,13 +161,6 @@ class QwqModelAdapter(DefaultModelAdapter,
                 AdapterConfig(
                     subgraph_type="norm-linear",
                     mapping=norm_linear_mapping_config2,
-                ),
-                AdapterConfig(
-                    subgraph_type="ov",
-                    mapping=ov_mapping_config,
-                    extra_config={
-                        'group_method': 'max'
-                    }
                 ),
                 AdapterConfig(
                     subgraph_type="up-down",
