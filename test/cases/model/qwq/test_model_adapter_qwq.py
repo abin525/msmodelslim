@@ -245,6 +245,33 @@ class TestQwqModelAdapter(unittest.TestCase):
 
             self.assertEqual(result, 40)
 
+    def test_load_tokenizer_when_called_then_use_qwen_tokenizer_settings(self):
+        """测试_load_tokenizer方法：应使用Qwen系tokenizer参数"""
+        with patch(
+            "msmodelslim.model.qwq.model_adapter.DefaultModelAdapter.__init__",
+            return_value=None,
+        ), patch(
+            "msmodelslim.model.qwq.model_adapter.SafeGenerator.get_tokenizer_from_pretrained",
+            return_value=MagicMock(name="tokenizer"),
+        ) as mock_get_tokenizer:
+            adapter = QwqModelAdapter(
+                model_type=self.model_type, model_path=self.model_path
+            )
+            adapter.model_path = self.model_path
+
+            tokenizer = adapter._load_tokenizer(trust_remote_code=True)
+
+            self.assertIsNotNone(tokenizer)
+            mock_get_tokenizer.assert_called_once_with(
+                model_path=str(self.model_path),
+                use_fast=False,
+                legacy=False,
+                padding_side="left",
+                pad_token="<|extra_0|>",
+                eos_token="<|endoftext|>",
+                trust_remote_code=True,
+            )
+
     def test_get_ln_fuse_map_when_called_then_return_expected_mapping(self):
         """测试get_ln_fuse_map方法：应返回QwQ的LayerNorm融合映射"""
         with patch(
@@ -287,18 +314,16 @@ class TestQwqModelAdapter(unittest.TestCase):
 
             adapter_configs = adapter.get_adapter_config_for_subgraph()
 
-            self.assertEqual(len(adapter_configs), 8)
+            self.assertEqual(len(adapter_configs), 6)
             self.assertEqual(adapter_configs[0].subgraph_type, "norm-linear")
             self.assertEqual(adapter_configs[1].subgraph_type, "norm-linear")
-            self.assertEqual(adapter_configs[2].subgraph_type, "ov")
-            self.assertEqual(adapter_configs[3].subgraph_type, "up-down")
+            self.assertEqual(adapter_configs[2].subgraph_type, "up-down")
             self.assertEqual(
                 adapter_configs[0].mapping.source, "model.layers.0.input_layernorm"
             )
             self.assertEqual(
-                adapter_configs[3].mapping.targets, ["model.layers.0.mlp.down_proj"]
+                adapter_configs[2].mapping.targets, ["model.layers.0.mlp.down_proj"]
             )
-            self.assertEqual(adapter_configs[2].extra_config, {"group_method": "max"})
 
     def test_get_rotate_map_when_called_then_return_pre_run_and_rotate_pairs(self):
         """测试get_rotate_map方法：应返回预旋转和层内旋转映射"""
