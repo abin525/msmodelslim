@@ -56,6 +56,18 @@ class GLM5ModelAdapter(TransformersModel,
                               QuaRotInterface,
                               AscendV1SaveInterface
                               ):
+    def disable_dts_parallel_sync(self) -> bool:
+        """
+        EP 多卡场景关闭 DTS 的跨 rank 并行/同步，避免共享任务调度卡死。
+        """
+        if not dist.is_initialized():
+            return False
+        world_size = dist.get_world_size()
+        if world_size <= 1:
+            return False
+        n_routed_experts = getattr(self.config, "n_routed_experts", 0)
+        return bool(n_routed_experts and n_routed_experts >= world_size)
+
     def get_model_pedigree(self) -> str:
         return 'glm_5'
 
