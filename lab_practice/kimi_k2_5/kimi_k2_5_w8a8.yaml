@@ -10,30 +10,64 @@ metadata:
     is_sparse: False
     kv_cache: False
 
+default_w8a8: &default_w8a8
+  act:
+    scope: "per_tensor"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_channel"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+
+default_w8a8_dynamic: &default_w8a8_dynamic
+  act:
+    scope: "per_token"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_channel"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+
 spec:
   process:
-    - type: "iter_smooth"
+    - type: "flex_smooth_quant"
+      enable_subgraph_type:
+        - 'norm-linear'
+        - 'ov'
       include:
         - "*"
-    - type: "linear_quant"
-      qconfig:
-        act:
-          scope: "per_token"
-          dtype: "int8"
-          symmetric: True
-          method: "minmax"
-        weight:
-          scope: "per_channel"
-          dtype: "int8"
-          symmetric: True
-          method: "minmax"
-      include:
-        - "*"
-        # - "language_model.model.layers.*"
-      # exclude:
-        # - "*embed_tokens*"
-        # - "*lm_head*"
-        # - "*gate*"
+    - type: "group"
+      configs:
+        - type: "linear_quant"
+          qconfig: *default_w8a8
+          include:
+            - "*self_attn*"
+          exclude:
+            - "*kv_b_proj*"
+        - type: "linear_quant"
+          qconfig: *default_w8a8_dynamic
+          include:
+            - "*mlp*"
+          exclude:
+            - "*gate*"
+            - "*mlp.experts.*"
+        - type: "linear_quant"
+          qconfig: *default_w8a8_dynamic
+          include:
+            - "model.layers.61.mlp.experts.*"
+        - type: "linear_quant"
+          qconfig: *default_w8a8_dynamic
+          include:
+            - "*mlp.experts.*"
+          exclude:
+            - "model.layers.61.*"
+
   dataset: calibImages
   save:
     - type: "ascendv1_saver"
