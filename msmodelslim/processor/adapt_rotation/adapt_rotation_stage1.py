@@ -103,8 +103,8 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             )
 
     def stat_tensor(self, name, tensor):
-        tensor = tensor.detach().cpu()
-        tensor = tensor.mean(dim=1)
+        tensor = tensor.detach()
+        tensor = tensor.mean(dim=1).cpu()
         self.act_dict[name].append(tensor)
 
     def support_distributed(self) -> bool:
