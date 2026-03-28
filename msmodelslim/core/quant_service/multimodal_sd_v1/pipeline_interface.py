@@ -20,9 +20,11 @@ See the Mulan PSL v2 for more details.
 """
 
 from abc import abstractmethod
+from typing import Optional
 
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.utils.exception import ToDoError
+from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
 
 
 class MultimodalPipelineInterface(PipelineInterface):
@@ -58,3 +60,11 @@ class MultimodalPipelineInterface(PipelineInterface):
     def set_model_args(self, override_model_config: object):
         raise ToDoError(f"This model does not support set_model_args.",
                         action="Please implement set_model_args for your model.")
+
+    def set_dataset_loader(self, dataset_loader: Optional[DatasetLoaderInfra] = None):
+        """
+        可选方法：为需要 dataset_loader 的 adapter 提供注入入口。
+
+        - 默认实现为 no-op，兼容旧 adapter 。
+        """
+        pass
