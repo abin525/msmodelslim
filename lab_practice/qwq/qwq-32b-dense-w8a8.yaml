@@ -26,6 +26,8 @@ default_w8a8: &default_w8a8
 
 spec:
   process:
+    - type: "quarot"
+      block_size: 32
     - type: "iter_smooth"
       alpha: 0.5
       scale_min: 1e-5
@@ -38,15 +40,12 @@ spec:
     - type: "linear_quant"
       qconfig: *default_w8a8
       include:
-        - "*.self_attn.q_proj"
-        - "*.self_attn.k_proj"
-        - "*.self_attn.v_proj"
-        - "*.mlp.gate_proj"
-        - "*.mlp.up_proj"
+        - "*"
       exclude:
         - "lm_head"
+        - "*.down_proj"
 
-  dataset: boolq.jsonl
+  dataset: autocodebench.jsonl
   save:
     - type: "ascendv1_saver"
       part_file_size: 4
