@@ -46,6 +46,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface, \
     IterSmoothInterface
+from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
 
 MAX_RECURSION_DEPTH = 20
 
@@ -63,7 +64,7 @@ EXAMPLE_PROMPT = {
                 as if savoring the sea breeze and warm sunlight. A close-up shot highlights the feline's\
                 intricate details and the refreshing atmosphere of the seaside.",
         "image":
-            "examples/i2v_input.JPG",
+            "calibImages_wan2_2_i2v/i2v_input.JPG",
     },
     "ti2v-5B": {
         "prompt":
@@ -97,6 +98,8 @@ class Wan2Point2Adapter(BaseModelAdapter,
         self.model_args = None
         self.low_noise_model = None
         self.high_noise_model = None
+
+        self.dataset_loader = None 
 
         self._get_default_model_args()
 
@@ -431,6 +434,9 @@ class Wan2Point2Adapter(BaseModelAdapter,
 
         return adapter_config
 
+    def set_dataset_loader(self, dataset_loader: Optional[DatasetLoaderInfra] = None):
+        self.dataset_loader = dataset_loader
+
     def _add_attentioncache_args(self, parser: argparse.ArgumentParser):
         group = parser.add_argument_group(title="Attention Cache args")
 
@@ -496,7 +502,12 @@ class Wan2Point2Adapter(BaseModelAdapter,
         if "prompt" in args and args.prompt is None:
             args.prompt = EXAMPLE_PROMPT[args.task]["prompt"]
         if args.image is None and "image" in EXAMPLE_PROMPT[args.task]:
-            args.image = EXAMPLE_PROMPT[args.task]["image"]
+            rel_path = EXAMPLE_PROMPT[args.task]["image"]
+
+            if self.dataset_loader is not None and hasattr(self.dataset_loader, "dir"):
+                args.image = os.path.join(getattr(self.dataset_loader, "dir"), rel_path)
+            else:
+                args.image = rel_path
 
         if args.task == "i2v-A14B":
             if args.image is None:
