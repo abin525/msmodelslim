@@ -171,6 +171,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                       model_adapter: MultimodalPipelineInterface,
                       save_path: Optional[Path], device: DeviceType = DeviceType.NPU):
 
+        model_adapter.set_dataset_loader(self.dataset_loader)
         model_adapter.set_model_args(quant_config.spec.multimodal_sd_config.model_extra['model_config'])
         model_adapter.load_pipeline()
 
