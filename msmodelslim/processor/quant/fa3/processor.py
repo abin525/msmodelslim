@@ -23,6 +23,7 @@ See the Mulan PSL v2 for more details.
 from typing import Optional, Literal, List
 
 import torch
+import torch.distributed as dist
 from pydantic import Field, ConfigDict
 from torch import nn
 
@@ -36,6 +37,7 @@ from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.utils.distributed.dist_helper import DistHelper
 from .interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 
 
@@ -110,9 +112,11 @@ class FA3QuantProcessor(AutoSessionProcessor):
         return self.config.qconfig.scope == QScope.PER_TOKEN
 
     def support_distributed(self) -> bool:
-        return False
+        return True
 
     def preprocess(self, request: BatchProcessRequest) -> None:
+        if dist.is_initialized():
+            self.dist_helper = DistHelper(request.module, prefix=request.name)
         # 1) 调用适配器接口注入占位模块（如果提供）
         # 期望适配器实现方法：install_fa3_placeholders(module, should_inject) -> None
         try:
@@ -164,4 +168,7 @@ class FA3QuantProcessor(AutoSessionProcessor):
                     q_param = QParam(scheme=self.config.qconfig.to_scheme())
                     ir = FakeQuantActivationPerToken(q_param)
                     self.model.set_submodule(name, ir)
-                
+
+        if dist.is_initialized():
+            self.dist_helper = None
+

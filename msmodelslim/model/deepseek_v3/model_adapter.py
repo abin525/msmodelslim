@@ -23,7 +23,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -------------------------------------------------------------------------
 """
+import os
 import os.path
+import torch.distributed as dist
+from msmodelslim.utils.config import ENV_VAR_NUM_HIDDEN_LAYERS
 from collections import defaultdict
 from contextlib import contextmanager
 from functools import lru_cache
@@ -41,6 +44,7 @@ from msmodelslim import ir as qir
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
+from msmodelslim.core.runner.distributed_task_scheduler import DistributedTaskScheduler
 from msmodelslim.model.common.layer_wise_forward import generated_decoder_layer_visit_func, \
     TransformersForwardBreak
 from msmodelslim.utils.exception import InvalidModelError
@@ -81,14 +85,57 @@ class DeepSeekV3ModelAdapter(DefaultModelAdapter,
     def get_model_type(self) -> str:
         return self.model_type
 
+    def _get_expert_range(self, expert_num):
+        """Get the expert range for current rank in EP mode.
+
+        In EP (Expert Parallelism) distributed mode, each rank only has part of the experts.
+        This function returns the range of expert indices that belong to the current rank.
+
+        Returns:
+            Tuple of (experts_start_idx, experts_end_idx)
+        """
+        if dist.is_initialized():
+            rank = dist.get_rank()
+            world_size = dist.get_world_size()
+            if world_size > 1 and expert_num >= world_size:
+                n_local_experts = expert_num // world_size
+                experts_start_idx = rank * n_local_experts
+                experts_end_idx = experts_start_idx + n_local_experts
+                return experts_start_idx, experts_end_idx
+        return 0, expert_num
+
     def get_model_pedigree(self) -> str:
         return 'deepseek_v3'
 
+    def _get_expert_range(self, expert_num):
+        """Get the expert range for current rank in EP mode."""
+        if dist.is_initialized():
+            rank = dist.get_rank()
+            world_size = dist.get_world_size()
+            if world_size > 1 and expert_num >= world_size:
+                n_local_experts = expert_num // world_size
+                experts_start_idx = rank * n_local_experts
+                experts_end_idx = experts_start_idx + n_local_experts
+                return experts_start_idx, experts_end_idx
+        return 0, expert_num
+
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
+        world_size = dist.get_world_size() if dist.is_initialized() else 1
+        n_routed_experts = getattr(self.config, "n_routed_experts", 0)
+        DistributedTaskScheduler.set_global_disable_parallel(
+            bool(world_size > 1 and n_routed_experts and n_routed_experts >= world_size)
+        )
+
         with default_dtype(torch.bfloat16):
             # 保存原始层数
             self.config.num_hidden_layers += 1
-            origin_layers = self.config.num_hidden_layers
+            # 统一使用环境变量 MSMODELSLIM_NUM_HIDDEN_LAYERS
+            override_layers = os.environ.get(ENV_VAR_NUM_HIDDEN_LAYERS)
+            if override_layers is not None:
+                origin_layers = int(override_layers)
+                self.config.num_hidden_layers = origin_layers
+            else:
+                origin_layers = self.config.num_hidden_layers
             get_logger().info(f"Model with {origin_layers} layers totally")
 
             if dist.is_initialized():
@@ -320,7 +367,8 @@ class DeepSeekV3ModelAdapter(DefaultModelAdapter,
                 ])
 
                 # MOE FFN 层：Routed Experts
-                for expert in range(expert_num):
+                experts_start_idx, experts_end_idx = self._get_expert_range(expert_num)
+                for expert in range(experts_start_idx, experts_end_idx):
                     up_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.up_proj'
                     down_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.down_proj'
                     up_down_mapping_config_expert = MappingConfig(

@@ -268,6 +268,18 @@ class DistributedTaskSchedulerImpl:
         - 同步优先级：``task.sync_fn`` > ``module.__distributed_sync__(task, record, sync_ctx)`` > ``ModuleSyncRegistry``。
     """
 
+    _global_disable_parallel: bool = False
+
+    @classmethod
+    def set_global_disable_parallel(cls, val: bool) -> None:
+        """设置全局 disable_parallel 标志，由模型适配器按需调用。"""
+        cls._global_disable_parallel = val
+
+    @classmethod
+    def get_global_disable_parallel(cls) -> bool:
+        """获取全局 disable_parallel 标志。"""
+        return cls._global_disable_parallel
+
     def __init__(
         self,
         model: nn.Module,
@@ -473,11 +485,14 @@ class DistributedTaskSchedulerImpl:
             len(self._tasks),
         )
 
+        # 合并构造时参数与全局配置
+        effective_disable_parallel = self.disable_parallel or self._global_disable_parallel
+
         if world_size == 1:
             _log.info("run stage(single-rank): execute local tasks")
             local_results, owner_map = self._run_single_rank(0, 1)
             skip_sync_task_ids: set[str] = set()
-            if self.disable_parallel:
+            if effective_disable_parallel:
                 skip_sync_task_ids = {t.task_id for t in self._tasks}
         else:
             shared_indices = list(range(len(self._tasks)))
@@ -485,7 +500,7 @@ class DistributedTaskSchedulerImpl:
             local_results: Dict[str, Any] = {}
             local_exec_rank: Dict[str, int] = {}
             queue = get_distributed_task_work_queue()
-            execute_shared_on_all_ranks = self.disable_parallel
+            execute_shared_on_all_ranks = effective_disable_parallel
             shared_executed_count = shared_count if execute_shared_on_all_ranks else sum(
                 1 for i in shared_indices if (i % world_size) == rank
             )
@@ -494,7 +509,7 @@ class DistributedTaskSchedulerImpl:
                 shared_count,
                 shared_executed_count,
                 queue is not None,
-                self.disable_parallel,
+                effective_disable_parallel,
             )
             self._execute_all_rank_tasks(
                 shared_indices,
@@ -506,7 +521,7 @@ class DistributedTaskSchedulerImpl:
                 execute_shared_on_all_ranks=execute_shared_on_all_ranks,
             )
             owner_map = self._merge_owner_map_multirank(local_exec_rank, world_size, rank)
-            if self.disable_parallel:
+            if effective_disable_parallel:
                 skip_sync_task_ids = {self._tasks[idx].task_id for idx in shared_indices}
             else:
                 skip_sync_task_ids = set()
@@ -578,6 +593,21 @@ class DistributedTaskScheduler:
 
             records = scheduler.run()  # 顺序执行 Wave 0 → Wave 1
     """
+
+    # 全局 disable_parallel 开关，默认 False
+    _global_disable_parallel: bool = False
+
+    @classmethod
+    def set_global_disable_parallel(cls, val: bool) -> None:
+        """设置全局 disable_parallel 标志，由模型适配器按需调用。"""
+        cls._global_disable_parallel = val
+        # 同步设置到 Impl，以保证行为一致
+        DistributedTaskSchedulerImpl._global_disable_parallel = val
+
+    @classmethod
+    def get_global_disable_parallel(cls) -> bool:
+        """获取全局 disable_parallel 标志。"""
+        return cls._global_disable_parallel
 
     def __init__(
         self,

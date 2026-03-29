@@ -36,6 +36,7 @@ from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInt
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
+from msmodelslim.core.runner.distributed_task_scheduler import DistributedTaskScheduler
 from msmodelslim.model.deepseek_v3.quarot import get_ln_fuse_map, get_rotate_map
 from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError
@@ -65,6 +66,18 @@ class DeepSeekV32ModelAdapter(DefaultModelAdapter,
     def get_model_pedigree(self) -> str:
         return 'deepseek_v3_2'
 
+    def _get_expert_range(self, expert_num):
+        """Get the expert range for current rank in EP mode."""
+        if dist.is_initialized():
+            rank = dist.get_rank()
+            world_size = dist.get_world_size()
+            if world_size > 1 and expert_num >= world_size:
+                n_local_experts = expert_num // world_size
+                experts_start_idx = rank * n_local_experts
+                experts_end_idx = experts_start_idx + n_local_experts
+                return experts_start_idx, experts_end_idx
+        return 0, expert_num
+
     def get_model_type(self) -> str:
         return self.model_type
 
@@ -72,6 +85,12 @@ class DeepSeekV32ModelAdapter(DefaultModelAdapter,
         return self._get_tokenized_data(dataset, device)
 
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
+        world_size = dist.get_world_size() if dist.is_initialized() else 1
+        n_routed_experts = getattr(self.config, "n_routed_experts", 0)
+        DistributedTaskScheduler.set_global_disable_parallel(
+            bool(world_size > 1 and n_routed_experts and n_routed_experts >= world_size)
+        )
+
         torch.set_default_dtype(torch.bfloat16)
         self.config.num_hidden_layers = 62
         get_logger().info(f"Model with {self.config.num_hidden_layers} layers totally")
@@ -285,7 +304,8 @@ class DeepSeekV32ModelAdapter(DefaultModelAdapter,
                 ])
 
                 # MOE FFN 层：Routed Experts
-                for expert in range(expert_num):
+                experts_start_idx, experts_end_idx = self._get_expert_range(expert_num)
+                for expert in range(experts_start_idx, experts_end_idx):
                     up_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.up_proj'
                     down_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.down_proj'
                     up_down_mapping_config_expert = MappingConfig(
