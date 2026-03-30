@@ -1,4 +1,4 @@
-<h1 align="center"> MindStudio ModelSlim</h1>
+<h1 align="center"> Asidorov MindStudio ModelSlim</h1>
 
 <div align="center">
   <br />
