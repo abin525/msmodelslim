@@ -83,17 +83,13 @@ class TransformersModel(BaseModelAdapter, AscendV1GlobalModelDtypeInterface):
             legacy=False,
             trust_remote_code=trust_remote_code)
 
-    def _apply_num_hidden_layers_env_override(self) -> bool:
+    def _apply_num_hidden_layers_env_override(self) -> None:
         """
-        若设置环境变量 ``MSMODELSLIM_NUM_HIDDEN_LAYERS``（正整数），在加载前覆盖 ``config.num_hidden_layers``，
-        用于减层量化或调试；小于 checkpoint 层数时需 ``ignore_mismatched_sizes=True`` 加载权重。
-
-        Returns:
-            是否需要在 ``from_pretrained`` 中传入 ``ignore_mismatched_sizes=True``。
+        若设置环境变量 MSMODELSLIM_NUM_HIDDEN_LAYERS，覆盖 config.num_hidden_layers。
         """
         raw = os.environ.get(ENV_VAR_NUM_HIDDEN_LAYERS)
         if not raw or not str(raw).strip():
-            return False
+            return
         try:
             n = int(str(raw).strip())
         except ValueError as e:
@@ -113,19 +109,18 @@ class TransformersModel(BaseModelAdapter, AscendV1GlobalModelDtypeInterface):
                 action=f"Set a value between 1 and the model's original layer count ({orig}).",
             )
         if n == orig:
-            return False
+            return
         self.config.num_hidden_layers = n
         get_logger().info(
-            "%s: num_hidden_layers %s -> %s (subset load)",
+            "%s: num_hidden_layers %s -> %s",
             ENV_VAR_NUM_HIDDEN_LAYERS,
             orig,
             n,
         )
-        return True
 
     def _load_model(self, device: DeviceType) -> PreTrainedModel:
         device_map = "auto" if device == DeviceType.NPU else "cpu"
-        need_ignore_mismatched = self._apply_num_hidden_layers_env_override()
+        self._apply_num_hidden_layers_env_override()
 
         kwargs = dict(
             model_path=str(self.model_path),
@@ -135,8 +130,6 @@ class TransformersModel(BaseModelAdapter, AscendV1GlobalModelDtypeInterface):
             config=self.config,
             trust_remote_code=self.trust_remote_code,
         )
-        if need_ignore_mismatched:
-            kwargs["ignore_mismatched_sizes"] = True
 
         return SafeGenerator.get_model_from_pretrained(**kwargs)
 
