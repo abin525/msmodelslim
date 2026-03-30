@@ -490,19 +490,19 @@ class AscendV1Saver(AutoSaverProcessor):
 
         if "key_states" in current_module_name:
             target_prefix = prefix_no_last + ".k_proj"
-            self.write_tensor(target_prefix + ".k_scale", "C8_FP", module.kv_cache_scale)
+            self.write_tensor(target_prefix + ".k_scale", "C8_FP", module.kv_cache_scale.to(torch.float32))
             if hasattr(module, 'kv_cache_offset') and module.kv_cache_offset is not None:
                 self.write_tensor(target_prefix + ".kv_cache_offset", "C8_FP", module.kv_cache_offset)
-        
+
         elif "value_states" in current_module_name:
             target_prefix = prefix_no_last + ".v_proj"
-            self.write_tensor(target_prefix + ".v_scale", "C8_FP", module.kv_cache_scale)
+            self.write_tensor(target_prefix + ".v_scale", "C8_FP", module.kv_cache_scale.to(torch.float32))
             if hasattr(module, 'kv_cache_offset') and module.kv_cache_offset is not None:
                 self.write_tensor(target_prefix + ".kv_cache_offset", "C8_FP", module.kv_cache_offset)
-        
+
         else:
             logger.warning(f"Unknown FP8 cache prefix: {prefix}, saving as is.")
-            self.write_tensor(prefix + ".kv_scale", "C8_FP", module.kv_cache_scale)
+            self.write_tensor(prefix + ".kv_scale", "C8_FP", module.kv_cache_scale.to(torch.float32))
 
         self.json_append['kv_cache_type'] = "C8_FP"
         self.json_append['kv_quant_type'] = "C8_FP"

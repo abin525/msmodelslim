@@ -32,9 +32,11 @@ class FakeQuantDynamicCacheFP8(AutoFakeQuantDynamicCache):
         
         if scale_data is None:
             scale_data = torch.ones(1, dtype=torch.float32)
-        if not isinstance(scale_data, torch.Tensor):
+        elif not isinstance(scale_data, torch.Tensor):
             scale_data = torch.tensor(scale_data, dtype=torch.float32)
-            
+        else:
+            scale_data = scale_data.to(dtype=torch.float32)
+
         self.kv_cache_scale = nn.Parameter(scale_data, requires_grad=False)
         
         self.kv_cache_offset = None
