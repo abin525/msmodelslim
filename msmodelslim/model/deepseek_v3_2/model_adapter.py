@@ -92,8 +92,14 @@ class DeepSeekV32ModelAdapter(DefaultModelAdapter,
         )
 
         torch.set_default_dtype(torch.bfloat16)
-        self.config.num_hidden_layers = 62
-        get_logger().info(f"Model with {self.config.num_hidden_layers} layers totally")
+        self.origin_layers = int(self.config.num_hidden_layers)
+        self._apply_num_hidden_layers_env_override()
+        self.config.num_hidden_layers += 1
+        get_logger().info(
+            "DeepSeek-V3.2 init: origin_layers=%s, num_hidden_layers after override+1=%s",
+            self.origin_layers,
+            self.config.num_hidden_layers,
+        )
 
         origin = self.config.num_hidden_layers
 
