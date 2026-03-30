@@ -38,6 +38,7 @@ from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
 from msmodelslim.core.runner.distributed_task_scheduler import DistributedTaskScheduler
 from msmodelslim.model.deepseek_v3.quarot import get_ln_fuse_map, get_rotate_map
+from msmodelslim.utils.config import ENV_VAR_NUM_HIDDEN_LAYERS
 from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
@@ -92,8 +93,15 @@ class DeepSeekV32ModelAdapter(DefaultModelAdapter,
         )
 
         torch.set_default_dtype(torch.bfloat16)
-        self.config.num_hidden_layers = 62
-        get_logger().info(f"Model with {self.config.num_hidden_layers} layers totally")
+        # 保存原始层数，+1 是为 MTP 访问语义（与 GLM-5 保持一致）
+        self.config.num_hidden_layers += 1
+        override_layers = os.environ.get(ENV_VAR_NUM_HIDDEN_LAYERS)
+        if override_layers is not None:
+            origin_layers = int(override_layers)
+            self.config.num_hidden_layers = origin_layers
+        else:
+            origin_layers = self.config.num_hidden_layers
+        get_logger().info(f"Model with {origin_layers} layers totally")
 
         origin = self.config.num_hidden_layers
 
