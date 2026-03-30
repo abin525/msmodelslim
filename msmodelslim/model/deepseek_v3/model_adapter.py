@@ -26,7 +26,6 @@ limitations under the License.
 import os
 import os.path
 import torch.distributed as dist
-from msmodelslim.utils.config import ENV_VAR_NUM_HIDDEN_LAYERS
 from collections import defaultdict
 from contextlib import contextmanager
 from functools import lru_cache
@@ -107,18 +106,6 @@ class DeepSeekV3ModelAdapter(DefaultModelAdapter,
     def get_model_pedigree(self) -> str:
         return 'deepseek_v3'
 
-    def _get_expert_range(self, expert_num):
-        """Get the expert range for current rank in EP mode."""
-        if dist.is_initialized():
-            rank = dist.get_rank()
-            world_size = dist.get_world_size()
-            if world_size > 1 and expert_num >= world_size:
-                n_local_experts = expert_num // world_size
-                experts_start_idx = rank * n_local_experts
-                experts_end_idx = experts_start_idx + n_local_experts
-                return experts_start_idx, experts_end_idx
-        return 0, expert_num
-
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
         world_size = dist.get_world_size() if dist.is_initialized() else 1
         n_routed_experts = getattr(self.config, "n_routed_experts", 0)
@@ -127,16 +114,15 @@ class DeepSeekV3ModelAdapter(DefaultModelAdapter,
         )
 
         with default_dtype(torch.bfloat16):
-            # 保存原始层数
+            # 减层只减 Decoder（MSMODELSLIM_NUM_HIDDEN_LAYERS）；MTP 仍在 model.layers.{origin_layers}（与 config 一致，如 78）
+            self.origin_layers = int(self.config.num_hidden_layers)
+            self._apply_num_hidden_layers_env_override()
             self.config.num_hidden_layers += 1
-            # 统一使用环境变量 MSMODELSLIM_NUM_HIDDEN_LAYERS
-            override_layers = os.environ.get(ENV_VAR_NUM_HIDDEN_LAYERS)
-            if override_layers is not None:
-                origin_layers = int(override_layers)
-                self.config.num_hidden_layers = origin_layers
-            else:
-                origin_layers = self.config.num_hidden_layers
-            get_logger().info(f"Model with {origin_layers} layers totally")
+            get_logger().info(
+                "DeepSeekV3 init: origin_layers=%s, num_hidden_layers after override+1=%s",
+                self.origin_layers,
+                self.config.num_hidden_layers,
+            )
 
             if dist.is_initialized():
                 self.config.ep_size = dist.get_world_size()
@@ -153,7 +139,7 @@ class DeepSeekV3ModelAdapter(DefaultModelAdapter,
                                                             attn_implementation='eager')
 
             # 恢复原始层数
-            self.config.num_hidden_layers = origin_layers
+            self.config.num_hidden_layers = self.origin_layers
 
             # 加载权重
             state_dict = self.get_state_dict(model)
