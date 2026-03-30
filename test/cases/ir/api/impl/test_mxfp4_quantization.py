@@ -31,7 +31,7 @@ from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
 
 
 class TestMXFP4Quantization(unittest.TestCase):
-    """测试 calculate_mxfp4_qparam 函数"""
+    """测试 calculate_mxfp4_qparam & mxfp4_quantize 函数"""
 
     def setUp(self):
         """设置测试环境"""
@@ -44,6 +44,22 @@ class TestMXFP4Quantization(unittest.TestCase):
 
         minmax_config = MinMaxBlockObserverConfig(axes=self.x_axes)
         self.x_minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
+
+    
+    def test_calculate_qparam_should_return_correct_qparam(self):
+        """测试 calculate_qparam 函数是否返回正确的 QParam"""
+        min_val = torch.Tensor([[[1.0]]])
+        max_val = torch.Tensor([[[10.9511]]])
+        q_param = calculate_qparam(
+            min_val, max_val,
+            q_dtype=self.x_scheme.dtype,
+            q_scope=self.x_scheme.scope,
+            symmetric=self.x_scheme.symmetric
+        )
+        self.assertIsInstance(q_param, QParam)
+        self.assertIn('scale', q_param.ext)
+        self.assertEqual(q_param.ext['scale'].shape, max_val.shape)
+        self.assertEqual(q_param.ext['scale'], torch.tensor([[[1.0]]]))
 
 
     def test_quantize_with_positive_value_should_return_correct_result(self):
