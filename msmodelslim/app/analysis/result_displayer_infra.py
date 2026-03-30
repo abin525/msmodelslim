@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from abc import ABC, abstractmethod
-
+# A5第一次提交(测试冲突)
 from msmodelslim.core.analysis_service.interface import AnalysisResult
 
 
