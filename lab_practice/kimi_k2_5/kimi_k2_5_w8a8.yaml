@@ -54,19 +54,6 @@ spec:
           qconfig: *default_w8a8_dynamic
           include:
             - "*mlp*"
-          exclude:
-            - "*gate*"
-            - "*mlp.experts.*"
-        - type: "linear_quant"
-          qconfig: *default_w8a8_dynamic
-          include:
-            - "model.layers.61.mlp.experts.*"
-        - type: "linear_quant"
-          qconfig: *default_w8a8_dynamic
-          include:
-            - "*mlp.experts.*"
-          exclude:
-            - "model.layers.61.*"
 
   dataset: calibImages
   save:
