@@ -46,7 +46,7 @@ from msmodelslim.model.interface_hub import (
     ModelSlimPipelineInterfaceV1,
 )
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
-from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VLMDatasetLoader
+from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VLMDatasetLoader, VlmCalibSample
 from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
@@ -96,51 +96,42 @@ class Qwen25VLModelAdapter(
         """
         self._processor = AutoProcessor.from_pretrained(self.model_path)
         
-        # Validate dataset modality: Qwen2.5-VL adapter expects image+text only (no pure-text or mixed-without-image)
+        # Support image+text and pure-text calibration (image=None), e.g. text-only jsonl for qwen35_textvqa-style prompts.
         for item in dataset:
-            image_path = item.image
-            text = item.text
-            if image_path is None or text is None:
+            is_dataclass = isinstance(item, VlmCalibSample)
+            text = item.text if is_dataclass else item.get("text")
+            if text is None or (isinstance(text, str) and not text.strip()):
                 raise UnsupportedError(
-                    (
-                        "Qwen2.5-VL adapter currently requires both image and text "
-                        "for calibration."
-                    ),
-                    action=(
-                        "Please use multimodal (image+text) calibration data; pure-text or "
-                        "missing image is not supported yet."
-                    )
+                    "Each calibration sample must have non-empty text.",
+                    action="Provide 'text' for each entry (image is optional).",
                 )
 
         # Preprocess each sample
         processed_data = []
         for item in tqdm(dataset, desc="Processing calibration dataset"):
-            # Support dataclass
-            image_path = item.image
-            text = item.text
-            
-            # Build messages based on presence of image
-            image_path = get_valid_read_path(image_path)
-            content = [
-                {"type": "image", "image": str(image_path)},
-                {"type": "text", "text": text},
-            ]
+            is_dataclass = isinstance(item, VlmCalibSample)
+            image_path = item.image if is_dataclass else item.get("image")
+            text = item.text if is_dataclass else item.get("text")
 
-            messages = [
-                {
-                    "role": "user",
-                    "content": content
-                }
-            ]
-            
+            if image_path:
+                image_path = get_valid_read_path(image_path)
+                content = [
+                    {"type": "image", "image": str(image_path)},
+                    {"type": "text", "text": text},
+                ]
+            else:
+                content = [{"type": "text", "text": text}]
+
+            messages = [{"role": "user", "content": content}]
+
             text = self._processor.apply_chat_template(
                 messages,
                 tokenize=False,
                 add_generation_prompt=True
             )
-            
+
             image_inputs, video_inputs = process_vision_info(messages)
-            
+
             inputs = self._processor(
                 text=[text],
                 images=image_inputs,
@@ -148,7 +139,12 @@ class Qwen25VLModelAdapter(
                 padding=True,
                 return_tensors="pt"
             )
-            
+
+            defaults = {"logits_to_keep": 0}
+            if not image_path:
+                defaults["pixel_values"] = None
+                defaults["image_grid_thw"] = None
+
             processed_item = self._collect_inputs_to_device(
                 inputs,
                 device,
@@ -166,9 +162,9 @@ class Qwen25VLModelAdapter(
                     'cache_position',
                     'logits_to_keep',
                 ],
-                defaults={'logits_to_keep': 0}
+                defaults=defaults,
             )
-            
+
             processed_data.append(processed_item)
         
         get_logger().info(f"Processed {len(processed_data)} multimodal vlm samples")
@@ -292,24 +288,31 @@ class Qwen25VLModelAdapter(
             sample = inputs[0]
         else:
             sample = inputs
-        
-        # 2. Vision encoder forward
-        pixel_values = sample['pixel_values']
-        image_grid_thw = sample['image_grid_thw']
-        
-        # Yield vision encoder result
-        image_embeds = yield ProcessRequest(name="visual", module=model.visual,args=(pixel_values, image_grid_thw),kwargs={})
+
+        pixel_values = sample.get("pixel_values")
+        image_grid_thw = sample.get("image_grid_thw")
+        input_ids = sample["input_ids"]
+        attention_mask = sample["attention_mask"]
+        is_text_only = pixel_values is None and image_grid_thw is None
+
+        # 2. Vision encoder forward (skip real vision tensors for pure-text calibration)
+        if not is_text_only:
+            image_embeds = yield ProcessRequest(
+                name="visual",
+                module=model.visual,
+                args=(pixel_values, image_grid_thw),
+                kwargs={},
+            )
+        else:
+            image_embeds = None
+            yield ProcessRequest(name="visual", module=model.visual, args=(), kwargs={})
 
         # 3. Prepare inputs for text decoder
-        input_ids = sample['input_ids']
-        attention_mask = sample['attention_mask']
-        
-        # Get input embeddings
         inputs_embeds = model.model.embed_tokens(input_ids)
-        
-        # Get image token mask for fusion
+
         image_mask = (input_ids == model.config.image_token_id).unsqueeze(-1).expand_as(inputs_embeds)
-        inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
+        if not is_text_only and image_embeds is not None:
+            inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
         
         # Prepare deepstack visual injection
         # visual_pos_masks: 1D mask indicating which positions have visual tokens
@@ -322,7 +325,7 @@ class Qwen25VLModelAdapter(
             0, inputs_embeds.shape[1], device=inputs_embeds.device
         )
         
-        # Get position ids
+        # Get position ids (image_grid_thw can be None for text-only)
         position_ids, rope_deltas = model.get_rope_index(
             input_ids=input_ids,
             image_grid_thw=image_grid_thw,
