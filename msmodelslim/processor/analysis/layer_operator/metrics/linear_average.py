@@ -131,3 +131,15 @@ class LinearAverageAnalysisMethod(LayerOperatorAnalysisMethod):
 
         return decoder_scores
 
+    # ------ 实现 AnalysisTargetMatcher 抽象接口 ------
+
+    def _matches(self, module: nn.Module) -> bool:
+        """
+        对于 DecoderLayer 级别分析，这里的匹配用于复用基类的通用层筛选接口。
+
+        由于本方法主要依赖显式的 DecoderLayer / Linear 名称解析，
+        这里返回 False，避免在不需要时额外遍历/匹配任意模块。
+        未来如需通过通用匹配能力筛选目标层，可在此扩展逻辑。
+        """
+        return False
+
