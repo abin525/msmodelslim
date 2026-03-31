@@ -1,0 +1,43 @@
+# Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+# Ling-2.5-1T (BailingMoeV2_5) W8A8 量化配置
+
+apiversion: modelslim_v1
+metadata:
+  config_id: ling25_w8a8
+  score: 90
+  verified_model_types:
+    - Ling-2.5-1T
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+default_w8a8_dynamic: &default_w8a8_dynamic
+  act:
+    scope: "per_token"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_channel"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+
+spec:
+  process:
+    - type: "quarot"
+      block_size: 32
+    - type: "group"
+      configs:
+        - type: "linear_quant"
+          qconfig: *default_w8a8_dynamic
+          include: ["*mlp.experts*"]
+        - type: "linear_quant"
+          qconfig: *default_w8a8_dynamic
+          include: ["*mlp.shared_experts*"]
+
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 8
