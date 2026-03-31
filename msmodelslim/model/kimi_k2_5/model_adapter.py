@@ -102,9 +102,6 @@ class KimiK25ModelAdapter(
         """Return model type"""
         return self.model_type
 
-
-# ============================== 数据集处理 ============================
-
     def handle_dataset(
         self, dataset: Any, device: DeviceType = DeviceType.NPU
     ) -> List[Any]:
@@ -180,9 +177,6 @@ class KimiK25ModelAdapter(
         get_logger().info("Kimi2.5 dataset preprocessing finished, samples=%d", len(processed_data))
         return processed_data
 
-
-# ============================== 模型初始化 ==============================
-
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
         """
         Initialize model with vision encoder on CPU and text decoder with only 1 layer.
@@ -220,16 +214,6 @@ class KimiK25ModelAdapter(
             self.config._attn_implementation = "eager"
             self.config.text_config._attn_implementation = "eager"
             self.config.vision_config._attn_implementation = "eager"
-            # --------------------------------这里需要改写纯模型------------------------------
-            # model = KimiK25ForConditionalGeneration.from_pretrained(
-            #     self.model_path,
-            #     config=self.config,
-            #     trust_remote_code=self.trust_remote_code,
-            #     torch_dtype="auto",
-            #     local_files_only=True,
-            #     device_map="cpu",  # All on CPU for now
-            #     attn_implementation="eager",  # Required: prevents KeyError when accessing ALL_ATTENTION_FUNCTIONS
-            # ).eval()
             model = SafeGenerator.get_model_from_pretrained(
                 model_path=str(self.model_path),
                 config=self.config,
@@ -238,7 +222,6 @@ class KimiK25ModelAdapter(
                 torch_dtype="auto",
                 low_cpu_mem_usage=False,
                 attn_implementation='eager')
-            # --------------------------------------------------------------------
 
             # Restore original layer count
             self.config.text_config.num_hidden_layers = origin_layers
@@ -254,9 +237,8 @@ class KimiK25ModelAdapter(
             )
             state_dict = self._get_state_dict(model)
             model.load_state_dict(state_dict)
-
-            # auto_convert_module_fp8_to_bf16("", model, str(self.model_path))
             model.eval()
+
             # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
             # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
             # This must be done AFTER model is loaded
@@ -278,9 +260,6 @@ class KimiK25ModelAdapter(
             )
 
             return model
-
-
-# ============================== 模块访问流程 ==============================
 
     def generate_model_visit(
         self, model: nn.Module
@@ -314,40 +293,6 @@ class KimiK25ModelAdapter(
             model, transformer_blocks=self.generate_decoder_layer(model)
         )
 
-    # def log_model_device_info(self, model, prefix="model"):
-    #     """Log device info for all model parameters and buffers"""
-    #     device_info = {}
-
-    #     # Check parameters
-    #     for name, param in model.named_parameters():
-    #         device = str(param.device)
-    #         device_info.setdefault(device, []).append(f"param:{name}")
-
-    #     # Check buffers (like running_mean in BatchNorm)
-    #     for name, buffer in model.named_buffers():
-    #         device = str(buffer.device)
-    #         device_info.setdefault(device, []).append(f"buffer:{name}")
-
-    #     get_logger().info(f"{prefix} device distribution:")
-    #     for device, items in device_info.items():
-    #         get_logger().info(f"  {device}: {len(items)} tensors")
-
-    # def log_tensor_devices(self, name: str, tensor):
-    #     """Log device of a tensor or list of tensors"""
-    #     if tensor is None:
-    #         get_logger().info(f"{name}: None")
-    #     elif isinstance(tensor, torch.Tensor):
-    #         get_logger().info(f"{name}: shape={tensor.shape}, dtype={tensor.dtype}, device={tensor.device}")
-    #     elif isinstance(tensor, (list, tuple)) and len(tensor) > 0:
-    #         if isinstance(tensor[0], torch.Tensor):
-    #             get_logger().info(
-    #                 f"{name}: list of {len(tensor)} tensors, first: shape={tensor[0].shape}, dtype={tensor[0].dtype}, device={tensor[0].device}")
-    #         else:
-    #             get_logger().info(f"{name}: list with non-tensor elements")
-    #     else:
-    #         get_logger().info(f"{name}: type={type(tensor)}")
-
-# ============================== 前向流程 ==============================
     def generate_model_forward(
         self, model: nn.Module, inputs: Any
     ) -> Generator[ProcessRequest, Any, None]:
@@ -465,9 +410,6 @@ class KimiK25ModelAdapter(
             if isinstance(hidden_states, tuple):
                 hidden_states = hidden_states[0]
 
-
-# ============================== 解码层生成 ==============================
-
     def generate_decoder_layer(
         self, model: nn.Module
     ) -> Generator[Tuple[str, nn.Module], None, None]:
@@ -489,7 +431,6 @@ class KimiK25ModelAdapter(
 
             yield name, layer
 
-# ============================== KV Cache 开关 ==============================
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         """
         Enable/disable KV cache.
@@ -625,9 +566,6 @@ class KimiK25ModelAdapter(
         """
         return [], []
 
-
-# ============================== 权重加载 ==============================
-
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
         """Get weight map from model.safetensors.index.json"""
@@ -660,7 +598,7 @@ class KimiK25ModelAdapter(
             if full_name in weight_map:
                 file_name = weight_map[full_name]
                 file_groups[file_name].append(param_name)
-        # defaultdict(<class 'list'>, {'model-00002-of-000064.safetensors': ['self_attn.q_a_proj.weight']})
+
         # Load weights file by file
         state_dict = {}
         for file_name, names in tqdm(
@@ -727,7 +665,6 @@ class KimiK25ModelAdapter(
             # Load weights from safetensors
             state_dict = self._get_state_dict(decoder, prefix=name)
             decoder.load_state_dict(state_dict)
-            # auto_convert_module_fp8_to_bf16(name, decoder, str(self.model_path))
             decoder.eval()
 
             # Add layer to model's layer list
