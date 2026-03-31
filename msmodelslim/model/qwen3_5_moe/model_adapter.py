@@ -272,7 +272,12 @@ class Qwen3_5ModelAdapter(
         # Load full state_dict for the first layer + vision encoder + lm_head
         get_logger().info("Loading weights for vision encoder, first decoder layer, and lm_head...")
         state_dict = self._get_state_dict(model)
-        model.load_state_dict(state_dict)
+        missing, unexpected = model.load_state_dict(state_dict, strict=False)
+        if missing:
+            get_logger().warning(
+                "load_state_dict with strict=False: missing key(s) in state_dict: %s",
+                missing,
+            )
         
         # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
         # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
