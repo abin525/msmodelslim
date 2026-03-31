@@ -48,6 +48,7 @@ from msmodelslim.model.interface_hub import (
     AscendV1SaveInterface,
 )
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
+from msmodelslim.utils.exception import InvalidDatasetError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, json_safe_dump, MAX_READ_FILE_SIZE_32G
 
@@ -69,11 +70,6 @@ class Qwen3OmniMoeThinkerModelAdapter(
         self._processor = None
         self._tokenizer = None
         super().__init__(model_type, model_path, trust_remote_code)
-        from transformers import Qwen3OmniMoeProcessor
-        from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
-            Qwen3OmniMoeThinkerTextDecoderLayer
-        )
-        from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
 
     def get_model_pedigree(self) -> str:
         """Return model pedigree for best practice matching"""
@@ -91,6 +87,7 @@ class Qwen3OmniMoeThinkerModelAdapter(
         """
         Prepare calibration dataset for Qwen3-Omni-Moe.
         """
+        from transformers import Qwen3OmniMoeProcessor
         # 1. Init processor (once)
         self._processor = Qwen3OmniMoeProcessor.from_pretrained(
             self.model_path,
@@ -195,7 +192,10 @@ class Qwen3OmniMoeThinkerModelAdapter(
             processed_data.append(processed_item)
 
         if len(processed_data) == 0:
-            raise ValueError("No valid multimodal samples found in dataset")
+            raise InvalidDatasetError(
+                "No valid multimodal samples found in dataset for Qwen3-Omni. "
+                "Qwen3-Omni currently requires four modalities (text, image, audio, video) for calibration."
+            )
 
         get_logger().info(
             f"Processed {len(processed_data)} Qwen3-Omni-Moe multimodal samples"
@@ -302,6 +302,8 @@ class Qwen3OmniMoeThinkerModelAdapter(
         Yields:
             ProcessRequest with forward results
         """
+        from transformers.masking_utils import create_causal_mask
+        
         # 1. Extract first sample for calibration
         if isinstance(inputs, list):
             sample = inputs[0]
@@ -704,7 +706,9 @@ class Qwen3OmniMoeThinkerModelAdapter(
 
         # 2. 禁用 reset_parameters
         with patch.object(nn.Linear, "reset_parameters", lambda _self: None):
-
+            from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
+                Qwen3OmniMoeThinkerTextDecoderLayer
+            )
             # 3. 正确创建 Decoder
             decoder = Qwen3OmniMoeThinkerTextDecoderLayer(
                 config=model.config.text_config,

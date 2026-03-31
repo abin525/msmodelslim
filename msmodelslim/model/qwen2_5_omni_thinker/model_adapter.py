@@ -45,6 +45,7 @@ from msmodelslim.model.interface_hub import (
     AscendV1SaveInterface
 )
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
+from msmodelslim.utils.exception import InvalidDatasetError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, json_safe_dump, MAX_READ_FILE_SIZE_32G
 
@@ -65,12 +66,6 @@ class Qwen25OmniThinkerModelAdapter(
         self._processor = None
         self._tokenizer = None
         super().__init__(model_type, model_path, trust_remote_code)
-        from transformers import Qwen2_5OmniProcessor
-        from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import (
-            Qwen2_5OmniDecoderLayer
-        )
-        from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
-
 
     def get_model_pedigree(self) -> str:
         """Return model pedigree for best practice matching"""
@@ -88,7 +83,7 @@ class Qwen25OmniThinkerModelAdapter(
         """
         Prepare calibration dataset for Qwen2.5-Omni.
         """
-
+        from transformers import Qwen2_5OmniProcessor
         # 1. Init processor (once)
         self._processor = Qwen2_5OmniProcessor.from_pretrained(
             self.model_path,
@@ -205,7 +200,7 @@ class Qwen25OmniThinkerModelAdapter(
             processed_data.append(processed_item)
 
         if len(processed_data) == 0:
-            raise ValueError(
+            raise InvalidDatasetError(
                 "No valid multimodal samples found in dataset for Qwen2.5 Omni. "
                 "Qwen2.5 Omni currently requires four modalities (text, image, audio, video) for calibration."
             )
@@ -321,6 +316,7 @@ class Qwen25OmniThinkerModelAdapter(
         Yields:
             ProcessRequest with forward results
         """
+        from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
         # 1. Initialize sample
         sample = inputs
         
@@ -742,7 +738,9 @@ class Qwen25OmniThinkerModelAdapter(
 
         # 2. 禁用 reset_parameters
         with patch.object(nn.Linear, "reset_parameters", lambda _self: None):
-
+            from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import (
+                Qwen2_5OmniDecoderLayer
+            )
             # 3. 正确创建 Decoder
             decoder = Qwen2_5OmniDecoderLayer(
                 config=model.config.text_config,
