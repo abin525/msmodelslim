@@ -25,7 +25,7 @@ import torch
 import torch.nn as nn
 
 from msmodelslim.utils.logging import get_logger
-from .base import LayerOperatorAnalysisMethod
+from msmodelslim.processor.analysis.layer_operator.metrics.base import LayerOperatorAnalysisMethod
 
 
 logger = get_logger()

@@ -20,9 +20,8 @@ See the Mulan PSL v2 for more details.
 """
 
 from msmodelslim.processor.analysis.methods_base import BaseMethodFactory
-
-from .base import LayerOperatorAnalysisMethod
-from .linear_average import LinearAverageAnalysisMethod
+from msmodelslim.processor.analysis.layer_operator.metrics.base import LayerOperatorAnalysisMethod
+from msmodelslim.processor.analysis.layer_operator.metrics.linear_average import LinearAverageAnalysisMethod
 
 
 LayerAnalysisMethodFactory = BaseMethodFactory[LayerOperatorAnalysisMethod]()

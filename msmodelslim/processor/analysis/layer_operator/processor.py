@@ -28,10 +28,10 @@ from torch import nn
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.context import get_current_context
 from msmodelslim.ir.qal.qregistry import QABCRegistry
+from msmodelslim.processor.analysis.layer_operator.metrics.factory import LayerAnalysisMethodFactory
 from msmodelslim.processor.base import AutoProcessorConfig, AutoProcessorConfigList, AutoSessionProcessor
 from msmodelslim.utils.exception import UnexpectedError
 from msmodelslim.utils.logging import get_logger
-from .metrics.factory import LayerAnalysisMethodFactory
 
 
 logger = get_logger()
