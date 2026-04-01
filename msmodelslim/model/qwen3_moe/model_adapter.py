@@ -147,7 +147,10 @@ def qwen3_moe_get_ln_fuse_map(config):
         post_attn_ln = f"model.layers.{layer_idx}.post_attention_layernorm"
         if _is_qwen3_moe_sparse_layer(config, layer_idx):
             ln_linear_map[post_attn_ln] = [
-                f"model.layers.{layer_idx}.mlp.experts.gate_up_proj",
+                f"model.layers.{layer_idx}.mlp.experts.{i}.{proj}"
+                for proj in ["gate_proj", "up_proj"]
+                for i in range(config.num_experts)
+            ] + [
                 f"model.layers.{layer_idx}.mlp.gate",
             ]
         else:
@@ -191,8 +194,10 @@ def qwen3_moe_get_rotate_map(config, block_size):
         left_rot[f"model.layers.{layer_idx}.self_attn.o_proj"] = rot
 
         if _is_qwen3_moe_sparse_layer(config, layer_idx):
-            right_rot[f"model.layers.{layer_idx}.mlp.experts.gate_up_proj"] = rot
-            left_rot[f"model.layers.{layer_idx}.mlp.experts.down_proj"] = rot
+            for i in range(config.num_experts):
+                right_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
+                right_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
+                left_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
             right_rot[f"model.layers.{layer_idx}.mlp.gate"] = rot
         else:
             right_rot[f"model.layers.{layer_idx}.mlp.gate_proj"] = rot
