@@ -46,13 +46,6 @@ def _is_qwen3_moe_sparse_layer(config, layer_idx: int) -> bool:
     )
 
 
-def _can_enable_qwen3_moe_ov(config) -> bool:
-    head_dim = getattr(config, "head_dim", config.hidden_size // config.num_attention_heads)
-    v_out = config.num_key_value_heads * head_dim
-    o_in = config.num_attention_heads * head_dim
-    return v_out == o_in
-
-
 @logger_setter()
 class Qwen3MoeModelAdapter(DefaultModelAdapter,
                            ModelInfoInterface,
@@ -100,7 +93,6 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
-        enable_ov = _can_enable_qwen3_moe_ov(self.config)
 
         for layer_idx in range(self.config.num_hidden_layers):
             norm_linear_mapping_config = MappingConfig(
@@ -118,18 +110,17 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
                 )
             )
 
-            if enable_ov:
-                ov_mapping_config = MappingConfig(
-                    source=f"model.layers.{layer_idx}.self_attn.v_proj",
-                    targets=[f"model.layers.{layer_idx}.self_attn.o_proj"]
+            ov_mapping_config = MappingConfig(
+                source=f"model.layers.{layer_idx}.self_attn.v_proj",
+                targets=[f"model.layers.{layer_idx}.self_attn.o_proj"]
+            )
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="ov",
+                    mapping=ov_mapping_config,
+                    extra_config={"group_method": "max"},
                 )
-                adapter_config.append(
-                    AdapterConfig(
-                        subgraph_type="ov",
-                        mapping=ov_mapping_config,
-                        extra_config={"group_method": "max"},
-                    )
-                )
+            )
         return adapter_config
 
     def get_ln_fuse_map(self):
@@ -210,16 +201,14 @@ def qwen3_moe_get_rotate_map(config, block_size):
 
     rot_pairs["rot"] = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
 
-    #  only enable when v_proj and o_proj dimensions align
-    if _can_enable_qwen3_moe_ov(config):
-        left_rot_uv = {}
-        right_rot_uv = {}
-        for layer_idx in range(config.num_hidden_layers):
-            left_rot_uv[f"model.layers.{layer_idx}.self_attn.v_proj"] = rot_uv
-            right_rot_uv[f"model.layers.{layer_idx}.self_attn.o_proj"] = rot_uv
-        rot_pairs["rot_uv"] = QuaRotInterface.RotatePair(
-            left_rot=left_rot_uv,
-            right_rot=right_rot_uv,
-        )
+    left_rot_uv = {}
+    right_rot_uv = {}
+    for layer_idx in range(config.num_hidden_layers):
+        left_rot_uv[f"model.layers.{layer_idx}.self_attn.v_proj"] = rot_uv
+        right_rot_uv[f"model.layers.{layer_idx}.self_attn.o_proj"] = rot_uv
+    rot_pairs["rot_uv"] = QuaRotInterface.RotatePair(
+        left_rot=left_rot_uv,
+        right_rot=right_rot_uv,
+    )
 
     return pre_run, rot_pairs, rot, rot_uv
