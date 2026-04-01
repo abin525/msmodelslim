@@ -19,9 +19,9 @@
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide.md)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/getting_started/install_guide.md)。
 - 对于DeepSeek-V3系列/DeepSeek-R1系列模型，由于模型比较大，请先完成"
-  运行前必检"（[DeepSeek-V3运行前必检](#运行前必检) / [DeepSeek-R1运行前必检](#运行前必检-1)）。
+  运行前必检"（[DeepSeek-V3运行前必检](#deepseek-v3-运行前必检) / [DeepSeek-R1运行前必检](#deepseek-r1-运行前必检)）。
 - 由于模型量化对显存要求较高，请确保在单卡显存不低于64G的环境下执行。
 
 ## 支持的模型版本与量化策略
@@ -122,8 +122,8 @@
 注：在量化脚本里面通过transformers库对模型进行加载时，调用`from_pretrained`函数时会指定`trust_remote_code=True`
 让修改后的modeling文件能够正确的被加载。(请确保加载的modeling文件的安全性)
 
-更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
-以及量化参数配置类 [Calibrator](../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)
+更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../docs/zh/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
+以及量化参数配置类 [Calibrator](../../docs/zh/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)
 
 ## 使用示例
 
@@ -173,7 +173,7 @@
 
 ### DeepSeek-V3系列
 
-#### 运行前必检
+#### <span id="deepseek-v3-运行前必检">运行前必检</span>
 
 DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费时间，还请在运行脚本前，请根据以下必检项对相关内容进行更改。
 
@@ -294,7 +294,7 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
 
 ### DeepSeek-R1系列
 
-#### 运行前必检
+#### <span id="deepseek-r1-运行前必检">运行前必检</span>
 
 DeepSeek-R1模型较大，且存在需要手动适配的点，为了避免浪费时间，还请在运行脚本前，请根据以下必检项对相关内容进行更改。
 

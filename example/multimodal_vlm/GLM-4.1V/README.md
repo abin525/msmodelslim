@@ -7,7 +7,7 @@
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide.md)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/getting_started/install_guide.md)。
 - 针对GLM-4.1V，transformers版本需要安装为4.53.0：
     - pip install transformers==4.53.0
 
@@ -86,5 +86,5 @@ Atlas 300I DUO 使用以下方法稀疏量化压缩（W8A8SC），需先执行�
 | group_size | per-group量化的分组数量 | 可选 | 64 | 设置为64，128，256，512。 <br>在`w4a8_dynamic per-group`量化场景下仅支持256。|
 | mindie_format | 多模态理解模型量化后的权重配置文件是否兼容MindIE现有版本 | 可选 | False | 开启`mindie_format`时保存的量化权重格式能够兼容MindIE当前的版本，不开启`mindie_format`时保存的量化权重可用于vLLM Ascend部署。 |
 
-- 更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
-  以及量化参数配置类 [Calibrator](../../../docs/zh/python_api/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)
+- 更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../../docs/zh/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
+  以及量化参数配置类 [Calibrator](../../../docs/zh/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)

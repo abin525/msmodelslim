@@ -13,7 +13,7 @@
 
 | 模型系列 | 模型版本 | HuggingFace链接                                                 | W8A8 | W8A16 | W4A8 | W4A16 | W4A4  | 稀疏量化 | KV Cache | Attention | 量化命令                                          |
 |---------|---------|---------------------------------------------------------------|-----|-----|-----|--------|------|---------|----------|-----------|-----------------------------------------------|
-| **GLM4-MOE** | GLM-4.7 | https://huggingface.co/zai-org/GLM-4.7 | ✅ |  |  |        |   |  |   |   | [W8A8](#qwen3-30b-a3b-w8a8-混合量化)       |
+| **GLM4-MOE** | GLM-4.7 | https://huggingface.co/zai-org/GLM-4.7 | ✅ |  |  |        |   |  |   |   | [W8A8](#glm-47-w8a8量化)       |
 
 **说明：**
 - ✅ 表示该量化策略已通过msModelSlim官方验证，功能完整、性能稳定，建议优先采用。
@@ -23,7 +23,7 @@
 
 ## 一键量化生成量化权重
 一键量化命令参考[《一键量化使用指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/)。
-### GLM-4.7 一键量化命令示例
+### <span id="glm-47-w8a8量化">GLM-4.7 一键量化命令示例</span>
 ```
 msmodelslim quant \
   --model_path ${MODEL_PATH} \

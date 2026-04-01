@@ -46,7 +46,7 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
 ## 快速开始
 
 ## 使用前准备
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../docs/zh/install_guide.md)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../docs/zh/getting_started/install_guide.md)。
 - 不同模型系列可能依赖特定的版本，请参考各模型目录下的具体说明。
 
 ### 使用多卡量化功能
