@@ -21,7 +21,6 @@ from collections import deque, UserDict
 import torch
 from torch import autocast
 
-from msmodelslim.processor.quant.autoround_utils.sign_sgd import SignSGD
 from msmodelslim.utils.logging import get_logger
 
 
@@ -36,7 +35,7 @@ class BlockQuantTrainer:
             iters: int = 2,
             enable_minmax_tuning: bool = False,
             enable_quanted_input: bool = True,
-            enable_ema_loss: bool = True,
+            enable_ema_loss: bool = False,
             lr: float = None,
             minmax_lr: float = None,
             sampler: str = 'rand',
@@ -49,7 +48,10 @@ class BlockQuantTrainer:
             dynamic_max_gap: int = -1,
             infer_bs_coeff: int = 1,
             shared_cache_keys: tuple = (),
-            lr_scheduler=None
+            optimizer=None,
+            lr_scheduler=None,
+            loss=None,
+            warmup=False
     ):
 
         self.enable_minmax_tuning = enable_minmax_tuning
@@ -76,13 +78,11 @@ class BlockQuantTrainer:
         self.dynamic_max_gap = dynamic_max_gap
         self.infer_bs_coeff = infer_bs_coeff
         self.shared_cache_keys = shared_cache_keys
-        self.optimizer = self.get_optimizer()
+        
+        self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
-        self.lr_multiplier = 5
-
-    @staticmethod
-    def get_optimizer():
-        return SignSGD
+        self.loss = loss
+        self.warmup = warmup
 
     @staticmethod
     def scale_loss_and_backward(loss):
@@ -198,12 +198,16 @@ class BlockQuantTrainer:
             optimizer = self.optimizer(round_params, lr=self.lr*self.lr_multiplier, weight_decay=0)
 
         # 设置学习率调度器
-        if self.lr_scheduler is None:
-            lr_schedule = torch.optim.lr_scheduler.LinearLR(
-                optimizer, start_factor=1.0, end_factor=0.0, total_iters=self.iters
-            )
-        else:
-            lr_schedule = copy.deepcopy(self.lr_scheduler)
+        if self.lr_scheduler == torch.optim.lr_scheduler.LinearLR:
+            lr_schedule = self.lr_scheduler(optimizer, start_factor=1.0, end_factor=0.0, total_iters=self.iters)
+        elif self.lr_scheduler == torch.optim.lr_scheduler.CosineAnnealingLR:
+            lr_schedule = self.lr_scheduler(optimizer, 
+                                            T_max=self.iters, 
+                                            eta_min=1e-6)
+        if self.warmup:  
+            warmup_len = int(self.iters * 0.2)
+            warmup_sched = torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=0.1, total_iters=warmup_len)
+            lr_schedule = torch.optim.lr_scheduler.SequentialLR(optimizer, [warmup_sched, lr_schedule], milestones=[warmup_len])
 
         # 初始化训练参数
         nsamples = len(input_ids)
@@ -220,7 +224,7 @@ class BlockQuantTrainer:
         if self.gradient_accumulate_steps != 1:
             mse_reduction = "sum"
 
-        mse_loss = torch.nn.L1Loss(reduction="none")
+        mse_loss = self.loss(reduction="none")
         init_loss = best_loss
         best_params = {}
         total_loss = 0
