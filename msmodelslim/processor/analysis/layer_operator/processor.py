@@ -93,16 +93,17 @@ class LayerAnalysisProcessor(AutoSessionProcessor):
             processor.pre_run()
 
     def preprocess(self, request: BatchProcessRequest) -> None:
-        # 1) 识别当前块内的 DecoderLayer
-        model = self.model
-        all_decoder_layers = self._analysis_method.get_target_decoder_layers(model, request.name)
+        # 1) 当前 BatchProcessRequest 视为一个 DecoderLayer 块
+        model = request.module
         self._target_decoder_layers = self._analysis_method.filter_layers_by_patterns(
-            all_decoder_layers, self.config.patterns
+            [request.name], self.config.patterns
         )
+        if not self._target_decoder_layers:
+            return
 
         logger.info(
-            "LayerAnalysisProcessor preprocess: %d decoder layers (metrics=%s)",
-            len(self._target_decoder_layers),
+            "LayerAnalysisProcessor preprocess: decoder layer %s (metrics=%s)",
+            self._target_decoder_layers[0],
             self._analysis_method.name,
         )
 
