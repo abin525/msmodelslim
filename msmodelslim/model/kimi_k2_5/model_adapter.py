@@ -42,6 +42,7 @@ from msmodelslim.model.interface_hub import (
     IterSmoothInterface,
     FlexSmoothQuantInterface,
     ModelSlimPipelineInterfaceV1,
+    AscendV1SaveInterface,
 )
 from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
@@ -51,6 +52,7 @@ from msmodelslim.utils.security import (
     get_valid_read_path,
     json_safe_load,
     MAX_READ_FILE_SIZE_32G,
+    safe_copy_file,
 )
 
 from msmodelslim.model.kimi_k2_5.modeling_deepseek import DeepseekV3DecoderLayer
@@ -84,6 +86,7 @@ class KimiK25ModelAdapter(
     IterSmoothInterface,
     FlexSmoothQuantInterface,
     QuaRotInterface,
+    AscendV1SaveInterface,
 ):
 
     def __init__(
@@ -565,6 +568,18 @@ class KimiK25ModelAdapter(
             - rotate_pairs: List of RotatePairs for decoder layers
         """
         return [], []
+
+    def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
+        """
+        导出件后处理：复制 tiktoken.model 文件到保存路径
+        @param model: 量化模型（未使用）
+        @param save_directory: 量化模型导出目录
+        """
+        tiktoken_file = os.path.join(self.model_path, "tiktoken.model")
+        if os.path.isfile(tiktoken_file):
+            dest_file = os.path.join(save_directory, "tiktoken.model")
+            safe_copy_file(src_path=tiktoken_file, dest_path=dest_file)
+            os.chmod(dest_file, int("600", 8))
 
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
