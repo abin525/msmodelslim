@@ -77,6 +77,7 @@ class LayerAnalysisProcessor(AutoSessionProcessor):
             adapter=self.adapter,
         )
         self._target_decoder_layers: List[str] = []
+        self._target_linear_names: List[str] = []
         self._float_layer_stats: Dict[str, Any] = {}
         self._quant_layer_stats: Dict[str, Any] = {}
         self._decoder_layer_scores: List[Dict[str, Any]] = []
@@ -110,16 +111,13 @@ class LayerAnalysisProcessor(AutoSessionProcessor):
         # 2) 基于 DecoderLayer 找到所有 Linear 子模块并注册 hook（浮点前向）
         hook_fn = self._analysis_method.get_hook()
 
-        target_linear_names: List[str] = []
         for decoder_name in self._target_decoder_layers:
-            target_linear_names.extend(
+            self._target_linear_names.extend(
                 self._analysis_method.get_linear_layers_for_decoder(model, decoder_name)
             )
 
         for sub_name, sub_module in model.named_modules(prefix=request.name):
-            if sub_name not in target_linear_names:
-                continue
-            if not isinstance(sub_module, nn.Linear):
+            if sub_name not in self._target_linear_names:
                 continue
 
             bound_hook = functools.partial(
@@ -146,18 +144,10 @@ class LayerAnalysisProcessor(AutoSessionProcessor):
     def postprocess(self, request: BatchProcessRequest) -> None:
         # 1) 重新为目标 Linear 注册 hook，本次采集量化前向输出
         hook_fn = self._analysis_method.get_hook()
-        model = self.model
-
-        target_linear_names: List[str] = []
-        for decoder_name in self._target_decoder_layers:
-            target_linear_names.extend(
-                self._analysis_method.get_linear_layers_for_decoder(model, decoder_name)
-            )
+        model = request.module
 
         for sub_name, sub_module in model.named_modules(prefix=request.name):
-            if sub_name not in target_linear_names:
-                continue
-            if not isinstance(sub_module, nn.Linear):
+            if sub_name not in self._target_linear_names:
                 continue
 
             bound_hook = functools.partial(

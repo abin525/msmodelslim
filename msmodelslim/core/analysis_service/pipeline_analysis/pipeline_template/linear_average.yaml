@@ -13,8 +13,7 @@ process:
             dtype: mxfp4
             symmetric: true
             method: minmax
-        include:
-          - "*"
+        include: ${patterns}
     metrics: linear_average
     patterns: ${patterns}
 
