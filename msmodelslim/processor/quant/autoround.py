@@ -38,12 +38,17 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 from .autoround_utils.trainer import BlockQuantTrainer
 from .autoround_utils.utils import get_shared_keys
 from .autoround_utils.wrapper import WrapperLinear
+from .autoround_utils.sign_sgd import SignSGD
 
 # 常量定义
 DEFAULT_BITS = 16
 DEFAULT_ACT_BITS = 16
 DEFAULT_GROUP_SIZE = -1
 QUANTIZATION_THRESHOLD = 8
+
+OPTIMIZERS = {'SignSGD': SignSGD, 'AdamW': torch.optim.AdamW}
+SCHEDULERS = {'LinearLR': torch.optim.lr_scheduler.LinearLR, 'CosineAnnealingLR': torch.optim.lr_scheduler.CosineAnnealingLR}
+LOSSES = {'L1': torch.nn.L1Loss, 'MSE': torch.nn.MSELoss}
 
 # 支持的层类型
 SUPPORTED_LAYER_TYPES = (torch.nn.Linear,)
@@ -519,6 +524,14 @@ class AutoroundProcessorConfig(AutoProcessorConfig):
     iters: int = Field(default=10, gt=0, description="迭代次数，必须大于0")
     enable_minmax_tuning: bool = Field(default=True, description="是否启用最小最大值调优")
     enable_round_tuning: bool = Field(default=True, description="是否启用舍入调优")
+    enable_quanted_input: bool = Field(default=False, description="")
+    enable_trainable_smooth: bool = Field(default=False, description="")
+    lr: float = Field(default=5e-3, gt=0, description="")
+    gradient_accumulate_steps: int = Field(default=1, gt=0, description="")
+    optim: str = Field(default="SignSGD", description="")
+    lr_scheduler: str = Field(default="LinearLR", description="")
+    warmup: bool = Field(default=False, description="")
+    loss: str = Field(default="L1", description="")
     strategies: List[QuantStrategyConfig] = Field(default_factory=list, description="量化策略配置列表")
 
     @model_validator(mode='after')
@@ -536,6 +549,36 @@ class AutoroundProcessorConfig(AutoProcessorConfig):
                     f"Configuration validation failed for strategies[{i}]: {str(e)}",
                     action=f"Please check the configuration of strategies[{i}].qconfig and fix the error"
                 ) from e
+
+        return self
+
+    @model_validator(mode='after')
+    def validate_optim(self) -> 'AutoroundProcessorConfig':
+        if self.optim not in {'SignSGD', 'AdamW'}:
+            raise SchemaValidateError(
+                    f"Unsuported optimizer type",
+                    action=f"Please choose one of SignSGD or AdamW"
+                )
+
+        return self
+    
+    @model_validator(mode='after')
+    def validate_lr_scheduler(self) -> 'AutoroundProcessorConfig':
+        if self.lr_scheduler not in {'LinearLR', 'CosineAnnealingLR'}:
+            raise SchemaValidateError(
+                    f"Unsuported learning rate scheduler type",
+                    action=f"Please choose one of LinearLR or CosineAnnealingLR"
+                )
+
+        return self
+    
+    @model_validator(mode='after')
+    def validate_loss(self) -> 'AutoroundProcessorConfig':
+        if self.loss not in {'L1', 'MSE'}:
+            raise SchemaValidateError(
+                    f"Unsuported loss type",
+                    action=f"Please choose one of L1 or MSE"
+                )
 
         return self
 
@@ -557,8 +600,16 @@ class AutoroundQuantProcessor(AutoSessionProcessor):
         self.iters = config.iters
         self.enable_minmax_tuning = config.enable_minmax_tuning
         self.enable_round_tuning = config.enable_round_tuning
-        self.enable_quanted_input = False
-        self.enable_trainable_smooth = False
+        self.enable_quanted_input = config.enable_quanted_input
+        self.enable_trainable_smooth = config.enable_trainable_smooth
+        
+        self.lr = config.lr
+        self.gradient_accumulate_steps = config.gradient_accumulate_steps
+        self.warmup = config.warmup
+        
+        self.optim = OPTIMIZERS[config.optim]
+        self.lr_scheduler = SCHEDULERS[config.lr_scheduler]
+        self.loss = LOSSES[config.loss]
 
         self.device = torch.device("cpu")
         self.shared_cache_keys = get_shared_keys(self.model)
@@ -602,7 +653,12 @@ class AutoroundQuantProcessor(AutoSessionProcessor):
             enable_minmax_tuning=self.enable_minmax_tuning,
             enable_quanted_input=self.enable_quanted_input,
             shared_cache_keys=self.shared_cache_keys,
-            gradient_accumulate_steps=8,
+            gradient_accumulate_steps=self.gradient_accumulate_steps,
+            lr=self.lr,
+            optimizer=self.optim,
+            lr_scheduler=self.lr_scheduler,
+            loss=self.loss,
+            warmup=self.warmup
         )
         get_logger().debug(
             f"Trainer initialized with minmax_tuning={self.enable_minmax_tuning}, "
