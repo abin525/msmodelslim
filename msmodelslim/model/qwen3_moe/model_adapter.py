@@ -154,7 +154,6 @@ def qwen3_moe_get_ln_fuse_map(config):
                 f"model.layers.{layer_idx}.mlp.gate",
             ]
         else:
-            # Dense MLP
             ln_linear_map[post_attn_ln] = [
                 f"model.layers.{layer_idx}.mlp.gate_proj",
                 f"model.layers.{layer_idx}.mlp.up_proj",
@@ -176,7 +175,6 @@ def qwen3_moe_get_rotate_map(config, block_size):
         block_size=block_size,
     )
 
-    # pre run
     pre_right_rot = {
         "model.embed_tokens": rot
     }
