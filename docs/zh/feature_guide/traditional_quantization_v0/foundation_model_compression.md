@@ -14,17 +14,21 @@
 - 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../getting_started/install_guide.md)。
 - 大模型量化工具须执行命令安装如下依赖。
   以下命令如果使用非root用户安装，需要在安装命令后加上--user，例如：pip3 install onnx --user。针对某些开发环境可能存在依赖不完全匹配的情况，请根据界面报错提示自行修改依赖版本。
-```
+
+```bash
 pip3 install numpy==1.25.2
 pip3 install transformers        #需大于等于4.29.1版本，LLaMA模型需指定安装4.29.1版本
 pip3 install accelerate==0.21.0  #若需要使用NPU多卡并行方式对模型进行量化，需大于等于0.28.0版本
 pip3 install tqdm==4.66.1
 ```
+
 - （可选）如果需要在大模型量化工具中使用NPU多卡并行的方式对模型进行量化，需关闭NPU设备中的虚拟内存，并手动配置量化将会执行的设备序列环境。
-```
+
+```bash
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:False # 关闭NPU的虚拟内存
 export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序列环境
 ```
+
 说明
 仅Atlas 训练系列产品和Atlas A2 训练系列产品/Atlas 800I A2 推理产品/A200I A2 Box 异构组件支持此功能。
 
@@ -45,6 +49,7 @@ MOE模型支持W8A8_per-token量化场景、W8A16 per-channel量化场景和W8A1
 多模态模型仅支持W8A16量化场景，不支持W8A8量化场景和lowbit算法稀疏量化场景。
 
 ### 功能实现流程
+
 图1 量化接口调用流程
 
 ![量化接口调用流程](./figures/[pytorch]quantization_api_calling.png)
@@ -68,8 +73,9 @@ MOE模型支持W8A8_per-token量化场景、W8A16 per-channel量化场景和W8A1
 
 ### 量化步骤（以ChatGLM2-6B为例）
 
-1. 用户自行准备模型、权重文件和校准数据，本样例以ChatGLM2-6B为例，目录示例如下：
-```
+1.用户自行准备模型、权重文件和校准数据，本样例以ChatGLM2-6B为例，目录示例如下：
+
+```text
 ├── config.json
 ├── configuration_chatglm.py
 ├── modeling_chatglm.py
@@ -88,19 +94,20 @@ MOE模型支持W8A8_per-token量化场景、W8A16 per-channel量化场景和W8A1
 ├── tokenizer_config.json
 ```
 
-2. ChatGLM2-6B模型进行量化前请执行如下命令安装所需依赖，若运行量化工具过程中提示缺失某个依赖，请根据提示安装。
-```
+2.ChatGLM2-6B模型进行量化前请执行如下命令安装所需依赖，若运行量化工具过程中提示缺失某个依赖，请根据提示安装。
+
+```bash
 pip3 install protobuf==4.24.1
 pip3 install sentencepiece==0.1.99
 pip3 install sympy==1.11.1
 pip3 install transformers==4.43.0 # 参考ChatGLM2-6B仓chatglm2-6b/config.json里的相关版本要求
 ```
 
-3. 新建模型的quant.py量化脚本，编辑quant.py文件，根据实际的量化场景导入样例代码，并根据实际情况进行修改。
+3.新建模型的quant.py量化脚本，编辑quant.py文件，根据实际的量化场景导入样例代码，并根据实际情况进行修改。
 
     - W8A8 per_channel量化场景导入的样例代码如下，kvcache、lowbit算法以及per_token算法量化场景导入的代码样例请参考[w8a8量化场景](quantization_and_sparse_quantization_scenario_import_code_examples.md)。
 
-```
+```python
 # 导入相关依赖
 import torch 
 import torch_npu   # 若需要在cpu上进行量化，可忽略此步骤
@@ -149,7 +156,8 @@ print('Save quant weight success!')
 ```
 
 W8A16或W4A16 per_channel量化场景导入的样例代码如下，MinMax算法、HQQ算法、GPTQ算法、AWQ算法以及w4a16 per-group量化场景导入的代码样例请参考w8a16或w4a16量化场景。
-```
+
+```python
 # 导入相关依赖
 import torch
 import torch_npu   # 若需要在cpu上进行量化，可忽略此步骤
@@ -196,18 +204,26 @@ calibrator.save('./quant_weight', save_type=[ 'numpy', 'safe_tensor'])      #使
 print('Save quant weight success!')
 ```
 
-4. 启动模型量化任务，并在指定的输出目录获取模型量化参数，量化后权重文件的介绍请参见量化后权重文件，若使用MindIE进行后续的推理部署任务，请保存为safetensors格式，具体请参见MindIE的[“MindIE支持模型列表”](https://www.hiascend.com/software/mindie/modellist)章节中已适配量化的模型。
-```
+4.启动模型量化任务，并在指定的输出目录获取模型量化参数，量化后权重文件的介绍请参见量化后权重文件，若使用MindIE进行后续的推理部署任务，请保存为safetensors格式，具体请参见MindIE的[“MindIE支持模型列表”](https://www.hiascend.com/software/mindie/modellist)章节中已适配量化的模型。
+
+```bash
 python3 quant.py
 ```
+
 量化任务完成后，可能会存在模型精度下降的情况，可以参考精度保持策略进行配置优化减少精度损耗。
+
 ### 量化及稀疏量化场景导入代码样例
+
 其他场景样例可参考[此处](quantization_and_sparse_quantization_scenario_import_code_examples.md)
+
 ### 量化后权重文件
+
 - npy格式
 当[save_type](../../python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_save().md)设置为['numpy']或不设置时，量化权重会保存为npy文件，npy储存格式为字典，其中key值为各层Linear的名字，例如ChatGLM2-6B模型的transformer.encoder.layers.0.self_attention.query_key_value，value值为第0层query_key_value的Linear权重。
+
 > 注意：w4a8_dynamic 量化类型不支持 ['numpy'] 格式保存。因此，当 save_type 设置为['numpy']时，会有报错提醒。当 save_type 设置为 ['numpy', 'safe_tensor']时，会保存 `safe_tensor` 格式数据；而对于 `numpy` 格式数据，会跳过保存，并会在日志中输出一个 error 提示。
-```
+
+```text
 ├── anti_fp_norm.npy   #LLaMA模型且已启用离群抑制功能，具体操作请参见使用离群值抑制功能，将会生成此文件。antioutlier算法生成浮点权重中的norm层权重文件，用于量化层的input和post norm的权重适配
 ├── deq_scale.npy      #W8A8量化和稀疏量化的量化参数权重文件，Tensor数据类型为int64，deq_scale已针对量化算子进行数据类型转换，可直接适配算子。在量化BF16模型情况下，数据类型不会转换为int64，仍然为float32
 ├── input_offset.npy   #W8A8量化和稀疏量化的激活值量化偏移值权重文件，Tensor数据类型为float32
@@ -219,6 +235,7 @@ python3 quant.py
 ├── weight_offset.npy  #w8a16和w4a16权重量化参数文件，Tensor数据类型为float32
 ├── weight_scale.npy   #w8a16和w4a16权重量化参数文件，Tensor数据类型为float32
 ```
+
 推理部署时读取上述文件的示例代码：quant_param_dict = np.load("xxx.npy", allow_pickle=True).item()。
 
 - safetensors格式
@@ -226,7 +243,8 @@ python3 quant.py
 **说明**：当用户设置的[part_file_size](../../python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_save().md)值大于0时，会使能PyTorch框架的分片保存功能。msModelSlim工具会统计遍历到的权重文件的大小，若权重文件的大小大于part_file_size值，则将统计到的权重作为一个part，然后重新进行统计。统计完成后，将各个权重分片保存，并生成权重索引文件（xxx.safetensors.index.json）。权重和索引的名称可参照开源模型的权重，例如xxx-0000x-of-0000x.safetensors，当part数大于99999时，权重和索引的名称将会被命名为xxx-x-of-x.safetensors。
 
     - safetensors中储存格式为字典，包含量化权重和量化不修改的浮点权重。其中量化权重的key值为各层Linear的名字加上对应权重的名字，module.weight和module.bias对应anti_fp_norm.npy，weight对应quant_weight.npy，quant_bias对应quant_bias.npy等以此类推。例如ChatGLM2-6B模型的transformer.encoder.layers.0.self_attention.query_key_value.deq_scale对应npy格式权重中deq_scale.npy中的transformer.encoder.layers.0.self_attention.query_key_value。
-```
+
+```text
 # llama模型稀疏量化生成的权重文件部分内容
 {
   "model.embed_tokens.weight": tensor([...]),
@@ -239,10 +257,12 @@ python3 quant.py
  ...
 }
 ```
+
 > 注意：当使用 w4a8_dynamic 量化类型时，safe_tensor 的内容会多生成一个 weight_scale_second 和 weight_offset_second 的 key 和对应的 tensor 值。
     
 - json描述文件中储存的量化权重的总体类型model_quant_type，是否启用kvcache量化kv_cache_type，和其中各个权重的类型，来自原始浮点权重则为FLOAT，来自W8A8量化则为W8A8，来自稀疏量化则为W8A8S，来自压缩则为W8A8SC，来自NF4量化则为NF4, 来自W4A4 Flatquant量化方式则为W4A4_FLATQUANT_DYNAMIC。
-```
+
+```text
 # llama模型稀疏量化生成的json描述文件部分内容
 {
   "model_quant_type": "W8A8S",                               # 整体量化类型为稀疏量化
@@ -256,6 +276,7 @@ python3 quant.py
  ...
 }
 ```
+
 > 注意：当使用 w4a8_dynamic 量化类型时，json 描述文件中会多生成一个 model_quant_type_second 和 kv_cache_type_second 的 key 和对应的量化类型 W4A8_DYNAMIC。
 
 - ascendV1格式
@@ -263,7 +284,7 @@ python3 quant.py
 
 > 注意：当使用w4a16量化类型时，默认会对权重进行pack。
 
-```
+```text
 # llama模型稀疏量化生成的json描述文件部分内容
 {
   "version": "1.0.0",                                        # 标注现有的权重格式保存版本
@@ -289,6 +310,7 @@ python3 quant.py
 在量化权重生成后，可以使用伪量化模型进行推理，检验伪量化精度是否正常。伪量化是指通过torch，通过浮点运算完成量化模型运算逻辑，运算过程中的数据和真实量化的数据差异只在算子精度上，同时可以规避接入推理框架时引入的精度误差。如果伪量化精度不满足预期，真实量化结果也将无法满足预期。在调用Calibrator.run()方法后，构建Calibrator时传入的model会被替换为伪量化模型，可以直接调用进行前向推理，用来测试对话效果。如果伪量化结果不理想，可先使用[精度定位方法](#精度定位方法)进行定位，再可以参考以下手段进行调优。一般来说，W8A16的精度调优较为容易，W8A8和稀疏量化的精度调优相对复杂。
 
 #### 精度定位方法
+
 （1）将safetensors文件和json描述文件上传至[FakeQuantizeCalibrator接口](../../python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/FakeQuantizeCalibrator.md)，构建FakeQuantizeCalibrator时传入的model会被替换为伪量化模型，可以直接调用进行前向推理，测试对话效果，并调用精度测试接口测试量化后模型权重的精度情况。
 
 - 说明：支持W8A8（per_channel）、W8A16 per-channel（MinMax、GPTQ、HQQ）场景。
@@ -321,6 +343,7 @@ python3 quant.py
 ## 大模型稀疏量化和权重压缩
 
 ### 简介
+
 大模型压缩工具共分为稀疏、量化和权重压缩三大环节，用户需连续运行方可实现大模型压缩。
 
 ### 使用前准备
@@ -340,7 +363,8 @@ Atlas A2 训练系列产品/Atlas 800I A2 推理产品/A200I A2 Box 异构组件
 大模型稀疏和压缩前须执行命令安装如下依赖。
 
 如下命令如果使用非root用户安装，需要在安装命令后加上--user，例如：pip3 install onnx --user。
-```
+
+```bash
 pip3 install numpy==1.25.2
 pip3 install transformers       #需大于等于4.29.1版本，LLaMA模型需指定安装4.29.1版本
 pip3 install torch==2.1.0       #安装PyTorch 2.1.0版本
@@ -356,8 +380,10 @@ pip3 install pycountry        #需大于等于22.3.5版本
 pip3 install rouge_score      #需大于等于0.1.2版本 
 pip3 install peft             #需大于等于0.5.0版本
 ```
+
 （可选）如果需要在大模型量化工具中使用NPU多卡并行的方式对模型进行量化，需关闭NPU设备中的虚拟内存，并手动配置量化将会执行的设备序列环境。
-```
+
+```bash
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:False # 关闭NPU的虚拟内存
 export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序列环境
 ```
@@ -369,6 +395,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序�
 ### 功能介绍
 
 ### Pytorch
+
 目前支持对表1中的大模型进行量化（包括但不限于）。
 
 表1 已验证模型列表  
@@ -379,7 +406,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序�
 | LLaMA2-7B | PyTorch |  
 | LLaMA-13B | PyTorch |
 
-### 大模型稀疏量化工具关键步骤说明如下：
+### 大模型稀疏量化工具关键步骤说明如下
 
 图1 稀疏量化接口调用流程
 
@@ -418,7 +445,8 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序�
 ### 稀疏量化步骤（以ChatGLM2-6B为例）
 
 用户自行准备模型、权重文件和校准数据，本样例以ChatGLM2-6B为例，单击Link自行下载权重文件，并上传至服务器文件夹内，如上传至“chatglm2”文件夹，目录示例如下：
-```
+
+```text
 ├── config.json
 ├── configuration chatglm.py
 ├── modeling_chatglm.py
@@ -436,16 +464,19 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序�
 ├── tokenizer.model
 ├── tokenizer_config.json
 ```
+
 说明
 
 大模型量化工具建议在大模型下游任务评估流程打通的前提下使用，请自行调试源码后进行以下量化配置。
 
 ChatGLM2-6B为模型进行量化前请执行如下命令安装所需依赖，若运行量化工具过程中提示缺失某个依赖，请根据提示安装。
-```
+
+```bash
 pip3 install protobuf==4.24.1
 pip3 install sentencepiece==0.1.99
 pip3 install sympy==1.11.1
 ```
+
 新建模型的稀疏量化脚本sparse_quant.py，编辑sparse_quant.py文件。
 
 稀疏量化场景导入样例代码如下，lowbit算法稀疏量化场景导入的代码样例请参考[lowbit算法稀疏量化场景](quantization_and_sparse_quantization_scenario_import_code_examples.md)，请参考信息提示，根据实际情况进行修改。
@@ -509,9 +540,11 @@ print('Save quant weight success!')
 因为在存储量化参数过程中存在反序列化风险，所以已通过在存储过程中，将保存的量化结果文件夹权限设置为750，量化权重文件权限设置为400，量化权重描述文件设为600来消减风险。
 
 启动模型稀疏量化任务，并在指定的输出目录获取模型量化参数。
-```
+
+```bash
 python3 sparse_quant.py
 ```
+
 说明
 
 生成的模型权重文件quant_weight.npy将会用于压缩步骤（以ChatGLM2-6B为例）的步骤2。
@@ -525,17 +558,21 @@ python3 sparse_quant.py
 请参考[安装指南](../../getting_started/install_guide.md#基于atlas-300i-duo-系列产品安装)中“基于Atlas 300I Duo 系列产品安装”章节，完成**稀疏量化压缩场景**的相关编译步骤。
 
 编译结束后，在当前路径下生成build目录，执行如下命令查看编译结果compress_executor。
-```
+
+```bash
 cd build
 ```
+
 用户参考稀疏量化步骤对ChatGLM2-6B进行稀疏量化之后，在指定的输出目录“chatglm2”文件夹得到模型稀疏量化后的参数，目录示例如下：
-```
+
+```text
 ├── deq_scale.npy
 ├── input_offset.npy
 ├── input_scale.npy
 ├── quant_bias.npy
 ├── quant_weight.npy
 ```
+
 说明
 
 权重压缩工具仅需要对步骤4生成的权重文件quant_weight.npy进行压缩。
@@ -575,9 +612,11 @@ compressor.export(compress_info, info_root, dtype=np.int64)
 ```
 
 运行压缩脚本，并在指定的输出目录获取压缩后的权重文件，用于后续的推理部署任务，具体请参见MindIE的[“MindIE支持模型列表”](https://www.hiascend.com/document/detail/zh/mindie/10RC3/whatismindie/mindie_what_0003.html)章节中已适配量化的模型。
-```
+
+```bash
 python3 compress.py
 ```
+
 ### MindSpore
 
 ### 前提条件
@@ -597,7 +636,8 @@ Atlas A2 训练系列产品/Atlas 800I A2 推理产品/A200I A2 Box 异构组件
 大模型稀疏和压缩前须执行命令安装如下依赖。
 
 如下命令如果使用非root用户安装，需要在安装命令后加上--user，例如：pip3 install onnx --user。
-```
+
+```bash
 pip3 install numpy==1.25.2
 pip3 install tqdm==4.66.1 
 pip3 install typepy           #需大于等于1.3.1版本 
@@ -609,7 +649,9 @@ pip3 install pycountry        #需大于等于22.3.5版本
 pip3 install rouge_score      #需大于等于0.1.2版本 
 pip3 install peft             #需大于等于0.5.0版本
 ```
+
 ### 功能实现流程
+
 大模型压缩工具共分为稀疏、量化和权重压缩三大环节，用户需连续运行方可实现大模型压缩。
 
 大模型稀疏量化工具关键步骤说明如下：
@@ -710,9 +752,11 @@ print('Save quant weight success!')
 因为在存储量化参数过程中存在反序列化风险，所以已通过在存储过程中，将保存的量化结果文件夹权限设置为750，量化权重文件权限设置为400，量化权重描述文件设为600来消减风险。
 
 启动模型稀疏量化任务，并在指定的输出目录获取模型量化参数，用于后续的推理部署任务
-```
+
+```bash
 python3 sparse_quant.py
 ```
+
 ### 压缩步骤
 
 编译压缩函数。
@@ -722,9 +766,11 @@ python3 sparse_quant.py
 请参考[安装指南](../../getting_started/install_guide.md#基于atlas-300i-duo-系列产品安装)中“基于Atlas 300I Duo 系列产品安装”章节，完成**稀疏量化压缩场景**的相关编译步骤。
 
 编译结束后，在当前路径下生成build目录，执行如下命令查看编译结果compress_executor。
-```
+
+```bash
 cd build
 ```
+
 用户参考稀疏量化步骤对指定模型进行稀疏量化之后，在指定的权重保存路径（./quant_weight.ckpt）下得到ckpt文件，并对待压缩的权重部分进行压缩操作。
 
 ```python
@@ -786,9 +832,11 @@ compressor.export(compress_info, info_root, dtype=np.int64)
 ```
 
 运行压缩脚本，并在指定的输出目录获取压缩后的权重文件，用于后续的推理部署任务。
-```
+
+```bash
 python3 compress.py
 ```
+
 说明
 
 用户需要将压缩后得到的权重文件（compress_weight、compress_index和compress_info）自行整合到ckpt文件中，才能用于后续的推理部署任务。
@@ -814,14 +862,17 @@ KV Cache的管理需考虑batch, seq_len, num_heads和head_size这四个维度�
 |baichuan2-13b|PyTorch|
 
 ### 使用前准备
+
 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../getting_started/install_guide.md)。
 执行命令安装如下依赖。
 以下命令若使用非root用户安装，需要在安装命令后加上--user，例如：pip3 install numpy==1.26.4 --user。
-```
+
+```bash
 pip3 install numpy==1.26.4
 pip3 install transformers==4.43.1 
 pip3 install torch==2.1.0   # 安装CPU版本的PyTorch 2.1.0（不依赖torch_npu）
 ```
+
 ### 功能介绍
 
 图1 压缩接口调用流程
@@ -841,7 +892,8 @@ pip3 install torch==2.1.0   # 安装CPU版本的PyTorch 2.1.0（不依赖torch_n
 用户准备原始模型。
 
 用户需要自行准备模型、权重文件。本样例以baichuan2-13b为例，从该网站下载权重文件，并上传至服务器的“baichuan2-13b”文件夹，目录示例如下：
-```
+
+```text
 config.json
 configuration_baichuan.py
 cut_utils.py
@@ -881,6 +933,7 @@ model = AutoModelForCausalLM.from_pretrained(
 ra = RACompressor(model, config) 
 ra.get_alibi_windows(save_path)
 ```
+
 执行以下命令，启动长序列压缩任务，并在“baichuan2-13b”文件夹的路径下获取.pt文件。
 python3 run.py
 .pt文件可用于后续的推理部署任务，具体请参见MindIE的[“加速库支持模型列表”](https://www.hiascend.com/document/detail/zh/mindie/20RC1/modellist/mindie_modellist_0001.html)章节中已适配量化的模型。
@@ -913,7 +966,7 @@ RoPE（Rotary Position Embedding）编码是一种高效的位置编码方式，
 
 > **说明**：torch_npu 的 xxx 需要根据实际情况进行选择，具体请参考[安装指南](../../getting_started/install_guide.md)中 torch_npu 版本。
 
-```
+```bash
 pip3 install numpy==1.26.4
 pip3 install transformers==4.43.1 
 pip3 install torch==2.1.0       # 安装CPU版本的PyTorch 2.1.0（依赖torch_npu）
@@ -945,7 +998,8 @@ pip3 install torch_npu-2.1.0.xxx.whl
 用户准备原始模型。
 
 用户需要自行准备模型、权重文件。本样例以Qwen2-72b-instruct为例，从该网站下载权重文件，并上传至服务器的“Qwen2-72b-instruct”文件夹内，目录示例如下：
-```
+
+```text
 config.json
 generation_config.json
 merges.txt
@@ -987,30 +1041,38 @@ tokenizer = AutoTokenizer.from_pretrained(
 ra = RARopeCompressor(model, tokenizer, config) 
 ra.get_compress_heads(save_path)
 ```
+
 启动长序列压缩任务，并在“Qwen2-72b-instruct”文件夹的路径下获取需要保留KV Cache的Head信息的.pt文件。
 
 用户可根据.pt文件进行压缩。
 
 压缩后的文件可用于后续的推理部署，具体请参见MindIE的[“MindIE支持模型列表”](https://www.hiascend.com/document/detail/zh/mindie/20RC1/modellist/mindie_modellist_0001.html)章节中已适配量化的模型。
-```
+
+```bash
 python3 run.py
 ```
 
 ## 权重压缩基本使用流程
 
 ### 编译压缩函数
+
 - 进入python环境下的site-packages包管理路径，以下是以/usr/local/为用户所在目录、Python版本为3.11.10为例
-```
+
+```bash
 cd /usr/local/lib/python3.11/site-packages/msmodelslim/pytorch/weight_compression/compress_graph/
 ```
+
 - 编译weight_compression组件 `sudo bash build.sh {CANN包安装路径}/ascend-toolkit/latest`
 - 上一步编译操作会得到build文件夹，给build文件夹相关权限 `chmod -R 550 build`
 
 ### 导入工具
+
 from msmodelslim.pytorch.weight_compression import CompressConfig, Compressor
 
 ### 设置压缩工具配置
+
 由于压缩工具调用的压缩函数已将大部分配置参数固定，因此在工具层面无需设置很多参数。
+
 ```python
 class CompressConfig:
     """ The configuration for LLM weight compression """
@@ -1027,13 +1089,17 @@ compress_config = CompressConfig(do_pseudo_sparse=False, sparse_ratio=1, is_debu
 ```
 
 ### 定义压缩任务类，启动
+
 ```python
 compressor = Compressor(compress_config, path_save)
 compress_weight, compress_index, compress_info = compressor.run()
 ```
+
 说明：
+
 1. `compressor.run()`有一个参数`bool: weight_transpose`，默认为`False`，即是否开启权重转置。目前已知chatGLM2-6B无需开启权重转置
 2. 开启多进程权重压缩模式时，需要手动设置当前环境下最大可打开文件数，可参考以下命令：
+
     ```bash
     #check current limit
     ulimit -n
@@ -1043,86 +1109,106 @@ compress_weight, compress_index, compress_info = compressor.run()
     ```
 
 ### 启动之后对每个层的权重进行 转numpy->转Nz->压缩->保存
+
 调用C编译后的压缩函数，通过文件的形式进行交互，完成权重压缩过程。
 
 ### 导出压缩处理结果
+
 ```python
 compressor.export(compress_weight, weight_root)
 compressor.export(compress_index, index_root)
 compressor.export(compress_info, info_root, dtype=np.int64) # info数据为int64格式需要特别声明，否则默认将会保存为int8的格式
 ```
+
 说明：权重压缩工具在加载输入的权重文件时，存在一定的反序列化攻击安全风险。权重压缩工具通过界面提示操作存在反序列化攻击的安全风险，在加载前用户交互确认加载的权重文件无风险后，再进行后续操作。
 
 ## 模型低秩分解
 
 ### 简介
+
 深度学习运算，尤其是CV（计算机视觉）和NLP（自然语言处理）类任务运算，包含大量的矩阵运算，而低秩分解通过将大矩阵分解为若干个低秩矩阵的乘积，从而降低存储空间和计算量，降低推理开销。
 
 ### 使用前准备
+
 当前支持在训练服务器上对MindSpore和PyTorch框架下模型进行低秩分解。  
 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../getting_started/install_guide.md)。
 
 ### 功能介绍
+
 1. 用户需自行准备模型、训练脚本和数据集，本样例以PyTorch框架的ResNet50和数据集ImageNet为例。
 
 2. 编辑模型的训练脚本pytorch_resnet50_apex.py文件，导入低秩分解的库文件。
+
 ```python
 from msmodelslim.pytorch import low_rank_decompose
 # 请根据实际情况导入对应框架的库文件
 from ascend_utils.common.utils import count_parameters 
 from ascend_utils.common.security import SafeWriteUmask
 ```
+
 - 说明
 MindSpore框架下库文件的路径为msmodelslim.mindspore.low_rank_decompose，PyTorch框架下库文件的路径为 msmodelslim.pytorch.low_rank_decompose。
 
-3. （可选）调整日志输出等级，启动训练任务后，将日志输出等级设置为相应级别，以便在训练时显示对应的日志信息。[日志级别说明](../../python_api_v0/common_apis.md#参数说明)
-```
+3.（可选）调整日志输出等级，启动训练任务后，将日志输出等级设置为相应级别，以便在训练时显示对应的日志信息。[日志级别说明](../../python_api_v0/common_apis.md#参数说明)
+
+```python
 from msmodelslim import set_logger_level
 set_logger_level("info")        #根据实际情况配置
 ```
-4. （可选）在模型创建后，使用count_parameters接口，配置日志打屏显示内容。启动调优任务后，将打屏显示原模型的参数量信息。请参考count_parameters配置。
-```
+
+4.（可选）在模型创建后，使用count_parameters接口，配置日志打屏显示内容。启动调优任务后，将打屏显示原模型的参数量信息。请参考count_parameters配置。
+
+```python
 print("Original model parameters:", count_parameters(model))
 ```
 
-5. 在模型创建后，使用Decompose类接口，配置低秩分解的方式，请参考Decompose进行配置。
-```
+5.在模型创建后，使用Decompose类接口，配置低秩分解的方式，请参考Decompose进行配置。
+
+```python
 decomposer = low_rank_decompose.Decompose(model).from_ratio(0.5) 
 ```
 
-6. 使用Decompose类的decompose_network接口，实际执行低秩分解，并返回分解后的模型，请参考decompose_network进行配置。
-```
+6.使用Decompose类的decompose_network接口，实际执行低秩分解，并返回分解后的模型，请参考decompose_network进行配置。
+
+```python
 model = decomposer.decompose_network()    #使用分解后的模型替换原模型
 ```
 
-7. （可选）配置日志打屏显示内容，启动调优任务后，将打屏显示分解后模型的参数量信息。
-```
+7.（可选）配置日志打屏显示内容，启动调优任务后，将打屏显示分解后模型的参数量信息。
+
+```python
 print("Decomposed model parameters:", count_parameters(model))
 ```
 
-8. 多卡训练时，需要先在单卡训练下保存模型权重（单卡训练时无需执行本步骤，直接启动调优任务即可）。
-```
+8.多卡训练时，需要先在单卡训练下保存模型权重（单卡训练时无需执行本步骤，直接启动调优任务即可）。
+
+```python
 state_dict_file = "/home/xxx/decompose_state_dict.ckpt"   #请根据实际情况配置模型权重文件保存的路径及名称
 with SafeWriteUmask():
     torch.save(model.state_dict(),state_dict_file)
 ```
 
-9. 多卡训练时，需要在多卡下指定 do_decompose_weight=False，只转换模型结构为低秩分解后的模型，不分解模型权重。然后加载单卡训练下保存的权重（单卡训练时无需执行本步骤，直接启动调优任务即可）。
-```
+9.多卡训练时，需要在多卡下指定 do_decompose_weight=False，只转换模型结构为低秩分解后的模型，不分解模型权重。然后加载单卡训练下保存的权重（单卡训练时无需执行本步骤，直接启动调优任务即可）。
+
+```python
 from ascend_utils.common.security.pytorch import safe_torch_load
 model = decomposer.decompose_network(do_decompose_weight=False)
 model.load_state_dict(state_dict = safe_torch_load(state_dict_file, map_location="cpu"))
 ```
 
-10. 启动训练任务，根据单卡或多卡调用不同的执行脚本，并指定data_path为数据集路径。
+10.启动训练任务，根据单卡或多卡调用不同的执行脚本，并指定data_path为数据集路径。
+
 - 单卡训练时，执行命令启动训练任务。
-```
+
+```bash
 bash ./test/train_full_1p.sh --data_path=./datasets/imagenet  #请根据实际情况配置数据集路径
 ```
+
 - 多卡训练时，执行命令启动训练任务，会在步骤8指定路径下生成模型权重文件。以下示例为8卡训练，请根据实际情况替换启动脚本。
-```
+
+```bash
 bash ./test/train_full_8p.sh --data_path=./datasets/imagenet   #请根据实际情况配置数据集路径
 ```
 
-11. 查看结果。
+11.查看结果。
 训练完成后输出模型训练精度和性能信息。

@@ -5,6 +5,7 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
 ## 目录结构
 
 ### 大语言模型量化说明
+
 - **[DeepSeek](./DeepSeek/)** - DeepSeek 系列模型量化说明
 - **[GLM](./GLM/)** - GLM 系列模型量化说明
 - **[GPT-NeoX](./GPT-NeoX/)** - GPT-NeoX 系列模型量化说明
@@ -17,6 +18,7 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
 - **[Qwen3-Next](./Qwen3-Next/)** - Qwen3-Next 系列模型量化说明
 
 ### 多模态理解模型量化说明
+
 - **[multimodal_vlm](./multimodal_vlm/)** - 多模态理解模型量化说明
   - LLaVA 系列模型
   - Qwen-VL 系列模型
@@ -31,6 +33,7 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
   - GLM-4.6V 模型
 
 ### 多模态生成模型量化说明
+
 - **[multimodal_sd](./multimodal_sd/)** - 多模态生成模型量化说明
   - Stable Diffusion 系列模型
   - Flux 系列模型
@@ -39,6 +42,7 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
   - Wan2.1 系列模型
 
 ### 其他功能
+
 - **[common](./common/)** - 通用工具和校准数据
 - **[osp1_2](./osp1_2/)** - OpenSora Plan 1.2 相关功能
 - **[ms_to_vllm.py](./ms_to_vllm.py)** - msModelSlim 到 vLLM 格式转换工具
@@ -46,24 +50,27 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
 ## 快速开始
 
 ## 使用前准备
+
 - 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../docs/zh/getting_started/install_guide.md)。
 - 不同模型系列可能依赖特定的版本，请参考各模型目录下的具体说明。
 
 ### 使用多卡量化功能
+
 **重要提醒：Atlas 300I Duo 卡仅支持单卡单芯片处理器量化。**
 
 如需使用 NPU 多卡量化，请先配置环境变量：
+
 ```shell
 export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:False
 ```
-
 
 ### deq_scale 转 int64 后处理（deqscale2int64.py）
 
 当模型默认 `torch_dtype` 为 bf16 时，AscendV1 保存器会将 `deq_scale` 以 float32 原样写入；若推理侧需要 int64 格式的 deq_scale（与算子适配），可使用本脚本对已保存的量化权重做后处理，将权重中的 deq_scale 从 float32/bf16 转为 int64（与 ascendv1 非 bf16 保存时的格式一致）。脚本不依赖 NPU，支持单文件与分片两种权重布局。
 
 **使用场景：**
+
 - 量化时使用 bf16 默认保存，希望得到 int64 格式的 deq_scale 以便在 MindIE / vLLM Ascend 等推理侧使用。
 - 对已有 AscendV1 量化目录做一次性转换，无需重新量化。
 
