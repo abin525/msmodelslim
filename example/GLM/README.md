@@ -7,7 +7,11 @@
 ## 使用前准备
 
 - 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide.md)。
+- transformers版本需要配置安装 4.44.0 版本：
 
+  ```bash
+  pip install transformers==4.44.0
+  ```
 ## 支持的模型版本与量化策略
 
 | 模型系列 | 模型版本 | HuggingFace链接                                                 | W8A8 | W8A16 | W4A16 | W4A4  | 稀疏量化 | KV Cache | Attention | 量化命令                                                                                                                                                                                 |
