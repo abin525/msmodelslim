@@ -1,0 +1,99 @@
+# 外部开源贡献登记 Issue 模板
+# 用于社区成员登记与 msModelSlim 相关的外部开源贡献，并便于后续 SIG 等渠道沟通。
+
+name: 🌐 外部开源贡献登记
+description: 登记您在 msModelSlim 生态相关的外部开源贡献（精度/性能、文档、SIG 交流意向等）
+title: "[外部开源贡献] "
+labels: ["contribution", "community"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 说明
+        本模板用于**登记或分享**您在与 **msModelSlim** 相关场景下的**外部开源贡献**（例如独立仓库、上游 PR、插件、算法实现或文档等）。
+        请尽量填写完整，便于社区了解价值并安排后续交流。感谢您的贡献 🎉
+
+        ---
+        ## Instructions
+        Use this template to **register or share** your **external open-source contributions** related to the **msModelSlim** ecosystem (e.g. standalone repos, upstream PRs, plugins, algorithms, or docs).
+        The more detail you provide, the easier it is for the community to evaluate and follow up. Thank you 🎉
+
+  - type: textarea
+    id: contribution_summary
+    attributes:
+      label: 开源贡献说明 | Open source contribution summary（必填）
+      description: |
+        请说明您做了哪些开源贡献：项目/仓库名称、主要改动或功能、与 msModelSlim 的关联（如适配某模型、某量化流程、某硬件或某插件形态）、PR/Issue 链接等。
+      placeholder: |
+        例：
+        - 仓库：https://gitcode.com/xxx/xxx
+        - 贡献内容：实现/修复 xxx；提交 PR #xx
+        - 与 msModelSlim 关系：基于 msmodelslim quant 流程扩展 xxx；或向上游 transformers 提交 xxx 等
+    validations:
+      required: true
+
+  - type: textarea
+    id: accuracy_and_performance
+    attributes:
+      label: 量化精度与性能收益 | Quantization accuracy & performance（必填）
+      description: |
+        请给出可复现的对比结论：基线（如 FP16/W8A8 等）、量化配置、评测集与指标、相对误差或任务表现变化；性能方面请说明吞吐/时延/显存或 NPU 侧收益（含测试环境与版本）。
+      placeholder: |
+        例：
+        - 模型与配置：xxx，W8A8，per-channel ...
+        - 精度：GSM8K FP16 xx% → 量化后 xx%（或 perplexity / 其他指标）
+        - 性能：推理吞吐 xx → xx tokens/s；或单 batch 时延 xx ms → xx ms
+        - 环境：msmodelslim 版本、torch 版本、硬件型号等
+    validations:
+      required: true
+
+  - type: textarea
+    id: technical_docs
+    attributes:
+      label: 技术文档 | Technical documentation（必填）
+      description: |
+        请提供具体技术文档链接或路径：设计说明、API 说明、使用指南、RFC、博客、README 中的技术章节等；若文档在仓库内，请写明相对路径或 Release 说明位置。
+      placeholder: |
+        例：
+        - 设计文档：https://...
+        - 使用说明：仓库 docs/xxx.md
+        - 论文/博客（如有）：https://...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: sig_willingness
+    attributes:
+      label: SIG 会交流意向 | Willingness to join SIG sync（必填）
+      description: |
+        您是否愿意在后续 **SIG 会**（或社区组织的同步会议）中就本贡献进行简要分享与交流？
+      options:
+        - "愿意，可配合协调时间 | Yes, I can align on schedule"
+        - "有意向，需先邮件/私信沟通细节 | Interested, prefer to discuss details first"
+        - "暂不参与 SIG，仅做贡献登记 | Not for now, registration only"
+    validations:
+      required: true
+
+  - type: textarea
+    id: contact_optional
+    attributes:
+      label: 联系方式（可选）| Contact（optional）
+      description: |
+        若愿意被社区联系，可留下 GitCode 用户名、邮箱或其他您方便的方式（请勿提交密码等敏感信息）。
+      placeholder: "例：GitCode @username 或 email（可选）"
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra_notes
+    attributes:
+      label: 其他补充 | Additional notes（可选）
+      description: 许可证、依赖限制、已知问题、希望社区提供的支持等。
+    validations:
+      required: false
+
+  - type: markdown
+    attributes:
+      value: |
+        再次感谢您对开源与 msModelSlim 社区的贡献。
+        Thank you again for your contribution to open source and the msModelSlim community.
