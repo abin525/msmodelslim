@@ -62,9 +62,9 @@ class BlockQuantTrainer:
             self.iters = 200
             get_logger().info(f"The number of iterations is invalid, using default value: {self.iters}")
         if iters == 0:
-            self.lr = 5e-3
+            self.lr = 5e-3 * 5
         else:
-            self.lr = lr or (1.0 / self.iters)
+            self.lr = lr or ((1.0 / self.iters) * 5)
         self.minmax_lr = minmax_lr or self.lr
         self.iters = iters
         self.batch_size = batch_size
