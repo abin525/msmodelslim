@@ -5,14 +5,19 @@
 ## 训练后量化（PyTorch）
 
 ### 简介
+
 训练后量化工具需要用户提供PyTorch训练脚本或者pth文件，工具可自动对模型中的卷积和线性层（torch.nn.Linear和torch.nn.Conv2d）进行识别并量化，最终导出量化后的onnx模型，量化后的模型可以在推理服务器上运行，达到提升推理性能的目的。量化过程中用户需自行提供模型与数据集，调用API接口完成模型的量化调优。
 
 ### 功能介绍
+
 ### 自动混合精度量化算法
+
 为了提升量化精度，训练后量化（PyTorch）算法内置了自动混合精度的模块，自动识别并回退量化敏感层为浮点计算，避免量化敏感层对精度造成较大损失。算法核心是：计算每个量化层量化前后输出的MSE，根据MSE的排序来衡量每一个量化层的量化敏感性，自动回退MSE最大的部分敏感层，从而提升量化的精度。
 
 ### 精度保持策略
+
 为了进一步降低量化精度损失，训练后量化（PyTorch）工具内集成了多种精度保持策略，对权重的量化参数和取整方式进行优化。
+
 - Easy Quant权重优化方法：利用输出相似性优化量化参数，减少输入输出张量的量化误差，推荐在data-free模式下使用，通常能够起到较好的改善效果。
 - ADMM权重优化方法：使用交替优化的方法，对权重的量化参数进行迭代更新优化，推荐在label-free模式下使用，适当改善量化效果。
 - Rounding取整优化：在量化中普通取整不是最优解，使用自适应取整的方式优化权重的取整能提高量化精度，推荐在label-free模式下使用，适当改善量化效果。
@@ -53,10 +58,13 @@ if __name__ == '__main__':
     calibrator.export_quant_onnx("resnet50", "./output", ["input.1"])  # 用来导出昇腾可部署的量化onnx模型
 
 ```
+
 ### 多模态量化场景
+
 说明
 多模态量化，当前硬件限定 Atlas 800I A2 / 800T A2 / 900 A2, 当前量化已经支持但不仅限于SD3和opensora1.2。
 多模态量化场景导入代码样例：
+
 ```python
 import torch
 from diffusers import StableDiffusion3Pipeline
@@ -96,10 +104,12 @@ calibrator.export_quant_safetensor("/output_path/")
 ```
 
 ### 校准数据获取方式
+
 在上面的示例中，校准数据为 sd3_calib_data_v3.pth，其获取方式如下：
 加载 SD3 预训练模型 --> 添加 Listener 类用于捕捉模型输入参数 --> 配置 calib_prompts --> 遍历 calib_prompts，输入 Listener 类中执行前向推理（num_inference_steps用于配置一个prompt生成多少个数据）--> 保存校准数据
 
 代码参考如下：
+
 ```python
 import torch
 from diffusers import StableDiffusion3Pipeline
@@ -206,13 +216,14 @@ shut_down_structures参数指定需关闭优化的图结构。同时，在图优
 
 如下命令如果使用非root用户安装，需要在安装命令后加上--user，例如：pip3 install onnx --user。
 
-```
+```bash
 pip3 install numpy              #Python版本为3.7.5至3.8时（包含3.7.5版本），numpy版本大于等于1.21.6；Python版本为3.8及以上时， numpy版本需大于等于1.23.0
 pip3 install onnx               #部分版本存在安全漏洞，建议使用 >=1.16.2版本
 pip3 install onnxruntime        #需大于等于1.14.1版本
 pip3 install torch==2.1.0       #支持2.1.0，须为CPU版本的torch
 pip3 install onnx-simplifier    #需大于等于0.3.10版本
 ```
+
 静态shape模型量化步骤（以ResNet50为例）
 
 用户需自行准备模型，本样例以ResNet50为例，参考对应[README](https://gitee.com/ascend/ModelZoo-PyTorch/tree/master/ACL_PyTorch/built-in/cv/Resnet50_Pytorch_Infer#%E6%A8%A1%E5%9E%8B%E6%8E%A8%E7%90%86)中“模型推理”章节，导出onnx文件。
@@ -231,18 +242,23 @@ calib = OnnxCalibrator(input_model_path, config)   # 使用OnnxCalibrator接口�
 calib.run()   # 执行量化
 calib.export_quant_onnx(output_model_path)  # 导出量化后模型
 ```
+
 启动模型量化调优任务，并在指定的输出目录获取一个量化完成的模型。
-```
+
+```bash
 python3 resnet50_quant.py
 ```
+
 量化后的ONNX模型可参考[README](https://gitee.com/ascend/ModelZoo-PyTorch/tree/master/ACL_PyTorch/built-in/cv/Resnet50_Pytorch_Infer#%E6%A8%A1%E5%9E%8B%E6%8E%A8%E7%90%86)中“模型推理”章节，将ONNX模型转换为OM模型，并进行精度验证。若精度损失超过预期，可参考精度保持策略减少精度损失。
 
 动态shape模型量化步骤（以YoloV5m为例）
 
 用户需自行准备模型。以YoloV5m为例，可参考对应[README](https://gitee.com/ascend/ModelZoo-PyTorch/tree/master/ACL_PyTorch/built-in/cv/Resnet50_Pytorch_Infer#%E6%A8%A1%E5%9E%8B%E6%8E%A8%E7%90%86)中“模型推理”章节，获取6.1版本YoloV5m模型的权重文件后，并配置模型推理方式为nms_script，导出动态shape的onnx文件，导出命令参考如下：
-```
+
+```bash
 bash pth2onnx.sh --tag 6.1 --model yolov5m --nms_mode nms_script
 ```
+
 新建模型的量化脚本yolov5m_quant.py，编辑yolov5m_quant.py文件，导入如下样例代码。
 
 ```python
@@ -259,9 +275,11 @@ calib.export_quant_onnx(output_model_path)  # 导出量化后模型
 ```
 
 启动模型量化调优任务，并在指定的输出目录获取一个量化完成的模型。
-```
+
+```bash
 python3 yolov5m_quant.py
 ```
+
 量化后的ONNX模型可参考[README](https://gitee.com/ascend/ModelZoo-PyTorch/tree/master/ACL_PyTorch/built-in/cv/Resnet50_Pytorch_Infer#%E6%A8%A1%E5%9E%8B%E6%8E%A8%E7%90%86)中“模型推理”章节，将ONNX模型转换为OM模型，并进行精度验证。若精度损失超过预期，可参考精度保持策略减少精度损失。
 
 精度保持策略
@@ -269,7 +287,8 @@ python3 yolov5m_quant.py
 为了进一步降低量化精度损失，Data-Free模式下集成了多种精度保持方式，具体如下：
 
 方式一（推荐）：如果量化精度不达标，可使用精度保持策略来恢复精度。工具内集成了多种精度保持策略，对权重的量化参数和取整方式进行优化，可在keep_acc参数中配置优化策略恢复精度。当sigma参数配置为0时，即开启activation min-max量化，不建议同时使用keep_acc参数配置的优化策略。keep_acc的配置示例如下：
-```
+
+```python
 config = QuantConfig(quant_mode=0,
                      keep_acc={'admm': [False, 1000], 'easy_quant': [True, 1000], 'round_opt': False}
 )
@@ -291,6 +310,7 @@ def get_calib_data():
     img_data = np.expand_dims(img_data, axis=0)
     return [[img_data]]
 ```
+
 ### Label-Free模式（以post_training_quant接口为例）
 
 本节将以模型静态shape和动态shape两种场景分别介绍量化配置步骤，其中静态shape模型以ResNet50为例，动态shape模型以YoloV5m为例，指导用户调用Python API接口对模型进行Label-Free模式的识别和量化，并将量化后的模型保存为.onnx文件，量化后的模型可以在推理服务器上运行。
@@ -301,10 +321,12 @@ def get_calib_data():
 已参考[安装指南](../../getting_started/install_guide.md)完成开发环境配置。
 训练后量化前须执行命令安装依赖。
 如下命令如果使用非root用户安装，需要在安装命令后加上--user，例如：pip3 install onnx --user。
-```
+
+```bash
 pip3 install onnx==1.13.0
 pip3 install onnxruntime==1.14.1
 ```
+
 功能实现流程
 用户需准备好onnx模型和数据集，调用post_training_quant接口生成量化配置脚本，运行脚本输出量化后的onnx模型，并自行转换后进行推理。
 
@@ -381,9 +403,11 @@ run_quantize(input_model_path,output_model_path,quant_config)  # 使用run_quant
 ```
 
 启动模型量化调优任务，并在指定的输出目录获取一个量化完成的模型。
-```
+
+```bash
 python3 yolov5m_quant.py
 ```
+
 量化后的ONNX模型可参考[README](https://gitee.com/ascend/ModelZoo-PyTorch/tree/master/ACL_PyTorch/built-in/cv/Resnet50_Pytorch_Infer#%E6%A8%A1%E5%9E%8B%E6%8E%A8%E7%90%86)中“模型推理”章节，将ONNX模型转换为OM模型，并进行精度验证。
 
 数据预处理
@@ -421,17 +445,21 @@ calib_data = []
 ## 训练后量化（MindSpore）
 
 ### 简介
+
 训练后量化过程中，用户需自行提供训练好的权重文件和一小批验证集用来矫正量化因子，调用API接口完成模型的调优过程。目前支持MindSpore框架模型的量化调优。模型量化期间，用户可手动配置参数，并使用部分数据完成对模型的校准，获取一个量化后的模型。
 
 ### 使用前准备
+
 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../getting_started/install_guide.md)。
 
 ### 功能介绍
-1. 用户自行准备预训练模型和数据集。本样例以ResNet50模型为例，获取模型结构定义脚本，并参考[README](https://gitee.com/mindspore/models/blob/master/official/cv/ResNet/README_CN.md)下载所需数据集， 以cifar10数据集为例，在config/resnet50_cifar10_config.yaml里配置data_path和checkpoint_file_path，并在eval.py的基础上进行修改。
 
-2. 新建模型量化脚本resnet50_quant.py，将eval.py内容复制到该文件中，删除eval_net()函数中定义损失，定义metric，计算metric相关的代码，保留如下初始化模型和加载权重相关的代码。
+1.用户自行准备预训练模型和数据集。本样例以ResNet50模型为例，获取模型结构定义脚本，并参考[README](https://gitee.com/mindspore/models/blob/master/official/cv/ResNet/README_CN.md)下载所需数据集， 以cifar10数据集为例，在config/resnet50_cifar10_config.yaml里配置data_path和checkpoint_file_path，并在eval.py的基础上进行修改。
+
+2.新建模型量化脚本resnet50_quant.py，将eval.py内容复制到该文件中，删除eval_net()函数中定义损失，定义metric，计算metric相关的代码，保留如下初始化模型和加载权重相关的代码。
 
 需要根据实际情况修改的配置项包括：
+
 - **config.data_path**：数据集路径
 - **config.batch_size**：批次大小
 - **config.eval_image_size**：评估图像尺寸
@@ -457,56 +485,64 @@ ms.load_param_into_net(model, param_dict)
 model.set_train(False)
 ```
 
-3. 在resnet50_quant.py中导入量化接口
-```
+3.在resnet50_quant.py中导入量化接口
+
+```python
 from msmodelslim.mindspore.quant.ptq_quant.quantize_model import quantize_model
 from msmodelslim.mindspore.quant.ptq_quant.create_config import create_quant_config
 from msmodelslim.mindspore.quant.ptq_quant.save_model import save_model
 ```
 
-4. （可选）调整日志输出等级，启动调优任务后，将打印显示量化调优的日志信息。
-```
+4.（可选）调整日志输出等级，启动调优任务后，将打印显示量化调优的日志信息。
+
+```python
 import logging
 logging.getLogger().setLevel(logging.INFO)    #请根据实际情况进行配置
 ```
 
-5. 准备预训练模型。
+5.准备预训练模型。
 当前脚本中已存在加载预训练模型的相关代码，可跳过此步骤，其他模型请参考以下内容进行配置。
-```
+
+```python
 model = get_user_network()   #加载模型结构，返回模型实例
 load_checkpoint(ckpt_file_path, model)    #模型加载预训练参数，请根据实际情况配置
 ```
 
-6. 使用create_quant_config接口生成配置文件。
-```
+6.使用create_quant_config接口生成配置文件。
+
+```python
 config_file = "./quant_config.json"    #待生成的量化配置文件存放路径及名称，请根据实际情况配置
 create_quant_config(config_file, model)
 ```
 
-7. 使用quantize_model接口修改原模型，进行量化算子插入，此处的input_data需要与预训练模型的input保持一致的shape。
-```
+7.使用quantize_model接口修改原模型，进行量化算子插入，此处的input_data需要与预训练模型的input保持一致的shape。
+
+```python
 import mindspore as ms
 from mindspore import dtype as mstype
 input_data = ms.Tensor(np.random.uniform(size=[256, 3, 224, 224]), dtype=mstype.float32)    #请根据实际情况配置
 model_calibrate = quantize_model(config_file, model, input_data)    #通过调用quantize_model接口生成的量化后的模型
 ```
 
-8. 对量化模型进行校准。校准过程中会使用少量数据集进行前向传播，以校准量化算子中的参数，提高量化后的精度。
-```
+8.对量化模型进行校准。校准过程中会使用少量数据集进行前向传播，以校准量化算子中的参数，提高量化后的精度。
+
+```python
 for i, data in enumerate(dataset.create_dict_iterator(num_epochs=1)):
     model(data['image'])
     if i >= 2:
         break
 ```
 
-9. 使用save_model接口保存量化后模型。
-```
+9.使用save_model接口保存量化后模型。
+
+```python
 file_name = "./quantized_model"    #指定量化后模型保存路径和文件名
 save_model(file_name, model_calibrate, input_data, file_format="AIR")    #请根据需要配置量化后模型的格式
 ```
 
-10. 启动模型量化调优任务，并在步骤9指定的目录获取一个量化完成的模型。
-```
+10.启动模型量化调优任务，并在步骤9指定的目录获取一个量化完成的模型。
+
+```bash
 python3 resnet50_quant.py
 ```
 
@@ -523,26 +559,30 @@ python3 resnet50_quant.py
 如下命令如果使用非root用户安装，需要在安装命令后加上--user，例如：pip3 install onnx --user。
 
 ### 功能介绍
+
 ### 操作步骤
 
-1. 用户需自行准备模型、训练脚本和数据集，本样例以PyTorch框架的Resnet50和数据集ImageNet为例。
+1.用户需自行准备模型、训练脚本和数据集，本样例以PyTorch框架的Resnet50和数据集ImageNet为例。
 
-2. 编辑训练脚本pytorch_resnet50_apex.py文件，导入如下接口。
+2.编辑训练脚本pytorch_resnet50_apex.py文件，导入如下接口。
 
-3. 在优化器初始化之前调用“qsin_qat”函数，将量化后模型替换为“qsin_qat”的输出模型。请参考QatConfig和qsin_qat进行配置。同时在训练代码中，需注意保存伪量化模型权重ckpt文件，在导出量化onnx时使用。
-```
+3.在优化器初始化之前调用“qsin_qat”函数，将量化后模型替换为“qsin_qat”的输出模型。请参考QatConfig和qsin_qat进行配置。同时在训练代码中，需注意保存伪量化模型权重ckpt文件，在导出量化onnx时使用。
+
+```python
 quant_config = QatConfig(grad_scale=0.001)
 quant_logger = get_logger()
 model = qsin_qat(model, quant_config, quant_logger).to(model.device)     #根据实际情况配置待量化模型实例、量化配置和量化输出日志，注意需把模型按照原训练流程部署在NPU设备
 ```
 
-4. 调用原训练流程进行单卡训练，执行train_full_1p.sh启动单卡训练任务。
-```
+4.调用原训练流程进行单卡训练，执行train_full_1p.sh启动单卡训练任务。
+
+```bash
 bash ./test/train_full_1p.sh --data_path=/datasets/imagenet  #请根据实际情况配置数据集路径
 ```
 
-5. 导出量化后的onnx模型。在伪量化模型权重ckpt文件保存后，新建quant_deploy.py文件，添加如下代码，调用“save_qsin_qat_model”函数，请参考save_qsin_qat_model进行配置。
-```
+5.导出量化后的onnx模型。在伪量化模型权重ckpt文件保存后，新建quant_deploy.py文件，添加如下代码，调用“save_qsin_qat_model”函数，请参考save_qsin_qat_model进行配置。
+
+```python
 import argparse
 import os
 import torch
@@ -574,7 +614,8 @@ input_names=['input1']
 save_qsin_qat_model(model, save_onnx_name, dummy_input, saved_ckpt, input_names)  
 ```
 
-6. 执行量化脚本，获取量化后的onnx模型。
-```
+6.执行量化脚本，获取量化后的onnx模型。
+
+```bash
 python3 quant_deploy.py
 ```
