@@ -27,20 +27,22 @@ SSZ算法基于以下核心思想：
 3. 比较新旧参数的量化误差，保留更好的参数。
 4. 重复步骤 2-3 直到收敛或达到最大迭代次数，得到最终的量化参数。
 
-
 ### 实现
 
 - 算法在 `msmodelslim/core/quantizer/impl/ssz.py` 中实现，核心函数为 `ssz_calculate_qparam`：
+
 #### 1. 初始化阶段
 
     - 使用MinMax观察器计算权重的统计信息（min/max值）。
     - 基于统计信息计算初始的量化参数（scale和offset）。
+
 #### 2. 迭代优化阶段
 
     - 对称量化：offset固定为0，只优化scale。
     - 非对称量化：同时优化scale和offset。
     - 使用最小二乘法计算最优参数。
     - 贪心更新策略：只保留能改善量化误差的参数。
+
 #### 3. 收敛判断
 
     - 相对误差变化：`(best_mse - current_mse) / best_mse < threshold`。
