@@ -143,6 +143,10 @@ def calculate_mxfp4_qparam(
         symmetric: bool,
         **kwargs
 ) -> QParam:
+    """
+        Calculate the quantization parameters for MXFP4.
+        scale = 2 ** (floor(log2(max(abs(x)) * 8/7 + 9.6e-7)) - 2)
+    """
     mx_finfo = q_dtype.mx_finfo
     man_shift_bit = mx_finfo.mbits - 2
     shared_exp = torch.floor(torch.log2(max_val/(1-0.5**(man_shift_bit+2))+9.6e-7))
