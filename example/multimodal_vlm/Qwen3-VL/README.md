@@ -99,7 +99,7 @@ Atlas 300I DUO 使用以下方法稀疏量化
 - 更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../../docs/zh/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
   以及量化参数配置类 [Calibrator](../../../docs/zh/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)。
 
-##### <span id="qwen3-vl-4b-w8a8">1.1.5 Qwen3-VL-4B-Instruct W8A8量化</span>
+#### <span id="qwen3-vl-4b-w8a8">1.1.5 Qwen3-VL-4B-Instruct W8A8量化</span>
 
 该模型的量化已经集成至[一键量化](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#参数说明)。使用 `model_type=Qwen3-VL-4B-Instruct`、`quant_type=w8a8` 即可。若需使用自定义配置（如指定保存选项），可通过 `config_path` 指定 [qwen3_vl_4b_w8a8.yaml](../../../lab_practice/qwen3_vl/qwen3_vl_4b_w8a8.yaml)。
 

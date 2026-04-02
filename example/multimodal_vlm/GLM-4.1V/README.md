@@ -4,7 +4,6 @@
 
 - [GLM-4.1V-9B-Thinking](https://github.com/zai-org/GLM-V) 是由智谱 AI 联合清华大学团队推出的多模态大模型，该模型引入思考范式，并通过课程采样强化学习 RLCS（Reinforcement Learning with Curriculum Sampling）全面提升模型能力。
 
-
 ## 使用前准备
 
 - 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/getting_started/install_guide.md)。
@@ -21,21 +20,28 @@
 
 - 量化权重统一使用[quant_glm41v.py](./quant_glm41v.py)脚本生成，在“使用示例”章节提供GLM-4.1V-9B-Thinking模型量化权重生成快速启动命令。
 - 如果需要使用NPU多卡量化，请先配置多卡环境变量（Atlas 300I DUO 系列产品不支持多卡量化）：
+
   ```shell
   export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
   export PYTORCH_NPU_ALLOC_CONF=expandable_segments:False
   ```
+
 - 若加载自定义模型，调用`from_pretrained`函数时要指定`trust_remote_code=True`，让修改后的自定义代码文件能够正确地被加载。（请确保加载的自定义代码文件的安全性）
 
 ## 使用示例
+
 ### GLM-4.1V系列
+
 #### <span id="glm-4.1v-w8a8sc">GLM-4.1V-9B-Thinking W8A8SC量化 异常值抑制算法使用m2</span>
+
 该示例在NPU上生成GLM-4.1V-9B-Thinking模型的量化权重。使用m2算法进行异常值抑制。
 
 请将{浮点权重路径}和{W8A8S量化权重路径}替换为用户实际路径。{校准集图片路径}默认为"../calibImages"。部署量化权重时，如在使用场景精度出现明显掉点，用户可根据实际场景替换为其他图片（建议30张）。
 
 Atlas 300I DUO 使用以下方法稀疏量化压缩（W8A8SC），需先执行稀疏，然后再执行压缩，且压缩功能只有 Atlas 300I DUO 设备支持。
+
 - 稀疏量化
+
   ```shell
   python quant_glm41v.py \
     --model_path {浮点权重路径} \
@@ -51,9 +57,11 @@ Atlas 300I DUO 使用以下方法稀疏量化压缩（W8A8SC），需先执行�
     --torch_dtype fp16 \
     --trust_remote_code True
   ```
+
 - 权重压缩
 
   **注意**：权重压缩需要先安装MindIE
+
   ```shell
   # TP数为tensor parallel并行个数
   export IGNORE_INFER_ERROR=1
@@ -61,7 +69,9 @@ Atlas 300I DUO 使用以下方法稀疏量化压缩（W8A8SC），需先执行�
   ```
 
 ## 附录
+
 ### 量化参数说明
+
 | 参数名 | 含义 | 可选/必选 | 默认值 | 使用方法 | 
 | ------ | ---- | ----- | --- | -------- | 
 | model_path | 浮点权重路径 | 必选 | 无默认值 | 输入原始浮点权重目录路径。 |
