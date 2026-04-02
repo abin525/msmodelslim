@@ -554,7 +554,7 @@ class AutoroundProcessorConfig(AutoProcessorConfig):
 
     @model_validator(mode='after')
     def validate_optim(self) -> 'AutoroundProcessorConfig':
-        if self.optim not in {'SignSGD', 'AdamW'}:
+        if self.optim not in OPTIMIZERS:
             raise SchemaValidateError(
                     f"Unsuported optimizer type",
                     action=f"Please choose one of SignSGD or AdamW"
@@ -564,7 +564,7 @@ class AutoroundProcessorConfig(AutoProcessorConfig):
     
     @model_validator(mode='after')
     def validate_lr_scheduler(self) -> 'AutoroundProcessorConfig':
-        if self.lr_scheduler not in {'LinearLR', 'CosineAnnealingLR'}:
+        if self.lr_scheduler not in SCHEDULERS:
             raise SchemaValidateError(
                     f"Unsuported learning rate scheduler type",
                     action=f"Please choose one of LinearLR or CosineAnnealingLR"
@@ -574,7 +574,7 @@ class AutoroundProcessorConfig(AutoProcessorConfig):
     
     @model_validator(mode='after')
     def validate_loss(self) -> 'AutoroundProcessorConfig':
-        if self.loss not in {'L1', 'MSE'}:
+        if self.loss not in LOSSES:
             raise SchemaValidateError(
                     f"Unsuported loss type",
                     action=f"Please choose one of L1 or MSE"
