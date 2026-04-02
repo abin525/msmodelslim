@@ -121,8 +121,18 @@ class TestMXFP4Quantization(unittest.TestCase):
 
     def test_quantize_with_all_ones_should_return_correct_scale_and_quantized_value(self):
         """64 个元素随机：与 fake_quantize 用例相同，用 observer 得到 min/max 再 quantize。"""
-        torch.manual_seed(0)
-        x = torch.randn(1, 1, 64) * 10 - 5
+        # torch.manual_seed(0)
+        # x = torch.randn(1, 1, 64) * 10 - 5
+        x = torch.tensor([[[-16.2584, -16.5236,  -7.5058,  -9.3388,   3.4871,   1.9201,  -8.1601,
+          -26.1522,  -1.7773, -17.6333,  -1.5002,  -1.9187,  -3.8016,   7.3766,
+            6.1678,  -7.4728, -18.5265, -21.9593,   0.6665,   2.9351,   0.9884,
+          -20.5510,  -8.4136,  13.5301,   2.5019, -10.8550,  -6.7340,  -3.1652,
+            8.8937,  10.8633,   4.4630, -13.4368, -11.1358,  -4.6841,  -9.9268,
+           -2.5159,  -0.6030,  -3.8759,   1.4079,  -0.5884,  -6.0231,   2.9244,
+           -7.8967,  -4.4749,   0.2286,  18.0221, -19.6889, -20.8669, -11.7309,
+            3.7283,   5.5536,  -3.2216,  -7.3034,  -8.9175,   0.4329,  -8.9516,
+           -9.4622,   2.4402,  10.2098,  29.1050, -20.3118, -17.3414,  13.1973,
+          -10.5153]]])
         axes = self.x_axes
         axes = [axes] if isinstance(axes, int) else axes
         axes = [a + x.ndim if a < 0 else a for a in axes]
@@ -140,21 +150,21 @@ class TestMXFP4Quantization(unittest.TestCase):
         self.assertIsInstance(x_q_param, QParam)
         self.assertIn("scale", x_q_param.ext)
         self.assertEqual(x_q_param.ext['scale'].shape[-2], x_shaped.shape[-2])
-        expected_scale = torch.tensor([[[[0.0], [0.0]]]])
+        expected_scale = torch.tensor([[[[2.0], [3.0]]]])
         self.assertTrue(torch.equal(x_q_param.ext["scale"], expected_scale))
 
         x_q = quantize(QStorage(QDType.FLOAT, x_shaped), x_q_param)
-        expected_x_q = torch.tensor([[[[0.0, 3.0, -4.0, -4.0, -4.0, 1.5, 0.0,
-                                        4.0, -0.5, 1.5, -1.5, -1.0, -4.0, -3.0,
-                                        -2.0, 0.0, 2.0, 3.0, -3.0, -2.0, 2.0,
-                                        4.0, -1.0, 4.0, -1.0, 0.5, 4.0, -4.0,
-                                        -3.0, -1.5, -2.0, 4.0], 
-                                        [-3.0, -2.0, -3.0, -4.0, -3.0, 4.0, 2.0,
-                                        2.0, 0.5, -3.0, 1.0, -4.0, -4.0, -3.0,
-                                        3.0, 3.0, -2.0, 0.0, 3.0, 4.0, 2.0,
-                                        0.5, 3.0, -3.0, 1.0, -4.0, -3.0, -3.0,
-                                        2.0, 2.0, -3.0, 1.5]]]])
-        self.assertTrue(torch.equal(x_q_param.ext["scale"], expected_scale))
+        expected_x_q = torch.tensor([[[[-4.0, -4.0, -2.0, -2.0, 1.0, 0.5, -2.0,
+                                        -6.0, -0.5, -4.0, -0.5, -0.5, -1.0, 2.0,
+                                        1.5, -2.0, -4.0, -6.0, -0.0, 0.5, 0.0,
+                                        -6.0, -2.0, 3.0, 0.5, -3.0, -1.5, -1.0,
+                                        2.0, 3.5, 1.0, -3.0], 
+                                        [-1.5, -0.5, -1.0, -0.5, 0.0, -0.5, 0.0,
+                                        0.0, -1.0, 0.5, -1.0, -0.5, 0.0, 2.0,
+                                        -2.0, -3.0, -1.5, 0.5, 0.5, -0.5, -1.0,
+                                        -1.0, 0.0, -1.0, -1.0, 0.5, 1.5, 4.0,
+                                        -3.0, -2.0, 1.5, -1.5]]]])
+        self.assertTrue(torch.equal(x_q.value, expected_x_q))
 
 
     def test_fake_quantize_should_preserve_input_shape_and_dtype(self):
