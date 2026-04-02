@@ -44,6 +44,8 @@ from msmodelslim.core.runner.distributed_task_scheduler import (
     TaskSyncContext,
 )
 
+from test.cases.core.runner.test_dts_scheduler_test_workers import _run_sync_worker_fn
+
 
 
 class TestSyncFunctions(unittest.TestCase):
