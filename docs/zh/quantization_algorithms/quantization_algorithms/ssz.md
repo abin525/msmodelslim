@@ -99,7 +99,6 @@ spec:
 | symmetric | 是否对称量化 | `true`, `false` | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整 | `true` |
 | method | 量化方法 | `"ssz"` | ssz: ssz权重量化 | `"ssz"` |
 
-
 ## 模型适配
 
 ### 接口与数据结构
@@ -207,4 +206,3 @@ QConfig(
 ### 4. 收敛问题
 **现象**：如果算法不收敛，可以调整SCALE_SEARCH_CONVERGE_THRESHOLD参数。  
 **解决方案**：调整SCALE_SEARCH_CONVERGE_THRESHOLD参数。
-
