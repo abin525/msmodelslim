@@ -235,6 +235,7 @@ class ActPerTensorHistogram(AutoActQuantizer):
 ## 配置参数
 
 ### HistogramObserverConfig
+
 目前由量化器自行配置，用户不需要调整。
 
 ```python
