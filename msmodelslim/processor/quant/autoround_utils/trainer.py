@@ -191,11 +191,11 @@ class BlockQuantTrainer:
         # 设置优化器
         if self.enable_minmax_tuning:
             optimizer = self.optimizer(
-                [{"params": round_params}, {"params": minmax_params, "lr": self.minmax_lr*self.lr_multiplier}],
-                lr=self.lr*self.lr_multiplier, weight_decay=0
+                [{"params": round_params}, {"params": minmax_params, "lr": self.minmax_lr}],
+                lr=self.lr, weight_decay=0
             )
         else:
-            optimizer = self.optimizer(round_params, lr=self.lr*self.lr_multiplier, weight_decay=0)
+            optimizer = self.optimizer(round_params, lr=self.lr, weight_decay=0)
 
         # 设置学习率调度器
         if self.lr_scheduler == torch.optim.lr_scheduler.LinearLR:
