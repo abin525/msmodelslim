@@ -98,6 +98,65 @@ class TestMXFP4Quantization(unittest.TestCase):
         x_q = quantize(QStorage(QDType.FLOAT, x), x_q_param)
         self.assertEqual(x_q.value, -6.0)
 
+    def test_quantize_with_all_ones_should_return_correct_scale_and_quantized_value(self):
+        """64 个元素全为 1：两 block，每块 max=1 → scale=-2；quantize 后恒为 4.0。"""
+        x_min_val = torch.tensor([[[[1.0], [1.0]]]])   # (1, 1, 2, 1)
+        x_max_val = torch.tensor([[[[1.0], [1.0]]]])
+        x_q_param = calculate_qparam(
+            x_min_val, x_max_val,
+            q_dtype=self.x_scheme.dtype,
+            q_scope=self.x_scheme.scope,
+            symmetric=self.x_scheme.symmetric,
+        )
+        self.assertIsInstance(x_q_param, QParam)
+        self.assertIn("scale", x_q_param.ext)
+        self.assertEqual(x_q_param.ext["scale"].shape, x_max_val.shape)
+        expected_scale = torch.tensor([[[[-2.0], [-2.0]]]])
+        self.assertTrue(torch.equal(x_q_param.ext["scale"], expected_scale))
+
+        x = torch.ones(1, 1, 2, 32)
+        x_q = quantize(QStorage(QDType.FLOAT, x), x_q_param)
+        self.assertTrue(torch.all(x_q.value == 4.0))
+
+
+    def test_quantize_with_all_ones_should_return_correct_scale_and_quantized_value(self):
+        """64 个元素随机：与 fake_quantize 用例相同，用 observer 得到 min/max 再 quantize。"""
+        torch.manual_seed(0)
+        x = torch.randn(1, 1, 64) * 10 - 5
+        axes = self.x_axes
+        axes = [axes] if isinstance(axes, int) else axes
+        axes = [a + x.ndim if a < 0 else a for a in axes]
+        x_shaped, axes_, orig_shape, padded_shape = reshape_to_blocks(x, axes, self.x_mx_finfo.block_size)
+        shared_exp_axes = [x + 1 for x in axes_] if self.x_mx_finfo.block_size > 0 else axes_
+        self.x_minmax_block_observer.update(x_shaped, shared_exp_axes=shared_exp_axes)
+        x_min_val, x_max_val = self.x_minmax_block_observer.get_min_max()
+        x_q_param = calculate_qparam(
+            x_min_val, x_max_val,
+            q_dtype=self.x_scheme.dtype,
+            q_scope=self.x_scheme.scope,
+            symmetric=self.x_scheme.symmetric
+        )
+
+        self.assertIsInstance(x_q_param, QParam)
+        self.assertIn("scale", x_q_param.ext)
+        self.assertEqual(x_q_param.ext['scale'].shape[-2], x_shaped.shape[-2])
+        expected_scale = torch.tensor([[[[0.0], [0.0]]]])
+        self.assertTrue(torch.equal(x_q_param.ext["scale"], expected_scale))
+
+        x_q = quantize(QStorage(QDType.FLOAT, x_shaped), x_q_param)
+        expected_x_q = torch.tensor([[[[0.0, 3.0, -4.0, -4.0, -4.0, 1.5, 0.0,
+                                        4.0, -0.5, 1.5, -1.5, -1.0, -4.0, -3.0,
+                                        -2.0, 0.0, 2.0, 3.0, -3.0, -2.0, 2.0,
+                                        4.0, -1.0, 4.0, -1.0, 0.5, 4.0, -4.0,
+                                        -3.0, -1.5, -2.0, 4.0], 
+                                        [-3.0, -2.0, -3.0, -4.0, -3.0, 4.0, 2.0,
+                                        2.0, 0.5, -3.0, 1.0, -4.0, -4.0, -3.0,
+                                        3.0, 3.0, -2.0, 0.0, 3.0, 4.0, 2.0,
+                                        0.5, 3.0, -3.0, 1.0, -4.0, -3.0, -3.0,
+                                        2.0, 2.0, -3.0, 1.5]]]])
+        self.assertTrue(torch.equal(x_q_param.ext["scale"], expected_scale))
+
+
     def test_fake_quantize_should_preserve_input_shape_and_dtype(self):
         """测试输出形状"""
 
