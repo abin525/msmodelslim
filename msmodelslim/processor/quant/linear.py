@@ -177,11 +177,9 @@ class LinearQuantProcessor(AutoSessionProcessor):
         if not candidates:
             return
 
-        disable_parallel = self._disable_dts_parallel_sync()
         with DistributedTaskScheduler(
             model=self.model,
             worker_fn=_shared_data_free_weight_forward_worker,
-            disable_parallel=disable_parallel,
         ) as scheduler:
             for name in candidates:
                 scheduler.submit(
@@ -194,21 +192,6 @@ class LinearQuantProcessor(AutoSessionProcessor):
                     )
                 )
             scheduler.run()
-
-    def _disable_dts_parallel_sync(self) -> bool:
-        """
-        由模型适配器声明是否关闭 DTS 并行/同步。
-
-        仅在分布式场景下生效；若适配器未声明该能力，则保持默认行为。
-        """
-        if not dist.is_initialized():
-            return False
-        if self.adapter is None:
-            return False
-        disable_fn = getattr(self.adapter, "disable_dts_parallel_sync", None)
-        if not callable(disable_fn):
-            return False
-        return bool(disable_fn())
 
     def _deploy(self, prefix: str, module: nn.Module) -> None:
         for name, submodule in module.named_modules(prefix=prefix):

@@ -282,7 +282,6 @@ class QuaRotProcessor(AutoSessionProcessor):
         if not rotate_commands:
             return
 
-        disable_parallel = disable_parallel or self._disable_dts_parallel_sync()
         worker = partial(_quarot_rotate_task_worker, rotate_commands)
         with DistributedTaskScheduler(
             model=self.model,
@@ -302,11 +301,3 @@ class QuaRotProcessor(AutoSessionProcessor):
             scheduler.run()
         for command in rotate_commands:
             get_logger().debug(f"{command.side.value} rotate linear success: {command.target}")
-
-    def _disable_dts_parallel_sync(self) -> bool:
-        if not dist.is_initialized():
-            return False
-        disable_fn = getattr(self.adapter, "disable_dts_parallel_sync", None)
-        if not callable(disable_fn):
-            return False
-        return bool(disable_fn())
