@@ -79,12 +79,12 @@ if not os.path.exists(dump_data_path):  # 检查校准数据是否已存在，�
 
     # 执行浮点模型推理
     
-    pipe(
+    pipeline(
         prompts=["A photo of an astronaut riding a horse on mars"],
         negative_prompts=[""],
-        width=args.width,
-        height=args.height,
-        num_inference_steps=args.infer_steps,
+        width=1024,
+        height=1024,
+        num_inference_steps=28,
         ...
     )
     # 保存校准数据
