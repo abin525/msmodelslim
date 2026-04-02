@@ -64,10 +64,7 @@ json描述文件内部储存格式为python的字典 dict，字典的key值为�
     "transformer.encoder.layers.0.post_attention_layernorm.weight": "FLOAT", 
     "transformer.encoder.layers.0.mlp.dense_4h_to_h.weight": "W8A16",  
     "transformer.encoder.layers.0.mlp.dense_4h_to_h.weight_scale": "W8A16",  
-    "transformer.encoder.layers.0.mlp.dense_4h_to_h.weight_offset": "W8A16",  
-    "transformer.encoder.layers.0.mlp.dense_4h_to_h.weight": "W8A16",  
-    "transformer.encoder.layers.0.mlp.dense_4h_to_h.weight_scale": "W8A16",  
-    "transformer.encoder.layers.0.mlp.dense_4h_to_h.weight_offset": "W8A16", 
+    "transformer.encoder.layers.0.mlp.dense_4h_to_h.weight_offset": "W8A16",
     ...
     剩下几层以此类推
     ...
@@ -133,11 +130,11 @@ msmodelslim量化工具集成的smooth quant算法针对norm层后的Linear层�
 代码实现可以参考demo样例MSModelSlimWeightProcessor.anti_outlier_process，请根据开源权重的设计方案和msmodelslim工具的设计方案进行相应修改
 
 ## KV Cache量化
-msmodelslim工具提供的KV Cache量化采用int8量化。对于每个attention层，生成4个参数，`k_proj.kv_cache_scale`, `k_proj.kv_offset`, `v_proj.kv_cache_scale`, `v_proj.kv_cache_offset`。对于qkv合并或kv合并的场景，完整的四个参数的名称为合并的Linear名称+参数名；对于qkv分离场景，k_proj的scale、offset完整的参数名称为k对应Linear名称+参数名称，v_proj的scale、offset完整的参数名称为v对应Linear名称+参数名称。例如`"transformer.encoder.layers.0.query_key_value.k_proj.kv_cache_scale"`，`"transformer.encoder.layers.0.query_key_value"`为qkv合并的Linear层名称，`"k_proj.kv_cache_scale"`为参数名称
+msmodelslim工具提供的KV Cache量化采用int8量化。对于每个attention层，生成4个参数，`k_proj.kv_cache_scale`, `k_proj.kv_cache_offset`, `v_proj.kv_cache_scale`, `v_proj.kv_cache_offset`。对于qkv合并或kv合并的场景，完整的四个参数的名称为合并的Linear名称+参数名；对于qkv分离场景，k_proj的scale、offset完整的参数名称为k对应Linear名称+参数名称，v_proj的scale、offset完整的参数名称为v对应Linear名称+参数名称。例如`"transformer.encoder.layers.0.query_key_value.k_proj.kv_cache_scale"`，`"transformer.encoder.layers.0.query_key_value"`为qkv合并的Linear层名称，`"k_proj.kv_cache_scale"`为参数名称
 
 ### 权重说明
 `kv_cache_scale`为kvcache量化scale的缩放系数，数据类型为torch.Tensor，dtype为torch.float32或torch.float16，shape为kv channel的size，如果是qkv分开场景，则为k或v层linear的n维（见上文**w8a16量化** 章节 **权重说明** weight的shape说明）
-`kv_scale_offset`为kvcache量化scale的偏移系数，数据类型、dtype、shape和scale一致
+`kv_cache_offset`为kvcache量化scale的偏移系数，数据类型、dtype、shape和scale一致
 
 计算公式：  
 量化 

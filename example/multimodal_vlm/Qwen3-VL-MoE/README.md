@@ -64,7 +64,7 @@ Qwen3-VL-MoE 是阿里云 Qwen 团队推出的大规模多模态视觉语言 Mix
 
 ### <span id="qwen3-vl-moe-w8a8-混合量化">Qwen3-VL-235B-A22B W8A8 混合量化</span>
 
-该模型的量化已经集成至[一键量化](../../../docs/zh/feature_guide/quick_quantization/usage.md#参数说明)。
+该模型的量化已经集成至[一键量化](![alt text](image.png)参数说明)。
 
 ```shell
 msmodelslim quant \
@@ -91,18 +91,18 @@ msmodelslim quant \
 
 **A**: 有以下几种方式：
 1. 使用 `lab_calib/calibImages/` 目录，并统一自定义所有图像的文本prompt：通过yaml配置文件中default_text字段配置文本prompt；
-2. 使用 `lab_calib/calibImages/` 目录，并自定义每个图像的文本prompt：在图像目录添加一个JSON/JSONL文件，具体示例可参考[dataset - 校准数据路径配置](../../../docs/zh/feature_guide/quick_quantization/configuration_protocols.md#dataset---校准数据路径配置)；
+2. 使用 `lab_calib/calibImages/` 目录，并自定义每个图像的文本prompt：在图像目录添加一个JSON/JSONL文件，具体示例可参考[dataset - 校准数据路径配置](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#dataset---校准数据路径配置)；
 3. 使用自定义图像目录，并统一自定义所有图像的文本prompt：在yaml配置文件中修改 `dataset` 字段为自定义图像目录，并通过yaml配置文件中default_text字段配置文本prompt；
-4. 使用自定义图像目录，并自定义每个图像的文本prompt：在yaml配置文件中修改 `dataset` 字段为自定义图像目录，在图像目录添加一个JSON/JSONL文件，具体示例可参考[dataset - 校准数据路径配置](../../../docs/zh/feature_guide/quick_quantization/configuration_protocols.md#dataset---校准数据路径配置)。
+4. 使用自定义图像目录，并自定义每个图像的文本prompt：在yaml配置文件中修改 `dataset` 字段为自定义图像目录，在图像目录添加一个JSON/JSONL文件，具体示例可参考[dataset - 校准数据路径配置](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#dataset---校准数据路径配置)。
 
 建议使用与实际应用场景相似的图像作为校准集，数量一般不超过30张。
 
 ## 附录
 ### 相关资源
 
-- [multimodal_vlm_modelslim_v1 量化服务配置详解](../../../docs/zh/feature_guide/quick_quantization/configuration_protocols.md#multimodal_vlm_modelslim_v1-量化服务配置详解)
-- [一键量化配置协议说明](../../../docs/zh/feature_guide/quick_quantization/configuration_protocols.md)
-- [逐层量化特性说明](../../../docs/zh/feature_guide/quick_quantization/layer_wise_quantization.md)
-- [QuaRot 算法说明](../../../docs/zh/algorithms_instruction/quarot.md)
-- [Iterative Smooth 算法说明](../../../docs/zh/algorithms_instruction/iterative_smooth.md)
-- [LinearQuantProcess 线性层量化处理器说明](../../../docs/zh/feature_guide/quick_quantization/linear_quant.md)
+- [multimodal_vlm_modelslim_v1 配置详解](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#multimodal_vlm_modelslim_v1-配置详解)
+- [一键量化配置协议说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md)
+- [逐层量化特性说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#逐层量化及分布式逐层量化)
+- [QuaRot 算法说明](../../../docs/zh/quantization_algorithms/outlier_suppression_algorithms/quarot.md)
+- [Iterative Smooth 算法说明](../../../docs/zh/quantization_algorithms/outlier_suppression_algorithms/iterative_smooth.md)
+- [LinearQuantProcess 线性层量化处理器说明](../../../docs/zh/quantization_algorithms/quantization_algorithms/linear_quant.md)
