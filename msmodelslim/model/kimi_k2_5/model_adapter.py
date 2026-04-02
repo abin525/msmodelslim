@@ -63,7 +63,6 @@ from msmodelslim.model.kimi_k2_5.tokenization_kimi import TikTokenTokenizer
 
 from transformers.modeling_attn_mask_utils import _prepare_4d_causal_attention_mask
 
-from msmodelslim.utils.security.model import SafeGenerator
 from contextlib import contextmanager
 
 
@@ -217,8 +216,13 @@ class KimiK25ModelAdapter(
             self.config._attn_implementation = "eager"
             self.config.text_config._attn_implementation = "eager"
             self.config.vision_config._attn_implementation = "eager"
-            model = SafeGenerator.get_model_from_pretrained(
-                model_path=str(self.model_path),
+
+            # Validate model path
+            self.model_path = get_valid_read_path(str(self.model_path), is_dir=True, check_user_stat=True)
+
+            from msmodelslim.model.kimi_k2_5.modeling_kimi_k25 import KimiK25ForConditionalGeneration
+            model = KimiK25ForConditionalGeneration.from_pretrained(
+                self.model_path,
                 config=self.config,
                 trust_remote_code=self.trust_remote_code,
                 device_map="cpu",

@@ -566,14 +566,13 @@ class MoonViT3dEncoder(nn.Module):
         super().__init__()
 
         assert video_attn_type == 'spatial_temporal', f'video_attn_type must be "spatial_temporal", got {video_attn_type}'
-        self.use_deterministic_attn = False
         self.video_attn_type = video_attn_type
         self.rope_2d = Rope2DPosEmbRepeated(
             block_cfg['hidden_dim'] // block_cfg['num_heads'], 512, 512)
         self.blocks = nn.ModuleList([
             MoonViTEncoderLayer(
                 **block_cfg,
-                use_deterministic_attn=self.use_deterministic_attn)
+                use_deterministic_attn=getattr(self, "use_deterministic_attn", False))
             for _ in range(num_layers)
         ])
         self.final_layernorm = nn.LayerNorm(hidden_dim)
