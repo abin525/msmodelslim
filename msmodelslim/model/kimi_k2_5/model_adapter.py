@@ -452,25 +452,25 @@ class KimiK25ModelAdapter(
             # OKV_b融合的映射配置：o_proj -> kv_b_proj
             okv_b_mapping_config = MappingConfig(
                 # KV_b投影层
-                source=f"model.language_model.model.layers.{layer_idx}.self_attn.kv_b_proj",
+                source=f"language_model.model.layers.{layer_idx}.self_attn.kv_b_proj",
                 # 输出投影层
-                targets=[f"model.language_model.model..layers.{layer_idx}.self_attn.o_proj"]
+                targets=[f"language_model.model.layers.{layer_idx}.self_attn.o_proj"]
             )
 
             # Norm-Linear融合的映射配置1：q_a_proj, kv_a_proj_with_mqa -> input_layernorm
             norm_linear_mapping_config1 = MappingConfig(
                 # 第一个LayerNorm
-                source=f"model.language_model.model..layers.{layer_idx}.input_layernorm",
-                targets=[f"model.language_model.model..layers.{layer_idx}.self_attn.q_a_proj",
-                         f"model.language_model.model..layers.{layer_idx}.self_attn.kv_a_proj_with_mqa"]  # 注意力层的Q_a,KV_a投影
+                source=f"language_model.model.layers.{layer_idx}.input_layernorm",
+                targets=[f"language_model.model.layers.{layer_idx}.self_attn.q_a_proj",
+                         f"language_model.model.layers.{layer_idx}.self_attn.kv_a_proj_with_mqa"]  # 注意力层的Q_a,KV_a投影
             )
 
             # Norm-Linear融合的映射配置2：q_b_proj -> q_a_layernorm
             norm_linear_mapping_config2 = MappingConfig(
                 # q_a_layernorm
-                source=f"model.language_model.model.layers.{layer_idx}.self_attn.q_a_layernorm",
+                source=f"language_model.model.layers.{layer_idx}.self_attn.q_a_layernorm",
                 # q_b投影
-                targets=[f"model.language_model.model.layers.{layer_idx}.self_attn.q_b_proj"]
+                targets=[f"language_model.model.layers.{layer_idx}.self_attn.q_b_proj"]
             )
 
             # 为当前layer添加4个配置
