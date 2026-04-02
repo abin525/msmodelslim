@@ -65,8 +65,15 @@ def _shared_data_free_weight_forward_worker(task: TaskDescriptor, exec_context: 
 
 
 def _sync_auto_weight_quantizer_data_free_shared(task, record, sync_ctx, module: nn.Module) -> None:
+    """DTS 默认同步：面向继承 ``AutoWeightQuantizer`` 的权重量化器。
+
+    通过 ``ModuleSyncRegistry.register_type(AutoWeightQuantizer, ...)`` 注册后，
+    所有 ``AutoWeightQuantizer`` 子类在 DTS 同步阶段都会走该逻辑（除非任务自带更高优先级的 ``sync_fn``）。
+
+    data-free 权重量化在 owner rank 上已执行 ``forward(None)``；此处仅在非 owner rank 上再执行一次 ``forward(None)``，
+    以在本地生成与 owner 一致的处理结果，保证各 rank 上模块可用。
+    """
     _ = task
-    # 非 SSZ 的 data-free quantizer：在非 owner rank 本地物化，保持跨 rank 一致可用
     if sync_ctx.rank != record.executor_rank:
         with torch.no_grad():
             _ = module.forward(None)
