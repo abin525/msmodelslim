@@ -40,7 +40,7 @@ evaluation:
         target: 83  # 目标精度，单位为百分比，83 表示 83%
         tolerance: 2  # 容差，单位为百分比，2 表示 ±2%
   evaluation:
-    type: aisbench
+    type: AISBench
     precheck:  # 可选，正式评估前的预检查配置列表
       # 预检查配置列表，每个元素包含 type 字段（garbled_text 或 expected_answer）
     # 其他测评工具配置
@@ -215,9 +215,9 @@ demand:
 
 | 字段名 | 作用 | 类型 | 必选/可选 | 说明 |
 |--------|------|------|----------|------|
-| type | 测评工具类型 | string | 必选 | 当前支持 `aisbench`。 |
+| type | 测评工具类型 | string | 必选 | 当前支持 `AISBench`。 |
 | precheck | 预检查配置 | list | 可选 | 定义正式评估前的预检查配置，空列表表示跳过预检查。默认值：`[]` |
-| aisbench | AISbench 测评工具配置 | object | 必选 | AISbench 测评工具的详细配置参数。 |
+| AISBench | AISbench 测评工具配置 | object | 必选 | AISbench 测评工具的详细配置参数。 |
 | datasets | 数据集配置 | dict | 必选 | 数据集配置，定义需要评估的数据集及其配置。必须至少包含 `demand.expectations` 中指定的所有数据集。 |
 | host | 服务主机地址 | string | 可选 | 服务主机地址，支持 localhost、IPv4、IPv6 格式。默认值：`"localhost"` |
 | port | 服务端口 | int | 可选 | 服务端口，范围：1-65535。默认值：`1234` |
@@ -227,8 +227,8 @@ demand:
 
 ```yaml
 evaluation:
-  type: aisbench
-  aisbench:
+  type: AISBench
+  AISBench:
     binary: ais_bench
     mode: all
     timeout: 7200
@@ -285,13 +285,13 @@ evaluation:
 | chat_template_kwargs | 配置 chat_template 的额外参数 | dict | 可选 | chat_template 的额外参数。默认值：`{}` |
 | extra_args | 添加该数据集的额外命令行参数 | list | 可选 | 额外的命令行参数列表。默认值：`[]` |
 
-**aisbench 字段说明**:
+**AISBench 字段说明**:
 
 AISbench 测评工具的详细配置参数：
 
 | 字段名 | 作用 | 类型 | 必选/可选 | 说明 |
 |--------|------|------|----------|------|
-| binary | 指定 aisbench 启动命令 | string | 可选 | 固定值：`ais_bench`。默认值：`"ais_bench"` |
+| binary | 指定 AISBench 启动命令 | string | 可选 | 固定值：`ais_bench`。默认值：`"ais_bench"` |
 | mode | 设置评测模式 | string | 可选 | 评测模式。默认值：`"all"` |
 | timeout | 设置命令执行超时时间 | int | 可选 | 超时时间（秒），必须大于 0。默认值：`7200`（2小时） |
 | cleanup_model_config | 控制是否清理模型配置 | bool | 可选 | 是否清理生成的模型配置文件。默认值：`true` |
@@ -317,7 +317,7 @@ AISbench 测评工具的详细配置参数：
 | abbr | 指定模型配置缩写 | string | 可选 | 模型配置缩写。默认值：`"vllm-api-general-chat"` |
 | attr | 指定模型配置属性 | string | 可选 | 模型配置属性。默认值：`"service"` |
 
-**注意**: 上面大部分参数来自于 aisbench 命令行参数与服务化推理后端参数，可以参考 [AISBench 详细参数说明](https://ais-bench-benchmark.readthedocs.io/zh-cn/latest/base_tutorials/all_params/index.html) 进行配置。
+**注意**: 上面大部分参数来自于 AISBench 命令行参数与服务化推理后端参数，可以参考 [AISBench 详细参数说明](https://ais-bench-benchmark.readthedocs.io/zh-cn/latest/base_tutorials/all_params/index.html) 进行配置。
 
 ##### precheck - 预检查配置（可选）
 
