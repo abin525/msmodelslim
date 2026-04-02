@@ -26,7 +26,7 @@
 
 ### 🗓️ 2026年3月
 
-- msModelSlim 支持 Glm-4.6V W8A8 量化
+- msModelSlim 支持 GLM-4.6V W8A8 量化
 
 ### 🗓️ 2026年2月
 
@@ -132,7 +132,7 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 
 功能指南基于msModelSlim不同架构下的功能支持情况，提供功能介绍和使用说明。
 
-具体功能指南请查看[工具文档](https://msmodelslim.readthedocs.io/zh-cn/latest/)，在左侧导航栏选择查看具体功能介绍。
+具体功能指南请查看[工具文档](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/)，在左侧导航栏选择查看具体功能介绍。
 
 ### ⚙️ 自主量化
 
@@ -277,7 +277,7 @@ msModelSlim 由华为公司的下列部门及昇腾生态合作伙伴联合贡�
 
 ## 👥 关于MindStudio团队
 
-华为MindStuido全流程开发工具链团队致力于提供端到端的昇腾AI应用开发解决方案，使能开发者高效完成训练开发、推理开发和算子开发。您可以通过以下渠道更深入了解华为MindStudio团队：
+华为MindStudio全流程开发工具链团队致力于提供端到端的昇腾AI应用开发解决方案，使能开发者高效完成训练开发、推理开发和算子开发。您可以通过以下渠道更深入了解华为MindStudio团队：
 <div style="display: flex; align-items: center; gap: 10px;">
     <span>MindStuido公众号：</span>
     <img width="100" src="./docs/assets/officialAccount.jpg"/>
