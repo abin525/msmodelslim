@@ -24,7 +24,6 @@ from functools import partial
 from typing import Any, Dict, List, Literal
 
 import torch
-import torch.distributed as dist
 import torch.nn as nn
 from pydantic import field_validator
 
@@ -32,10 +31,7 @@ import msmodelslim.ir as qir
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.runner.distributed_task_scheduler import (
     DistributedTaskScheduler,
-    ModuleSyncRegistry,
     TaskDescriptor,
-    TaskExecutionRecord,
-    TaskSyncContext,
 )
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
@@ -73,16 +69,6 @@ class QuaRotProcessorConfig(AutoProcessorConfig):
         if v <= 0 or not is_power_of_two(v):
             raise SchemaValidateError(f"block_size must be -1 or a positive power of 2, got {v}")
         return v
-
-
-def _quarot_rotate_linear_sync(task: TaskDescriptor, record: TaskExecutionRecord, sync_ctx: TaskSyncContext) -> None:
-    if not dist.is_initialized() or sync_ctx.world_size <= 1:
-        return
-    target = task.payload["target"]
-    module = sync_ctx.model.get_submodule(target)
-    sync_fn = ModuleSyncRegistry.resolve(module)
-    if sync_fn is not None:
-        sync_fn(task, record, sync_ctx, module)
 
 
 def _quarot_rotate_task_worker(rotate_commands: List[Any], task: TaskDescriptor, exec_context: Dict[str, Any]) -> None:
@@ -295,7 +281,6 @@ class QuaRotProcessor(AutoSessionProcessor):
                         task_type="quarot_rotate_wave",
                         payload={"cmd_index": i, "target": command.target},
                         dependencies=[command.target],
-                        sync_fn=_quarot_rotate_linear_sync,
                     )
                 )
             scheduler.run()
