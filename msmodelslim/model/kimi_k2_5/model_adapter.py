@@ -217,14 +217,12 @@ class KimiK25ModelAdapter(
             self.config.text_config._attn_implementation = "eager"
             self.config.vision_config._attn_implementation = "eager"
 
-            # Validate model path
-            self.model_path = get_valid_read_path(str(self.model_path), is_dir=True, check_user_stat=True)
-
             from msmodelslim.model.kimi_k2_5.modeling_kimi_k25 import KimiK25ForConditionalGeneration
             model = KimiK25ForConditionalGeneration.from_pretrained(
                 self.model_path,
                 config=self.config,
                 trust_remote_code=self.trust_remote_code,
+                local_files_only=True,
                 device_map="cpu",
                 torch_dtype="auto",
                 low_cpu_mem_usage=False,
