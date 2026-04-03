@@ -521,7 +521,7 @@ def _validate_qconfig_group_size(qconfig: QConfig, field_path: str) -> None:
 
 class AutoroundProcessorConfig(AutoProcessorConfig):
     type: Literal["autoround_quant"] = Field(default="autoround_quant", description="处理器类型标识")
-    iters: int = Field(default=10, gt=-1, description="迭代次数，必须大于0")
+    iters: int = Field(default=10, gt=0, description="迭代次数，必须大于0")
     enable_minmax_tuning: bool = Field(default=True, description="是否启用最小最大值调优")
     enable_round_tuning: bool = Field(default=True, description="是否启用舍入调优")
     enable_quanted_input: bool = Field(default=False, description="")
