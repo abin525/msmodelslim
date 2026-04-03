@@ -14,47 +14,49 @@
 |                                                                                |
 |  +-----------------------------+      +-----------------------------+          |
 |  | Rank 0                      |      | Rank 1                      |          |
-|  | Load (full replica)         |      | Load (full replica)         |          |
-|  | IterSmooth: collect (shard) |      | IterSmooth: collect (shard) |          |
-|  | <<-- Sync_Activation_Stats (all_reduce / all_gather) ---------------->>     |
-|  | apply smooth scale          |      | apply smooth scale          |          |
-|  | LinearQuant: minmax (shard) |      | LinearQuant: minmax (shard) |          |
-|  | <<-- Sync_MinMax (all_reduce min/max) ------------------------------->>     |
-|  | scale/offset; weight DF     |      | scale/offset; weight DF     |          |
+|  | Load (full model replica)   |      | Load (full model replica)   |          |
+|  | IterSmooth                  |      | IterSmooth                  |          |
+|  |   collect activation (shard)|      |   collect activation (shard)|          |
+|           <<-- Sync_Activation_Stats (all_reduce / all_gather) -->>            |
+|  |   apply smooth scale        |      |   apply smooth scale        |          |
+|  | LinearQuant                 |      | LinearQuant                 |          |
+|  |   activation minmax (shard) |      |   activation minmax (shard) |          |
+|                   <<-- Sync_MinMax (all_reduce min/max) -->>                   |
+|  |   scale/offset; weight DF   |      |   scale/offset; weight DF   |          |
 |  +-----------------------------+      +-----------------------------+          |
 |                                                                                |
-|  Result: identical weights & qparams on every rank after each sync             |
+|       Result: identical weights & qparams on every rank after each sync        |
 +--------------------------------------------------------------------------------+
 ```
 
 ### Load（加载）
 
 
-| 步骤                                  | 说明                                                          |
-| ----------------------------------- | ----------------------------------------------------------- |
-| `Load`                              | 加载本次量化要执行的 Processor/流程配置（例如 IterSmooth、LinearQuant 等处理器链）。 |
-| `Full model replica (same weights)` | 每个 rank 加载一份**完整模型副本**，在 DP 语义下这些副本初始参数保持一致。                |
+| 步骤 | 说明 |
+| --- | --- |
+| `Load (full model replica)` | 每个 rank **加载完整模型副本**（权重拓扑与参数量与单卡一致）；DP 下各 rank 初始权重一致。 |
 
 
-### IterSmooth（Smooth异常值抑制）
+### IterSmooth（Smooth 异常值抑制）
 
 
-| 步骤                                                | 说明                                                                                                      |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `Collect_Activation (local shard)`                | 每个 rank 只对自己负责的校准数据分片（calib shard）做前向/采集激活统计（本地统计）。                                                     |
-| `Sync_Activation_Stats (all_reduce / all_gather)` | 将各 rank 的激活统计聚合为全局一致（例如 max/min 使用 `all_reduce`，列表/直方图使用 `all_gather` + merge），保证后续计算的 smooth scale 一致。 |
-| `Compute_And_Apply_Smooth_Scale`                  | 基于聚合后的统计计算 smooth scale，并写回到模型/处理器状态（使后续量化/推理按该 scale 生效）。                                              |
+| 步骤 | 说明 |
+| --- | --- |
+| `IterSmooth` | 异常值抑制阶段；本段内顺序为本地采集激活统计 → 跨 rank 聚合 → 应用 smooth scale。 |
+| `  collect activation (shard)` | 各 rank 在本地校准分片（calib shard）上前向，**收集激活**统计（仅本地可见的聚合前统计）。 |
+| `<<-- Sync_Activation_Stats (all_reduce / all_gather) -->>` | 本地统计完成后、写回 smooth 之前，跨 rank 聚合激活侧统计（例如 max/min 用 `all_reduce`，列表/直方图用 `all_gather` 再 merge），使各 rank 在**同一套全局统计**上计算 smooth。 |
+| `  apply smooth scale` | 在聚合后的统计上计算并应用 smooth scale，写回模型或处理器状态。 |
 
 
 ### LinearQuant（nn.Linear 量化）
 
 
-| 步骤                                             | 说明                                                          |
-| ---------------------------------------------- | ----------------------------------------------------------- |
-| `Collect_MinMax (local shard)`                 | 每个 rank 本地收集激活的 min/max（或其他量化统计）。                           |
-| `Sync_MinMax (all_reduce min/max)`             | 对 min/max 做跨 rank 聚合，使量化参数（scale/offset/clip 等）在各 rank 上一致。 |
-| `Compute_ScaleOffset`                          | 用聚合后的统计计算量化参数（scale/offset 等），并写回 observer/quantizer。       |
-| `Weight → Compute_ScaleOffset (deterministic)` | 计算权重相关的量化参数（通常为确定性计算）。若该步骤产生需要共享的一致状态，需进行同步。                |
+| 步骤 | 说明 |
+| --- | --- |
+| `LinearQuant` | 线性层静态量化；本段内顺序为本地激活 minmax → 跨 rank 聚合 → 写回激活量化参数并完成权重量化。 |
+| `  activation minmax (shard)` | 在本地分片上对**激活**做 min/max（或其它静态量化所需统计）观测。 |
+| `<<-- Sync_MinMax (all_reduce min/max) -->>` | 对 min/max 等统计做跨 rank 聚合，使激活量化参数（scale/offset/clip 等）在各 rank 上一致。 |
+| `  scale/offset; weight DF` | 根据聚合后的统计写回**激活**量化参数（scale/offset 等）；权重侧为 Data-Free 等**确定性**权重量化，`weight DF` 表示该路径。 |
 
 
 从流程可见，初始模型加载（Load）后，每个 rank 都拥有完整且相同的模型副本。经过 IterSmooth 和 LinearQuant 两个阶段的处理后，各 rank 仍保持一致：
