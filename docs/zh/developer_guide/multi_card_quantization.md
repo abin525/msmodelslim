@@ -1,8 +1,8 @@
 # 多卡量化指南
 
-自引入逐层量化后，量化任务通常在单卡上运行。这种方式虽保障了资源受限条件下的可用性，但限制了量化效率。实际场景中，许多用户拥有多张GPU卡，然而当前量化流程并非计算密集型任务，受限于显存大小、Python单进程等因素，无法充分利用多卡并行能力。为此，我们引入多卡量化机制，通过多卡、多进程并行执行，充分释放硬件资源，提升量化效率。
+逐层量化引入后，量化任务通常在单卡上运行。这种方式虽保障了资源受限条件下的可用性，但限制了量化效率。实际场景中，许多用户拥有多张GPU卡，然而当前量化流程并非计算密集型任务，受限于显存大小、Python单进程等因素，无法充分利用多卡并行能力。为此，我们引入多卡量化机制，通过多卡、多进程并行执行，充分释放硬件资源，提升量化效率。
 
-本文档面向**后续算法开发者**，旨在说明如何将自定义 **Processor**（算法载体）接入多卡量化框架。开发者需掌握 **DP 多卡量化的工作原理与不变量**。若接入后仍存在「单进程串行、大循环」等性能瓶颈，可进一步了解 **DTS（DistributedTaskScheduler，任务级并行调度）**，通过任务划分与提交，将执行与同步托管给调度器，在保持语义一致的前提下提升吞吐量。下文概念与图例自洽，便于理解。
+本文档面向**后续算法开发者**，说明如何将自定义 **Processor**（算法载体）接入多卡量化框架。开发者需掌握 **DP 多卡量化的工作原理与不变量**。若接入后仍存在「单进程串行、大循环」等性能瓶颈，可进一步了解 **DTS（DistributedTaskScheduler，任务级并行调度）**，通过任务划分与提交，将执行与同步托管给调度器，在保持语义一致的前提下提升吞吐量。
 
 ## DP多卡量化全流水示意图
 
@@ -114,7 +114,7 @@
         return True
 ```
 
-**小结**：IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter_smooth` 应用 scale」。自定义的同类 Processor 应保证：**凡影响最终写入模型的量，都先在各 rank 间对齐统计或对齐写回**。
+IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter_smooth` 应用 scale」。自定义的同类 Processor 应保证：凡影响最终写入模型的量，都先在各 rank 间对齐统计或对齐写回。
 
 #### ActPerTensorMinmax
 
@@ -145,7 +145,7 @@
         self.sync = True
 ```
 
-**小结**：激活 MinMax 类算法在 DP 下的关键是：`**update(..., sync=True)` 时 Observer 内部完成跨 rank 聚合**，得到的 `min_val`/`max_val` 在各 rank 一致，再计算 `q_param`。
+激活 MinMax 类算法在 DP 下的关键是：`update(..., sync=True)` 时 Observer 内部完成跨 rank 聚合，得到的 `min_val`/`max_val` 在各 rank 一致，再计算 `q_param`。
 
 ### support_distributed
 
@@ -171,7 +171,7 @@
 
 **模式一：当前常见 DP 行为——各 rank 内算法子任务完整串行、彼此重复**
 
-（前向/校准可按层分 shard；**算法子任务**仍常在每 rank 内 `T1→T2→T3→T4` 整链串行，两卡各跑一遍。）
+前向/校准可按层分 shard，但算法子任务仍常在每 rank 内以 `T1→T2→T3→T4` 整链串行执行，两卡各跑一遍。
 
 ```text
 +--------------------------------------------------------------------------------+
@@ -191,7 +191,7 @@
 
 **模式二：引入 DTS——子任务跨 rank 并行执行，再以同步段对齐 DP 一致性**
 
-（同一层内示例：`T1` 与 `T2` 并行；再 `T3` 与 `T4` 并行；每段后短 **Sync**。）
+同一层内可示意如下：`T1` 与 `T2` 并行，再 `T3` 与 `T4` 并行，每段后接短 **Sync**。
 
 ```text
 +--------------------------------------------------------------------------------+
@@ -231,7 +231,7 @@
 | `sync_fn`      | 可选；若提供，在同步阶段按任务顺序在各 rank 调用，用于自定义广播/对齐                 |
 
 
-**注意**：`dependencies` 不是通用 DAG 边表，其语义是「这些路径上的模块参与冲突判断与默认同步解析」。无交集则可同波并行，有交集则进入下一波。
+`dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。无交集则可同波并行，有交集则进入下一波。
 
 ### 任务提交与执行
 
@@ -410,7 +410,7 @@ def _get_expert_range(n_routed_experts):
             right_rot[f"model.layers.{layer_idx}.mlp.gate"] = rot
 ```
 
-**小结**：任务裁剪 = **区间计算** + **在生成任务列表/字典时将 `experts.{i}` 的循环限制在该区间内** + **DP 共享模块单独追加**。通用 Processor 无需复制上述逻辑；新 EP 模型在**本模型 adapter / QuaRot（或其它）接口实现**中按同样模式扩展即可。EP 场景下常配合 `DistributedTaskScheduler.set_global_disable_parallel(True)`（见下节 `init_model` 示例），避免 DTS 对「非全 rank 同构」的专家子树误用 DP 同步语义。
+任务裁剪可概括为：先做**区间计算**，再在生成任务列表/字典时将 `experts.{i}` 的循环限制在该区间内，并对 **DP 共享模块**单独追加。通用 Processor 无需复制上述逻辑；新 EP 模型在**本模型 adapter / QuaRot（或其它）接口实现**中按同样模式扩展即可。EP 场景下常配合 `DistributedTaskScheduler.set_global_disable_parallel(True)`（见下节 `init_model` 示例），避免 DTS 对「非全 rank 同构」的专家子树误用 DP 同步语义。
 
 ### 职能边界
 
@@ -432,4 +432,4 @@ def _get_expert_range(n_routed_experts):
         )
 ```
 
-**原则归纳**：**算法 Processor 只处理标准 DP 语义下的正确性与效率；EP 由 model adapter 与框架协同（任务裁剪、全局开关等）处理**。新增 Processor 时，优先保证 DP 多卡正确性；再在具体 EP 模型上由 adapter 做 `_get_expert_range` 级裁剪与验证。DeepSeek V3 / V3.2、GLM5 等场景中 **QuaRot 映射任务**的裁剪可参考 `msmodelslim/model/deepseek_v3/quarot.py`、`msmodelslim/model/glm_5/quarot.py` 等实现。
+算法 Processor 只处理标准 DP 语义下的正确性与效率；EP 由 model adapter 与框架协同（任务裁剪、全局开关等）处理。新增 Processor 时，优先保证 DP 多卡正确性，再在具体 EP 模型上由 adapter 做 `_get_expert_range` 级裁剪与验证。DeepSeek V3 / V3.2、GLM5 等场景中 QuaRot 映射任务的裁剪可参考 `msmodelslim/model/deepseek_v3/quarot.py`、`msmodelslim/model/glm_5/quarot.py` 等实现。
