@@ -49,7 +49,10 @@ class BlockQuantTrainer:
             dynamic_max_gap: int = -1,
             infer_bs_coeff: int = 1,
             shared_cache_keys: tuple = (),
-            lr_scheduler=None
+            optimizer=None,
+            lr_scheduler=None,
+            loss=None,
+            warmup=False
     ):
 
         self.enable_minmax_tuning = enable_minmax_tuning
@@ -59,10 +62,11 @@ class BlockQuantTrainer:
         if self.iters < 0:
             self.iters = 200
             get_logger().info(f"The number of iterations is invalid, using default value: {self.iters}")
+        self.lr_multiplier = 5
         if iters == 0:
-            self.lr = 5e-3
+            self.lr = 5e-3 * self.lr_multiplier
         else:
-            self.lr = lr or (1.0 / self.iters)
+            self.lr = lr or (self.lr_multiplier / self.iters)
         self.minmax_lr = minmax_lr or self.lr
         self.iters = iters
         self.batch_size = batch_size
@@ -76,13 +80,11 @@ class BlockQuantTrainer:
         self.dynamic_max_gap = dynamic_max_gap
         self.infer_bs_coeff = infer_bs_coeff
         self.shared_cache_keys = shared_cache_keys
-        self.optimizer = self.get_optimizer()
+        
+        self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
-        self.lr_multiplier = 5
-
-    @staticmethod
-    def get_optimizer():
-        return SignSGD
+        self.loss = loss
+        self.warmup = warmup
 
     @staticmethod
     def scale_loss_and_backward(loss):
@@ -191,19 +193,24 @@ class BlockQuantTrainer:
         # 设置优化器
         if self.enable_minmax_tuning:
             optimizer = self.optimizer(
-                [{"params": round_params}, {"params": minmax_params, "lr": self.minmax_lr*self.lr_multiplier}],
-                lr=self.lr*self.lr_multiplier, weight_decay=0
+                [{"params": round_params}, {"params": minmax_params, "lr": self.minmax_lr}],
+                lr=self.lr, weight_decay=0
             )
         else:
-            optimizer = self.optimizer(round_params, lr=self.lr*self.lr_multiplier, weight_decay=0)
+            optimizer = self.optimizer(round_params, lr=self.lr, weight_decay=0)
 
         # 设置学习率调度器
-        if self.lr_scheduler is None:
-            lr_schedule = torch.optim.lr_scheduler.LinearLR(
-                optimizer, start_factor=1.0, end_factor=0.0, total_iters=self.iters
-            )
-        else:
-            lr_schedule = copy.deepcopy(self.lr_scheduler)
+        if self.lr_scheduler == torch.optim.lr_scheduler.LinearLR:
+            lr_schedule = self.lr_scheduler(optimizer, start_factor=1.0, end_factor=0.0, total_iters=self.iters)
+        elif self.lr_scheduler == torch.optim.lr_scheduler.CosineAnnealingLR:
+            lr_schedule = self.lr_scheduler(optimizer, 
+                                            T_max=self.iters, 
+                                            eta_min=1e-6)
+        #breakpoint()
+        if self.warmup:  
+            warmup_len = int(self.iters * 0.2)
+            warmup_sched = torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=0.1, total_iters=warmup_len)
+            lr_schedule = torch.optim.lr_scheduler.SequentialLR(optimizer, [warmup_sched, lr_schedule], milestones=[warmup_len])
 
         # 初始化训练参数
         nsamples = len(input_ids)
@@ -220,7 +227,7 @@ class BlockQuantTrainer:
         if self.gradient_accumulate_steps != 1:
             mse_reduction = "sum"
 
-        mse_loss = torch.nn.L1Loss(reduction="none")
+        mse_loss = self.loss(reduction="none")
         init_loss = best_loss
         best_params = {}
         total_loss = 0
