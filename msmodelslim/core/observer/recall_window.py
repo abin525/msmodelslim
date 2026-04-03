@@ -60,6 +60,11 @@ class RecallWindowObserver(nn.Module):
             index = sample_max > self._max_values
             self._max_values[index] = sample_max[index]
 
+        if sync and dist.is_initialized():
+            from msmodelslim.utils.distributed import sync_base_operation
+            sync_base_operation(self._min_values, op='min', group=group)
+            sync_base_operation(self._max_values, op='max', group=group)
+
     def reset(self):
         self._min_values = None
         self._max_values = None
@@ -79,6 +84,17 @@ class RecallWindowObserver(nn.Module):
                 "maybe you are quantifying a moe expert, but this expert has never been activated.",
                 action="Please check your model and quant config.")
         return self._max_values
+
+    def set_min_max(self, min_v: torch.Tensor, max_v: torch.Tensor) -> None:
+        """
+        设置 min/max 统计量，用于跨卡同步后将全局统计量写回 observer。
+
+        Args:
+            min_v: 全局最小值张量
+            max_v: 全局最大值张量
+        """
+        self._min_values = min_v
+        self._max_values = max_v
 
 
 def recall_window(tensor: torch.Tensor, ratio: float, dim=-1, keepdim=False):
