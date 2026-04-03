@@ -527,7 +527,7 @@ class AutoroundProcessorConfig(AutoProcessorConfig):
     enable_quanted_input: bool = Field(default=False, description="")
     enable_trainable_smooth: bool = Field(default=False, description="")
     lr: float = Field(default=None, gt=0, description="")
-    gradient_accumulate_steps: int = Field(default=1, gt=0, description="")
+    gradient_accumulate_steps: int = Field(default=8, gt=0, description="")
     optim: str = Field(default="SignSGD", description="")
     lr_scheduler: str = Field(default="LinearLR", description="")
     warmup: bool = Field(default=False, description="")
