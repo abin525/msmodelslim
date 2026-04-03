@@ -23,6 +23,7 @@ See the Mulan PSL v2 for more details.
 
 from typing import Callable, Any, Literal, Annotated, List, Optional, Dict
 
+import torch
 import torch.distributed as dist
 import torch.nn as nn
 from pydantic import AfterValidator, Field, model_validator
@@ -51,6 +52,22 @@ from ..common import (
 from ..smooth_base import BaseSmoothProcessor
 from .api import flex_smooth_quant, flex_awq_ssz
 from .interface import FlexSmoothQuantInterface
+
+
+def _maybe_gather_shared_activation_tensors(
+    local_tensors: Optional[List[torch.Tensor]],
+    linear_name: str,
+    dist_helper: Optional[DistHelper],
+) -> Optional[List[torch.Tensor]]:
+    """
+    For DP-shared linears, gather activation tensor lists from all ranks so that
+    alpha/beta search and SSZ paths see the same data as single-rank full calibration.
+    """
+    if not local_tensors:
+        return local_tensors
+    if dist_helper is not None and dist_helper.is_shared(linear_name):
+        return sync_gather_tensor_lists(local_tensors)
+    return local_tensors
 
 
 class FlexSmoothBaseProcessorConfig(AutoProcessorConfig):
@@ -255,14 +272,10 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
             )
             return None
         
-        # 多卡同步：收集所有卡的 tensor，确保 alpha/beta 搜索使用相同的数据
-        # 只有共享模块才需要进行多卡同步
-        if (local_tensors and self.dist_helper is not None and self.dist_helper.is_shared(linear_name)):
-            tensors = sync_gather_tensor_lists(local_tensors)
-        else:
-            # 单卡场景、非共享模块或空列表，直接使用本地 tensor
-            tensors = local_tensors
-        
+        tensors = _maybe_gather_shared_activation_tensors(
+            local_tensors, linear_name, self.dist_helper
+        )
+
         # 创建 FlexSmoothQuantContext
         smooth_context = FlexSmoothQuantContext(
             version=1,
@@ -343,6 +356,11 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
                 linear_name
             )
             return None
+
+        tensors = _maybe_gather_shared_activation_tensors(
+            tensors, linear_name, self.dist_helper
+        )
+
         # 创建 FlexAWQSSZContext
         smooth_context = FlexAWQSSZContext(
             version=1,
