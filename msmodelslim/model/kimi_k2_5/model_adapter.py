@@ -104,6 +104,10 @@ class KimiK25ModelAdapter(
         """Return model type"""
         return self.model_type
 
+    def get_preferred_offload_device(self) -> str:
+        """Return preferred offload device for layer-wise runner."""
+        return "meta"
+
     def handle_dataset(
         self, dataset: Any, device: DeviceType = DeviceType.NPU
     ) -> List[Any]:
