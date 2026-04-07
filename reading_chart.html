@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>阅读人数趋势图（按发表日期-标题）</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+          Arial, "Noto Sans", "Liberation Sans", sans-serif;
+        color: #111827;
+        background: #f9fafb;
+      }
+      .wrap {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 16px 16px 24px;
+      }
+      .title {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: baseline;
+        margin: 8px 0 12px;
+      }
+      .title .spacer {
+        flex: 1 1 auto;
+      }
+      .summary {
+        margin-left: auto;
+        display: grid;
+        grid-auto-flow: column;
+        gap: 10px;
+        align-items: center;
+        padding: 8px 10px;
+        border: 1px solid #e5e7eb;
+        border-radius: 10px;
+        background: #ffffff;
+        box-shadow: 0 1px 0 rgba(17, 24, 39, 0.02);
+      }
+      .summary .item {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 110px;
+      }
+      .summary .k {
+        font-size: 12px;
+        color: #6b7280;
+      }
+      .summary .v {
+        font-size: 16px;
+        font-weight: 800;
+        color: #111827;
+        letter-spacing: 0.2px;
+      }
+      .title h1 {
+        font-size: 18px;
+        margin: 0;
+        font-weight: 700;
+      }
+      .title .meta {
+        font-size: 12px;
+        color: #6b7280;
+      }
+      #chart {
+        width: 100%;
+        height: calc(100vh - 110px);
+        min-height: 560px;
+        background: white;
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+      }
+      .hint {
+        margin-top: 10px;
+        font-size: 12px;
+        color: #6b7280;
+        line-height: 1.6;
+      }
+      code {
+        background: #f3f4f6;
+        padding: 1px 6px;
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="title">
+        <h1>阅读人数图表（横轴：发表时间（内容标题）｜纵轴：阅读人数）</h1>
+        <div class="meta">数据源：你在聊天中粘贴的表格行（渠道=全部）。</div>
+        <div class="spacer"></div>
+        <div class="summary" aria-label="汇总信息">
+          <div class="item">
+            <div class="k">文章总数量</div>
+            <div class="v" id="totalCount">-</div>
+          </div>
+          <div class="item">
+            <div class="k">总阅读人数</div>
+            <div class="v" id="totalReads">-</div>
+          </div>
+        </div>
+      </div>
+      <div id="chart"></div>
+      <div class="hint">
+        - 鼠标悬停可查看完整标题与数值；底部可拖动缩放（<code>dataZoom</code>）。<br />
+        - 为满足“所有内容都要标记出来”，已开启全量数值标签；如标签过密，可缩放/放大浏览器或切换为柱状图（见代码开关）。
+      </div>
+    </div>
+
+    <!-- ECharts CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+    <script>
+      // ====== 原始数据（保持行级唯一性：同日同标题也作为独立条目）======
+      // 字段：channel, date(YYYYMMDD), title, reads, ratio
+      const rows = [
+        ["全部", "20260112", "MindStudio组合技，让Host Bound问题看得见、调得准", 511, 0.117094003],
+        ["全部", "20260331", "从 “能压缩” 到 “压得准”：MindStudio大模型量化精度调优机制揭秘", 377, 0.086388998],
+        ["全部", "20260302", "基于昇腾AI部署Kimi K2.5，多模态推理性能全面跃升", 309, 0.070807002],
+        ["全部", "20260304", "MindStudio精度工具两大可视化利器，一键扫描精度“病因”", 254, 0.058203001],
+        ["全部", "20260202", "MindStudio Profiler新特性纳入verl社区Roadmap，攻克RL性能调优难题！", 248, 0.056829002],
+        ["全部", "20260216", "昇腾MindStudio 0Day 极速适配Qwen3.5 W8A8量化", 247, 0.056598999],
+        ["全部", "20260130", "MindStudio开源第三弹 | 速通训练工具仓msTT，化繁为简，训练加速！", 226, 0.051787],
+        ["全部", "20260212", "昇腾MindStudio支持GLM-5模型W4A8量化，权重已开源快来体验吧！", 194, 0.044454999],
+        ["全部", "20260326", "MindStudio全新内存调试工具，快速定位内存泄漏问题", 154, 0.035289001],
+        ["全部", "20260214", "基于昇腾PaddleOCR-VL-1.5新模型调优实践", 133, 0.030477],
+        ["全部", "20260402", "MindStudio全新轻量级指标采集库：零代码侵入，动态开关随心控", 126, 0.028873],
+        ["全部", "20260403", "一天一个昇腾Skill小技巧：1小时完成Triton Vector算子开发", 114, 0.026123],
+        ["全部", "20260317", "MindStudio调试秘籍：分钟级解决算子AICore异常", 108, 0.024747999],
+        ["全部", "20260123", "MindStudio开源第二弹 | 推理工具仓msIT，节省每一份算力，加速每一秒推理", 103, 0.023602],
+        ["全部", "20260107", "3分钟玩转MindStudio：算子调试篇", 98, 0.022456],
+        ["全部", "20260113", "MindStudio开源第一弹 | 3分钟了解MindStudio", 91, 0.020852],
+        ["全部", "20260120", "MindStudio开源第二弹 | 训练工具仓msTT全景透视", 83, 0.019019],
+        ["全部", "20260205", "MindStudio 26.0.0.alpha.1版本更新速递", 71, 0.016269],
+        ["全部", "20260203", "MindStudio开源第三弹 | 速通算子工具仓msOT，敏捷开发，一触即达！", 64, 0.014665],
+        ["全部", "20260127", "1月27日 | MindStudio SIG社区会议预告", 61, 0.013978],
+        ["全部", "20260127", "MindStudio开源第二弹 | 算子工具仓msOT，解锁高性能算子开发新方式", 61, 0.013978],
+        ["全部", "20260316", "昇腾X魔乐社区｜大模型量化线下挑战赛：量化攻坚，邀你出战", 61, 0.013978],
+        ["全部", "20260128", "3分钟玩转MindStudio：算子调优篇", 60, 0.013749],
+        ["全部", "20260204", "2月4日 | MindStudio SIG社区会议预告", 59, 0.01352],
+        ["全部", "20260226", "2月27日 | MindStudio SIG社区会议预告", 49, 0.011228],
+        ["全部", "20260106", "1月6日 | MindStudio SIG社区会议预告", 72, 0.230031997],
+        ["全部", "20260106", "昇腾MindStudio×魔乐社区模型量化直播周精华回顾", 71, 0.226836994],
+        ["全部", "20260107", "3分钟玩转MindStudio：算子调试篇", 68, 0.217252001],
+      ];
+
+      function fmtDate(yyyymmdd) {
+        const y = yyyymmdd.slice(0, 4);
+        const m = yyyymmdd.slice(4, 6);
+        const d = yyyymmdd.slice(6, 8);
+        return `${y}-${m}-${d}`;
+      }
+
+      // 排序：按日期升序；同日按阅读人数降序；再按标题
+      const data = rows
+        .map(([channel, date, title, reads, ratio], idx) => ({
+          channel,
+          date,
+          title,
+          reads,
+          ratio,
+          idx, // 保留原始行索引，确保同名同日也不被合并
+        }))
+        .sort((a, b) => {
+          if (a.date !== b.date) return a.date.localeCompare(b.date);
+          if (a.reads !== b.reads) return b.reads - a.reads;
+          return a.title.localeCompare(b.title);
+        });
+
+      // 右上角汇总
+      const totalCount = data.length;
+      const totalReads = data.reduce((sum, r) => sum + (Number(r.reads) || 0), 0);
+      const nf = new Intl.NumberFormat("zh-CN");
+      document.getElementById("totalCount").textContent = nf.format(totalCount);
+      document.getElementById("totalReads").textContent = nf.format(totalReads);
+
+      // 横轴标签：日期 + 标题（为了避免完全重复，追加一个不可见的序号）
+      const categories = data.map((r) => `${fmtDate(r.date)}\n${r.title}\n‎#${r.idx + 1}`);
+      const values = data.map((r) => r.reads);
+
+      // 图表类型开关：'line' 或 'bar'
+      const chartType = "line";
+
+      const el = document.getElementById("chart");
+      const chart = echarts.init(el, null, { renderer: "canvas" });
+
+      const option = {
+        grid: { left: 60, right: 28, top: 30, bottom: 140 },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const p = Array.isArray(params) ? params[0] : params;
+            const r = data[p.dataIndex];
+            return [
+              `<div style="max-width: 520px; white-space: normal;">`,
+              `<b>${fmtDate(r.date)}</b>`,
+              `<div style="margin-top:6px;">${r.title}</div>`,
+              `<div style="margin-top:6px;">阅读人数：<b>${r.reads}</b></div>`,
+              `</div>`,
+            ].join("");
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: categories,
+          axisLabel: {
+            interval: 0,
+            rotate: 35,
+            width: 220,
+            overflow: "truncate",
+            lineHeight: 14,
+            formatter: (val) => {
+              // 去掉末尾不可见序号展示
+              return val.replace(/\n‎#\d+$/, "");
+            },
+          },
+        },
+        yAxis: {
+          type: "value",
+          name: "阅读人数",
+          nameGap: 12,
+          splitLine: { lineStyle: { color: "#eef2f7" } },
+        },
+        dataZoom: [
+          { type: "inside", xAxisIndex: 0 },
+          {
+            type: "slider",
+            xAxisIndex: 0,
+            height: 22,
+            bottom: 80,
+            borderColor: "#e5e7eb",
+            fillerColor: "rgba(59,130,246,0.15)",
+            handleStyle: { color: "#3b82f6" },
+          },
+        ],
+        series: [
+          chartType === "bar"
+            ? {
+                type: "bar",
+                data: values,
+                barMaxWidth: 32,
+                itemStyle: { color: "#2563eb" },
+                label: {
+                  show: true,
+                  position: "top",
+                  color: "#111827",
+                  fontSize: 11,
+                  formatter: ({ value }) => value,
+                },
+              }
+            : {
+                type: "line",
+                data: values,
+                symbol: "circle",
+                symbolSize: 8,
+                lineStyle: { width: 2, color: "#2563eb" },
+                itemStyle: { color: "#2563eb" },
+                label: {
+                  show: true,
+                  position: "top",
+                  color: "#111827",
+                  fontSize: 11,
+                  formatter: ({ value }) => value,
+                },
+                emphasis: { focus: "series" },
+              },
+        ],
+      };
+
+      chart.setOption(option);
+      window.addEventListener("resize", () => chart.resize());
+    </script>
+  </body>
+</html>
+

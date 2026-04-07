@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>关注人数变化图（按时间）</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+          Arial, "Noto Sans", "Liberation Sans", sans-serif;
+        color: #111827;
+        background: #f9fafb;
+      }
+      .wrap {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 16px 16px 24px;
+      }
+      .title {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: baseline;
+        margin: 8px 0 12px;
+      }
+      .title h1 {
+        font-size: 18px;
+        margin: 0;
+        font-weight: 700;
+      }
+      .title .meta {
+        font-size: 12px;
+        color: #6b7280;
+      }
+      .title .spacer {
+        flex: 1 1 auto;
+      }
+      .summary {
+        margin-left: auto;
+        display: grid;
+        grid-auto-flow: column;
+        gap: 10px;
+        align-items: center;
+        padding: 8px 10px;
+        border: 1px solid #e5e7eb;
+        border-radius: 10px;
+        background: #ffffff;
+        box-shadow: 0 1px 0 rgba(17, 24, 39, 0.02);
+      }
+      .summary .item {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 150px;
+      }
+      .summary .k {
+        font-size: 12px;
+        color: #6b7280;
+      }
+      .summary .v {
+        font-size: 16px;
+        font-weight: 800;
+        color: #111827;
+        letter-spacing: 0.2px;
+      }
+      #chart {
+        width: 100%;
+        height: calc(100vh - 110px);
+        min-height: 560px;
+        background: white;
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+      }
+      .hint {
+        margin-top: 10px;
+        font-size: 12px;
+        color: #6b7280;
+        line-height: 1.6;
+      }
+      code {
+        background: #f3f4f6;
+        padding: 1px 6px;
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="title">
+        <h1>关注人数变化（横轴：时间｜纵轴：累积关注人数）</h1>
+        <div class="meta">数据源：你在聊天中粘贴的 2026 日维度关注统计。</div>
+        <div class="spacer"></div>
+        <div class="summary" aria-label="汇总信息">
+          <div class="item">
+            <div class="k">25 年关注</div>
+            <div class="v" id="follow25">-</div>
+          </div>
+          <div class="item">
+            <div class="k">26 年目前关注人数</div>
+            <div class="v" id="follow26Now">-</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="chart"></div>
+
+      <div class="hint">
+        - 鼠标悬停可查看当日新增/取关/净增/累积数据；底部可拖动缩放（<code>dataZoom</code>）。<br />
+        - 右上角“26 年目前关注人数”取自数据最后一天的“累积关注人数”。
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+    <script>
+      // 字段：date(YYYY/M/D), new, unfollow, net, cumulative
+      const rows = [
+        ["2026/1/1", 0, 0, 0, 2290],
+        ["2026/1/2", 0, 1, -1, 2289],
+        ["2026/1/3", 0, 0, 0, 2289],
+        ["2026/1/4", 0, 2, -2, 2287],
+        ["2026/1/5", 0, 0, 0, 2287],
+        ["2026/1/6", 3, 1, 2, 2289],
+        ["2026/1/7", 1, 0, 1, 2290],
+        ["2026/1/8", 0, 0, 0, 2290],
+        ["2026/1/9", 0, 0, 0, 2290],
+        ["2026/1/10", 1, 0, 1, 2291],
+        ["2026/1/11", 0, 0, 0, 2291],
+        ["2026/1/12", 12, 0, 12, 2303],
+        ["2026/1/13", 6, 4, 2, 2305],
+        ["2026/1/14", 4, 0, 4, 2309],
+        ["2026/1/15", 2, 0, 2, 2311],
+        ["2026/1/16", 1, 0, 1, 2312],
+        ["2026/1/17", 1, 0, 1, 2313],
+        ["2026/1/18", 0, 0, 0, 2313],
+        ["2026/1/19", 0, 0, 0, 2313],
+        ["2026/1/20", 0, 1, -1, 2312],
+        ["2026/1/21", 0, 0, 0, 2312],
+        ["2026/1/22", 1, 0, 1, 2313],
+        ["2026/1/23", 0, 0, 0, 2313],
+        ["2026/1/24", 0, 0, 0, 2313],
+        ["2026/1/25", 1, 0, 1, 2314],
+        ["2026/1/26", 2, 0, 2, 2316],
+        ["2026/1/27", 1, 0, 1, 2317],
+        ["2026/1/28", 0, 1, -1, 2316],
+        ["2026/1/29", 1, 0, 1, 2317],
+        ["2026/1/30", 2, 0, 2, 2319],
+        ["2026/1/31", 0, 1, -1, 2318],
+        ["2026/2/1", 0, 2, -2, 2316],
+        ["2026/2/2", 6, 0, 6, 2322],
+        ["2026/2/3", 4, 1, 3, 2325],
+        ["2026/2/4", 1, 1, 0, 2325],
+        ["2026/2/5", 0, 0, 0, 2325],
+        ["2026/2/6", 2, 0, 2, 2327],
+        ["2026/2/7", 0, 0, 0, 2327],
+        ["2026/2/8", 0, 0, 0, 2327],
+        ["2026/2/9", 1, 1, 0, 2327],
+        ["2026/2/10", 0, 0, 0, 2327],
+        ["2026/2/11", 1, 1, 0, 2327],
+        ["2026/2/12", 2, 0, 2, 2329],
+        ["2026/2/13", 1, 0, 1, 2330],
+        ["2026/2/14", 1, 0, 1, 2331],
+        ["2026/2/15", 0, 0, 0, 2331],
+        ["2026/2/16", 1, 1, 0, 2331],
+        ["2026/2/17", 2, 0, 2, 2333],
+        ["2026/2/18", 0, 0, 0, 2333],
+        ["2026/2/19", 0, 0, 0, 2333],
+        ["2026/2/20", 0, 0, 0, 2333],
+        ["2026/2/21", 0, 0, 0, 2333],
+        ["2026/2/22", 0, 0, 0, 2333],
+        ["2026/2/23", 0, 0, 0, 2333],
+        ["2026/2/24", 0, 1, -1, 2332],
+        ["2026/2/25", 0, 0, 0, 2332],
+        ["2026/2/26", 1, 0, 1, 2333],
+        ["2026/2/27", 1, 0, 1, 2334],
+        ["2026/2/28", 0, 0, 0, 2334],
+        ["2026/3/1", 0, 0, 0, 2334],
+        ["2026/3/2", 6, 2, 4, 2338],
+        ["2026/3/3", 6, 1, 5, 2343],
+        ["2026/3/4", 5, 0, 5, 2348],
+        ["2026/3/5", 1, 0, 1, 2349],
+        ["2026/3/6", 0, 0, 0, 2349],
+        ["2026/3/7", 0, 0, 0, 2349],
+        ["2026/3/8", 0, 1, -1, 2348],
+        ["2026/3/9", 1, 0, 1, 2349],
+        ["2026/3/10", 1, 0, 1, 2350],
+        ["2026/3/11", 0, 0, 0, 2350],
+        ["2026/3/12", 0, 0, 0, 2350],
+        ["2026/3/13", 0, 0, 0, 2350],
+        ["2026/3/14", 0, 0, 0, 2350],
+        ["2026/3/15", 0, 0, 0, 2350],
+        ["2026/3/16", 1, 0, 1, 2351],
+        ["2026/3/17", 3, 2, 1, 2352],
+        ["2026/3/18", 3, 0, 3, 2355],
+        ["2026/3/19", 8, 1, 7, 2362],
+        ["2026/3/20", 6, 0, 6, 2368],
+        ["2026/3/21", 0, 0, 0, 2368],
+        ["2026/3/22", 0, 0, 0, 2368],
+        ["2026/3/23", 2, 2, 0, 2368],
+        ["2026/3/24", 3, 1, 2, 2370],
+        ["2026/3/25", 0, 0, 0, 2370],
+        ["2026/3/26", 4, 0, 4, 2374],
+        ["2026/3/27", 3, 2, 1, 2375],
+        ["2026/3/28", 15, 2, 13, 2388],
+        ["2026/3/29", 0, 1, -1, 2387],
+        ["2026/3/30", 1, 0, 1, 2388],
+        ["2026/3/31", 1, 2, -1, 2387],
+        ["2026/4/1", 2, 0, 2, 2389],
+        ["2026/4/2", 1, 1, 0, 2389],
+        ["2026/4/3", 5, 0, 5, 2394],
+        ["2026/4/4", 4, 0, 4, 2398],
+        ["2026/4/5", 2, 0, 2, 2400],
+        ["2026/4/6", 1, 0, 1, 2401],
+      ];
+
+      function parseDate(s) {
+        // "2026/1/2" -> "2026-01-02"
+        const [y, m, d] = s.split("/").map((x) => Number(x));
+        const mm = String(m).padStart(2, "0");
+        const dd = String(d).padStart(2, "0");
+        return `${y}-${mm}-${dd}`;
+      }
+
+      const data = rows
+        .map(([date, n, u, net, cum]) => ({
+          date,
+          dateISO: parseDate(date),
+          newFollow: Number(n) || 0,
+          unfollow: Number(u) || 0,
+          net: Number(net) || 0,
+          cumulative: Number(cum) || 0,
+        }))
+        .sort((a, b) => a.dateISO.localeCompare(b.dateISO));
+
+      const nf = new Intl.NumberFormat("zh-CN");
+      const follow25 = 2290;
+      const follow26Now = data.length ? data[data.length - 1].cumulative : 0;
+      document.getElementById("follow25").textContent = nf.format(follow25);
+      document.getElementById("follow26Now").textContent = nf.format(follow26Now);
+
+      const x = data.map((r) => r.dateISO);
+      const dailyNew = data.map((r) => r.newFollow);
+
+      // 从 reading_chart.html 提取的“发文日 -> 标题列表”（转成 YYYY-MM-DD）
+      const readingPostsByDate = {
+        "2026-01-06": ["1月6日 | MindStudio SIG社区会议预告", "昇腾MindStudio×魔乐社区模型量化直播周精华回顾"],
+        "2026-01-07": ["3分钟玩转MindStudio：算子调试篇", "3分钟玩转MindStudio：算子调试篇"],
+        "2026-01-12": ["MindStudio组合技，让Host Bound问题看得见、调得准"],
+        "2026-01-13": ["MindStudio开源第一弹 | 3分钟了解MindStudio"],
+        "2026-01-20": ["MindStudio开源第二弹 | 训练工具仓msTT全景透视"],
+        "2026-01-23": ["MindStudio开源第二弹 | 推理工具仓msIT，节省每一份算力，加速每一秒推理"],
+        "2026-01-27": ["1月27日 | MindStudio SIG社区会议预告", "MindStudio开源第二弹 | 算子工具仓msOT，解锁高性能算子开发新方式"],
+        "2026-01-28": ["3分钟玩转MindStudio：算子调优篇"],
+        "2026-01-30": ["MindStudio开源第三弹 | 速通训练工具仓msTT，化繁为简，训练加速！"],
+        "2026-02-02": ["MindStudio Profiler新特性纳入verl社区Roadmap，攻克RL性能调优难题！"],
+        "2026-02-03": ["MindStudio开源第三弹 | 速通算子工具仓msOT，敏捷开发，一触即达！"],
+        "2026-02-04": ["2月4日 | MindStudio SIG社区会议预告"],
+        "2026-02-05": ["MindStudio 26.0.0.alpha.1版本更新速递"],
+        "2026-02-12": ["昇腾MindStudio支持GLM-5模型W4A8量化，权重已开源快来体验吧！"],
+        "2026-02-14": ["基于昇腾PaddleOCR-VL-1.5新模型调优实践"],
+        "2026-02-16": ["昇腾MindStudio 0Day 极速适配Qwen3.5 W8A8量化"],
+        "2026-02-26": ["2月27日 | MindStudio SIG社区会议预告"],
+        "2026-03-02": ["基于昇腾AI部署Kimi K2.5，多模态推理性能全面跃升"],
+        "2026-03-04": ["MindStudio精度工具两大可视化利器，一键扫描精度“病因”"],
+        "2026-03-16": ["昇腾X魔乐社区｜大模型量化线下挑战赛：量化攻坚，邀你出战"],
+        "2026-03-17": ["MindStudio调试秘籍：分钟级解决算子AICore异常"],
+        "2026-03-26": ["MindStudio全新内存调试工具，快速定位内存泄漏问题"],
+        "2026-03-31": ["从 “能压缩” 到 “压得准”：MindStudio大模型量化精度调优机制揭秘"],
+        "2026-04-02": ["MindStudio全新轻量级指标采集库：零代码侵入，动态开关随心控"],
+        "2026-04-03": ["一天一个昇腾Skill小技巧：1小时完成Triton Vector算子开发"],
+      };
+      const readingDates = new Set(Object.keys(readingPostsByDate));
+
+      const barData = data.map((r) => {
+        const hit = readingDates.has(r.dateISO);
+        return {
+          value: r.newFollow,
+          itemStyle: hit
+            ? { color: "#f59e0b", borderColor: "#b45309", borderWidth: 1 }
+            : { color: "rgba(16,185,129,0.35)" },
+          label: hit ? { color: "#92400e", fontWeight: 700 } : undefined,
+        };
+      });
+
+      const el = document.getElementById("chart");
+      const chart = echarts.init(el, null, { renderer: "canvas" });
+
+      const option = {
+        grid: { left: 70, right: 70, top: 30, bottom: 90 },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "line" },
+          formatter: (params) => {
+            const ps = Array.isArray(params) ? params : [params];
+            const first = ps[0];
+            const r = data[first.dataIndex];
+            const isReadingDate = readingDates.has(r.dateISO);
+            const titles = isReadingDate ? readingPostsByDate[r.dateISO] || [] : [];
+            const titlesHtml = titles.length
+              ? `<div style="margin-top:8px;">
+                   <div style="font-weight:700;color:#92400e;margin-bottom:4px;">内容标题</div>
+                   <ol style="margin:0;padding-left:18px;color:#111827;">
+                     ${titles
+                       .map((t) => `<li style="margin:2px 0; line-height:1.35;">${t}</li>`)
+                       .join("")}
+                   </ol>
+                 </div>`
+              : ``;
+            return [
+              `<div style="max-width: 520px; white-space: normal;">`,
+              `<b>${r.dateISO}</b>`,
+              isReadingDate
+                ? `<div style="margin-top:6px;"><span style="display:inline-block;padding:2px 6px;border-radius:999px;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-weight:700;">发文日</span></div>`
+                : ``,
+              titlesHtml,
+              `<div style="margin-top:6px;">累积关注：<b>${nf.format(r.cumulative)}</b></div>`,
+              `<div style="margin-top:6px; color:#374151;">新关注：${nf.format(r.newFollow)} &nbsp; 取消关注：${nf.format(
+                r.unfollow
+              )} &nbsp; 净增：${nf.format(r.net)}</div>`,
+              `</div>`,
+            ].join("");
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: x,
+          boundaryGap: true,
+          axisTick: { alignWithLabel: true },
+          axisLabel: { rotate: 35 },
+        },
+        yAxis: {
+          type: "value",
+          name: "每日新关注人数",
+          nameGap: 12,
+          min: 0,
+          splitLine: { lineStyle: { color: "#eef2f7" } },
+        },
+        dataZoom: [
+          { type: "inside", xAxisIndex: 0 },
+          {
+            type: "slider",
+            xAxisIndex: 0,
+            height: 22,
+            bottom: 40,
+            borderColor: "#e5e7eb",
+            fillerColor: "rgba(16,185,129,0.15)",
+            handleStyle: { color: "#10b981" },
+          },
+        ],
+        series: [
+          {
+            name: "每日新关注",
+            type: "bar",
+            data: barData,
+            barMaxWidth: 14,
+            barCategoryGap: "35%",
+            label: {
+              show: true,
+              position: "top",
+              color: "#065f46",
+              fontSize: 10,
+              formatter: ({ value }) => value,
+            },
+            emphasis: { focus: "series" },
+          },
+        ],
+      };
+
+      chart.setOption(option);
+      window.addEventListener("resize", () => chart.resize());
+    </script>
+  </body>
+</html>
+
