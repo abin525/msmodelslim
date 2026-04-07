@@ -19,9 +19,10 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Any, List, Type, ClassVar, Union, Set, Literal, get_origin, get_args
+from typing import Any, List, Type, ClassVar, Union, Set, Literal, Optional, get_origin, get_args
 
 from pydantic import BaseModel, ConfigDict, BeforeValidator, TypeAdapter, Field, model_validator, SerializeAsAny
+from torch import distributed as dist
 from torch import nn
 from typing_extensions import Annotated
 from typing_extensions import Self
@@ -29,6 +30,7 @@ from typing_extensions import Self
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.processor import BaseProcessor
 from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.logging import get_logger
 
 
@@ -101,6 +103,7 @@ class AutoSessionProcessor(BaseProcessor):
 
     def __init__(self, model: nn.Module):
         super().__init__(model)
+        self.dist_helper: Optional[DistHelper] = None
 
     def __repr__(self):
         return self.__class__.__name__
@@ -122,6 +125,19 @@ class AutoSessionProcessor(BaseProcessor):
 
     def need_kv_cache(self):
         return False
+
+    def _init_dist_helper(self, request: BatchProcessRequest) -> None:
+        """在分布式已初始化且当前 Processor 支持分布式时，为当前 request 构造 ``DistHelper``。"""
+        if not self.support_distributed():
+            self.dist_helper = None
+            return
+        if not dist.is_initialized():
+            self.dist_helper = None
+            return
+        self.dist_helper = DistHelper(request.module, prefix=request.name)
+
+    def _uninit_dist_helper(self) -> None:
+        self.dist_helper = None
 
     def process(self, request: BatchProcessRequest) -> None:
         if self.is_data_free():
