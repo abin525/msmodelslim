@@ -1,0 +1,10 @@
+*.pyc
+build/*
+msmodelslim/lab_calib/*
+msmodelslim/lab_practice/*
+msmodelslim/config/*
+.pytest_cache/
+.coverage
+test/.coverage.*
+msmodelslim.egg-info/
+dist/
