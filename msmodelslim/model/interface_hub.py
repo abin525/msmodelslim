@@ -61,6 +61,7 @@ __all__ = [
     'AdaptRotationInterface',  # For AdaptRotation stage1/stage2.
     'LAOSOnlineRotationInterface',  # For LAOS online rotation.
     'OnlineQuaRotInterface',  # For QuaRotOnline.
+    'AdaptRotationInterface',  # For AdaptRotation.
 
     # save interface
     'AscendV1SaveInterface',  # For AscendV1 save.
@@ -86,6 +87,7 @@ from msmodelslim.processor.kv_smooth import KVSmoothFusedInterface
 from msmodelslim.processor.quant.fa3.interface import FA3QuantPlaceHolder, FA3QuantAdapterInterface
 from msmodelslim.processor.adapt_rotation import AdaptRotationInterface
 from msmodelslim.processor.quarot import QuaRotInterface, LAOSOnlineRotationInterface, OnlineQuaRotInterface
+from msmodelslim.processor.adapt_rotation import AdaptRotationInterface
 from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse.interface import AttentionMSEAnalysisInterface as amseai
 
 

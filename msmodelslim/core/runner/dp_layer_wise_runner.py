@@ -38,6 +38,31 @@ from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.core.context import ContextManager, get_current_context
 
 
+def _set_cpu_affinity_for_rank(rank: int, world_size: int) -> None:
+    """
+    Set CPU affinity and OMP threads for each rank to maximize parallel efficiency.
+
+    On a 256-core machine with 4 ranks, each rank gets 64 cores:
+    - Rank 0: cores 0-63, Rank 1: cores 64-127, etc.
+    This ensures Hadamard CPU optimization runs in parallel across ranks without
+    all ranks competing for the same cores (which happens when using spawn mode
+    without explicit affinity setting).
+    """
+    import os
+    available_cores = os.cpu_count() or 256
+    cores_per_rank = max(1, available_cores // world_size)
+    start_core = rank * cores_per_rank
+    end_core = start_core + cores_per_rank
+    affinity_mask = set(range(start_core, end_core))
+    try:
+        os.sched_setaffinity(0, affinity_mask)
+    except (OSError, AttributeError):
+        pass  # Fallback if sched_setaffinity not available
+
+    omp_threads = cores_per_rank
+    os.environ['OMP_NUM_THREADS'] = str(omp_threads)
+    os.environ['OMP_PROC_BIND'] = 'close'
+
 
 @logger_setter()
 class DPLayerWiseRunner(LayerWiseRunner):
@@ -110,6 +135,9 @@ class DPLayerWiseRunner(LayerWiseRunner):
             shared_ctx: Shared context instance
         """
         try:
+            # Set CPU affinity BEFORE any computation (must be first in the spawned process)
+            _set_cpu_affinity_for_rank(rank, world_size)
+
             with ContextManager(ctx=shared_ctx):
                 set_logger_level(msmodelslim_config.env_vars.log_level)
 
