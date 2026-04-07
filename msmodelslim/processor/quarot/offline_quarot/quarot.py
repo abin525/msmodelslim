@@ -20,7 +20,8 @@ See the Mulan PSL v2 for more details.
 """
 
 
-from typing import List, Literal, Dict
+from functools import partial
+from typing import Any, Dict, List, Literal
 
 import torch
 import torch.nn as nn
@@ -28,13 +29,17 @@ from pydantic import field_validator
 
 import msmodelslim.ir as qir
 from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.core.runner.distributed_task_scheduler import (
+    DistributedTaskScheduler,
+    TaskDescriptor,
+)
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from .laos_online import LAOSOnlineRotationProcessor
-from .quarot_interface import QuaRotInterface, RotSide, get_rotate_command
+from .quarot_interface import QuaRotInterface, RotateCommand, RotSide, get_rotate_command
 from ..common.quarot_utils import fuse_ln_linear, rotate_linear, is_power_of_two, bake_mean_into_linear
 
 
@@ -64,6 +69,19 @@ class QuaRotProcessorConfig(AutoProcessorConfig):
         if v <= 0 or not is_power_of_two(v):
             raise SchemaValidateError(f"block_size must be -1 or a positive power of 2, got {v}")
         return v
+
+
+def _quarot_rotate_task_worker(rotate_commands: List[Any], task: TaskDescriptor, exec_context: Dict[str, Any]) -> None:
+    model = exec_context["model"]
+    command = rotate_commands[task.payload["cmd_index"]]
+    get_logger().debug(f"start to {command.side.value} rotate linear: {command.target}")
+    mod = model.get_submodule(command.target)
+    try:
+        rotate_linear(mod, command.rot, command.side == RotSide.RIGHT)
+    except UnsupportedError as e:
+        raise UnsupportedError(f"{command.side.value} rotate linear error!",
+                               action=f"Please check whether the {command.target} size is equal \
+                                    to the rotate matrix size: {command.rot.shape[0]}!") from e
 
 
 @QABCRegistry.register(dispatch_key=QuaRotProcessorConfig, abc_class=AutoSessionProcessor)
@@ -99,7 +117,7 @@ class QuaRotProcessor(AutoSessionProcessor):
         pre_run_commands = get_rotate_command(pre_run_pairs)
         self._fuse_norm(pre_run_fused_ln)
         self._bake_mean(pre_run_bake_names)
-        self._rotate(pre_run_commands)
+        self._rotate(pre_run_commands, disable_parallel=True)
         self.rotate_commands = get_rotate_command(self.rotate_pairs)
 
         self._inject_global_rotation_export_hook(pre_run_commands)
@@ -155,6 +173,8 @@ class QuaRotProcessor(AutoSessionProcessor):
                     ns.debug[key] = rot_tensor.cpu().detach()
 
     def preprocess(self, request: BatchProcessRequest) -> None:
+        # 初始化 dist_helper（由基类方法创建）
+        self._init_dist_helper(request)
         prefix = request.name
         prefix = f"{prefix}." if prefix != "" else ""
         fused_map = self._filter_fused_map(prefix)
@@ -166,12 +186,18 @@ class QuaRotProcessor(AutoSessionProcessor):
         if self.config.online:
             self.online_processor.preprocess(request)
 
+    def postprocess(self, request: BatchProcessRequest) -> None:
+        # 清理 dist_helper（由基类方法销毁）
+        self._uninit_dist_helper()
+        # 调用父类 postprocess（AutoSessionProcessor 的 postprocess 为空，但保留调用以便未来扩展）
+        super().postprocess(request)
+
     def post_run(self) -> None:
         self._fuse_norm(self.fused_map)
         self.fused_map = {}
         self._bake_mean(self.bake_names)
         self.bake_names = []
-        self._rotate(self.rotate_commands)
+        self._rotate(self.rotate_commands, disable_parallel=True)
         self.rotate_commands = []
         if self.config.online:
             self.online_processor.post_run()
@@ -238,14 +264,25 @@ class QuaRotProcessor(AutoSessionProcessor):
                 raise UnsupportedError("bake mean into linear error!",
                                     action=f"Please check the {name} type and model adapter implementation!")
 
-    def _rotate(self, rotate_commands: List[str]):
+    def _rotate(self, rotate_commands: List[RotateCommand], disable_parallel: bool = False) -> None:
+        if not rotate_commands:
+            return
+
+        worker = partial(_quarot_rotate_task_worker, rotate_commands)
+        with DistributedTaskScheduler(
+            model=self.model,
+            disable_parallel=disable_parallel,
+        ) as scheduler:
+            for i, command in enumerate(rotate_commands):
+                scheduler.submit(
+                    TaskDescriptor(
+                        task_id=f"quarot_rotate::{command.target}",
+                        task_type="quarot_rotate_wave",
+                        payload={"cmd_index": i, "target": command.target},
+                        dependencies=[command.target],
+                    ),
+                    worker_fn=worker,
+                )
+            scheduler.run()
         for command in rotate_commands:
-            get_logger().debug(f"start to {command.side.value} rotate linear: {command.target}")
-            mod = self.model.get_submodule(command.target)
-            try:
-                rotate_linear(mod, command.rot, command.side == RotSide.RIGHT)
-            except UnsupportedError as e:
-                raise UnsupportedError(f"{command.side.value} rotate linear error!",
-                                    action=f"Please check whether the {command.target} size is equal \
-                                    to the rotate matrix size: {command.rot.shape[0]}!") from e
             get_logger().debug(f"{command.side.value} rotate linear success: {command.target}")
