@@ -18,6 +18,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+from contextlib import contextmanager
 import os
 from collections import defaultdict
 from functools import lru_cache
@@ -60,10 +61,19 @@ from msmodelslim.model.kimi_k2_5.modeling_deepseek import DeepseekV3DecoderLayer
 from msmodelslim.model.kimi_k2_5.kimi_k25_processor import KimiK25Processor
 from msmodelslim.model.kimi_k2_5.kimi_k25_vision_processing import KimiK25VisionProcessor
 from msmodelslim.model.kimi_k2_5.tokenization_kimi import TikTokenTokenizer
+from msmodelslim.model.kimi_k2_5.convert_int4_to_bf16 import (
+    auto_convert_module_int4_to_bf16,
+    unpack_from_int32,
+    weight_dequant,
+)
 
 from transformers.modeling_attn_mask_utils import _prepare_4d_causal_attention_mask
+from transformers.modeling_utils import no_init_weights, PreTrainedModel
 
-from contextlib import contextmanager
+try:
+    from compressed_tensors.compressors.quantized_compressors.pack_quantized import PackedQuantizationCompressor
+except ImportError:
+    PackedQuantizationCompressor = None
 
 
 @contextmanager
@@ -76,6 +86,124 @@ def default_dtype(dtype):
     finally:
         torch.set_default_dtype(original_dtype)
 
+
+def _set_submodule(root_module: nn.Module, full_name: str, new_module: nn.Module):
+    if not full_name:
+        raise ValueError("Cannot replace root module directly.")
+    parts = full_name.split(".")
+    parent = root_module.get_submodule(".".join(parts[:-1])) if len(parts) > 1 else root_module
+    setattr(parent, parts[-1], new_module)
+
+    
+@lru_cache(maxsize=1)
+def _get_full_weight_map(model_path: str) -> Dict[str, str]:
+    index_path = os.path.join(model_path, "model.safetensors.index.json")
+    index_data = json_safe_load(index_path)
+    return index_data["weight_map"]
+    
+ 	 
+def _load_tensor_by_full_name(model_path: str, full_name: str) -> torch.Tensor | None:
+    weight_map = _get_full_weight_map(model_path)
+    file_name = weight_map.get(full_name)
+    if file_name is None:
+        return None
+    file_path = os.path.join(model_path, file_name)
+    file_path = get_valid_read_path(file_path, extensions="safetensors", size_max=MAX_READ_FILE_SIZE_32G)
+    with safe_open(file_path, framework="pt", device="cpu") as f:
+        return f.get_tensor(full_name)
+ 	 
+
+def _replace_compressed_linear_with_bf16(root_module: nn.Module, root_prefix: str, model_path: str) -> nn.Module:
+    def _to_linear(full_name: str, mod: nn.Module) -> nn.Module | None:
+        expected_shape = (mod.out_features, mod.in_features)
+        weight = None
+
+        # 1) 优先尝试从 safetensors 直接取 .weight（最稳，和 convert_ori 思路一致）
+        loaded_weight = _load_tensor_by_full_name(model_path, f"{full_name}.weight")
+        if loaded_weight is not None:
+            weight = loaded_weight.to(torch.bfloat16)
+
+        # 2) 回退：使用模块现有 weight
+        if weight is None and hasattr(mod, "weight") and isinstance(mod.weight, torch.Tensor):
+            if tuple(mod.weight.shape) == expected_shape:
+                weight = mod.weight.detach().to(torch.bfloat16)
+
+        # 3) 最后回退：使用 packed/scale/shape 手动反量化
+        if weight is None and all(hasattr(mod, k) for k in ("weight_packed", "weight_scale", "weight_shape")):
+            packed = mod.weight_packed.detach().to(torch.int32)
+            shape = mod.weight_shape.detach() if isinstance(mod.weight_shape, torch.Tensor) else torch.tensor(mod.weight_shape)
+            scale = mod.weight_scale.detach()
+            unpacked = unpack_from_int32(packed, num_bits=4, shape=shape, packed_dim=1)
+            weight = weight_dequant(unpacked, scale).to(torch.bfloat16)
+
+        if weight is None or tuple(weight.shape) != expected_shape:
+            return None
+
+        loaded_bias = _load_tensor_by_full_name(model_path, f"{full_name}.bias")
+        if loaded_bias is not None:
+            bias = loaded_bias.to(torch.bfloat16)
+        elif getattr(mod, "bias", None) is not None and isinstance(mod.bias, torch.Tensor):
+            bias = mod.bias.detach().to(torch.bfloat16)
+        else:
+            bias = None
+
+        new_linear = nn.Linear(
+            in_features=mod.in_features,
+            out_features=mod.out_features,
+            bias=bias is not None,
+            device=weight.device,
+            dtype=torch.bfloat16,
+        )
+        new_linear.weight.data.copy_(weight)
+        if bias is not None:
+            new_linear.bias.data.copy_(bias)
+        new_linear.eval()
+        return new_linear
+
+    # 根模块本身就是 CompressedLinear 的情况（如 lm_head）
+    if root_module.__class__.__name__ == "CompressedLinear":
+        new_root = _to_linear(root_prefix, root_module)
+        return new_root if new_root is not None else root_module
+
+    # 子模块替换（先收集，避免遍历时修改模块树）
+    targets = [(name, mod) for name, mod in root_module.named_modules() if name and mod.__class__.__name__ == "CompressedLinear"]
+    for name, mod in targets:
+        full_name = f"{root_prefix}.{name}"
+        new_linear = _to_linear(full_name, mod)
+        if new_linear is None:
+            continue
+        _set_submodule(root_module, name, new_linear)
+
+    return root_module
+
+
+def _patch_packed_quantized_decompress_weight_once():
+    """兼容部分 torch/compressed_tensors 版本下 weight_shape 为 Tensor 时的解压异常。"""
+    if PackedQuantizationCompressor is None:
+        return
+
+    if getattr(PackedQuantizationCompressor, "_msmodelslim_patched", False):
+        return
+
+    original_decompress_weight = PackedQuantizationCompressor.decompress_weight
+
+    def _decompress_weight_compatible(self, compressed_data, quantization_args=None):
+        shape_obj = compressed_data.get("weight_shape")
+        if isinstance(shape_obj, torch.Tensor):
+            # torch.Size(tensor([m, n])) 在部分版本会报 item is Tensor，这里统一转为 Python int 列表
+            compressed_data = dict(compressed_data)
+            compressed_data["weight_shape"] = [int(x) for x in shape_obj.reshape(-1).tolist()]
+
+        weight_obj = compressed_data.get("weight_packed")
+        if isinstance(weight_obj, torch.Tensor) and weight_obj.dtype is not torch.int32:
+            # 部分场景 weight_packed 被错误加载为 bf16，这里强制转回 int32
+            compressed_data = dict(compressed_data)
+            compressed_data["weight_packed"] = weight_obj.to(torch.int32)
+
+        return original_decompress_weight(self, compressed_data, quantization_args)
+
+    PackedQuantizationCompressor.decompress_weight = _decompress_weight_compatible
+    PackedQuantizationCompressor._msmodelslim_patched = True
 
 @logger_setter()
 class KimiK25ModelAdapter(
@@ -198,6 +326,9 @@ class KimiK25ModelAdapter(
             Model with vision encoder + 1 decoder layer loaded, others on meta
         """
 
+        # 兼容 compressed_tensors 在部分环境下的 weight_shape 解压行为
+        _patch_packed_quantized_decompress_weight_once()
+
         # Save original layer count
         with default_dtype(torch.bfloat16):
             origin_layers = self.config.text_config.num_hidden_layers
@@ -221,16 +352,35 @@ class KimiK25ModelAdapter(
             self.config.text_config._attn_implementation = "eager"
             self.config.vision_config._attn_implementation = "eager"
 
-            from msmodelslim.model.kimi_k2_5.modeling_kimi_k25 import KimiK25ForConditionalGeneration
-            model = KimiK25ForConditionalGeneration.from_pretrained(
-                self.model_path,
-                config=self.config,
-                trust_remote_code=self.trust_remote_code,
-                local_files_only=True,
-                device_map="cpu",
-                torch_dtype="auto",
-                low_cpu_mem_usage=False,
-                attn_implementation='eager')
+            # from msmodelslim.model.kimi_k2_5.modeling_kimi_k25 import KimiK25ForConditionalGeneration
+            # model = KimiK25ForConditionalGeneration.from_pretrained(
+            #     self.model_path,
+            #     config=self.config,
+            #     trust_remote_code=self.trust_remote_code,
+            #     local_files_only=True,
+            #     device_map="cpu",
+            #     torch_dtype="auto",
+            #     low_cpu_mem_usage=False,
+            #     attn_implementation='eager')
+
+            _original_initialize_missing_keys = PreTrainedModel._initialize_missing_keys
+            try:
+                # 该适配器后续会手动 load_state_dict，这里跳过缺失键初始化可避免
+                # compressed linear 在初始化阶段访问 module.weight 导致的报错。
+                PreTrainedModel._initialize_missing_keys = lambda *args, **kwargs: None
+                with no_init_weights():
+                    from msmodelslim.model.kimi_k2_5.modeling_kimi_k25 import KimiK25ForConditionalGeneration
+                    model = KimiK25ForConditionalGeneration.from_pretrained(
+                        self.model_path,
+                        config=self.config,
+                        trust_remote_code=self.trust_remote_code,
+                        local_files_only=True,
+                        device_map="cpu",
+                        torch_dtype="auto",
+                        low_cpu_mem_usage=False,
+                        attn_implementation='eager')
+            finally:
+                PreTrainedModel._initialize_missing_keys = _original_initialize_missing_keys
 
             # Restore original layer count
             self.config.text_config.num_hidden_layers = origin_layers
@@ -245,7 +395,26 @@ class KimiK25ModelAdapter(
                 "Loading weights for vision encoder, first decoder layer, and lm_head..."
             )
             state_dict = self._get_state_dict(model)
-            model.load_state_dict(state_dict)
+            # model.load_state_dict(state_dict)
+            model.load_state_dict(state_dict, strict=False)
+
+            model.vision_tower = _replace_compressed_linear_with_bf16(
+                    model.vision_tower,
+                    "vision_tower",
+                    str(self.model_path),
+                )
+            if model.mm_projector is not None:
+                model.mm_projector = _replace_compressed_linear_with_bf16(
+                    model.mm_projector,
+                    "mm_projector",
+                    str(self.model_path),
+                )
+            model.language_model.lm_head = _replace_compressed_linear_with_bf16(
+                model.language_model.lm_head,
+                "language_model.lm_head",
+                str(self.model_path),
+            )
+
             model.eval()
 
             # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
@@ -610,7 +779,8 @@ class KimiK25ModelAdapter(
         weight_map = self._get_weight_map()
 
         # Get all parameter names for this module
-        param_names = [name for name, _ in module.named_parameters()]
+        # param_names = [name for name, _ in module.named_parameters()]
+        param_names = list(module.state_dict().keys())
 
         # Group by safetensors file
         file_groups = defaultdict(list)
@@ -685,7 +855,9 @@ class KimiK25ModelAdapter(
 
             # Load weights from safetensors
             state_dict = self._get_state_dict(decoder, prefix=name)
-            decoder.load_state_dict(state_dict)
+            # decoder.load_state_dict(state_dict)
+            decoder.load_state_dict(state_dict, strict=False)
+            auto_convert_module_int4_to_bf16(name, decoder, str(self.model_path))
             decoder.eval()
 
             # Add layer to model's layer list
