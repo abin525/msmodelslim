@@ -82,17 +82,17 @@ class TestAdaptRotationStage1ProcessorConfig(unittest.TestCase):
 class TestAdaptRotationStage1Processor(unittest.TestCase):
     """测试 AdaptRotationStage1Processor 类"""
 
-    def test_init_raise_unsupported_error_when_adapter_not_quarot_interface(self):
-        """测试 adapter 非 QuaRotInterface 时抛出 UnsupportedError"""
+    def test_init_raise_unsupported_error_when_adapter_not_adapt_rotation_interface(self):
+        """测试 adapter 非 AdaptRotationInterface 时抛出 UnsupportedError"""
         mock_model = MagicMock()
         config = AdaptRotationStage1ProcessorConfig(type="_adapt_rotation_stage1")
         invalid_adapter = MagicMock()
         with self.assertRaises(UnsupportedError) as ctx:
             AdaptRotationStage1Processor(mock_model, config, invalid_adapter)
-        self.assertIn("QuaRotInterface", str(ctx.exception))
+        self.assertIn("AdaptRotationInterface", str(ctx.exception))
 
-    def test_init_succeed_when_adapter_implements_quarot_interface(self):
-        """测试 adapter 实现 QuaRotInterface 时初始化成功"""
+    def test_init_succeed_when_adapter_implements_adapt_rotation_interface(self):
+        """测试 adapter 实现 AdaptRotationInterface 时初始化成功"""
         mock_model = MagicMock()
         config = AdaptRotationStage1ProcessorConfig(type="_adapt_rotation_stage1")
         adapter = MockQuaRotAdapter()
@@ -102,12 +102,12 @@ class TestAdaptRotationStage1Processor(unittest.TestCase):
         self.assertEqual(len(proc.act_dict), 0)
         self.assertEqual(len(proc._stat_hooks), 0)
 
-    def test_support_distributed_return_false(self):
-        """测试 support_distributed 返回 False"""
+    def test_support_distributed_return_true(self):
+        """测试 support_distributed 返回 True"""
         mock_model = MagicMock()
         config = AdaptRotationStage1ProcessorConfig(type="_adapt_rotation_stage1")
         proc = AdaptRotationStage1Processor(mock_model, config, MockQuaRotAdapter())
-        self.assertFalse(proc.support_distributed())
+        self.assertTrue(proc.support_distributed())
 
     def test_is_data_free_return_false(self):
         """测试 is_data_free 返回 False"""

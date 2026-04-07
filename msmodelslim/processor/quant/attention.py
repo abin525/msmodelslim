@@ -27,6 +27,7 @@ from typing import List, Optional, Dict, Literal
 import torch
 from pydantic import ConfigDict
 from torch import nn
+from torch import distributed as dist
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.quantizer.attention import DynamicCacheQuantizer
@@ -153,7 +154,16 @@ class DynamicCacheQuantProcessor(AutoSessionProcessor):
         return True
 
     def support_distributed(self) -> bool:
-        return False
+        return True
+
+    def preprocess(self, request: BatchProcessRequest) -> None:
+        # Initialize dist_helper for multi-card quantization
+        self._init_dist_helper(request)
+
+        # Create quantizers for all attention layers
+        attention_layers = _detect_attention_layers(self.model)
+        for layer_idx, _ in attention_layers.items():
+            self._create_quantizer(layer_idx)
 
     def pre_run(self) -> None:
         attention_layers = _detect_attention_layers(self.model)
@@ -194,6 +204,12 @@ class DynamicCacheQuantProcessor(AutoSessionProcessor):
         for _, target_name in self.input_name_map.items():
             if self.cache_quantizers[layer_idx][target_name] is None:
                 self.cache_quantizers[layer_idx][target_name] = DynamicCacheQuantizer(self.config.qconfig)
+
+            # Enable sync on input_quantizer for shared layers in multi-card scenario
+            if self.dist_helper is not None:
+                attention_name = self._attention_layers_map.get(layer_idx)
+                if attention_name and self.dist_helper.is_shared(attention_name):
+                    self.cache_quantizers[layer_idx][target_name].input_quantizer.enable_sync()
 
     def _deploy_quantizer(self, mod: nn.Module, layer_idx: int):
         # 只有当量化器准备好时才部署

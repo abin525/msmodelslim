@@ -125,6 +125,8 @@ class HadamardOptimizer:
             Optimized rotation matrix H_adapted (D, D).
         """
         max_samples = self.max_samples
+        # Move hadamard_matrix to target device first, so explicit device param is respected
+        hadamard_matrix = hadamard_matrix.to(device=device, dtype=torch.float32)
         if device is None:
             device = hadamard_matrix.device
 
@@ -132,7 +134,6 @@ class HadamardOptimizer:
         R_acc = torch.eye(D, device=device, dtype=torch.float32)
         best_R_acc = R_acc.clone()
         best_loss = float("inf")
-        hadamard_matrix = hadamard_matrix.to(device=device, dtype=torch.float32)
         no_improve = 0
         fixed_layers = list(activations_dict.keys())
 
