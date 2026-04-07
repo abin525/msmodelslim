@@ -277,7 +277,21 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
 @logger_setter(prefix="msmodelslim.processor.flex_awq_ssz")
 class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
     """FlexAWQSSZ Processor"""
-    
+
+    def support_distributed(self) -> bool:
+        return True
+
+    def preprocess(self, request: BatchProcessRequest) -> None:
+        if dist.is_initialized():
+            self.dist_helper = DistHelper(request.module, prefix=request.name)
+            self.stats_collector.set_dist_helper(self.dist_helper)
+        super().preprocess(request)
+
+    def postprocess(self, request: BatchProcessRequest) -> None:
+        super().postprocess(request)
+        self.stats_collector.set_dist_helper(None)
+        self.dist_helper = None
+
     def apply_smooth_algorithm(self, subgraph_obj: Any, linear_names: List[str]) -> None:
         """Apply FlexAWQSSZ algorithm"""
         subgraph_type = SubgraphRegistry.get_name(type(subgraph_obj))
