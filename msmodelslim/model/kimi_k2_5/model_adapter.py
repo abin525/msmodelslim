@@ -45,7 +45,7 @@ from msmodelslim.model.interface_hub import (
     AscendV1SaveInterface,
 )
 from msmodelslim.processor.quarot import QuaRotInterface
-from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
+from msmodelslim.model.common.vlm_base import SafeGenerator, VLMBaseModelAdapter
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import (
@@ -55,12 +55,7 @@ from msmodelslim.utils.security import (
     safe_copy_file,
 )
 
-from msmodelslim.model.kimi_k2_5.modeling_deepseek import DeepseekV3DecoderLayer
-
-from msmodelslim.model.kimi_k2_5.kimi_k25_processor import KimiK25Processor
-from msmodelslim.model.kimi_k2_5.kimi_k25_vision_processing import KimiK25VisionProcessor
-from msmodelslim.model.kimi_k2_5.tokenization_kimi import TikTokenTokenizer
-
+from transformers import AutoProcessor, AutoTokenizer
 from transformers.modeling_attn_mask_utils import _prepare_4d_causal_attention_mask
 
 from contextlib import contextmanager
@@ -126,20 +121,42 @@ class KimiK25ModelAdapter(
         Returns a list of processor-ready dicts for LayerWiseRunner.
         """
 
-        # Load processor using custom classes
-        self._processor = KimiK25Processor(
-            image_processor=KimiK25VisionProcessor.from_pretrained(
+        # 从模型目录动态加载 processor（权重目录自带源码时可直接使用）
+        try:
+            self._processor = AutoProcessor.from_pretrained(
                 self.model_path,
                 trust_remote_code=self.trust_remote_code,
                 local_files_only=True,
-            ),
-            tokenizer=TikTokenTokenizer.from_pretrained(
+            )
+        except Exception as e:
+            get_logger().warning(
+                "AutoProcessor load failed from %s, try tokenizer fallback: %s",
                 self.model_path,
-                trust_remote_code=self.trust_remote_code,
-                local_files_only=True,
-            ),
-            # chat_template 可选：若模型卡中未提供，需手动传入
-        )
+                str(e),
+            )
+            try:
+                self._tokenizer = AutoTokenizer.from_pretrained(
+                    self.model_path,
+                    trust_remote_code=self.trust_remote_code,
+                    local_files_only=True,
+                )
+            except Exception as e_tokenizer:
+                raise UnsupportedError(
+                    f"Failed to load processor/tokenizer from model_path={self.model_path}.",
+                    action=(
+                        "Ensure model directory contains processor/tokenizer files and remote code "
+                        "definitions (e.g., config.json with auto_map, processor/tokenizer py/json files). "
+                        f"processor_error={e}; tokenizer_error={e_tokenizer}"
+                    ),
+                )
+
+            raise UnsupportedError(
+                "Kimi2.5 multimodal calibration requires AutoProcessor, but only tokenizer is available.",
+                action=(
+                    "Provide processor assets in model_path (processor_config.json and corresponding "
+                    "remote code), or keep a compatible processor implementation in runtime environment."
+                ),
+            )
 
         # Validate modality: Kimi2.5 requires both image and text
         for item in dataset:
@@ -221,12 +238,10 @@ class KimiK25ModelAdapter(
             self.config.text_config._attn_implementation = "eager"
             self.config.vision_config._attn_implementation = "eager"
 
-            from msmodelslim.model.kimi_k2_5.modeling_kimi_k25 import KimiK25ForConditionalGeneration
-            model = KimiK25ForConditionalGeneration.from_pretrained(
-                self.model_path,
+            model = SafeGenerator.get_model_from_pretrained(
+                model_path=str(self.model_path),
                 config=self.config,
                 trust_remote_code=self.trust_remote_code,
-                local_files_only=True,
                 device_map="cpu",
                 torch_dtype="auto",
                 low_cpu_mem_usage=False,
@@ -681,7 +696,19 @@ class KimiK25ModelAdapter(
             get_logger().info(f"Creating decoder layer {idx} structure...")
 
             # Create layer structure (weights will be on meta or uninitialized)
-            decoder = DeepseekV3DecoderLayer(self.config.text_config, layer_idx=idx)
+            layer_cls = None
+            module_list: nn.ModuleList = model.language_model.model.layers
+            if len(module_list) > 0 and module_list[0] is not None:
+                layer_cls = module_list[0].__class__
+            if layer_cls is None:
+                raise UnsupportedError(
+                    "Failed to infer decoder layer class from loaded model.",
+                    action=(
+                        "Ensure model_path contains complete remote model code and "
+                        "the first decoder layer can be initialized via from_pretrained."
+                    ),
+                )
+            decoder = layer_cls(self.config.text_config, layer_idx=idx)
 
             # Load weights from safetensors
             state_dict = self._get_state_dict(decoder, prefix=name)
