@@ -11,7 +11,7 @@ MindStudio ModelSlim（昇腾模型压缩工具，msModelSlim），一个以加�
 ## :star: 核心优势
 
 *   **高效压缩** :package: —— 支持多种量化算法，显著降低显存占用。
-*   **昇腾亲和** :processor: —— 深度适配昇腾硬件，确保最佳推理性能。
+*   **昇腾亲和** :gear: —— 深度适配昇腾硬件，确保最佳推理性能。
 *   **简单易用** :magic_wand: —— 丰富的模型最佳实践库，快速实现模型优化。
 
 ## :loudspeaker: 最新消息
@@ -27,12 +27,12 @@ MindStudio ModelSlim（昇腾模型压缩工具，msModelSlim），一个以加�
 - msModelSlim 模型适配支持插件化和配置注册，支持依赖预检
 
 ### 2025年10月
-- msModelSlim 支持 Qwen3-235B-A22B W4A8、Qwen3-30B-A3B W4A8 量化。vLLM Ascend已支持量化模型推理部署 部署指导
+- msModelSlim 支持 Qwen3-235B-A22B W4A8、Qwen3-30B-A3B W4A8 量化，vLLM Ascend 已支持量化模型推理部署
 
 ### 2025年9月
 - msModelSlim 支持 DeepSeek-V3.2-Exp W8A8 量化，单卡64G显存，100G内存即可执行
-- msModelSlim 现已解决Qwen3-235B-A22B在W8A8量化下频繁出现"游戏副本"等异常token的问题 Qwen3-MoE 量化推荐实践
-- msModelSlim 支持DeepSeek R1 W4A8 per-channel 量化【Prototype】
+- msModelSlim 现已解决 Qwen3-235B-A22B 在 W8A8 量化下频繁出现“游戏副本”等异常 token 的问题
+- msModelSlim 支持 DeepSeek R1 W4A8 per-channel 量化【Prototype】
 - msModelSlim 支持大模型量化敏感层分析
 
 ### 2025年8月
@@ -40,9 +40,9 @@ MindStudio ModelSlim（昇腾模型压缩工具，msModelSlim），一个以加�
 - msModelSlim 支持大模型逐层量化，显著降低大模型量化内存占用
 - msModelSlim 支持大模型 SSZ 权重量化算法，通过迭代搜索最优缩放因子和偏移量提升量化精度
 
-> 注： **Prototype**特性未经过充分验证，可能存在不稳定和bug问题，**beta**表示非商用特性
+> **注**：标注 **Prototype** 的特性尚未经过充分验证，可能存在不稳定或缺陷问题；标注 **beta** 的特性为非商用特性。
 
-## msModelSlim Documentation
+## msModelSlim 文档
 
-Welcome to the msModelSlim documentation. msModelSlim is a comprehensive model compression and optimization tool for Ascend AI processors.
+欢迎使用 msModelSlim 文档。msModelSlim 是一款面向昇腾 AI 处理器的综合模型压缩与优化工具。
 
