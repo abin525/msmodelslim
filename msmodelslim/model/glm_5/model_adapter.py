@@ -34,6 +34,7 @@ from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInt
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
+from msmodelslim.core.runner.distributed_task_scheduler import DistributedTaskScheduler
 from msmodelslim.ir import QuaRotExtraInfoWrapperIR
 from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
@@ -56,6 +57,25 @@ class GLM5ModelAdapter(TransformersModel,
                               QuaRotInterface,
                               AscendV1SaveInterface
                               ):
+    def _get_expert_range(self, expert_num):
+        """Get the expert range for current rank in EP mode.
+
+        In EP (Expert Parallelism) distributed mode, each rank only has part of the experts.
+        This function returns the range of expert indices that belong to the current rank.
+
+        Returns:
+            Tuple of (experts_start_idx, experts_end_idx)
+        """
+        if dist.is_initialized():
+            rank = dist.get_rank()
+            world_size = dist.get_world_size()
+            if world_size > 1 and expert_num >= world_size:
+                n_local_experts = expert_num // world_size
+                experts_start_idx = rank * n_local_experts
+                experts_end_idx = experts_start_idx + n_local_experts
+                return experts_start_idx, experts_end_idx
+        return 0, expert_num
+
     def get_model_pedigree(self) -> str:
         return 'glm_5'
 
@@ -66,9 +86,22 @@ class GLM5ModelAdapter(TransformersModel,
         return self._get_tokenized_data(dataset, device)
 
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
+        world_size = dist.get_world_size() if dist.is_initialized() else 1
+        n_routed_experts = getattr(self.config, "n_routed_experts", 0)
+        DistributedTaskScheduler.set_global_disable_parallel(
+            bool(world_size > 1 and n_routed_experts and n_routed_experts >= world_size)
+        )
+
         torch.set_default_dtype(torch.bfloat16)
-        self.config.num_hidden_layers = 79
-        get_logger().info(f"Model with {self.config.num_hidden_layers} layers totally")
+        # 减层只减 Decoder（MSMODELSLIM_NUM_HIDDEN_LAYERS）；MTP 仍在 model.layers.{origin_layers}（与 config 一致，如 78）
+        self.origin_layers = int(self.config.num_hidden_layers)
+        self._apply_num_hidden_layers_env_override()
+        self.config.num_hidden_layers += 1
+        get_logger().info(
+            "GLM-5 init: origin_layers=%s, num_hidden_layers after override+1=%s",
+            self.origin_layers,
+            self.config.num_hidden_layers,
+        )
 
         origin = self.config.num_hidden_layers
 
@@ -278,7 +311,8 @@ class GLM5ModelAdapter(TransformersModel,
                 ])
 
                 # MOE FFN 层：Routed Experts
-                for expert in range(expert_num):
+                experts_start_idx, experts_end_idx = self._get_expert_range(expert_num)
+                for expert in range(experts_start_idx, experts_end_idx):
                     up_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.up_proj'
                     down_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.down_proj'
                     up_down_mapping_config_expert = MappingConfig(
@@ -326,19 +360,19 @@ class GLM5ModelAdapter(TransformersModel,
         get_logger().debug('Start to load mtp')
         mtp_layer = MTPLayer(self.config)
 
-        # lm_head.weight ——> MTPLayer.shared_head.head.weight
-        # model.embed_tokens.weight ——> MTPLayer.embed_tokens.weight
         embed_tokends = nn.Embedding(self.config.vocab_size, self.config.hidden_size)
         embed_state_dict = self.get_state_dict(embed_tokends, prefix='model.embed_tokens')
         head = nn.Linear(self.config.hidden_size, self.config.vocab_size, bias=False)
         head_state_dict = self.get_state_dict(head, prefix='lm_head')
 
-        state_dict = self.get_state_dict(mtp_layer, prefix=f'model.layers.{self.config.num_hidden_layers - 1}')
+        # MTP 头权重与 config.json 中 num_hidden_layers 同索引（如 78 -> model.layers.78）
+        mtp_prefix = f'model.layers.{self.origin_layers}'
+        state_dict = self.get_state_dict(mtp_layer, prefix=mtp_prefix)
         state_dict['shared_head.head.weight'] = head_state_dict['weight']
         state_dict['embed_tokens.weight'] = embed_state_dict['weight']
 
         mtp_layer.load_state_dict(state_dict)
-        auto_convert_module_fp8_to_bf16(f'model.layers.{self.config.num_hidden_layers - 1}', mtp_layer, str(self.model_path))
+        auto_convert_module_fp8_to_bf16(mtp_prefix, mtp_layer, str(self.model_path))
 
         get_logger().debug('Success to load mtp')
         return mtp_layer
