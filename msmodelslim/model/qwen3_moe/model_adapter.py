@@ -31,7 +31,8 @@ from msmodelslim.utils.logging import logger_setter
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
 from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV0, ModelSlimPipelineInterfaceV1, \
-    IterSmoothInterface, FlexSmoothQuantInterface, AdaptRotationInterface
+    IterSmoothInterface, FlexSmoothQuantInterface
+from msmodelslim.processor.adapt_rotation.interface import AdaptRotationInterface
 
 
 @logger_setter()
@@ -49,7 +50,7 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
     def get_model_pedigree(self) -> str:
         return 'qwen3_moe'
 
-    def get_hidden_dim(self):
+    def get_hidden_dim(self) -> int:
         return self.config.hidden_size
 
     def load_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
