@@ -66,12 +66,12 @@ spec:
 
 **qconfig.act（Histogram 相关约束）**
 
-| 参数名 | 可选值 | 说明 | 默认值 |
-|--------|--------|------|--------|
-| scope | `"per_tensor"` | 直方图量化目前仅支持 per_tensor | `"per_tensor"` |
-| dtype | `"int8"` | 直方图量化目前仅支持 int8 | `"int8"` |
-| symmetric | `true`, `false` | true: 对称量化；false: 非对称量化 | `false` |
-| method | `"histogram"` | 固定值，启用直方图激活值量化 | `"histogram"` |
+| 参数名 | 作用 | 可选值 | 说明 |
+|--------|-------|--------|------|
+| scope | 量化范围 | `"per_tensor"` | 直方图量化目前仅支持 per_tensor |
+| dtype | 量化数据类型 | `"int8"` | 直方图量化目前仅支持 int8 |
+| symmetric | 是否对称量化 | `true`, `false` | true: 对称量化；false: 非对称量化 |
+| method | 量化方法 | `"histogram"` | 固定值，启用直方图激活值量化 |
 
 ## 核心组件
 
