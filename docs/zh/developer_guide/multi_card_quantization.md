@@ -81,7 +81,7 @@
 
 在 `preprocess` 中，分布式初始化后构造 `DistHelper` 并注入 `IterStatsCollector`：
 
-```195:200:msmodelslim/processor/anti_outlier/iter_smooth/processor.py
+```python
     def preprocess(self, request: BatchProcessRequest) -> None:
         # 在preprocess时创建DistHelper，传入prefix信息
         if dist.is_initialized():
@@ -91,7 +91,7 @@
 
 采集 hook 内根据 `is_shared` 决定是否对 observer 启用同步：
 
-```98:121:msmodelslim/processor/anti_outlier/iter_smooth/processor.py
+```python
             # 根据模块是否共享决定是否同步
             sync = self.dist_helper.is_shared(name) if self.dist_helper is not None else False
             self.minmax_observers[name].update(tensor, sync=sync)
@@ -105,7 +105,7 @@
 
 该类显式声明支持多卡：
 
-```158:159:msmodelslim/processor/anti_outlier/iter_smooth/processor.py
+```python
     def support_distributed(self) -> bool:
         return True
 ```
@@ -116,7 +116,7 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 
 静态激活 per-tensor MinMax 由 `ActPerTensorMinmax` 实现：`forward` 将张量送入 `MsMinMaxObserver`，第二个参数为 `self.sync`（由外层 `LinearQuantizer.enable_sync()` 等在分布式共享层上开启）。
 
-```56:66:msmodelslim/core/quantizer/impl/minmax.py
+```python
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         self.minmax_observer.update(x, self.sync)
         min_val, max_val = self.minmax_observer.get_min_max()
@@ -132,7 +132,7 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 
 `AutoActQuantizer` 默认 `sync = False`，需由上层在确认「该层在多卡间需要同一套 min/max」时调用 `enable_sync()`：
 
-```92:97:msmodelslim/core/quantizer/base.py
+```python
     def enable_sync(self):
         """
         启用同步操作
@@ -147,7 +147,7 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 
 实现并验证 DP 行为后，应重写 `support_distributed()` 并返回 `True`，否则 `DPLayerWiseRunner` 会在启动前收集「不支持分布式的 Processor」并拦截多卡运行。
 
-```283:285:msmodelslim/core/runner/dp_layer_wise_runner.py
+```python
         unsupported_processors = [processor for processor in processors if not processor.support_distributed()]
         
         return unsupported_processors
@@ -260,7 +260,7 @@ with DistributedTaskScheduler(model=model) as scheduler:
 
 `LinearQuantProcessor` 在共享层上对 data-free 的 `weight_quantizer` 进行**预先物化**时，将候选层收集后提交给 DTS，避免在 Processor 内手写多 rank 调度：
 
-```187:201:msmodelslim/processor/quant/linear.py
+```python
         with DistributedTaskScheduler(
             model=self.model,
         ) as scheduler:
@@ -358,7 +358,7 @@ EP 可降低单卡显存（每 rank 不必持有全部专家），但与 DP 的�
 
 **1. 本 rank 专家下标区间**（未初始化分布式时退化为 `[0, E)`，等价纯 DP 全量）：
 
-```26:45:msmodelslim/model/deepseek_v3/quarot.py
+```python
 def _get_expert_range(n_routed_experts):
     """Get the expert range for current rank in EP mode.
 
@@ -383,7 +383,7 @@ def _get_expert_range(n_routed_experts):
 
 **2. `get_ln_fuse_map`**：MoE 层 `post_attention_layernorm` 后的线性列表仅包含 `range(experts_start_idx, experts_end_idx)` 内 expert 的 `gate_proj`/`up_proj`，再**追加** `shared_experts` 与 `gate`：
 
-```70:86:msmodelslim/model/deepseek_v3/quarot.py
+```python
             # Get expert range for current rank in EP mode
             experts_start_idx, experts_end_idx = _get_expert_range(config.n_routed_experts)
             # routed experts
@@ -405,7 +405,7 @@ def _get_expert_range(n_routed_experts):
 
 **3. `get_rotate_map`**：对 routed experts 仅在 `for i in range(experts_start_idx, experts_end_idx)` 上注册旋转；**shared_experts** 与 **gate** 仍逐路径写满（各 rank 一致）：
 
-```141:150:msmodelslim/model/deepseek_v3/quarot.py
+```python
             # Get expert range for current rank in EP mode
             experts_start_idx, experts_end_idx = _get_expert_range(config.n_routed_experts)
             for i in range(experts_start_idx, experts_end_idx):
@@ -429,7 +429,7 @@ def _get_expert_range(n_routed_experts):
 
 例如 DeepSeek V3 adapter 在 `init_model` 中根据 `world_size` 与专家数决定是否关闭全局并行调度：
 
-```109:114:msmodelslim/model/deepseek_v3/model_adapter.py
+```python
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
         world_size = dist.get_world_size() if dist.is_initialized() else 1
         n_routed_experts = getattr(self.config, "n_routed_experts", 0)
