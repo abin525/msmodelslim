@@ -44,24 +44,6 @@ from msmodelslim.core.runner.distributed_task_scheduler import (
     TaskSyncContext,
 )
 
-
-def _reregister_linear_autoweight_if_linear_loaded() -> None:
-    """linear 模块若在别处已导入，会注册 AutoWeightQuantizer；本测试类会清空/恢复表，需在 tearDown 补回。"""
-    import sys
-
-    if "msmodelslim.processor.quant.linear" not in sys.modules:
-        return
-    try:
-        from msmodelslim.core.quantizer.base import AutoWeightQuantizer
-        from msmodelslim.processor.quant.linear import _sync_auto_weight_quantizer_data_free_shared
-    except Exception:
-        # 某些分支/版本不包含该同步函数；该 reregister 仅用于避免“污染”其它用例，缺失时跳过即可。
-        return
-
-    ModuleSyncRegistry.register_type(AutoWeightQuantizer, _sync_auto_weight_quantizer_data_free_shared)
-
-
-
 class TestModuleSyncRegistry(unittest.TestCase):
     """ModuleSyncRegistry 单元测试
 
@@ -84,7 +66,6 @@ class TestModuleSyncRegistry(unittest.TestCase):
         ModuleSyncRegistry._type_sync_fns.clear()
         ModuleSyncRegistry._type_sync_fns.update(self._original_type_sync_fns)
         ModuleSyncRegistry._default_sync_fn = self._original_default_sync_fn
-        _reregister_linear_autoweight_if_linear_loaded()
 
     def test_register_type_adds_mapping_when_valid_module_type(self):
         """测试：注册有效模块类型成功"""
