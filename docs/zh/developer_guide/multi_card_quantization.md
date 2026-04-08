@@ -232,6 +232,20 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 | `dependencies` | **依赖的模型节点路径列表**：既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module` |
 | `sync_fn`      | 可选；若提供，在同步阶段按任务顺序在各 rank 调用，用于自定义广播/对齐（在 `submit` 时绑定，不放入描述符） |
 
+注意：`sync_fn` **不是** `TaskDescriptor` 的成员；它会在 `submit(...)` 时作为参数绑定到内部任务对象（见下节 `Task`）。
+
+### 内部任务对象：`Task`（`TaskDescriptor + worker_fn + sync_fn`）
+
+为兼顾“可序列化描述”与“本地可调用函数”，DTS 内部使用 `Task` 作为真正的调度单元：
+
+- **`TaskDescriptor`**：只承载可 picklable 的描述信息（用于分波与同步定位）。
+- **`worker_fn` / `sync_fn`**：均为本地函数对象，不应跨进程传递；在 `submit(...)` 时与 `TaskDescriptor` 组合成内部 `Task`。
+
+因此在业务侧调用上体现为：
+
+- `scheduler.submit(TaskDescriptor(...), worker_fn=..., sync_fn=...)`：由 DTS 在本地将三者组合成 `Task`；
+- 或直接提交 `Task`：适用于你希望提前封装好“描述 + 执行 + 同步”的场景。
+
 
 `dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。无交集则可同波并行，有交集则进入下一波。
 
