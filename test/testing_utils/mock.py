@@ -108,5 +108,11 @@ def mock_init_config():
     config_mock.URLs = MagicMock()
     config_mock.EnvVars = MagicMock()
 
+    # 与 msmodelslim.utils.config 中常量一致，供在 mock 之后仍 import 这些名字的模块使用
+    # （MagicMock 子属性作 os.environ 键会导致 TypeError: str expected, not MagicMock）
+    config_mock.ENV_VAR_LOG_LEVEL = "MSMODELSLIM_LOG_LEVEL"
+    config_mock.ENV_VAR_NUM_HIDDEN_LAYERS = "MSMODELSLIM_NUM_HIDDEN_LAYERS"
+    config_mock.ENV_VAR_CUSTOM_PRACTICE_REPO = "MSMODELSLIM_CUSTOM_PRACTICE_REPO"
+
     # Register the mock module
     sys.modules['msmodelslim.utils.config'] = config_mock
