@@ -54,7 +54,7 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
         self.mock_model = nn.Linear(10, 10)
         self.execution_order: List[Tuple[int, str]] = []
 
-    def test_wave_execution_order(self):
+    def test_run_executes_waves_in_order_when_multiple_waves_exist(self):
         """测试：多波次按顺序执行（使用空依赖避免模块解析）"""
         def worker_fn(task: TaskDescriptor, exec_ctx: Dict[str, Any]) -> str:
             # 记录执行时的波次索引和任务ID
@@ -78,7 +78,7 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
         # 验证都在同一个波次
         self.assertEqual(len(scheduler._waves), 1)
 
-    def test_task_result_in_record(self):
+    def test_run_records_task_result_when_worker_returns_value(self):
         """测试：任务结果正确记录在 TaskExecutionRecord 中"""
         def worker_fn(task: TaskDescriptor, exec_ctx: Dict[str, Any]) -> str:
             return f"processed_{task.task_id}"
@@ -96,7 +96,7 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
         self.assertEqual(results["task1"], "processed_task1")
         self.assertEqual(results["task2"], "processed_task2")
 
-    def test_executor_rank_in_record(self):
+    def test_run_records_executor_rank_when_single_rank(self):
         """测试：TaskExecutionRecord 中记录了正确的执行 rank"""
         def worker_fn(task: TaskDescriptor, exec_ctx: Dict[str, Any]) -> str:
             return task.task_id
@@ -111,7 +111,7 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0].executor_rank, 0)
 
-    def test_alternating_dependencies_pattern(self):
+    def test_submit_creates_expected_waves_when_dependencies_alternate(self):
         """测试：交替依赖模式（A->B->A->B）- 仅验证分波逻辑，不执行"""
         worker_fn = lambda t, c: t.task_id
         scheduler = DistributedTaskScheduler(self.mock_model)
@@ -145,7 +145,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
     def setUp(self):
         self.mock_model = nn.Linear(10, 10)
 
-    def test_all_tasks_same_dependencies(self):
+    def test_submit_creates_new_wave_per_task_when_all_dependencies_same(self):
         """测试：所有任务具有相同依赖"""
         worker_fn = lambda t, c: t.task_id
         scheduler = DistributedTaskScheduler(self.mock_model)
@@ -161,7 +161,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         for i in range(3):
             self.assertEqual(len(scheduler._waves[i]._tasks), 1)
 
-    def test_large_number_of_tasks_single_wave(self):
+    def test_submit_keeps_single_wave_when_all_dependencies_unique(self):
         """测试：大量任务在同一个波次"""
         worker_fn = lambda t, c: t.task_id
         scheduler = DistributedTaskScheduler(self.mock_model)
@@ -181,7 +181,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         self.assertEqual(len(scheduler._waves), 1)
         self.assertEqual(len(scheduler._waves[0]._tasks), num_tasks)
 
-    def test_large_number_of_waves(self):
+    def test_submit_creates_many_waves_when_dependencies_always_conflict(self):
         """测试：大量波次"""
         worker_fn = lambda t, c: t.task_id
         scheduler = DistributedTaskScheduler(self.mock_model)
@@ -200,7 +200,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         # 每个任务创建一个新波次
         self.assertEqual(len(scheduler._waves), num_waves)
 
-    def test_empty_dependencies_with_payload(self):
+    def test_run_executes_payload_driven_worker_when_dependencies_empty(self):
         """测试：空依赖但有 payload 的任务"""
         executed_tasks: List[str] = []
 
@@ -229,7 +229,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         self.assertIn("value1", executed_tasks)
         self.assertIn("value2", executed_tasks)
 
-    def test_multiple_dependencies_all_conflict(self):
+    def test_submit_creates_new_wave_when_any_dependency_conflicts(self):
         """测试：多个依赖全部与当前波次冲突"""
         worker_fn = lambda t, c: t.task_id
         scheduler = DistributedTaskScheduler(self.mock_model)
@@ -243,7 +243,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
 
         self.assertEqual(len(scheduler._waves), 2)
 
-    def test_partial_dependencies_no_conflict(self):
+    def test_submit_keeps_same_wave_when_no_dependencies_conflict(self):
         """测试：部分依赖但无冲突"""
         worker_fn = lambda t, c: t.task_id
         scheduler = DistributedTaskScheduler(self.mock_model)
@@ -260,7 +260,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         self.assertEqual(len(scheduler._waves), 1)
         self.assertEqual(len(scheduler._waves[0]._tasks), 3)
 
-    def test_wave_state_after_run(self):
+    def test_run_does_not_remove_waves_when_completed(self):
         """测试：run 后波次状态保持不变"""
         worker_fn = lambda t, c: t.task_id
         scheduler = DistributedTaskScheduler(self.mock_model)
@@ -275,7 +275,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         self.assertEqual(len(scheduler._waves), 1)
         self.assertEqual(len(scheduler._waves[0]._tasks), 2)
 
-    def test_task_type_preserved(self):
+    def test_run_preserves_task_type_in_records_when_tasks_submitted(self):
         """测试：task_type 正确保留"""
         worker_fn = lambda t, c: t.task_id
         scheduler = DistributedTaskScheduler(self.mock_model)
@@ -295,7 +295,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
 class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
     """DistributedTaskScheduler 集成测试"""
 
-    def test_backward_compatibility_with_impl(self):
+    def test_run_matches_impl_behavior_when_no_dependencies(self):
         """测试：DistributedTaskScheduler(wave) 与 DistributedTaskSchedulerImpl 的兼容性（使用空依赖）"""
         mock_model = nn.Linear(10, 10)
         results = []
@@ -324,7 +324,7 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
         self.assertEqual(results.count("task1"), 2)
         self.assertEqual(results.count("task2"), 2)
 
-    def test_mixed_dependency_scenario(self):
+    def test_submit_creates_expected_waves_when_mixed_dependency_scenario(self):
         """测试：混合依赖场景（模拟实际量化流程）- 仅验证分波逻辑"""
         mock_model = nn.Linear(10, 10)
 

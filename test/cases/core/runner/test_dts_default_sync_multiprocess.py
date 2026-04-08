@@ -67,7 +67,7 @@ class TestSyncFunctions(unittest.TestCase):
         """测试前置准备"""
         self.mock_model = nn.Linear(10, 10)
 
-    def test_default_module_state_sync_single_rank_noop(self):
+    def test_default_module_state_sync_noops_when_single_rank(self):
         """测试：单卡场景不执行通信"""
         from msmodelslim.core.runner.distributed_task_scheduler import (
             _default_module_state_sync,
@@ -142,7 +142,7 @@ class TestSyncFunctions(unittest.TestCase):
 
         return results
 
-    def test_default_module_state_sync_linear_with_real_dist(self):
+    def test_default_module_state_sync_syncs_linear_when_multirank_real_dist(self):
         """测试：使用真实分布式环境验证 nn.Linear 参数同步正确性
 
         场景：
@@ -178,7 +178,7 @@ class TestSyncFunctions(unittest.TestCase):
                 f"Rank 1 {key} should be synced to 1.0, got {value.mean().item()}",
             )
 
-    def test_default_module_state_sync_embedding_with_real_dist(self):
+    def test_default_module_state_sync_syncs_embedding_when_multirank_real_dist(self):
         """测试：使用真实分布式环境验证 nn.Embedding 参数同步正确性
 
         场景：
@@ -213,7 +213,7 @@ class TestSyncFunctions(unittest.TestCase):
                 f"Rank 1 {key} should be synced to 1.0, got {value.mean().item()}",
             )
 
-    def test_default_module_state_sync_layernorm_with_real_dist(self):
+    def test_default_module_state_sync_syncs_layernorm_when_multirank_real_dist(self):
         """测试：使用真实分布式环境验证 nn.LayerNorm 参数同步正确性
 
         场景：
@@ -244,7 +244,7 @@ class TestSyncFunctions(unittest.TestCase):
                 f"rank1={synced_value.mean().item()}",
             )
 
-    def test_default_module_state_sync_conv2d_with_real_dist(self):
+    def test_default_module_state_sync_syncs_conv2d_when_multirank_real_dist(self):
         """测试：使用真实分布式环境验证 nn.Conv2d 参数同步正确性
 
         场景：
@@ -275,7 +275,7 @@ class TestSyncFunctions(unittest.TestCase):
                 f"rank1={synced_value.mean().item()}",
             )
 
-    def test_default_module_state_sync_multirank_owner_rank1(self):
+    def test_default_module_state_sync_syncs_from_owner_rank1_when_multirank_real_dist(self):
         """测试：owner rank 为 1 时的同步正确性
 
         场景：

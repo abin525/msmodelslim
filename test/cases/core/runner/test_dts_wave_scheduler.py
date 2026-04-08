@@ -61,7 +61,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
 
         self.mock_worker_fn = mock_worker_fn
 
-    def test_has_conflict_first_task(self):
+    def test_has_conflict_returns_true_when_first_task(self):
         """测试：第一个任务应该触发冲突（创建第一个波次）"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
@@ -74,7 +74,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         # 第一个任务应该返回 True（冲突，需要创建波次）
         self.assertTrue(scheduler._has_conflict(task))
 
-    def test_has_conflict_no_conflict(self):
+    def test_has_conflict_returns_false_when_no_dependency_overlap(self):
         """测试：无冲突场景 - 新任务与当前波次无交集"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
@@ -94,7 +94,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         )
         self.assertFalse(scheduler._has_conflict(task2))
 
-    def test_has_conflict_with_conflict(self):
+    def test_has_conflict_returns_true_when_dependency_overlap_exists(self):
         """测试：有冲突场景 - 新任务与当前波次有交集"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
@@ -114,7 +114,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         )
         self.assertTrue(scheduler._has_conflict(task2))
 
-    def test_has_conflict_with_prefix_dependency(self):
+    def test_has_conflict_returns_true_when_dependency_has_prefix_conflict(self):
         """测试：前缀依赖也视为冲突（浅层路径完全匹配）"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
@@ -155,7 +155,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             )
         )
 
-    def test_submit_creates_waves_correctly(self):
+    def test_submit_creates_expected_waves_when_dependencies_conflict_across_tasks(self):
         """测试：submit 方法正确创建波次"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
@@ -187,7 +187,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         self.assertEqual(scheduler._waves[1]._tasks[0].descriptor.dependencies, ["m1", "m3"])
         self.assertEqual(scheduler._waves[1]._tasks[1].descriptor.dependencies, ["m2", "m4"])
 
-    def test_submit_closed_scheduler(self):
+    def test_submit_raises_when_scheduler_closed(self):
         """测试：向已关闭的 scheduler 提交任务应报错"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
@@ -200,7 +200,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
 
         self.assertIn("closed", str(context.exception).lower())
 
-    def test_single_rank_execution(self):
+    def test_run_executes_all_tasks_when_single_rank(self):
         """测试：单卡场景下的基本执行流程（使用空依赖避免模块解析）"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
@@ -219,7 +219,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         # 验证所有任务都被执行
         self.assertEqual(sorted(self.executed_tasks), ["task1", "task2", "task3"])
 
-    def test_empty_run(self):
+    def test_run_returns_empty_records_when_no_tasks_submitted(self):
         """测试：空任务列表的执行"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
@@ -229,7 +229,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         self.assertEqual(len(records), 0)
         self.assertEqual(len(scheduler._waves), 0)
 
-    def test_current_wave_deps_accumulation(self):
+    def test_current_wave_deps_accumulates_when_tasks_submitted_to_same_wave(self):
         """测试：当前波次 deps 合集正确累积"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
@@ -252,7 +252,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         self.assertEqual(len(scheduler._waves), 2)
         self.assertEqual(scheduler._current_wave_deps, {"m1"})  # 重置为新波次的 deps
 
-    def test_task_with_empty_dependencies(self):
+    def test_submit_puts_tasks_in_same_wave_when_dependencies_empty(self):
         """测试：空依赖列表的任务处理"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
@@ -266,7 +266,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         self.assertEqual(len(scheduler._waves), 1)
         self.assertEqual(len(scheduler._waves[0]._tasks), 2)
 
-    def test_complex_wave_distribution(self):
+    def test_submit_distributes_tasks_into_waves_when_complex_dependency_pattern(self):
         """测试：复杂的分波场景验证"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 

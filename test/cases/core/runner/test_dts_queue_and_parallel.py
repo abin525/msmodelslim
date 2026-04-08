@@ -78,7 +78,7 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
         )
         clear_distributed_task_work_queue()
 
-    def test_set_and_get_distributed_task_work_queue(self):
+    def test_get_distributed_task_work_queue_returns_set_queue_when_set(self):
         """测试：设置和获取分布式任务工作队列"""
         from msmodelslim.core.runner.distributed_task_scheduler import (
             set_distributed_task_work_queue,
@@ -91,7 +91,7 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
 
         self.assertEqual(result, mock_queue)
 
-    def test_clear_distributed_task_work_queue_resets_global(self):
+    def test_clear_distributed_task_work_queue_returns_none_when_cleared(self):
         """测试：清理队列重置全局变量"""
         from msmodelslim.core.runner.distributed_task_scheduler import (
             set_distributed_task_work_queue,
@@ -106,7 +106,7 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
 
         self.assertIsNone(result)
 
-    def test_get_distributed_task_work_queue_initially_none(self):
+    def test_get_distributed_task_work_queue_returns_none_when_never_set(self):
         """测试：初始状态队列为 None"""
         from msmodelslim.core.runner.distributed_task_scheduler import (
             get_distributed_task_work_queue,
@@ -120,7 +120,7 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
 class TestSharedTaskParallelControl(unittest.TestCase):
     """DistributedTaskSchedulerImpl/DistributedTaskScheduler disable_parallel 行为验证。"""
 
-    def test_disable_parallel_shared_sync_skip(self):
+    def test_disable_parallel_skips_sync_when_disable_parallel_true(self):
         import torch.multiprocessing as mp
 
         mp.set_start_method("spawn", force=True)

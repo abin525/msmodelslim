@@ -79,7 +79,7 @@ class TestModuleSyncCommonModules(unittest.TestCase):
         ModuleSyncRegistry._default_sync_fn = self._original_default_sync_fn
         _reregister_linear_autoweight_if_linear_loaded()
 
-    def test_register_linear_module_can_be_resolved(self):
+    def test_resolve_returns_registered_fn_when_linear_registered(self):
         """测试：nn.Linear 可被注册和解析"""
         mock_sync_fn = MagicMock()
         ModuleSyncRegistry.register_type(nn.Linear, mock_sync_fn)
@@ -89,7 +89,7 @@ class TestModuleSyncCommonModules(unittest.TestCase):
 
         self.assertEqual(result, mock_sync_fn)
 
-    def test_register_embedding_module_can_be_resolved(self):
+    def test_resolve_returns_registered_fn_when_embedding_registered(self):
         """测试：nn.Embedding 可被注册和解析"""
         mock_sync_fn = MagicMock()
         ModuleSyncRegistry.register_type(nn.Embedding, mock_sync_fn)
@@ -99,7 +99,7 @@ class TestModuleSyncCommonModules(unittest.TestCase):
 
         self.assertEqual(result, mock_sync_fn)
 
-    def test_register_sequential_module_can_be_resolved(self):
+    def test_resolve_returns_registered_fn_when_sequential_registered(self):
         """测试：nn.Sequential 可被注册和解析"""
         mock_sync_fn = MagicMock()
         ModuleSyncRegistry.register_type(nn.Sequential, mock_sync_fn)
@@ -109,7 +109,7 @@ class TestModuleSyncCommonModules(unittest.TestCase):
 
         self.assertEqual(result, mock_sync_fn)
 
-    def test_register_multiple_common_modules_all_resolvable(self):
+    def test_resolve_returns_expected_fn_when_multiple_module_types_registered(self):
         """测试：多个常见模块同时注册且都能解析"""
         mock_linear_fn = MagicMock()
         mock_embedding_fn = MagicMock()
@@ -127,7 +127,7 @@ class TestModuleSyncCommonModules(unittest.TestCase):
         self.assertEqual(ModuleSyncRegistry.resolve(embedding), mock_embedding_fn)
         self.assertEqual(ModuleSyncRegistry.resolve(sequential), mock_sequential_fn)
 
-    def test_resolve_first_matching_registration_used(self):
+    def test_resolve_returns_linear_fn_when_linear_and_module_registered(self):
         """测试：解析使用第一个匹配的类型注册
 
         注意：当前实现按注册顺序遍历，先匹配的先返回。
@@ -147,7 +147,7 @@ class TestModuleSyncCommonModules(unittest.TestCase):
         # 先注册的 nn.Linear 会先被匹配到
         self.assertEqual(result, mock_linear_fn)
 
-    def test_conv2d_module_resolvable(self):
+    def test_resolve_returns_registered_fn_when_conv2d_registered(self):
         """测试：nn.Conv2d 可被注册和解析"""
         mock_sync_fn = MagicMock()
         ModuleSyncRegistry.register_type(nn.Conv2d, mock_sync_fn)
@@ -157,7 +157,7 @@ class TestModuleSyncCommonModules(unittest.TestCase):
 
         self.assertEqual(result, mock_sync_fn)
 
-    def test_layer_norm_module_resolvable(self):
+    def test_resolve_returns_registered_fn_when_layer_norm_registered(self):
         """测试：nn.LayerNorm 可被注册和解析"""
         mock_sync_fn = MagicMock()
         ModuleSyncRegistry.register_type(nn.LayerNorm, mock_sync_fn)

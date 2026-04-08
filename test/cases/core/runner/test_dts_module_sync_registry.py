@@ -82,7 +82,7 @@ class TestModuleSyncRegistry(unittest.TestCase):
         ModuleSyncRegistry._default_sync_fn = self._original_default_sync_fn
         _reregister_linear_autoweight_if_linear_loaded()
 
-    def test_register_type_valid_module_registers_successfully(self):
+    def test_register_type_adds_mapping_when_valid_module_type(self):
         """测试：注册有效模块类型成功"""
         mock_sync_fn = MagicMock()
 
@@ -91,7 +91,7 @@ class TestModuleSyncRegistry(unittest.TestCase):
         self.assertIn(nn.Linear, ModuleSyncRegistry._type_sync_fns)
         self.assertEqual(ModuleSyncRegistry._type_sync_fns[nn.Linear], mock_sync_fn)
 
-    def test_set_default_sync_fn_sets_default(self):
+    def test_set_default_sync_fn_sets_default_when_called(self):
         """测试：设置默认同步函数成功"""
         mock_default_fn = MagicMock()
 
@@ -99,7 +99,7 @@ class TestModuleSyncRegistry(unittest.TestCase):
 
         self.assertEqual(ModuleSyncRegistry._default_sync_fn, mock_default_fn)
 
-    def test_resolve_registered_type_returns_registered_fn(self):
+    def test_resolve_returns_registered_fn_when_module_type_registered(self):
         """测试：解析已注册类型返回注册的函数"""
         mock_sync_fn = MagicMock()
         ModuleSyncRegistry.register_type(nn.Linear, mock_sync_fn)
@@ -109,7 +109,7 @@ class TestModuleSyncRegistry(unittest.TestCase):
 
         self.assertEqual(result, mock_sync_fn)
 
-    def test_resolve_unregistered_type_returns_default(self):
+    def test_resolve_returns_default_when_module_type_unregistered(self):
         """测试：未注册类型返回默认同步函数"""
         # 先设置一个默认函数
         mock_default_fn = MagicMock()
@@ -121,7 +121,7 @@ class TestModuleSyncRegistry(unittest.TestCase):
 
         self.assertEqual(result, mock_default_fn)
 
-    def test_resolve_none_module_returns_default(self):
+    def test_resolve_returns_default_when_module_is_none(self):
         """测试：None 模块返回默认同步函数"""
         mock_default_fn = MagicMock()
         ModuleSyncRegistry.set_default_sync_fn(mock_default_fn)
@@ -130,7 +130,7 @@ class TestModuleSyncRegistry(unittest.TestCase):
 
         self.assertEqual(result, mock_default_fn)
 
-    def test_register_type_overrides_existing(self):
+    def test_register_type_overrides_existing_when_same_type_registered_twice(self):
         """测试：覆盖已有注册"""
         mock_fn1 = MagicMock()
         mock_fn2 = MagicMock()

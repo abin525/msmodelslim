@@ -60,7 +60,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
         """测试前置准备"""
         self.mock_model = nn.Linear(10, 10)
 
-    def test_sync_task_with_custom_sync_fn_calls_sync_fn(self):
+    def test_sync_task_calls_custom_sync_fn_when_provided(self):
         """测试：自定义 sync_fn 被正确调用"""
         custom_sync_called = False
         received_task = None
@@ -87,7 +87,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
         self.assertEqual(received_record.executor_rank, 0)
         self.assertEqual(received_ctx.world_size, 1)
 
-    def test_sync_task_with_module_distributed_sync_calls_method(self):
+    def test_sync_task_calls_module_distributed_sync_when_method_defined(self):
         """测试：module.__distributed_sync__ 方法被调用"""
         sync_called = False
 
@@ -109,7 +109,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
         # 这个测试主要验证代码路径不会出错
         self.assertEqual(len(records), 1)
 
-    def test_sync_task_fallback_to_registry(self):
+    def test_sync_task_falls_back_to_registry_when_no_task_or_instance_sync(self):
         """测试：无自定义 sync_fn 时回退到注册表"""
         mock_sync_fn = MagicMock()
         # 保存原始状态
@@ -130,7 +130,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
             # 恢复原始状态
             ModuleSyncRegistry.set_default_sync_fn(original_default)
 
-    def test_sync_all_task_returns_records_with_sync_meta(self):
+    def test_sync_all_task_returns_records_with_sync_meta_when_sync_runs(self):
         """测试：同步记录包含 sync_meta"""
         worker_fn = lambda t, c: t.task_id
         scheduler = DistributedTaskScheduler(self.mock_model)
