@@ -25,7 +25,7 @@ msModelSlim认识到量化机制和算法都有适用范围和局限性，而新
 
 以下内容将以 [`Qwen3-32B`](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/model/qwen3/model_adapter.py) W8A8动态量化场景（简称“场景示例”）的模型接入为例：
 
-###  1. 新建模型适配器`py`文件
+### 新建模型适配器`py`文件
 
 建议放在[`msmodelslim/model/`](https://gitcode.com/Ascend/msmodelslim/tree/master/msmodelslim/model) 下，命名如 `qwen3.py`。
 
