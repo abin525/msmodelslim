@@ -45,6 +45,17 @@ from msmodelslim.core.runner.distributed_task_scheduler import (
 )
 
 
+def _reregister_linear_autoweight_if_linear_loaded() -> None:
+    import sys
+
+    if "msmodelslim.processor.quant.linear" not in sys.modules:
+        return
+    from msmodelslim.core.quantizer.base import AutoWeightQuantizer
+    from msmodelslim.processor.quant.linear import _sync_auto_weight_quantizer_data_free_shared
+
+    ModuleSyncRegistry.register_type(AutoWeightQuantizer, _sync_auto_weight_quantizer_data_free_shared)
+
+
 
 class TestModuleSyncCommonModules(unittest.TestCase):
     """常见模块同步覆盖单元测试
@@ -62,9 +73,11 @@ class TestModuleSyncCommonModules(unittest.TestCase):
         ModuleSyncRegistry._type_sync_fns.clear()
 
     def tearDown(self):
-        """测试后置清理"""
-        ModuleSyncRegistry._type_sync_fns = self._original_type_sync_fns
+        """测试后置清理（原地写回类型同步表，避免替换 dict 引用）。"""
+        ModuleSyncRegistry._type_sync_fns.clear()
+        ModuleSyncRegistry._type_sync_fns.update(self._original_type_sync_fns)
         ModuleSyncRegistry._default_sync_fn = self._original_default_sync_fn
+        _reregister_linear_autoweight_if_linear_loaded()
 
     def test_register_linear_module_can_be_resolved(self):
         """测试：nn.Linear 可被注册和解析"""
