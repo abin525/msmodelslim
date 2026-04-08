@@ -22,6 +22,7 @@ from typing import List, Literal, Dict
 import functools
 import torch
 import torch.nn as nn
+import torch.distributed as dist
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -82,13 +83,7 @@ class AdaptRotationStage1ProcessorConfig(BaseModel):
 
 @logger_setter(prefix="msmodelslim.processor.adapt_rotation")
 class AdaptRotationStage1Processor(AutoSessionProcessor):
-    def __init__(
-        self,
-        model: nn.Module,
-        config: AdaptRotationStage1ProcessorConfig,
-        adapter: AdaptRotationInterface,
-        **kwargs
-    ) -> None:
+    def __init__(self, model: nn.Module, config: AdaptRotationStage1ProcessorConfig, adapter: QuaRotInterface, **kwargs) -> None:
         super().__init__(model)
         self.config = config
         self.model = model
@@ -103,12 +98,12 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             )
 
     def stat_tensor(self, name, tensor):
-        tensor = tensor.detach()
-        tensor = tensor.mean(dim=1).cpu()
+        tensor = tensor.detach().cpu()
+        tensor = tensor.mean(dim=1)
         self.act_dict[name].append(tensor)
 
     def support_distributed(self) -> bool:
-        return False
+        return True
 
     def is_data_free(self) -> bool:
         return False
@@ -151,6 +146,16 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             self._stat_hooks = []
 
     def post_run(self) -> None:
+        # Single-card or distributed not initialized: use original single-card logic
+        if not dist.is_initialized() or dist.get_world_size() == 1:
+            self._post_run_single_card()
+            return
+
+        # Multi-card path: aggregate activations across ranks, then run Hadamard optimization
+        self._post_run_multi_card()
+
+    def _post_run_single_card(self) -> None:
+        """Original single-card post_run logic (unchanged behavior)."""
         act_matrix = {}
         for name, tensors in self.act_dict.items():
             all_acts = torch.cat(tensors, dim=0)
@@ -175,6 +180,7 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
         adapted_matrix = optimizer.optimize(
             act_matrix,
             self.rot_matrix,
+            device=torch.device("cpu"),
         )
 
         ctx = get_current_context()
@@ -186,6 +192,160 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
         ns = ctx["adapt_rotation"]
         adapted_matrix_cpu = adapted_matrix.cpu() if hasattr(adapted_matrix, "cpu") else adapted_matrix
         ns.state["adapted_matrix"] = adapted_matrix_cpu
+
+    def _post_run_multi_card(self) -> None:
+        """
+        Multi-card post_run: all ranks gather raw activations via all_gather,
+        then subsample once globally, rank0 runs Hadamard optimization,
+        result broadcast to all ranks.
+        """
+        import time
+        rank = dist.get_rank()
+        world_size = dist.get_world_size()
+        t0 = time.time()
+        get_logger().info(f"[TIMING] Rank {rank}: _post_run_multi_card START")
+
+        # Step 1: Concatenate all local activations per layer (NO local sampling)
+        local_act_matrix = {}
+        for name, tensors in self.act_dict.items():
+            all_acts = torch.cat(tensors, dim=0)
+            if all_acts.shape[0] == 0:
+                raise UnsupportedError(
+                    f"AdaptRotation stage1 collected no activations for layer {name!r}; act_dict is empty.",
+                    action="Check layer_type config matches model layer names. "
+                )
+            local_act_matrix[name] = all_acts
+
+        if not local_act_matrix:
+            raise UnsupportedError(
+                "AdaptRotation stage1 collected no activations; act_dict is empty.",
+                action="Check layer_type config matches model layer names. "
+            )
+
+        layer_names = list(local_act_matrix.keys())
+        hidden_dim = local_act_matrix[layer_names[0]].shape[1]
+        get_logger().info(f"[TIMING] Rank {rank}: Step1 done, local layers={len(layer_names)}, hidden_dim={hidden_dim}, t={time.time()-t0:.1f}s")
+
+        # Step 2: Gather layer names from all ranks so all ranks agree on the
+        # same ordered list.  In DP layer-wise parallelism all ranks visit the
+        # same layer names; in heterogeneous setups (e.g. some ranks missing a
+        # layer) this ensures global alignment.
+        all_rank_layer_names = [None] * world_size
+        dist.all_gather_object(all_rank_layer_names, layer_names)
+        global_layer_names = all_rank_layer_names[0]  # all ranks agree on this order
+        get_logger().info(f"[TIMING] Rank {rank}: Step2 done, global_layers={len(global_layer_names)}, t={time.time()-t0:.1f}s")
+
+        # Step 3: Compute per-rank real counts per *global* layer.
+        # Ranks that did NOT visit a layer contribute 0 for that slot.
+        device = torch.npu.current_device()
+        local_counts = [local_act_matrix[name].shape[0] for name in layer_names]
+        local_name_to_count = {name: local_counts[i] for i, name in enumerate(layer_names)}
+        global_local_counts = [
+            local_name_to_count.get(name, 0)
+            for name in global_layer_names
+        ]
+
+        # all_gather the per-rank counts so every rank knows the real total per layer.
+        all_counts_gathered = [
+            torch.zeros(len(global_layer_names), dtype=torch.long, device=device)
+            for _ in range(world_size)
+        ]
+        local_counts_tensor = torch.tensor(global_local_counts, dtype=torch.long, device=device)
+        dist.all_gather(all_counts_gathered, local_counts_tensor)
+        real_counts_per_layer = [c.tolist() for c in all_counts_gathered]  # [rank][layer_idx]
+        get_logger().info(f"[TIMING] Rank {rank}: Step3 done, t={time.time()-t0:.1f}s")
+
+        # Step 4: Per-layer all_gather with per-layer max padding.
+        # For each global layer i:
+        #   - each rank contributes (global_max_i, hidden_dim) via all_gather
+        #   - we then take only the real rows from each rank's contribution
+        gathered_act_matrix = {}
+        t_step4_start = time.time()
+        for i, name in enumerate(global_layer_names):
+            # global_max for this layer: max count across all ranks
+            global_max_i = max(real_counts_per_layer[r][i] for r in range(world_size))
+
+            # Build padded local tensor for this layer: (global_max_i, hidden_dim)
+            if name in local_act_matrix:
+                mat = local_act_matrix[name].to(device)  # CPU → NPU
+                local_cnt = mat.shape[0]
+                if local_cnt < global_max_i:
+                    padding = torch.zeros(
+                        global_max_i - local_cnt, hidden_dim,
+                        dtype=mat.dtype, device=device,
+                    )
+                    local_padded = torch.cat([mat, padding], dim=0)
+                else:
+                    local_padded = mat
+            else:
+                # Rank has no data for this layer → all zeros
+                local_padded = torch.zeros(global_max_i, hidden_dim, dtype=torch.float32, device=device)
+
+            # all_gather: each rank contributes (global_max_i, hidden_dim)
+            gathered = [
+                torch.zeros_like(local_padded) for _ in range(world_size)
+            ]
+            dist.all_gather(gathered, local_padded)
+
+            # Extract real rows from each rank and concatenate
+            layer_tensors = []
+            for r in range(world_size):
+                cnt = real_counts_per_layer[r][i]
+                if cnt > 0:
+                    layer_tensors.append(gathered[r][:cnt])
+            gathered_act_matrix[name] = (
+                torch.cat(layer_tensors, dim=0) if layer_tensors
+                else torch.zeros(0, hidden_dim, dtype=torch.float32, device=device)
+            )
+        get_logger().info(f"[TIMING] Rank {rank}: Step4 (all_gather {len(global_layer_names)} layers) done, t={time.time()-t_step4_start:.1f}s, total_t={time.time()-t0:.1f}s")
+
+        # Step 6: Subsample ONCE globally to config.max_samples (before any per-rank sampling)
+        for name in global_layer_names:
+            mat = gathered_act_matrix[name]
+            if mat.shape[0] > self.config.max_samples:
+                idx = torch.linspace(0, mat.shape[0] - 1, steps=self.config.max_samples, device=mat.device).long()
+                gathered_act_matrix[name] = mat[idx]
+
+        # Step 7: ALL ranks run Hadamard optimization independently on CPU.
+        # After Step 4 all ranks have identical gathered_act_matrix (deterministic
+        # all_gather), so Hadamard output is identical across ranks.  This eliminates
+        # the broadcast bottleneck that caused the >13 min timeout when only rank 0
+        # computed Hadamard while ranks 1-3 idled at the broadcast barrier.
+        compute_device = torch.device("cpu")
+        get_logger().info(f"[TIMING] Rank {rank}: Step7 (Hadamard on all ranks) START, t={time.time()-t0:.1f}s")
+        t_hadamard_start = time.time()
+        optimizer = HadamardOptimizer(
+            quant_dtype=self.config.quant_dtype,
+            max_samples=self.config.max_samples,
+            steps=self.config.steps,
+        )
+        adapted_matrix = optimizer.optimize(
+            gathered_act_matrix,
+            self.rot_matrix,
+            device=compute_device,
+        )
+        get_logger().info(
+            f"[TIMING] Rank {rank}: Hadamard DONE, dt={time.time()-t_hadamard_start:.1f}s, t={time.time()-t0:.1f}s"
+        )
+        adapted_matrix_tensor = adapted_matrix.to(dtype=torch.float32)
+        adapted_matrix = adapted_matrix_tensor
+
+        # Step 8: All ranks write identical adapted_matrix to context
+        ctx = get_current_context()
+        if ctx is None:
+            raise UnsupportedError(
+                "AdaptRotation stage1 requires context to store adapted_matrix for stage2, "
+                "but get_current_context() returned None.",
+                action="Ensure AdaptRotation stage1 runs within quant_service prior stage (ContextManager).",
+            )
+        ns = ctx["adapt_rotation"]
+        adapted_matrix_cpu = adapted_matrix.cpu() if hasattr(adapted_matrix, "cpu") else adapted_matrix
+        ns.state["adapted_matrix"] = adapted_matrix_cpu
+
+        get_logger().info(
+            f"AdaptRotation stage1 multi-card post_run complete: "
+            f"world_size={world_size}, rank={rank}, adapted_matrix.shape={adapted_matrix.shape}"
+        )
 
     def _fuse_norm(self, fused_map: Dict[str, str]):
         for key, value in fused_map.items():
