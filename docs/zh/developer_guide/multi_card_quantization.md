@@ -1,8 +1,8 @@
 # 多卡量化指南
 
-逐层量化引入后，量化任务通常在单卡上运行。这种方式虽保障了资源受限条件下的可用性，但限制了量化效率。实际场景中，许多用户拥有多张GPU卡，然而当前量化流程并非计算密集型任务，受限于显存大小、Python单进程等因素，无法充分利用多卡并行能力。为此，我们引入多卡量化机制，通过多卡、多进程并行执行，充分释放硬件资源，提升量化效率。
+在逐层量化方案中，量化任务通常在单卡上执行。这种方式虽然保证了资源受限场景下的可用性，却限制了量化效率。实际应用中，许多用户拥有多张GPU卡，但现有量化流程并非计算密集型任务，受显存容量、Python单进程机制等因素制约，无法充分利用多卡并行能力。为此，我们引入多卡量化机制，通过多卡、多进程并行执行，充分释放硬件资源，提升量化效率。
 
-本文档面向**后续算法开发者**，说明如何将自定义 **Processor**（算法载体）接入多卡量化框架，为此开发者需掌握 **DP 多卡量化的工作原理与核心原则**。若接入后仍存在「单进程串行、大循环」等性能瓶颈，可进一步了解 **DTS（DistributedTaskScheduler，任务级并行调度）**，通过任务划分与提交，将执行与同步托管给调度器，在保持语义一致的前提下提升算法执行效率。
+本文档面向**后续算法开发者**，说明如何将自定义 **Processor**（算法载体）接入多卡量化框架。开发者需掌握 **DP 多卡量化的工作原理与核心原则**。若接入后仍存在「单进程串行、大循环」等性能瓶颈，可进一步了解 **DTS（DistributedTaskScheduler，任务级并行调度）**，通过任务划分与提交，将执行与同步托管给调度器，在保持语义一致的前提下提升算法执行效率。
 
 ## DP多卡量化全流水示意图
 
@@ -31,40 +31,34 @@
 
 ### Load（加载）
 
-
 | 步骤 | 说明 |
 | --- | --- |
-| `Load (full model replica)` | 每个 rank **加载完整模型副本**（权重拓扑与参数量与单卡一致）；DP 下各 rank 初始权重一致。 |
-
+| `Load (full model replica)` | 每个 rank **加载完整模型副本**（权重拓扑与参数量与单卡一致）；DP 下各 rank 初始权重完全相同。 |
 
 ### IterSmooth（Smooth 异常值抑制）
-
 
 | 步骤 | 说明 |
 | --- | --- |
 | `IterSmooth` | 异常值抑制阶段；本段内顺序为本地采集激活统计 → 跨 rank 聚合 → 应用 smooth scale。 |
-| `  collect activation (shard)` | 各 rank 在本地校准分片（calib shard）上前向，**收集激活**统计（仅本地可见的聚合前统计）。 |
-| `<<-- Sync_Activation_Stats (all_reduce / all_gather) -->>` | 本地统计完成后、写回 smooth 之前，跨 rank 聚合激活侧统计（例如 max/min 用 `all_reduce`，列表/直方图用 `all_gather` 再 merge），使各 rank 在**同一套全局统计**上计算 smooth。 |
-| `  apply smooth scale` | 在聚合后的统计上计算并应用 smooth scale，写回模型或处理器状态。 |
-
+| `collect activation (shard)` | 各 rank 在本地校准分片（calib shard）上前向，**收集激活**统计（仅本地可见的聚合前统计）。 |
+| `<<-- Sync_Activation_Stats (all_reduce / all_gather) -->>` | 本地统计完成后、写入 smooth 之前，跨 rank 聚合激活侧统计（例如 max/min 用 `all_reduce`，列表/直方图用 `all_gather` 再合并），使各 rank 基于**同一套全局统计**计算 smooth。 |
+| `apply smooth scale` | 在聚合后的统计上计算并应用 smooth scale，写回模型或处理器状态。 |
 
 ### LinearQuant（nn.Linear 量化）
-
 
 | 步骤 | 说明 |
 | --- | --- |
 | `LinearQuant` | 线性层静态量化；本段内顺序为本地激活 minmax → 跨 rank 聚合 → 写回激活量化参数并完成权重量化。 |
-| `  activation minmax (shard)` | 在本地分片上对**激活**做 min/max（或其它静态量化所需统计）观测。 |
-| `<<-- Sync_MinMax (all_reduce min/max) -->>` | 对 min/max 等统计做跨 rank 聚合，使激活量化参数（scale/offset/clip 等）在各 rank 上一致。 |
-| `  scale/offset; weight DF` | 根据聚合后的统计写回**激活**量化参数（scale/offset 等）；权重侧为 Data-Free 等**确定性**权重量化，`weight DF` 表示该路径。 |
-
+| `activation minmax (shard)` | 在本地分片上对**激活**进行 min/max（或其他静态量化所需统计）观测。 |
+| `<<-- Sync_MinMax (all_reduce min/max) -->>` | 对 min/max 等统计进行跨 rank 聚合，使激活量化参数（scale/offset/clip 等）在各 rank 上保持一致。 |
+| `scale/offset; weight DF` | 根据聚合后的统计写回**激活**量化参数（scale/offset 等）；权重侧为 Data-Free 等**确定性**权重量化，`weight DF` 表示该路径。 |
 
 从流程可见，初始模型加载（Load）后，每个 rank 都拥有完整且相同的模型副本。经过 IterSmooth 和 LinearQuant 两个阶段的处理后，各 rank 仍保持一致：
 
-- **相同的量化权重**：IterSmooth 阶段，每个 rank 计算出相同的 Smooth 参数并应用；LinearQuant 阶段的 Data-Free 权重量化算法计算具有确定性，因此最终量化权重在各 rank 上一致。
-- **相同的激活量化参数**：LinearQuant 阶段，基于 Min/Max 计算激活量化参数时，通过 `reduce_min`/`reduce_max` 等操作在多 rank 间同步 Min/Max 统计值，所有 rank 使用相同的 Min/Max 计算量化参数，结果保持一致。
+* **相同的量化权重**：IterSmooth 阶段，每个 rank 计算出相同的 Smooth 参数并应用；LinearQuant 阶段的 Data-Free 权重量化算法具有确定性，因此最终量化权重在各 rank 上一致。
+* **相同的激活量化参数**：LinearQuant 阶段，基于 Min/Max 计算激活量化参数时，通过 `reduce_min`/`reduce_max` 等操作在多 rank 间同步 Min/Max 统计值，所有 rank 使用相同的 Min/Max 计算量化参数，结果保持一致。
 
-**核心原则**：DP 多卡量化的核心原则是**所有 rank 必须保持参数一致（包括模型权重和量化参数）。**
+**核心原则**：DP 多卡量化的核心原则是**所有 rank 必须保持参数一致（包括模型权重和量化参数）**。
 
 ## Processor支持DP多卡量化
 
@@ -73,7 +67,7 @@
 ### 基本原则
 
 1. **核心原则（与上文流水线一致）**：在 DP 下，每个 rank 持有**完整模型副本**。任一 Processor 执行结束后，各 rank 上的**模型权重与量化相关状态**（observer 累积量、scale、hook 状态等）必须**一致**，否则后续层或导出会出现不可预期的分歧。
-2. **本地分片 + 全局聚合**：校准数据通常按 rank 分片（calib shard）。若仅使用本地 shard 得到的统计，必须在算法内通过 `all_reduce` / `all_gather` + merge，或经由 **Observer / Quantizer 的 `sync` 路径**（见下节案例），得到**各 rank 相同的聚合结果**后再写回。
+2. **本地分片 + 全局聚合**：校准数据通常按 rank 分片（calib shard）。若仅使用本地 shard 得到的统计，必须在算法内通过 `all_reduce` / `all_gather` + 合并，或经由 **Observer / Quantizer 的 `sync` 路径**（见下节案例），得到**各 rank 相同的聚合结果**后再写回。
 3. **共享模块**：若同一参数在多个「逻辑位置」复用（`DistHelper.is_shared(name)` 为真），统计或权重量化更新必须在各 rank 间对齐，避免某一 rank 更新了共享权重而其他 rank 未同步。
 4. **职责边界**：**Processor 内的算法实现按「标准 DP」建模**（全副本、分片校准、同步后一致）。**专家并行（EP）** 等与「按 rank 切分不同专家权重」相关的裁剪、调度与全局开关，由 **model adapter** 与框架侧机制处理，详见本文「DP vs EP」一节。**不要在 Processor 内自行假设 EP 拓扑**。
 
@@ -163,7 +157,7 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 
 ## Processor接入任务级并行调度（DTS）
 
-多卡 DP 解决的是「校准分片 + 统计同步」问题。若算法内部仍有**大量彼此可并行的子任务**（例如多路共享层上重复的 data-free 权重量化），在单进程里顺序执行会成为瓶颈。此时可使用 **DistributedTaskScheduler（DTS）**：将任务拆分成可序列化的 `TaskDescriptor`，用统一的 `worker_fn` 在**各 rank 上执行**，在波次内并行、波次间按依赖串行，同步阶段将 owner rank 上的结果对齐到全体。
+多卡 DP 解决的是「校准分片 + 统计同步」问题。若算法内部仍有**大量彼此可并行的子任务**（例如多路共享层上重复的 data-free 权重量化），在单进程里顺序执行会成为瓶颈。此时可使用 **DistributedTaskScheduler（DTS）**：将任务拆分成可序列化的 `TaskDescriptor`，用统一的 `worker_fn` 在**各 rank 上执行**，在批次内并行、批次间按依赖串行，同步阶段将 owner rank 上的结果对齐到全体。
 
 ### DTS 解决什么问题
 
@@ -217,37 +211,36 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 +--------------------------------------------------------------------------------+
 ```
 
-**实现机制**：DTS 使用 `TaskDescriptor` 描述每个子任务（含 `dependencies` 模块路径），调度器按**波次（wave）** 切分：依赖无冲突的任务可在同波不同 rank 上并行；每波结束后进入同步，将 owner rank 上的结果对齐到全体。因此 `dependencies`（模块路径列表）既用于**波次冲突检测**，也用于同步阶段解析 `nn.Module`（或自定义 `sync_fn`）。波次顺序执行，波次内由调度器分配 shared 任务的 executor（owner），并在 `_sync_task` 阶段对齐模块状态。
+**实现机制**：DTS 使用 `TaskDescriptor` 描述每个子任务（含 `dependencies` 模块路径），调度器按 **波次（wave）** 切分：依赖无冲突的任务可在同一波次内由不同 rank 并行执行；每波结束后进入同步，将 owner rank 上的结果对齐到全体。因此 `dependencies`（模块路径列表）既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`（或自定义 `sync_fn`）。波次按提交顺序依次执行，波次内由调度器分配 shared 任务的 executor（owner），并在 `_sync_task` 阶段对齐模块状态。
+
+**重要约束（与当前实现一致）**：
+
+* `dependencies` 中每条路径必须是当前根模型上合法的 `nn.Module.get_submodule` 路径；DTS 在 `submit(...)` 时即做校验，非法路径会直接抛错。
+* 冲突检测当前为**精确匹配**：仅当新任务的某条依赖路径与“当前 wave 已累计 deps 集合”中某条路径**字符串相等**时，才认为冲突并切到新 wave（不做前缀/祖先链冲突推断）。
 
 ### 任务定义：`TaskDescriptor`
 
 `TaskDescriptor` 为可序列化的任务描述，主要字段包括（详见 `msmodelslim/core/runner/distributed_task_scheduler.py`）：
 
-
 | 字段             | 含义                                                     |
 | -------------- | ------------------------------------------------------ |
-| `task_id`      | 全局唯一 id，用于记录与 owner 映射                                 |
+| `task_id`      | 全局唯一标识                                 |
 | `task_type`    | 业务类型字符串（日志/扩展）                                         |
 | `payload`      | 任意负载，如模块名、超参                                           |
-| `dependencies` | **依赖的模型节点路径列表**：既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module` |
-| `sync_fn`      | 可选；若提供，在同步阶段按任务顺序在各 rank 调用，用于自定义广播/对齐（在 `submit` 时绑定，不放入描述符） |
-
-注意：`sync_fn` **不是** `TaskDescriptor` 的成员；它会在 `submit(...)` 时作为参数绑定到内部任务对象（见下节 `Task`）。
+| `dependencies` | **依赖的模型节点路径列表**：既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`；每条必须是合法 `get_submodule` 路径，且在 `submit` 时校验。 |
 
 ### 内部任务对象：`Task`（`TaskDescriptor + worker_fn + sync_fn`）
 
 为兼顾“可序列化描述”与“本地可调用函数”，DTS 内部使用 `Task` 作为真正的调度单元：
 
-- **`TaskDescriptor`**：只承载可 picklable 的描述信息（用于分波与同步定位）。
-- **`worker_fn` / `sync_fn`**：均为本地函数对象，不应跨进程传递；在 `submit(...)` 时与 `TaskDescriptor` 组合成内部 `Task`。
+* **`TaskDescriptor`**：只承载可 picklable 的描述信息（用于分波与同步定位）。
+* **`worker_fn` / `sync_fn`**：均为本地函数对象，不应跨进程传递；在 `submit(...)` 时与 `TaskDescriptor` 组合成内部 `Task`。
 
 因此在业务侧调用上体现为：
 
-- `scheduler.submit(TaskDescriptor(...), worker_fn=..., sync_fn=...)`：由 DTS 在本地将三者组合成 `Task`；
-- 或直接提交 `Task`：适用于你希望提前封装好“描述 + 执行 + 同步”的场景。
+* `scheduler.submit(TaskDescriptor(...), worker_fn=..., sync_fn=...)`：由 DTS 在本地将三者组合成 `Task`；
 
-
-`dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。无交集则可同波并行，有交集则进入下一波。
+`dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。当前实现下，冲突判定为**精确匹配**：无交集则可同 wave 并行，有交集则进入下一 wave。
 
 ### 任务提交与执行
 
@@ -260,8 +253,8 @@ with DistributedTaskScheduler(model=model) as scheduler:
     records = scheduler.run()
 ```
 
-- `submit`：按依赖冲突规则将任务放入某一**波次**的队列。
-- `run()`：依次执行各波次；波次内并行执行该波次任务，`worker_fn(task, exec_ctx)` 在本地运行（在 `submit` 时绑定），`exec_ctx` 包含 `model`、`rank`、`world_size`；之后进入同步阶段，将 owner 上的状态对齐到其他 rank（默认通过 `ModuleSyncRegistry` 或 `sync_fn`）。
+* `submit`：按依赖冲突规则将任务放入某一 **wave** 的队列。
+* `run()`：依次执行各 wave；wave 内并行执行该 wave 的任务，`worker_fn(task, exec_ctx)` 在本地运行（在 `submit` 时绑定），`exec_ctx` 包含 `model`、`rank`、`world_size`；之后进入同步阶段，将 owner 上的状态对齐到其他 rank（默认通过 `ModuleSyncRegistry` 或 `sync_fn`）。其中 `ModuleSyncRegistry` 按模块 **精确类型**（`type(module)`）匹配注册的同步函数。
 
 ### 基本用法示例（摘自现有 Processor）
 
@@ -288,19 +281,19 @@ with DistributedTaskScheduler(model=model) as scheduler:
 
 ### 语义等价
 
-- **单卡（`world_size == 1`）**：DTS 仍走同一套 `with / submit / run` 流程，无跨 rank 同步开销，结果应与「不用 DTS、直接顺序调用 worker 逻辑」一致（在实现无竞态的前提下）。
-- **多卡 DP**：与「所有 rank 重复执行同一串行循环」相比，DTS 可能将不同任务分配到不同 rank 执行，但通过**同步阶段**（默认模块参数/buffer 从 owner 广播，或自定义 `sync_fn`）保证**各 rank 最终模型状态一致**。若算法依赖**全局顺序敏感**的非交换操作，需谨慎划分任务或增加波次，使依赖通过 `dependencies` 正确反映。
+* **单卡（`world_size == 1`）**：DTS 仍走同一套 `with / submit / run` 流程，无跨 rank 同步开销，结果应与「不用 DTS、直接顺序调用 worker 逻辑」一致（在实现无竞态的前提下）。
+* **多卡 DP**：与「所有 rank 重复执行同一串行循环」相比，DTS 可能将不同任务分配到不同 rank 执行，但通过**同步阶段**（默认模块参数/buffer 从 owner 广播，或自定义 `sync_fn`）保证**各 rank 最终模型状态一致**。若算法依赖**全局顺序敏感**的非交换操作，需谨慎划分任务或增加 wave，使依赖通过 `dependencies` 正确反映。
 
 ## DP vs EP
 
 ### EP 运行模型（概念）
 
-- **数据并行（DP）**：各 rank **完整副本** + 校准数据分片；目标是**状态一致**。
-- **专家并行（EP）**：不同 rank 可能只持有**部分专家权重**；前向时各 rank 计算的子图范围、激活路径与 DP 不完全相同。若仍使用「全图、全专家」的 Processor 遍历方式，会出现未激活专家、路径不一致等问题。
+* **数据并行（DP）**：各 rank **完整副本** + 校准数据分片；目标是**状态一致**。
+* **专家并行（EP）**：不同 rank 可能只持有**部分专家权重**；前向时各 rank 计算的子图范围、激活路径与 DP 不完全相同。若仍使用「全图、全专家」的 Processor 遍历方式，会出现未激活专家、路径不一致等问题。
 
 ### 语义冲突与同步边界（图例）
 
-EP 可降低单卡显存（每 rank 不必持有全部专家），但与 DP 的核心假设——**各 rank 持有相同、完整的模型副本**——相冲突：此时**不应**对「仅本 rank 持有的专家子树」做跨 rank 的 DP 式同步。可通过模块标记区分 **DP shared** 与 **EP local**：
+EP 可降低单卡显存（每 rank 不必持有全部专家），但与 DP 的核心假设——**各 rank 持有相同、完整的模型副本**——相冲突：此时**不应**对「仅本 rank 持有的专家子树」进行跨 rank 的 DP 式同步。可通过模块标记区分 **DP shared** 与 **EP local**：
 
 ```text
 +--------------------------------------------------------------------------------+
@@ -320,9 +313,9 @@ EP 可降低单卡显存（每 rank 不必持有全部专家），但与 DP 的�
 
 要点：
 
-- **冲突根源**：不同 rank 持有不同的专家子树，**全副本一致**的 DP 假设不再成立。
-- **同步边界**：`DistHelper` 等对 **shared** 模块的同步，只应覆盖**各 rank 同构**的部分（如 Attn、Norm、shared experts、gate 等）；EP 路由专家上的统计/任务按**本 rank 本地语义**处理，不强行 all_reduce 成「全局一份」。
-- **适配职责**：Processor 仍按标准 DP **算法语义**编写；EP 下「谁该同步、谁该本地」由 **adapter + 模块标记**与接口约定共同完成。
+* **冲突根源**：不同 rank 持有不同的专家子树，**全副本一致**的 DP 假设不再成立。
+* **同步边界**：`DistHelper` 等对 **shared** 模块的同步，只应覆盖**各 rank 同构**的部分（如 Attn、Norm、shared experts、gate 等）；EP 路由专家上的统计/任务按**本 rank 本地语义**处理，不强行 all_reduce 成「全局一份」。
+* **适配职责**：Processor 仍按标准 DP **算法语义**编写；EP 下「谁该同步、谁该本地」由 **adapter + 模块标记**与接口约定共同完成。
 
 ### 任务裁剪（先抽象，再落到 MoE）
 
@@ -429,12 +422,10 @@ def _get_expert_range(n_routed_experts):
 
 ### 职能边界
 
-
 | 侧                  | 职责                                                                                                                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Processor / 算法** | 在**标准 DP 假设**下实现：分片校准、统计同步、确定性写回；**不**负责将 EP 拓扑硬编码进通用算法。                                                                                                                             |
-| **Model adapter**  | 针对 EP 模型做**任务裁剪**（按专家区间缩小接口下发的模块集合）、**visit 裁剪**（只遍历本 rank 存在的子树）、初始化时设置分布式相关字段；必要时调用 `DistributedTaskScheduler.set_global_disable_parallel(...)`，避免 DTS 的 shared 任务调度与 EP 权重分片语义冲突。 |
-
+| **Model adapter**  | 针对 EP 模型做**任务裁剪**（按专家区间缩小接口下发的模块集合）、**遍历裁剪**（只遍历本 rank 存在的子树），初始化时设置分布式相关字段；必要时调用 `DistributedTaskScheduler.set_global_disable_parallel(...)`，避免 DTS 的 shared 任务调度与 EP 权重分片语义冲突。 |
 
 例如 DeepSeek V3 adapter 在 `init_model` 中根据 `world_size` 与专家数决定是否关闭全局并行调度：
 
