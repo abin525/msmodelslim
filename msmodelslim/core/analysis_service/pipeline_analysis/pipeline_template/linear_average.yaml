@@ -1,0 +1,19 @@
+process:
+  - type: layer_analysis
+    configs:
+      - type: linear_quant
+        qconfig:
+          act:
+            scope: per_block
+            dtype: mxfp4
+            symmetric: true
+            method: minmax
+          weight:
+            scope: per_block
+            dtype: mxfp4
+            symmetric: true
+            method: minmax
+        include: ${patterns}
+    metrics: linear_average
+    patterns: ${patterns}
+
