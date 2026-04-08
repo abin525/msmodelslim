@@ -51,8 +51,12 @@ def _reregister_linear_autoweight_if_linear_loaded() -> None:
 
     if "msmodelslim.processor.quant.linear" not in sys.modules:
         return
-    from msmodelslim.core.quantizer.base import AutoWeightQuantizer
-    from msmodelslim.processor.quant.linear import _sync_auto_weight_quantizer_data_free_shared
+    try:
+        from msmodelslim.core.quantizer.base import AutoWeightQuantizer
+        from msmodelslim.processor.quant.linear import _sync_auto_weight_quantizer_data_free_shared
+    except Exception:
+        # 某些分支/版本不包含该同步函数；该 reregister 仅用于避免“污染”其它用例，缺失时跳过即可。
+        return
 
     ModuleSyncRegistry.register_type(AutoWeightQuantizer, _sync_auto_weight_quantizer_data_free_shared)
 
