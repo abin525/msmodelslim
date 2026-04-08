@@ -35,14 +35,6 @@
 | --- | --- |
 | `Load (full model replica)` | 每个 rank **加载完整模型副本**（权重拓扑与参数量与单卡一致）；DP 下各 rank 初始权重完全相同。 |
 
-#### 实验特性：`MSMODELSLIM_NUM_HIDDEN_LAYERS`
-
-msModelSlim 支持通过环境变量 `MSMODELSLIM_NUM_HIDDEN_LAYERS`（代码常量 `ENV_VAR_NUM_HIDDEN_LAYERS`）在加载模型前临时覆盖 `PretrainedConfig.num_hidden_layers`，用于**减层量化/快速调试**等场景。
-
-* **生效位置**：通用 `TransformersModel._load_model()` 内部在调用 `get_model_from_pretrained` 之前读取并应用该环境变量。
-* **取值约束**：必须是正整数，且需满足 \(1 \le \text{value} \le \text{config.num_hidden_layers}\)；否则会直接抛出参数校验异常。
-* **实验声明**：该能力属于**实验特性**，主要用于开发调试/缩小问题规模，不保证适用于所有模型适配器（例如多模态或将层数存放在 `text_config.num_hidden_layers` 等结构化 config 的模型），后续行为与接口可能调整。
-
 ### IterSmooth（Smooth 异常值抑制）
 
 | 步骤 | 说明 |
