@@ -1,0 +1,20 @@
+process:
+  # patterns：写入上下文与汇总日志；应与下方 linear_quant.include 一致（可同用 ${patterns}）
+  - type: binary_operator_model_wise
+    metrics: mse
+    patterns: ${patterns}
+    configs:
+      - type: linear_quant
+        qconfig:
+          act:
+            scope: per_token
+            dtype: int8
+            symmetric: true
+            method: minmax
+          weight:
+            scope: per_channel
+            dtype: int8
+            symmetric: true
+            method: minmax
+        include: ${patterns}
+        exclude: []
