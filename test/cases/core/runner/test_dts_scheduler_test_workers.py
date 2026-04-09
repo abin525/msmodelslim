@@ -114,8 +114,8 @@ def _run_sync_worker_fn(
             pre_sync_values[f"buffer_{name}"] = buffer.clone()
 
         # 创建 task spec 和 record
-        task = _TaskSpec(task_id="task1")
-        record = TaskExecutionRecord(task_id=task.task_id, executor_rank=owner_rank)
+        task = _TaskSpec(submit_index=0, task_id="task1")
+        record = TaskExecutionRecord(submit_index=0, task_id=task.task_id, executor_rank=owner_rank)
         sync_ctx = TaskSyncContext(
             model=module,
             rank=rank,
@@ -192,9 +192,9 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
                 self.shared_mod1 = _ScalarMod(0.0)
                 self.shared_mod2 = _ScalarMod(0.0)
 
-        def _worker_fn(payload: Any, exec_ctx: Dict[str, Any]):
-            model = exec_ctx["model"]
-            r = exec_ctx["rank"]
+        r = rank
+
+        def _fn(payload: Any):
             slot = int((payload or {}).get("slot", -1))
             if slot == 1:
                 model.shared_mod1.p.data.fill_(100.0 + float(r))
@@ -209,7 +209,7 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
             src = record.executor_rank
             obj = [None]
             if sync_ctx.rank == src:
-                slot = int((record.payload or {}).get("slot", -1))
+                slot = int((task.args[0] or {}).get("slot", -1))
                 if slot == 1:
                     obj[0] = float(sync_ctx.model.shared_mod1.p.detach().cpu().item())
                 elif slot == 2:
@@ -217,7 +217,7 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
                 else:
                     raise RuntimeError(f"unexpected task payload slot={slot}")
             dist.broadcast_object_list(obj, src=src)
-            slot = int((record.payload or {}).get("slot", -1))
+            slot = int((task.args[0] or {}).get("slot", -1))
             if slot == 1:
                 sync_ctx.model.shared_mod1.p.data.fill_(obj[0])
             elif slot == 2:
@@ -240,15 +240,15 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
         )
         with scheduler:
             scheduler.submit(
+                _fn,
+                {"slot": 1},
                 dependencies=[],
-                payload={"slot": 1},
-                worker_fn=_worker_fn,
                 sync_fn=_shared_sync_default,
             )
             scheduler.submit(
+                _fn,
+                {"slot": 2},
                 dependencies=[],
-                payload={"slot": 2},
-                worker_fn=_worker_fn,
                 sync_fn=_shared_sync_default,
             )
             _ = scheduler.run()
@@ -267,15 +267,15 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
         )
         with scheduler:
             scheduler.submit(
+                _fn,
+                {"slot": 1},
                 dependencies=[],
-                payload={"slot": 1},
-                worker_fn=_worker_fn,
                 sync_fn=_shared_sync_should_not_run,
             )
             scheduler.submit(
+                _fn,
+                {"slot": 2},
                 dependencies=[],
-                payload={"slot": 2},
-                worker_fn=_worker_fn,
                 sync_fn=_shared_sync_should_not_run,
             )
             _ = scheduler.run()
@@ -294,15 +294,15 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
         )
         with wave_scheduler:
             wave_scheduler.submit(
+                _fn,
+                {"slot": 1},
                 dependencies=[],
-                payload={"slot": 1},
-                worker_fn=_worker_fn,
                 sync_fn=_shared_sync_default,
             )
             wave_scheduler.submit(
+                _fn,
+                {"slot": 2},
                 dependencies=[],
-                payload={"slot": 2},
-                worker_fn=_worker_fn,
                 sync_fn=_shared_sync_default,
             )
             _ = wave_scheduler.run()
@@ -321,15 +321,15 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
         )
         with wave_scheduler:
             wave_scheduler.submit(
+                _fn,
+                {"slot": 1},
                 dependencies=[],
-                payload={"slot": 1},
-                worker_fn=_worker_fn,
                 sync_fn=_shared_sync_should_not_run,
             )
             wave_scheduler.submit(
+                _fn,
+                {"slot": 2},
                 dependencies=[],
-                payload={"slot": 2},
-                worker_fn=_worker_fn,
                 sync_fn=_shared_sync_should_not_run,
             )
             _ = wave_scheduler.run()

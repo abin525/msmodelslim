@@ -124,9 +124,12 @@ def _broadcast_tensor_process_group_safe(tensor: torch.Tensor, src: int) -> None
 class _TaskSpec:
     """DTS 内部任务规格：包含调度与同步所需的最小信息。"""
 
+    submit_index: int
     task_id: str
-    payload: Any = None
     dependencies: List[str] = field(default_factory=list)
+    fn: Optional[Callable[..., Any]] = None
+    args: Tuple[Any, ...] = ()
+    kwargs: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -134,7 +137,6 @@ class Task:
     """DTS 内部管理的任务对象：描述符 + 执行函数 + 同步函数（均为本地对象，不跨进程传递）。"""
 
     spec: _TaskSpec
-    worker_fn: Callable[[Any, Dict[str, Any]], Any]
     sync_fn: Optional[Callable[[_TaskSpec, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None
 
 
@@ -142,11 +144,12 @@ class Task:
 class TaskExecutionRecord:
     """单次 ``run()`` 内每个任务在各 rank 侧可见的执行结果摘要。"""
 
+    submit_index: int
     task_id: str
     executor_rank: int
     result: Any = None
-    payload: Any = None
     dependencies: List[str] = field(default_factory=list)
+    exception: Optional[str] = None
     # 任务真实执行耗时（由 executor rank 统计并在 multi-rank 下合并广播）
     exec_time_s: float = 0.0
     # 本 rank 上该任务同步耗时（跳过同步则为 0）
@@ -308,6 +311,8 @@ class DistributedTaskSchedulerImpl:
         self._task_id_prefix = str(task_id_prefix or "")
         # task_id 由 DTS 内部生成：disable_parallel=False 多卡下各 rank submit 顺序一致 → 序号自然一致
         self._next_task_seq: int = 0
+        # submit_index：DistributedTaskScheduler(wave 外层) 会覆盖写入；Impl 单独使用时保持本地递增。
+        self._next_submit_index: int = 0
         self._closed = False
 
     def __enter__(self) -> "DistributedTaskSchedulerImpl":
@@ -319,45 +324,45 @@ class DistributedTaskSchedulerImpl:
 
     def submit(
         self,
-        *,
+        fn: Callable[..., Any],
+        /,
+        *args: Any,
         dependencies: Optional[List[str]] = None,
-        worker_fn: Callable[[Any, Dict[str, Any]], Any],
-        payload: Any = None,
         sync_fn: Optional[Callable[[_TaskSpec, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
-    ) -> str:
+        **kwargs: Any,
+    ) -> None:
         """追加任务；须在 ``run()`` 前于 ``with`` 块内调用。退出 ``with`` 后不可再 ``submit``。
 
         Args:
             dependencies: 任务依赖路径列表；用于分波与同步阶段模块定位。默认 ``[]``。
-            worker_fn: 本 rank 执行函数，签名 ``(payload, exec_ctx) -> Any``。
-            payload: 可选业务负载（建议保持 picklable 以便未来扩展）。
+            fn: 待执行的可调用对象。
+            args/kwargs: 传入 ``fn`` 的参数；DTS 执行时直接调用 ``fn(*args, **kwargs)``。
             sync_fn: 可选同步函数，签名 ``(task_spec, record, sync_ctx) -> Any``。
-
-        Returns:
-            str: DTS 内部生成的 task_id（同一波次内为确定性序号，多波次带 wave 前缀）。
         """
         if self._closed:
             raise RuntimeError("scheduler is closed")
         # 生成内部 task_id（忽略调用方业务 id）
         internal_id = f"{self._task_id_prefix}t{self._next_task_seq}"
         self._next_task_seq += 1
+        submit_index = int(self._next_submit_index)
+        self._next_submit_index += 1
         spec = _TaskSpec(
+            submit_index=submit_index,
             task_id=internal_id,
-            payload=payload,
             dependencies=list(dependencies or []),
+            fn=fn,
+            args=tuple(args),
+            kwargs=dict(kwargs),
         )
-        self._tasks.append(Task(spec=spec, worker_fn=worker_fn, sync_fn=sync_fn))
-        return internal_id
+        self._tasks.append(Task(spec=spec, sync_fn=sync_fn))
+        return None
 
     def _execute_local_task(self, task: Task, rank: int, world_size: int) -> Tuple[Any, float]:
-        """在本 rank 调用任务的 ``worker_fn``，传入统一 ``exec_ctx``，并返回执行耗时（秒）。"""
-        exec_ctx = {
-            "model": self.model,
-            "rank": rank,
-            "world_size": world_size,
-        }
+        """在本 rank 调用任务的 ``fn``，并返回执行耗时（秒）。"""
         t0 = time.perf_counter()
-        out = task.worker_fn(task.spec.payload, exec_ctx)
+        if task.spec.fn is None:
+            raise RuntimeError(f"Task {task.spec.task_id} has no fn to execute.")
+        out = task.spec.fn(*task.spec.args, **task.spec.kwargs)
         return out, (time.perf_counter() - t0)
 
     def _run_single_rank(self, rank: int, world_size: int) -> Tuple[Dict[str, Any], Dict[str, int], Dict[str, float]]:
@@ -484,10 +489,10 @@ class DistributedTaskSchedulerImpl:
             if spec.task_id not in owner_map:
                 raise RuntimeError(f"Task {spec.task_id} has no executor record after run.")
             record = TaskExecutionRecord(
+                submit_index=int(spec.submit_index),
                 task_id=spec.task_id,
                 executor_rank=owner_map[spec.task_id],
                 result=local_results.get(spec.task_id),
-                payload=spec.payload,
                 dependencies=list(spec.dependencies or []),
                 exec_time_s=float(exec_time_map.get(spec.task_id, 0.0) or 0.0),
             )
@@ -690,6 +695,7 @@ class DistributedTaskScheduler:
         self._waves: List[DistributedTaskSchedulerImpl] = []
         self._current_wave_deps: set[str] = set()
         self._closed = False
+        self._next_submit_index: int = 0
 
     @staticmethod
     def _dependency_conflicts(dep_a: str, dep_b: str) -> bool:
@@ -744,12 +750,13 @@ class DistributedTaskScheduler:
 
     def submit(
         self,
-        *,
+        fn: Callable[..., Any],
+        /,
+        *args: Any,
         dependencies: Optional[List[str]] = None,
-        worker_fn: Callable[[Any, Dict[str, Any]], Any],
-        payload: Any = None,
         sync_fn: Optional[Callable[[_TaskSpec, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
-    ) -> str:
+        **kwargs: Any,
+    ) -> None:
         """
         提交任务，根据冲突检测结果分配到现有波次或创建新波次。
 
@@ -762,6 +769,8 @@ class DistributedTaskScheduler:
             raise RuntimeError("DistributedTaskScheduler is closed")
 
         deps = list(dependencies or [])
+        submit_index = int(self._next_submit_index)
+        self._next_submit_index += 1
         if self._has_conflict(deps):
             # 创建新波次
             wave_idx = len(self._waves)
@@ -770,24 +779,29 @@ class DistributedTaskScheduler:
                 disable_parallel=self.disable_parallel,
                 task_id_prefix=f"w{wave_idx}_",
             )
-            tid = new_wave.submit(
+            new_wave.submit(
+                fn,
+                *args,
                 dependencies=deps,
-                worker_fn=worker_fn,
-                payload=payload,
                 sync_fn=sync_fn,
+                **kwargs,
             )
+            # 将 submit_index 写入刚刚 append 的最后一个 task
+            new_wave._tasks[-1].spec.submit_index = submit_index
             self._waves.append(new_wave)
             self._current_wave_deps = set(deps)
         else:
             # 加入当前波次
-            tid = self._waves[-1].submit(
+            self._waves[-1].submit(
+                fn,
+                *args,
                 dependencies=deps,
-                worker_fn=worker_fn,
-                payload=payload,
                 sync_fn=sync_fn,
+                **kwargs,
             )
+            self._waves[-1]._tasks[-1].spec.submit_index = submit_index
             self._current_wave_deps.update(deps)
-        return tid
+        return None
 
     def run(self) -> List[TaskExecutionRecord]:
         """
@@ -812,5 +826,6 @@ class DistributedTaskScheduler:
             all_records.extend(records)
             _log.debug("Wave %s completed: %s records", i + 1, len(records))
 
+        all_records.sort(key=lambda r: int(r.submit_index))
         _log.debug("All waves completed: total_records=%s", len(all_records))
         return all_records

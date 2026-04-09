@@ -70,11 +70,11 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
             received_record = record
             received_ctx = sync_ctx
 
-        worker_fn = lambda payload, c: "ok"
+        fn = lambda: "ok"
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            scheduler.submit(dependencies=[], worker_fn=worker_fn, sync_fn=custom_sync_fn)
+            scheduler.submit(fn, dependencies=[], sync_fn=custom_sync_fn)
             records = scheduler.run()
 
         self.assertTrue(custom_sync_called)
@@ -92,12 +92,12 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
                 sync_called = True
 
         syncable_model = SyncableModule(10, 10)
-        worker_fn = lambda payload, c: "ok"
+        fn = lambda: "ok"
         scheduler = DistributedTaskScheduler(syncable_model)
 
         with scheduler:
             # 注意：dependencies 使用模型路径
-            scheduler.submit(dependencies=[], worker_fn=worker_fn)
+            scheduler.submit(fn, dependencies=[])
             records = scheduler.run()
 
         # 由于依赖为空，不会解析到具体模块，所以不会调用 __distributed_sync__
@@ -112,11 +112,11 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
         ModuleSyncRegistry.set_default_sync_fn(mock_sync_fn)
 
         try:
-            worker_fn = lambda payload, c: "ok"
+            fn = lambda: "ok"
             scheduler = DistributedTaskScheduler(self.mock_model)
 
             with scheduler:
-                scheduler.submit(dependencies=[], worker_fn=worker_fn)
+                scheduler.submit(fn, dependencies=[])
                 records = scheduler.run()
 
             # 注册表同步函数被调用
@@ -127,11 +127,11 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
 
     def test_sync_all_task_returns_records_with_sync_meta_when_sync_runs(self):
         """测试：同步记录包含 sync_meta"""
-        worker_fn = lambda payload, c: "ok"
+        fn = lambda: "ok"
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            scheduler.submit(dependencies=[], worker_fn=worker_fn)
+            scheduler.submit(fn, dependencies=[])
             records = scheduler.run()
 
         self.assertEqual(len(records), 1)
