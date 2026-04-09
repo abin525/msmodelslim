@@ -8,28 +8,58 @@
 
 ```mermaid
 sequenceDiagram
-    participant Model as 适配模型<br/>(AdaptRotationInterface)
-    participant Stage1 as Adapt Rotation Stage1
-    participant Context as Context 机制
-    participant Stage2 as Adapt Rotation Stage2
-    participant QuaRot as QuaRot 核心组件
-    
-    rect rgb(240, 248, 255)
-        Note right of Model: 【Stage 1】基于校准数据优化
-        Stage1->>Model: 调用 get_hidden_dim() 获取维度
-        Model-->>Stage1: 返回维度信息
-        Stage1->>Model: 收集前向传播的激活数据
-        Stage1->>Stage1: 优化 Hadamard 旋转矩阵
-        Stage1->>Context: 保存优化后的矩阵 (adapted_matrix)
+    participant User
+    participant MultiStageQuantServer
+    participant AdaptRotationStage1
+    participant AdaptRotationStage2
+    participant QuaRotInterface
+    participant HadamardOptimizer
+    participant Context
+
+    User->>MultiStageQuantServer: 启动多阶段量化服务<br>apiversion: modelslim_v1_multi_stage
+
+    Note over MultiStageQuantServer,QuantProcessor: =========== Stage1：旋转矩阵优化 ===========
+    MultiStageQuantServer->>AdaptRotationStage1: 执行 Stage1
+
+    Note over AdaptRotationStage1: pre_run
+    AdaptRotationStage1->>QuaRotInterface: 获取融合与维度信息
+    QuaRotInterface-->>AdaptRotationStage1: 融合映射、隐藏层维度
+    AdaptRotationStage1->>AdaptRotationStage1: 初始化初始旋转并融合归一化
+
+    Note over AdaptRotationStage1: process
+    loop 逐层调度
+        AdaptRotationStage1->>AdaptRotationStage1: 注册前向钩子并收集激活
     end
-    
-    rect rgb(255, 250, 240)
-        Note right of Context: 【Stage 2】矩阵覆盖与应用
-        Stage2->>Context: 读取优化后的旋转矩阵
-        Context-->>Stage2: 返回 adapted_matrix
-        Stage2->>QuaRot: 替换 QuaRot 默认的 Hadamard 矩阵
-        QuaRot->>Model: 复用 QuaRot 流程执行层融合与矩阵插入
+
+    Note over AdaptRotationStage1: post_run
+    AdaptRotationStage1->>AdaptRotationStage1: 汇总激活并按采样数得到激活矩阵
+    AdaptRotationStage1->>HadamardOptimizer: 基于激活矩阵与初始旋转求解最优正交矩阵
+    HadamardOptimizer->>HadamardOptimizer: 基于 SVD/正交普鲁克迭代求解
+    HadamardOptimizer-->>AdaptRotationStage1: 优化后的旋转矩阵
+    AdaptRotationStage1->>Context: 写入优化后的旋转矩阵
+    AdaptRotationStage1-->>MultiStageQuantServer: Stage1 完成
+
+    Note over MultiStageQuantServer,QuantProcessor: =========== Stage2：应用优化旋转 ===========
+    MultiStageQuantServer->>AdaptRotationStage2: 执行 Stage2
+
+    Note over AdaptRotationStage2: pre_run
+    AdaptRotationStage2->>Context: 读取优化后的旋转矩阵
+    Context-->>AdaptRotationStage2: 
+    AdaptRotationStage2->>QuaRotInterface: 获取旋转相关信息
+    QuaRotInterface-->>AdaptRotationStage2: 
+    AdaptRotationStage2->>AdaptRotationStage2: 用优化后旋转矩阵覆盖原始旋转并执行层融合与旋转操作
+
+    Note over AdaptRotationStage2: process
+    loop 逐层
+        AdaptRotationStage2->>AdaptRotationStage2: 执行 QuaRotProcessor 逻辑
     end
+    Note over AdaptRotationStage2: post_run
+    AdaptRotationStage2->>AdaptRotationStage2: 执行 QuaRotProcessor 逻辑
+
+
+    AdaptRotationStage2-->>MultiStageQuantServer: Stage2 完成
+
+    MultiStageQuantServer-->>User: 多阶段量化服务完成
 ```
 
 ## 使用前准备
