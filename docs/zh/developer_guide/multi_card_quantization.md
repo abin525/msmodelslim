@@ -157,7 +157,7 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 
 ## Processor接入任务级并行调度（DTS）
 
-多卡 DP 解决的是「校准分片 + 统计同步」问题。若算法内部仍有**大量彼此可并行的子任务**（例如多路共享层上重复的 data-free 权重量化），在单进程里顺序执行会成为瓶颈。此时可使用 **DistributedTaskScheduler（DTS）**：将任务拆分成可序列化的 `TaskDescriptor`，用统一的 `worker_fn` 在**各 rank 上执行**，在批次内并行、批次间按依赖串行，同步阶段将 owner rank 上的结果对齐到全体。
+多卡 DP 解决的是「校准分片 + 统计同步」问题。若算法内部仍有**大量彼此可并行的子任务**（例如多路共享层上重复的 data-free 权重量化），在单进程里顺序执行会成为瓶颈。此时可使用 **DistributedTaskScheduler（DTS）**：将任务拆分成「可调用对象 + 参数 + 依赖」，由调度器在**各 rank 上执行**，在波次内并行、波次间按依赖串行，并在同步阶段将 owner rank 上的结果对齐到全体。
 
 ### DTS 解决什么问题
 
@@ -211,34 +211,38 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 +--------------------------------------------------------------------------------+
 ```
 
-**实现机制**：DTS 使用 `TaskDescriptor` 描述每个子任务（含 `dependencies` 模块路径），调度器按 **波次（wave）** 切分：依赖无冲突的任务可在同一波次内由不同 rank 并行执行；每波结束后进入同步，将 owner rank 上的结果对齐到全体。因此 `dependencies`（模块路径列表）既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`（或自定义 `sync_fn`）。波次按提交顺序依次执行，波次内由调度器分配 shared 任务的 executor（owner），并在 `_sync_task` 阶段对齐模块状态。
+**实现机制**：DTS 对外提供进程池风格的提交接口：`submit(fn, *args, dependencies=..., sync_fn=..., **kwargs)`。
+
+调度器按 **波次（wave）** 切分：依赖无冲突的任务可在同一波次内由不同 rank 并行执行；每波结束后进入同步，将 owner rank 上的结果对齐到全体。因此 `dependencies`（模块路径列表）既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`（或自定义 `sync_fn`）。波次按提交顺序依次执行，波次内由调度器分配 shared 任务的 executor（owner），并在 `_sync_task` 阶段对齐模块状态。
 
 **重要约束（与当前实现一致）**：
 
 * `dependencies` 中每条路径必须是当前根模型上合法的 `nn.Module.get_submodule` 路径；DTS 在 `submit(...)` 时即做校验，非法路径会直接抛错。
 * 冲突检测当前为**精确匹配**：仅当新任务的某条依赖路径与“当前 wave 已累计 deps 集合”中某条路径**字符串相等**时，才认为冲突并切到新 wave（不做前缀/祖先链冲突推断）。
 
-### 任务定义：`TaskDescriptor`
+### 任务定义：`(fn, args, kwargs, dependencies, sync_fn)`
 
-`TaskDescriptor` 为可序列化的任务描述，主要字段包括（详见 `msmodelslim/core/runner/distributed_task_scheduler.py`）：
+对外不再暴露 `TaskDescriptor`；任务以「可调用对象 + 参数」表达，并通过关键字参数提供调度/同步元信息（详见 `msmodelslim/core/runner/distributed_task_scheduler.py`）。
 
-| 字段             | 含义                                                     |
-| -------------- | ------------------------------------------------------ |
-| `task_id`      | 全局唯一标识                                 |
-| `task_type`    | 业务类型字符串（日志/扩展）                                         |
-| `payload`      | 任意负载，如模块名、超参                                           |
-| `dependencies` | **依赖的模型节点路径列表**：既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`；每条必须是合法 `get_submodule` 路径，且在 `submit` 时校验。 |
+| 概念 | 形式 | 含义 |
+| --- | --- | --- |
+| `fn` | `Callable` | 待执行的业务函数/闭包。DTS 执行时直接调用 `fn(*args, **kwargs)`，**不会注入 `exec_ctx`**（上下文由闭包捕获）。 |
+| `args/kwargs` | `*args/**kwargs` | 传给 `fn` 的业务参数（类似进程池的 args/kwargs）。 |
+| `dependencies` | `List[str]` | **依赖的模型节点路径列表**：既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`；每条必须是合法 `get_submodule` 路径，且在 `submit` 时校验。 |
+| `sync_fn` | `Optional[Callable]` | 可选同步函数，签名 `sync_fn(task, record, sync_ctx)`；用于覆盖默认模块同步策略。 |
+| `task_id` | 内部生成 | DTS 内部生成的调试标识（例如 `w0_t0`），不作为对外对齐键。 |
+| `submit_index` | 内部生成 | **对外对齐键**：按提交顺序单调递增；`run()` 返回的 records 按 `submit_index` 升序稳定排序。 |
 
-### 内部任务对象：`Task`（`TaskDescriptor + worker_fn + sync_fn`）
+### 内部任务对象：`Task`（内部规格 + 本地函数对象）
 
-为兼顾“可序列化描述”与“本地可调用函数”，DTS 内部使用 `Task` 作为真正的调度单元：
+为兼顾“对外进程池风格”与“内部调度/同步所需的最小信息”，DTS 内部使用 `Task` 作为真正的调度单元：
 
-* **`TaskDescriptor`**：只承载可 picklable 的描述信息（用于分波与同步定位）。
-* **`worker_fn` / `sync_fn`**：均为本地函数对象，不应跨进程传递；在 `submit(...)` 时与 `TaskDescriptor` 组合成内部 `Task`。
+* **内部 task spec**：只承载调度/同步需要的字段（`submit_index/task_id/dependencies/fn/args/kwargs` 等）。
+* **`sync_fn`**：本地函数对象，不应跨进程传递；在 `submit(...)` 时与内部 spec 组合成内部 `Task`。
 
 因此在业务侧调用上体现为：
 
-* `scheduler.submit(TaskDescriptor(...), worker_fn=..., sync_fn=...)`：由 DTS 在本地将三者组合成 `Task`；
+* `scheduler.submit(fn, *args, dependencies=..., sync_fn=..., **kwargs)`：由 DTS 在本地将这些信息组合成内部 `Task`；
 
 `dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。当前实现下，冲突判定为**精确匹配**：无交集则可同 wave 并行，有交集则进入下一 wave。
 
@@ -248,13 +252,13 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 
 ```python
 with DistributedTaskScheduler(model=model) as scheduler:
-    scheduler.submit(TaskDescriptor(...), worker_fn=worker_fn)
+    scheduler.submit(fn, *args, dependencies=[...], sync_fn=sync_fn, **kwargs)
     ...
     records = scheduler.run()
 ```
 
-* `submit`：按依赖冲突规则将任务放入某一 **wave** 的队列。
-* `run()`：依次执行各 wave；wave 内并行执行该 wave 的任务，`worker_fn(task, exec_ctx)` 在本地运行（在 `submit` 时绑定），`exec_ctx` 包含 `model`、`rank`、`world_size`；之后进入同步阶段，将 owner 上的状态对齐到其他 rank（默认通过 `ModuleSyncRegistry` 或 `sync_fn`）。其中 `ModuleSyncRegistry` 按模块 **精确类型**（`type(module)`）匹配注册的同步函数。
+* `submit`：按依赖冲突规则将任务放入某一 **wave** 的队列，同时为该任务分配 `submit_index`。
+* `run()`：依次执行各 wave；wave 内并行执行该 wave 的任务，执行时直接调用 `fn(*args, **kwargs)`；之后进入同步阶段，将 owner 上的状态对齐到其他 rank（默认通过 `ModuleSyncRegistry` 或 `sync_fn`）。`run()` 返回 `List[TaskExecutionRecord]`，并保证 **按 `submit_index` 升序稳定排序**，业务侧用 index 对齐每次提交。
 
 ### 基本用法示例（摘自现有 Processor）
 
@@ -265,19 +269,19 @@ with DistributedTaskScheduler(model=model) as scheduler:
             model=self.model,
         ) as scheduler:
             for name in candidates:
+                # 业务上下文通过闭包捕获：例如 self.model / dist rank 等
+                def _fn(module_name=name):
+                    return _shared_data_free_weight_forward_worker(module_name)
+
                 scheduler.submit(
-                    TaskDescriptor(
-                        task_id=f"linear_data_free::{name}",
-                        task_type="linear_data_free_shared",
-                        payload={"module_name": name},
-                        dependencies=[f"{name}.weight_quantizer"],
-                    ),
-                    worker_fn=_shared_data_free_weight_forward_worker,
+                    _fn,
+                    dependencies=[f"{name}.weight_quantizer"],
                 )
-            scheduler.run()
+            records = scheduler.run()
+            # records 按 submit_index 升序返回，可按 index 对齐 candidates
 ```
 
-开发者可参考同一文件中的 `_materialize_shared_data_free_weights` 与 `worker_fn` 的完整逻辑，将自己的「可并行子任务」改造为 `TaskDescriptor` + 统一 `worker_fn`。
+开发者可参考同一文件中的 `_materialize_shared_data_free_weights` 与任务拆分逻辑，将自己的「可并行子任务」改造为 `submit(fn, *args, dependencies=..., **kwargs)`。
 
 ### 语义等价
 
