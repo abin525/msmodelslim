@@ -4,8 +4,33 @@
 
 - **概述**：Adapt Rotation（自适应旋转优化）是一种用于大语言模型量化的离群值抑制算法，在 QuaRot 的基础上进一步优化旋转矩阵。该算法通过校准数据驱动的方式，迭代优化 Hadamard 旋转矩阵，使变换后的激活值在量化时具有更小的重构误差，从而有效抑制激活离群值，提升低比特量化精度。
 - **核心思想**：在固定 Hadamard 矩阵的基础上，通过 Newton-Schulz 迭代求解正交极因子，学习了一个可优化的正交矩阵，使得在给定激活数据上，经过量化-反量化后的重构误差最小。
-- **与 QuaRot 的关系**：使用 Adapt Rotation 的前提是模型适配 `AdaptRotationInterface`（它继承 `QuaRotInterface`，并额外提供 `get_hidden_dim()`）。Stage1 负责基于校准数据优化旋转矩阵；Stage2 将优化后的矩阵应用到 QuaRot 中，替代默认的 Hadamard 矩
-阵。
+- **与 QuaRot 的关系**：使用 Adapt Rotation 的前提是模型适配 `AdaptRotationInterface`（它继承 `QuaRotInterface`，并额外提供 `get_hidden_dim()`）。Stage1 负责基于校准数据优化旋转矩阵；Stage2 将优化后的矩阵应用到 QuaRot 中，替代默认的 Hadamard 矩阵。
+
+```mermaid
+sequenceDiagram
+    participant Model as 适配模型<br/>(AdaptRotationInterface)
+    participant Stage1 as Adapt Rotation Stage1
+    participant Context as Context 机制
+    participant Stage2 as Adapt Rotation Stage2
+    participant QuaRot as QuaRot 核心组件
+    
+    rect rgb(240, 248, 255)
+        Note right of Model: 【Stage 1】基于校准数据优化
+        Stage1->>Model: 调用 get_hidden_dim() 获取维度
+        Model-->>Stage1: 返回维度信息
+        Stage1->>Model: 收集前向传播的激活数据
+        Stage1->>Stage1: 优化 Hadamard 旋转矩阵
+        Stage1->>Context: 保存优化后的矩阵 (adapted_matrix)
+    end
+    
+    rect rgb(255, 250, 240)
+        Note right of Context: 【Stage 2】矩阵覆盖与应用
+        Stage2->>Context: 读取优化后的旋转矩阵
+        Context-->>Stage2: 返回 adapted_matrix
+        Stage2->>QuaRot: 替换 QuaRot 默认的 Hadamard 矩阵
+        QuaRot->>Model: 复用 QuaRot 流程执行层融合与矩阵插入
+    end
+```
 
 ## 使用前准备
 
