@@ -28,6 +28,9 @@ DistributedTaskScheduler（分波调度器）的单元测试
     - 单卡场景下的基本执行流程
 """
 
+import os
+import shutil
+import tempfile
 import unittest
 from typing import Any, Dict, List, Tuple
 from unittest.mock import MagicMock
@@ -45,14 +48,6 @@ from msmodelslim.core.runner.distributed_task_scheduler import (
 )
 
 from test.cases.core.runner.test_dts_scheduler_test_workers import _run_sync_worker_fn
-
-
-def _find_free_port() -> int:
-    import socket
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
 
 
 class TestSyncFunctions(unittest.TestCase):
@@ -108,39 +103,47 @@ class TestSyncFunctions(unittest.TestCase):
             pass  # 已经设置过了
 
         results_queue = mp.Queue()
-        master_port = _find_free_port()
+        init_dir = tempfile.mkdtemp(prefix="dts_gloo_sync_")
+        init_file_abs = os.path.join(init_dir, "store")
+        try:
+            # 启动多个进程，使用模块级别的 worker 函数
+            processes = []
+            for rank in range(world_size):
+                p = mp.Process(
+                    target=_run_sync_worker_fn,
+                    args=(
+                        rank,
+                        world_size,
+                        module_cls,
+                        module_kwargs,
+                        owner_rank,
+                        results_queue,
+                        os.path.abspath(init_file_abs),
+                    ),
+                )
+                p.start()
+                processes.append(p)
 
-        # 启动多个进程，使用模块级别的 worker 函数
-        processes = []
-        for rank in range(world_size):
-            p = mp.Process(
-                target=_run_sync_worker_fn,
-                args=(
-                    rank,
-                    world_size,
-                    module_cls,
-                    module_kwargs,
-                    owner_rank,
-                    results_queue,
-                    master_port,
-                ),
-            )
-            p.start()
-            processes.append(p)
+            # 收集结果（子进程异常时也会 put 失败信息，避免父进程 EOFError）
+            results = []
+            for _ in range(world_size):
+                results.append(results_queue.get(timeout=120))
 
-        # 收集结果
-        results = []
-        for _ in range(world_size):
-            results.append(results_queue.get())
+            for p in processes:
+                p.join(timeout=30)
+                if p.is_alive():
+                    p.terminate()
+                    p.join()
 
-        # 等待所有进程完成
-        for p in processes:
-            p.join(timeout=30)
-            if p.is_alive():
-                p.terminate()
-                p.join()
+            for r in results:
+                if not r.get("ok", True):
+                    self.fail(
+                        f"DTS sync worker rank {r.get('rank')} failed:\n{r.get('error', r)}"
+                    )
 
-        return results
+            return results
+        finally:
+            shutil.rmtree(init_dir, ignore_errors=True)
 
     def test_default_module_state_sync_syncs_linear_when_multirank_real_dist(self):
         """测试：使用真实分布式环境验证 nn.Linear 参数同步正确性

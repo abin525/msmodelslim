@@ -53,7 +53,7 @@ def _run_sync_worker_fn(
     module_kwargs: dict,
     owner_rank: int,
     results_queue,
-    master_port: int,
+    init_file_abs: str,
 ):
     """分布式同步测试的 worker 函数（模块级别，用于 multiprocessing spawn）
 
@@ -64,23 +64,26 @@ def _run_sync_worker_fn(
         module_kwargs: 模块构造参数
         owner_rank: owner rank (执行同步的 rank)
         results_queue: 用于返回结果的队列
+        init_file_abs: ``file://`` 共享初始化文件的绝对路径（父进程在空目录下预留，避免 TCP 端口竞态）
     """
+    import traceback
+
     import torch
-    import torch.multiprocessing as mp
     from torch import distributed as dist
+
     from msmodelslim.core.runner.distributed_task_scheduler import (
         _default_module_state_sync,
     )
 
-    # 初始化分布式环境
-    dist.init_process_group(
-        backend="gloo",
-        init_method=f"tcp://127.0.0.1:{master_port}",
-        world_size=world_size,
-        rank=rank,
-    )
-
+    init_url = "file://" + init_file_abs.replace("\\", "/")
     try:
+        dist.init_process_group(
+            backend="gloo",
+            init_method=init_url,
+            world_size=world_size,
+            rank=rank,
+        )
+
         # 创建模块并设置不同的初始值
         module = module_cls(**module_kwargs)
 
@@ -124,16 +127,29 @@ def _run_sync_worker_fn(
         for name, buffer in module.named_buffers(recurse=False):
             post_sync_values[f"buffer_{name}"] = buffer.clone()
 
-        # 返回结果
-        results_queue.put({
-            "rank": rank,
-            "pre_sync": pre_sync_values,
-            "post_sync": post_sync_values,
-            "module_type": module_cls.__name__,
-        })
-
+        results_queue.put(
+            {
+                "ok": True,
+                "rank": rank,
+                "pre_sync": pre_sync_values,
+                "post_sync": post_sync_values,
+                "module_type": module_cls.__name__,
+            }
+        )
+    except Exception:
+        try:
+            results_queue.put(
+                {
+                    "ok": False,
+                    "rank": rank,
+                    "error": traceback.format_exc(),
+                }
+            )
+        except Exception:
+            pass
     finally:
-        dist.destroy_process_group()
+        if dist.is_initialized():
+            dist.destroy_process_group()
 
 
 
