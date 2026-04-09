@@ -57,8 +57,14 @@ from msmodelslim.utils.security import (
 
 from transformers import AutoProcessor, AutoTokenizer
 from transformers.modeling_attn_mask_utils import _prepare_4d_causal_attention_mask
+from transformers.modeling_utils import PreTrainedModel
 
 from contextlib import contextmanager
+
+from .convert_int4_to_bf16 import (
+    auto_convert_module_int4_to_bf16,
+    replace_compressed_linear_with_bf16,
+)
 
 
 @contextmanager
@@ -238,14 +244,20 @@ class KimiK25ModelAdapter(
             self.config.text_config._attn_implementation = "eager"
             self.config.vision_config._attn_implementation = "eager"
 
-            model = SafeGenerator.get_model_from_pretrained(
-                model_path=str(self.model_path),
-                config=self.config,
-                trust_remote_code=self.trust_remote_code,
-                device_map="cpu",
-                torch_dtype="auto",
-                low_cpu_mem_usage=False,
-                attn_implementation='eager')
+            _original_initialize_missing_keys = PreTrainedModel._initialize_missing_keys
+            try:
+                # 避免 compressed linear 在初始化缺失键时访问 module.weight 导致 AttributeError
+                PreTrainedModel._initialize_missing_keys = lambda *args, **kwargs: None
+                model = SafeGenerator.get_model_from_pretrained(
+                    model_path=str(self.model_path),
+                    config=self.config,
+                    trust_remote_code=self.trust_remote_code,
+                    device_map="cpu",
+                    torch_dtype="auto",
+                    low_cpu_mem_usage=False,
+                    attn_implementation='eager')
+            finally:
+                PreTrainedModel._initialize_missing_keys = _original_initialize_missing_keys
 
             # Restore original layer count
             self.config.text_config.num_hidden_layers = origin_layers
@@ -260,7 +272,26 @@ class KimiK25ModelAdapter(
                 "Loading weights for vision encoder, first decoder layer, and lm_head..."
             )
             state_dict = self._get_state_dict(model)
-            model.load_state_dict(state_dict)
+            model.load_state_dict(state_dict, strict=False)
+            auto_convert_module_int4_to_bf16("", model, str(self.model_path))
+
+            model.vision_tower = replace_compressed_linear_with_bf16(
+                model.vision_tower,
+                "vision_tower",
+                str(self.model_path),
+            )
+            if model.mm_projector is not None:
+                model.mm_projector = replace_compressed_linear_with_bf16(
+                    model.mm_projector,
+                    "mm_projector",
+                    str(self.model_path),
+                )
+            model.language_model.lm_head = replace_compressed_linear_with_bf16(
+                model.language_model.lm_head,
+                "language_model.lm_head",
+                str(self.model_path),
+            )
+
             model.eval()
 
             # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
@@ -712,7 +743,8 @@ class KimiK25ModelAdapter(
 
             # Load weights from safetensors
             state_dict = self._get_state_dict(decoder, prefix=name)
-            decoder.load_state_dict(state_dict)
+            decoder.load_state_dict(state_dict, strict=False)
+            auto_convert_module_int4_to_bf16(name, decoder, str(self.model_path))
             decoder.eval()
 
             # Add layer to model's layer list
