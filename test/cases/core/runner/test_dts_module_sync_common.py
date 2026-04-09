@@ -35,14 +35,7 @@ from unittest.mock import MagicMock
 import torch
 import torch.nn as nn
 
-from msmodelslim.core.runner.distributed_task_scheduler import (
-    DistributedTaskScheduler,
-    DistributedTaskSchedulerImpl,
-    ModuleSyncRegistry,
-    TaskDescriptor,
-    TaskExecutionRecord,
-    TaskSyncContext,
-)
+from msmodelslim.core.runner.distributed_task_scheduler import ModuleSyncRegistry
 
 class TestModuleSyncCommonModules(unittest.TestCase):
     """常见模块同步覆盖单元测试

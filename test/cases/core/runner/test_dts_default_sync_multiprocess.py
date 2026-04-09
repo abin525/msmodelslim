@@ -42,12 +42,9 @@ import torch
 import torch.nn as nn
 
 from msmodelslim.core.runner.distributed_task_scheduler import (
-    DistributedTaskScheduler,
-    DistributedTaskSchedulerImpl,
-    ModuleSyncRegistry,
-    TaskDescriptor,
     TaskExecutionRecord,
     TaskSyncContext,
+    _TaskSpec,
 )
 
 from test.cases.core.runner.test_dts_scheduler_test_workers import _run_sync_worker_fn
@@ -71,8 +68,8 @@ class TestSyncFunctions(unittest.TestCase):
             _default_module_state_sync,
         )
 
-        task = TaskDescriptor(task_id="task1")
-        record = TaskExecutionRecord(task=task, executor_rank=0)
+        task = _TaskSpec(task_id="task1")
+        record = TaskExecutionRecord(task_id=task.task_id, executor_rank=0)
         sync_ctx = TaskSyncContext(
             model=self.mock_model,
             rank=0,

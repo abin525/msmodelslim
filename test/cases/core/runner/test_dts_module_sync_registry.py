@@ -36,12 +36,7 @@ import torch
 import torch.nn as nn
 
 from msmodelslim.core.runner.distributed_task_scheduler import (
-    DistributedTaskScheduler,
-    DistributedTaskSchedulerImpl,
     ModuleSyncRegistry,
-    TaskDescriptor,
-    TaskExecutionRecord,
-    TaskSyncContext,
 )
 
 class TestModuleSyncRegistry(unittest.TestCase):

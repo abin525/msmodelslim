@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 from dataclasses import dataclass, field
 import queue as py_queue
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import torch
 from torch import distributed as dist
@@ -36,25 +36,27 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 #
 # 用途
 #   在多卡 ``torch.distributed`` 环境下，将「任务构建 → 执行 → 同步」拆成可复用流程：
-#   - 任务描述 ``TaskDescriptor`` 需可 picklable（多卡时将被跨进程传递）；
+#   - 对外提交任务仅需提供 dependencies/worker_fn/sync_fn/payload；
+#     调度器内部生成 task_id 并维护同步顺序（无需调用方构造 descriptor 对象）。
 #   - 执行函数/同步函数在本 rank 本地持有（不需要、也不应该跨进程传递）。
 #   - 单卡（world_size==1）与多卡共用同一套 ``with / submit / run`` 调用方式，降低编程复杂度。
 #
 # 基本用法（单卡或多卡代码一致）
 #
-#   def worker_fn(task: TaskDescriptor, exec_context: dict) -> Any:
+#   def worker_fn(payload: Any, exec_context: dict) -> Any:
 #       model = exec_context["model"]
 #       rank = exec_context["rank"]
 #       world_size = exec_context["world_size"]
-#       # 根据 task.payload 执行具体逻辑，例如对某子模块做 forward
+#       # 根据 payload 执行具体逻辑，例如对某子模块做 forward
 #       ...
 #
 #   scheduler = DistributedTaskScheduler(model=model)
 #   with scheduler:
 #       scheduler.submit(
-#           TaskDescriptor(task_id="t1", payload={...}),
+#           dependencies=["m1"],
+#           payload={...},
 #           worker_fn=worker_fn,
-#           sync_fn=my_sync,
+#           sync_fn=my_sync,  # optional
 #       )
 #       records = scheduler.run()
 #
@@ -70,7 +72,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 #   任务 id 与 ``None`` 结束哨兵。若未注入队列，则 shared 任务按 ``idx % world_size`` 轮询指定 owner（``idx`` 为任务在 ``_tasks`` 中的下标）。
 #
 # 同步阶段
-#   - 若 ``TaskDescriptor.sync_fn`` 非空：由其在各 rank 上按任务顺序调用（需自行保证集合通信顺序一致）。
+#   - 若 ``sync_fn`` 非空：由其在各 rank 上按任务顺序调用（需自行保证集合通信顺序一致）。
 #   - 否则：按 ``dependencies`` 解析模块，经 ``ModuleSyncRegistry`` 做类级注册 → 默认 noop 同步。
 #
 # ---------------------------------------------------------------------------
@@ -119,16 +121,10 @@ def _broadcast_tensor_process_group_safe(tensor: torch.Tensor, src: int) -> None
 
 
 @dataclass
-class TaskDescriptor:
-    """可序列化的任务描述（建议保持 picklable，便于与多进程队列等组合使用）。
+class _TaskSpec:
+    """DTS 内部任务规格：包含调度与同步所需的最小信息。"""
 
-    Attributes:
-        task_id: 全局唯一任务 id，用于汇总 ``owner_map`` 与执行记录。
-        payload: 任意业务负载（如模块名、超参等）。
-        dependencies: 依赖的模型节点路径列表；用于波次冲突检测与同步阶段模块定位。
-    """
-
-    task_id: str = ""
+    task_id: str
     payload: Any = None
     dependencies: List[str] = field(default_factory=list)
 
@@ -137,18 +133,20 @@ class TaskDescriptor:
 class Task:
     """DTS 内部管理的任务对象：描述符 + 执行函数 + 同步函数（均为本地对象，不跨进程传递）。"""
 
-    descriptor: TaskDescriptor
-    worker_fn: Callable[[TaskDescriptor, Dict[str, Any]], Any]
-    sync_fn: Optional[Callable[[TaskDescriptor, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None
+    spec: _TaskSpec
+    worker_fn: Callable[[Any, Dict[str, Any]], Any]
+    sync_fn: Optional[Callable[[_TaskSpec, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None
 
 
 @dataclass
 class TaskExecutionRecord:
     """单次 ``run()`` 内每个任务在各 rank 侧可见的执行结果摘要。"""
 
-    task: TaskDescriptor
+    task_id: str
     executor_rank: int
     result: Any = None
+    payload: Any = None
+    dependencies: List[str] = field(default_factory=list)
     # 任务真实执行耗时（由 executor rank 统计并在 multi-rank 下合并广播）
     exec_time_s: float = 0.0
     # 本 rank 上该任务同步耗时（跳过同步则为 0）
@@ -172,20 +170,20 @@ class ModuleSyncRegistry:
     依赖路径解析出的模块类型 > 默认 noop。
     """
 
-    _type_sync_fns: Dict[type, Callable[[TaskDescriptor, TaskExecutionRecord, TaskSyncContext, nn.Module], Any]] = {}
+    _type_sync_fns: Dict[type, Callable[[_TaskSpec, TaskExecutionRecord, TaskSyncContext, nn.Module], Any]] = {}
     _default_sync_fn: Optional[
-        Callable[[TaskDescriptor, TaskExecutionRecord, TaskSyncContext, Optional[nn.Module]], Any]
+        Callable[[_TaskSpec, TaskExecutionRecord, TaskSyncContext, Optional[nn.Module]], Any]
     ] = None
 
     @classmethod
-    def register_type(cls, module_cls: type, sync_fn: Callable[[TaskDescriptor, TaskExecutionRecord, TaskSyncContext, nn.Module], Any]) -> None:
+    def register_type(cls, module_cls: type, sync_fn: Callable[[_TaskSpec, TaskExecutionRecord, TaskSyncContext, nn.Module], Any]) -> None:
         """为某 ``nn.Module`` 子类注册同步回调（如某类量化层在 owner rank 物化后需 broadcast）。"""
         cls._type_sync_fns[module_cls] = sync_fn
 
     @classmethod
     def set_default_sync_fn(
         cls,
-        sync_fn: Callable[[TaskDescriptor, TaskExecutionRecord, TaskSyncContext, Optional[nn.Module]], Any],
+        sync_fn: Callable[[_TaskSpec, TaskExecutionRecord, TaskSyncContext, Optional[nn.Module]], Any],
     ) -> None:
         """设置未命中任何 ``register_type`` 时的默认同步函数（本模块启动时设为 noop）。"""
         cls._default_sync_fn = sync_fn
@@ -202,7 +200,7 @@ class ModuleSyncRegistry:
 
 
 def _default_module_state_sync(
-    task: TaskDescriptor,
+    task: _TaskSpec,
     record: TaskExecutionRecord,
     sync_ctx: TaskSyncContext,
     module: Optional[nn.Module] = None,
@@ -321,31 +319,35 @@ class DistributedTaskSchedulerImpl:
 
     def submit(
         self,
-        task: Union[Task, TaskDescriptor],
-        worker_fn: Optional[Callable[[TaskDescriptor, Dict[str, Any]], Any]] = None,
-        sync_fn: Optional[Callable[[TaskDescriptor, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
-    ) -> None:
+        *,
+        dependencies: Optional[List[str]] = None,
+        worker_fn: Callable[[Any, Dict[str, Any]], Any],
+        payload: Any = None,
+        sync_fn: Optional[Callable[[_TaskSpec, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+    ) -> str:
         """追加任务；须在 ``run()`` 前于 ``with`` 块内调用。退出 ``with`` 后不可再 ``submit``。
 
-        - 若传入 ``Task``：直接使用（其中函数均为本地对象）。
-        - 若传入 ``TaskDescriptor``：会在本地绑定 ``worker_fn``/``sync_fn`` 生成 ``Task``。
+        Args:
+            dependencies: 任务依赖路径列表；用于分波与同步阶段模块定位。默认 ``[]``。
+            worker_fn: 本 rank 执行函数，签名 ``(payload, exec_ctx) -> Any``。
+            payload: 可选业务负载（建议保持 picklable 以便未来扩展）。
+            sync_fn: 可选同步函数，签名 ``(task_spec, record, sync_ctx) -> Any``。
+
+        Returns:
+            str: DTS 内部生成的 task_id（同一波次内为确定性序号，多波次带 wave 前缀）。
         """
         if self._closed:
             raise RuntimeError("scheduler is closed")
-        if isinstance(task, Task):
-            self._tasks.append(task)
-            return
-        if worker_fn is None:
-            raise TypeError("DistributedTaskSchedulerImpl.submit() missing required argument: 'worker_fn'")
-        # 生成内部 task_id（忽略/覆盖调用方传入的 task_id）
+        # 生成内部 task_id（忽略调用方业务 id）
         internal_id = f"{self._task_id_prefix}t{self._next_task_seq}"
         self._next_task_seq += 1
-        desc = TaskDescriptor(
+        spec = _TaskSpec(
             task_id=internal_id,
-            payload=task.payload,
-            dependencies=list(task.dependencies or []),
+            payload=payload,
+            dependencies=list(dependencies or []),
         )
-        self._tasks.append(Task(descriptor=desc, worker_fn=worker_fn, sync_fn=sync_fn))
+        self._tasks.append(Task(spec=spec, worker_fn=worker_fn, sync_fn=sync_fn))
+        return internal_id
 
     def _execute_local_task(self, task: Task, rank: int, world_size: int) -> Tuple[Any, float]:
         """在本 rank 调用任务的 ``worker_fn``，传入统一 ``exec_ctx``，并返回执行耗时（秒）。"""
@@ -355,7 +357,7 @@ class DistributedTaskSchedulerImpl:
             "world_size": world_size,
         }
         t0 = time.perf_counter()
-        out = task.worker_fn(task.descriptor, exec_ctx)
+        out = task.worker_fn(task.spec.payload, exec_ctx)
         return out, (time.perf_counter() - t0)
 
     def _run_single_rank(self, rank: int, world_size: int) -> Tuple[Dict[str, Any], Dict[str, int], Dict[str, float]]:
@@ -364,12 +366,12 @@ class DistributedTaskSchedulerImpl:
         owner_map: Dict[str, int] = {}
         exec_time_map: Dict[str, float] = {}
         for task in self._tasks:
-            desc = task.descriptor
-            _log.debug("run single-rank execute: task_id=%s", desc.task_id)
+            spec = task.spec
+            _log.debug("run single-rank execute: task_id=%s", spec.task_id)
             out, dur = self._execute_local_task(task, rank=rank, world_size=world_size)
-            local_results[desc.task_id] = out
-            exec_time_map[desc.task_id] = dur
-            owner_map[desc.task_id] = rank
+            local_results[spec.task_id] = out
+            exec_time_map[spec.task_id] = dur
+            owner_map[spec.task_id] = rank
         return local_results, owner_map, exec_time_map
 
     def _execute_all_rank_tasks(
@@ -396,11 +398,11 @@ class DistributedTaskSchedulerImpl:
             # 为了让后续 owner_map(all_gather_object) 稳定，固定 local_exec_rank 为确定常量。
             for i in shared_task_indices:
                 task = self._tasks[i]
-                desc = task.descriptor
+                spec = task.spec
                 out, dur = self._execute_local_task(task, rank, world_size)
-                local_results[desc.task_id] = out
-                local_exec_time_s[desc.task_id] = dur
-                local_exec_rank[desc.task_id] = 0
+                local_results[spec.task_id] = out
+                local_exec_time_s[spec.task_id] = dur
+                local_exec_rank[spec.task_id] = 0
             return
         _log = get_logger()
         _log.debug("run multi-rank shared execution: rank=%s queue=%s shared_count=%s", rank, queue is not None, len(shared_task_indices))
@@ -422,21 +424,21 @@ class DistributedTaskSchedulerImpl:
                 if idx is None:
                     break
                 task = self._tasks[idx]
-                desc = task.descriptor
                 out, dur = self._execute_local_task(task, rank, world_size)
-                local_results[desc.task_id] = out
-                local_exec_time_s[desc.task_id] = dur
-                local_exec_rank[desc.task_id] = rank
+                spec = task.spec
+                local_results[spec.task_id] = out
+                local_exec_time_s[spec.task_id] = dur
+                local_exec_rank[spec.task_id] = rank
         else:
             for i in shared_task_indices:
                 task = self._tasks[i]
-                desc = task.descriptor
                 owner = i % world_size
                 if rank == owner:
                     out, dur = self._execute_local_task(task, rank, world_size)
-                    local_results[desc.task_id] = out
-                    local_exec_time_s[desc.task_id] = dur
-                    local_exec_rank[desc.task_id] = owner
+                    spec = task.spec
+                    local_results[spec.task_id] = out
+                    local_exec_time_s[spec.task_id] = dur
+                    local_exec_rank[spec.task_id] = owner
 
     def _merge_owner_map_multirank(self, local_exec_rank: Dict[str, int], world_size: int, rank: int) -> Dict[str, int]:
         """对各 rank 的 ``local_exec_rank`` 做 ``all_gather_object`` 并合并为全局 ``task_id -> executor_rank``。"""
@@ -478,16 +480,18 @@ class DistributedTaskSchedulerImpl:
         )
         records: List[TaskExecutionRecord] = []
         for task in self._tasks:
-            desc = task.descriptor
-            if desc.task_id not in owner_map:
-                raise RuntimeError(f"Task {desc.task_id} has no executor record after run.")
+            spec = task.spec
+            if spec.task_id not in owner_map:
+                raise RuntimeError(f"Task {spec.task_id} has no executor record after run.")
             record = TaskExecutionRecord(
-                task=desc,
-                executor_rank=owner_map[desc.task_id],
-                result=local_results.get(desc.task_id),
-                exec_time_s=float(exec_time_map.get(desc.task_id, 0.0) or 0.0),
+                task_id=spec.task_id,
+                executor_rank=owner_map[spec.task_id],
+                result=local_results.get(spec.task_id),
+                payload=spec.payload,
+                dependencies=list(spec.dependencies or []),
+                exec_time_s=float(exec_time_map.get(spec.task_id, 0.0) or 0.0),
             )
-            if skip_sync_task_ids is not None and desc.task_id in skip_sync_task_ids:
+            if skip_sync_task_ids is not None and spec.task_id in skip_sync_task_ids:
                 records.append(record)
                 continue
             t0 = time.perf_counter()
@@ -535,7 +539,7 @@ class DistributedTaskSchedulerImpl:
             local_results, owner_map, exec_time_map = self._run_single_rank(0, 1)
             skip_sync_task_ids: set[str] = set()
             if effective_disable_parallel:
-                skip_sync_task_ids = {t.descriptor.task_id for t in self._tasks}
+                skip_sync_task_ids = {t.spec.task_id for t in self._tasks}
         else:
             shared_indices = list(range(len(self._tasks)))
             shared_count = len(shared_indices)
@@ -567,7 +571,7 @@ class DistributedTaskSchedulerImpl:
             owner_map = self._merge_owner_map_multirank(local_exec_rank, world_size, rank)
             exec_time_map = self._merge_exec_time_map_multirank(local_exec_time_s, world_size, rank)
             if effective_disable_parallel:
-                skip_sync_task_ids = {self._tasks[idx].descriptor.task_id for idx in shared_indices}
+                skip_sync_task_ids = {self._tasks[idx].spec.task_id for idx in shared_indices}
             else:
                 skip_sync_task_ids = set()
 
@@ -605,14 +609,13 @@ class DistributedTaskSchedulerImpl:
 
     def _sync_task(self, task: Task, record: TaskExecutionRecord, sync_ctx: TaskSyncContext) -> None:
         """单条任务同步：task.sync_fn > module.__distributed_sync__ > ModuleSyncRegistry。"""
-        desc = task.descriptor
         if task.sync_fn is not None:
-            task.sync_fn(desc, record, sync_ctx)
+            task.sync_fn(task.spec, record, sync_ctx)
             return
 
         modules: List[Optional[nn.Module]] = []
-        if desc.dependencies:
-            for dep in desc.dependencies:
+        if task.spec.dependencies:
+            for dep in task.spec.dependencies:
                 module = self.model.get_submodule(dep)
                 modules.append(module)
         else:
@@ -622,11 +625,11 @@ class DistributedTaskSchedulerImpl:
             if module is not None:
                 instance_sync_fn = getattr(module, "__distributed_sync__", None)
                 if callable(instance_sync_fn):
-                    instance_sync_fn(desc, record, sync_ctx)
+                    instance_sync_fn(task.spec, record, sync_ctx)
                     continue
             sync_fn = ModuleSyncRegistry.resolve(module)
             if sync_fn is not None:
-                sync_fn(desc, record, sync_ctx, module)
+                sync_fn(task.spec, record, sync_ctx, module)
 
 
 @logger_setter("msmodelslim.core.runner.distributed_task_scheduler")
@@ -645,14 +648,14 @@ class DistributedTaskScheduler:
         scheduler = DistributedTaskScheduler(model)
         with scheduler:
             # Wave 0: 这些任务无冲突，在同一波次
-            scheduler.submit(TaskDescriptor("task1", deps=["m1"]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task2", deps=["m2"]), worker_fn=worker_fn)
+            scheduler.submit(dependencies=["m1"], worker_fn=worker_fn)
+            scheduler.submit(dependencies=["m2"], worker_fn=worker_fn)
 
             # task3 与 Wave 0 冲突（m1已在合集中），创建 Wave 1
-            scheduler.submit(TaskDescriptor("task3", deps=["m1", "m3"]), worker_fn=worker_fn)
+            scheduler.submit(dependencies=["m1", "m3"], worker_fn=worker_fn)
 
             # task4 与 Wave 1 无冲突（deps=["m2"] 不在 Wave 1 合集中），加入 Wave 1
-            scheduler.submit(TaskDescriptor("task4", deps=["m2", "m4"]), worker_fn=worker_fn)
+            scheduler.submit(dependencies=["m2", "m4"], worker_fn=worker_fn)
 
             records = scheduler.run()  # 顺序执行 Wave 0 → Wave 1
     """
@@ -716,7 +719,7 @@ class DistributedTaskScheduler:
         _ = (exc_type, exc, tb)
         self._closed = True
 
-    def _has_conflict(self, task: TaskDescriptor) -> bool:
+    def _has_conflict(self, deps: List[str]) -> bool:
         """
         检测新任务是否与【当前（最后一个）波次】存在依赖冲突。
 
@@ -737,14 +740,16 @@ class DistributedTaskScheduler:
         """
         if not self._waves:
             return True  # 第一个任务，需要创建第一个波次
-        return self._dependencies_conflict_with_current_wave(task.dependencies)
+        return self._dependencies_conflict_with_current_wave(deps)
 
     def submit(
         self,
-        task: Union[Task, TaskDescriptor],
-        worker_fn: Optional[Callable[[TaskDescriptor, Dict[str, Any]], Any]] = None,
-        sync_fn: Optional[Callable[[TaskDescriptor, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
-    ) -> None:
+        *,
+        dependencies: Optional[List[str]] = None,
+        worker_fn: Callable[[Any, Dict[str, Any]], Any],
+        payload: Any = None,
+        sync_fn: Optional[Callable[[_TaskSpec, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+    ) -> str:
         """
         提交任务，根据冲突检测结果分配到现有波次或创建新波次。
 
@@ -756,12 +761,8 @@ class DistributedTaskScheduler:
         if self._closed:
             raise RuntimeError("DistributedTaskScheduler is closed")
 
-        if isinstance(task, Task):
-            desc = task.descriptor
-        else:
-            desc = task
-
-        if self._has_conflict(desc):
+        deps = list(dependencies or [])
+        if self._has_conflict(deps):
             # 创建新波次
             wave_idx = len(self._waves)
             new_wave = DistributedTaskSchedulerImpl(
@@ -769,13 +770,24 @@ class DistributedTaskScheduler:
                 disable_parallel=self.disable_parallel,
                 task_id_prefix=f"w{wave_idx}_",
             )
-            new_wave.submit(task, worker_fn=worker_fn, sync_fn=sync_fn)
+            tid = new_wave.submit(
+                dependencies=deps,
+                worker_fn=worker_fn,
+                payload=payload,
+                sync_fn=sync_fn,
+            )
             self._waves.append(new_wave)
-            self._current_wave_deps = set(desc.dependencies)
+            self._current_wave_deps = set(deps)
         else:
             # 加入当前波次
-            self._waves[-1].submit(task, worker_fn=worker_fn, sync_fn=sync_fn)
-            self._current_wave_deps.update(desc.dependencies)
+            tid = self._waves[-1].submit(
+                dependencies=deps,
+                worker_fn=worker_fn,
+                payload=payload,
+                sync_fn=sync_fn,
+            )
+            self._current_wave_deps.update(deps)
+        return tid
 
     def run(self) -> List[TaskExecutionRecord]:
         """
