@@ -776,14 +776,8 @@ modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成�
 
 #### Q5: 如何选择合适的离群值抑制算法？
 
-- **Iterative Smooth**：首选方案。运行快，精度较高，适用于绝大多数 W8A8 场景。
-- **Flex Smooth Quant**：进阶方案。支持自动参数搜索，当 Iterative Smooth 效果不佳时尝试。
-- **Flex AWQ SSZ**：低比特必备。专为 INT4/W4A8 等场景设计，使用真实量化器评估误差，精度提升显著。
-- **QuaRot**：旋转量化。通过数学旋转消除离群点，可与其他平滑算法叠加，进一步挖掘精度潜力。
+场景选择可参考[离群值抑制算法对比](../quantization_algorithms/README.md#离群值抑制算法)
 
 #### Q6: 如何选择合适的量化算法？
 
-- **MinMax**：简单高效。INT8 场景优先推荐，在保证精度的前提下速度最快。
-- **SSZ**：迭代搜索。INT4/W4A8 等低比特场景优先推荐，通过最小化量化误差提升精度。
-- **AutoRound**：高精度上限。适用于对精度极度敏感的场景，虽然运行较慢，但量化效果最接近浮点。
-- **PDMIX**：平衡策略。旨在平衡推理过程中的激活量化精度与计算性能。
+场景选择可参考[量化算法对比](../quantization_algorithms/README.md#量化算法)
