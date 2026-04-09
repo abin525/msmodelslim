@@ -35,32 +35,24 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 # ---------------------------------------------------------------------------
 #
 # 用途
-#   在多卡 ``torch.distributed`` 环境下，将「任务构建 → 执行 → 同步」拆成可复用流程：
-#   - 对外提交任务仅需提供 dependencies/worker_fn/sync_fn/payload；
-#     调度器内部生成 task_id 并维护同步顺序（无需调用方构造 descriptor 对象）。
-#   - 执行函数/同步函数在本 rank 本地持有（不需要、也不应该跨进程传递）。
-#   - 单卡（world_size==1）与多卡共用同一套 ``with / submit / run`` 调用方式，降低编程复杂度。
+#   在多卡 ``torch.distributed`` 环境下，将「任务提交 → 执行 → 同步」拆成可复用流程：
+#   - 对外采用接近进程池的提交接口：``submit(fn, *args, dependencies=..., sync_fn=..., **kwargs)``；
+#   - 调度器内部生成 ``task_id``，并用 ``submit_index`` 记录提交顺序；
+#   - 执行阶段直接调用 ``fn(*args, **kwargs)``（如需 model/rank/world_size 等上下文，建议通过闭包或 partial 捕获）；
+#   - 单卡与多卡共用同一套 ``with / submit / run`` 调用方式，便于算法侧平滑升级。
 #
 # 基本用法（单卡或多卡代码一致）
 #
-#   def worker_fn(payload: Any, exec_context: dict) -> Any:
-#       model = exec_context["model"]
-#       rank = exec_context["rank"]
-#       world_size = exec_context["world_size"]
-#       # 根据 payload 执行具体逻辑，例如对某子模块做 forward
-#       ...
+#   from functools import partial
 #
 #   scheduler = DistributedTaskScheduler(model=model)
 #   with scheduler:
-#       scheduler.submit(
-#           dependencies=["m1"],
-#           payload={...},
-#           worker_fn=worker_fn,
-#           sync_fn=my_sync,  # optional
-#       )
+#       fn = partial(my_fn, model)  # 或用闭包捕获上下文
+#       scheduler.submit(fn, arg1, arg2, dependencies=["m1"], sync_fn=my_sync)  # sync_fn optional
 #       records = scheduler.run()
 #
-#   ``run()`` 返回 ``List[TaskExecutionRecord]``，含 ``executor_rank``（实际执行该任务的 rank）。
+#   ``run()`` 返回 ``List[TaskExecutionRecord]``，并按 ``submit_index`` 升序稳定排序。
+#   调用方可用 ``submit_index`` 将 records 与提交顺序一一对齐。
 #
 # 多卡执行（DP-only）
 #   - 所有任务均视为 shared：默认仅一个 owner rank 执行（共享队列抢跑；无队列时按 ``idx % world_size`` 指派），
@@ -273,8 +265,7 @@ class DistributedTaskSchedulerImpl:
     """DP-only 分布式任务调度实现：在 ``with`` 上下文中 ``submit`` 任务并 ``run``。
 
     设计要点：
-        - 执行函数在提交任务时绑定（每个任务可不同），签名 ``(task, exec_context)``，
-          ``exec_context`` 含 ``model`` / ``rank`` / ``world_size``。
+        - 执行函数在提交任务时绑定（每个任务可不同），执行时直接调用 ``fn(*args, **kwargs)``。
         - 多卡时所有任务均视为 shared：通过共享队列抢跑；无队列时按 ``idx % world_size`` 轮询指定 owner。
         - ``run()`` 末尾对 ``self._tasks`` 顺序逐条调用 ``_sync_task``，保证各 rank 同步顺序一致。
         - 同步优先级：``task.sync_fn`` > ``module.__distributed_sync__(task, record, sync_ctx)`` > ``ModuleSyncRegistry``。
@@ -653,14 +644,14 @@ class DistributedTaskScheduler:
         scheduler = DistributedTaskScheduler(model)
         with scheduler:
             # Wave 0: 这些任务无冲突，在同一波次
-            scheduler.submit(dependencies=["m1"], worker_fn=worker_fn)
-            scheduler.submit(dependencies=["m2"], worker_fn=worker_fn)
+            scheduler.submit(worker_fn, dependencies=["m1"])
+            scheduler.submit(worker_fn, dependencies=["m2"])
 
             # task3 与 Wave 0 冲突（m1已在合集中），创建 Wave 1
-            scheduler.submit(dependencies=["m1", "m3"], worker_fn=worker_fn)
+            scheduler.submit(worker_fn, dependencies=["m1", "m3"])
 
             # task4 与 Wave 1 无冲突（deps=["m2"] 不在 Wave 1 合集中），加入 Wave 1
-            scheduler.submit(dependencies=["m2", "m4"], worker_fn=worker_fn)
+            scheduler.submit(worker_fn, dependencies=["m2", "m4"])
 
             records = scheduler.run()  # 顺序执行 Wave 0 → Wave 1
     """
