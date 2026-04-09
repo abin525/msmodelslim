@@ -35,6 +35,9 @@ import unittest
 from typing import Any, Dict, List, Tuple
 from unittest.mock import MagicMock
 
+# 部分环境装了 torch_npu 但缺少运行时库时，torch 的 device backend auto-load 会导致 import torch 失败。
+os.environ.setdefault("TORCH_DEVICE_BACKEND_AUTOLOAD", "0")
+
 import torch
 import torch.nn as nn
 
@@ -68,7 +71,7 @@ class TestSyncFunctions(unittest.TestCase):
             _default_module_state_sync,
         )
 
-        task = TaskDescriptor("task1", "test")
+        task = TaskDescriptor(task_id="task1")
         record = TaskExecutionRecord(task=task, executor_rank=0)
         sync_ctx = TaskSyncContext(
             model=self.mock_model,

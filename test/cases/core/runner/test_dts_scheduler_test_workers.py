@@ -28,9 +28,14 @@ DistributedTaskScheduler（分波调度器）的单元测试
     - 单卡场景下的基本执行流程
 """
 
+import os
 import unittest
 from typing import Any, Dict, List, Tuple
 from unittest.mock import MagicMock
+
+# 多进程 spawn 会在子进程重新 import 本模块；部分环境装了 torch_npu 但缺少运行时库时，
+# torch 的 device backend auto-load 会导致 import torch 直接失败。这里统一关闭自动加载。
+os.environ.setdefault("TORCH_DEVICE_BACKEND_AUTOLOAD", "0")
 
 import torch
 import torch.nn as nn
@@ -109,7 +114,7 @@ def _run_sync_worker_fn(
             pre_sync_values[f"buffer_{name}"] = buffer.clone()
 
         # 创建 task 和 record
-        task = TaskDescriptor("task1", "test")
+        task = TaskDescriptor(task_id="task1")
         record = TaskExecutionRecord(task=task, executor_rank=owner_rank)
         sync_ctx = TaskSyncContext(
             model=module,
@@ -191,12 +196,13 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
         def _worker_fn(task: TaskDescriptor, exec_ctx: Dict[str, Any]):
             model = exec_ctx["model"]
             r = exec_ctx["rank"]
-            if task.task_id == "task1":
+            slot = int((task.payload or {}).get("slot", -1))
+            if slot == 1:
                 model.shared_mod1.p.data.fill_(100.0 + float(r))
-            elif task.task_id == "task2":
+            elif slot == 2:
                 model.shared_mod2.p.data.fill_(200.0 + float(r))
             else:
-                raise RuntimeError(f"unexpected task_id={task.task_id}")
+                raise RuntimeError(f"unexpected task payload slot={slot} task_id={task.task_id}")
             return None
 
         def _shared_sync_default(task: TaskDescriptor, record: TaskExecutionRecord, sync_ctx):
@@ -204,19 +210,21 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
             src = record.executor_rank
             obj = [None]
             if sync_ctx.rank == src:
-                if task.task_id == "task1":
+                slot = int((task.payload or {}).get("slot", -1))
+                if slot == 1:
                     obj[0] = float(sync_ctx.model.shared_mod1.p.detach().cpu().item())
-                elif task.task_id == "task2":
+                elif slot == 2:
                     obj[0] = float(sync_ctx.model.shared_mod2.p.detach().cpu().item())
                 else:
-                    raise RuntimeError(f"unexpected task_id={task.task_id}")
+                    raise RuntimeError(f"unexpected task payload slot={slot} task_id={task.task_id}")
             dist.broadcast_object_list(obj, src=src)
-            if task.task_id == "task1":
+            slot = int((task.payload or {}).get("slot", -1))
+            if slot == 1:
                 sync_ctx.model.shared_mod1.p.data.fill_(obj[0])
-            elif task.task_id == "task2":
+            elif slot == 2:
                 sync_ctx.model.shared_mod2.p.data.fill_(obj[0])
             else:
-                raise RuntimeError(f"unexpected task_id={task.task_id}")
+                raise RuntimeError(f"unexpected task payload slot={slot} task_id={task.task_id}")
 
         def _shared_sync_should_not_run(task: TaskDescriptor, record: TaskExecutionRecord, sync_ctx):
             raise AssertionError("shared sync should be skipped when disable_parallel=True")
@@ -234,8 +242,8 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
         with scheduler:
             scheduler.submit(
                 TaskDescriptor(
-                    "task1",
-                    "shared",
+                    task_id="task1",
+                    payload={"slot": 1},
                     dependencies=[],
                 ),
                 worker_fn=_worker_fn,
@@ -243,8 +251,8 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
             )
             scheduler.submit(
                 TaskDescriptor(
-                    "task2",
-                    "shared",
+                    task_id="task2",
+                    payload={"slot": 2},
                     dependencies=[],
                 ),
                 worker_fn=_worker_fn,
@@ -267,8 +275,8 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
         with scheduler:
             scheduler.submit(
                 TaskDescriptor(
-                    "task1",
-                    "shared",
+                    task_id="task1",
+                    payload={"slot": 1},
                     dependencies=[],
                 ),
                 worker_fn=_worker_fn,
@@ -276,8 +284,8 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
             )
             scheduler.submit(
                 TaskDescriptor(
-                    "task2",
-                    "shared",
+                    task_id="task2",
+                    payload={"slot": 2},
                     dependencies=[],
                 ),
                 worker_fn=_worker_fn,
@@ -300,8 +308,8 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
         with wave_scheduler:
             wave_scheduler.submit(
                 TaskDescriptor(
-                    "task1",
-                    "shared",
+                    task_id="task1",
+                    payload={"slot": 1},
                     dependencies=[],
                 ),
                 worker_fn=_worker_fn,
@@ -309,8 +317,8 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
             )
             wave_scheduler.submit(
                 TaskDescriptor(
-                    "task2",
-                    "shared",
+                    task_id="task2",
+                    payload={"slot": 2},
                     dependencies=[],
                 ),
                 worker_fn=_worker_fn,
@@ -333,8 +341,8 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
         with wave_scheduler:
             wave_scheduler.submit(
                 TaskDescriptor(
-                    "task1",
-                    "shared",
+                    task_id="task1",
+                    payload={"slot": 1},
                     dependencies=[],
                 ),
                 worker_fn=_worker_fn,
@@ -342,8 +350,8 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
             )
             wave_scheduler.submit(
                 TaskDescriptor(
-                    "task2",
-                    "shared",
+                    task_id="task2",
+                    payload={"slot": 2},
                     dependencies=[],
                 ),
                 worker_fn=_worker_fn,

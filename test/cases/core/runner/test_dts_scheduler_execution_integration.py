@@ -66,10 +66,10 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
 
         with scheduler:
             # 使用空依赖列表，所有任务在同一个波次
-            scheduler.submit(TaskDescriptor("task1", "test", dependencies=[]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task2", "test", dependencies=[]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task3", "test", dependencies=[]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task4", "test", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task1", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task2", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task3", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task4", dependencies=[]), worker_fn=worker_fn)
 
             records = scheduler.run()
 
@@ -86,15 +86,16 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            scheduler.submit(TaskDescriptor("task1", "test", dependencies=[]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task2", "test", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task1", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task2", dependencies=[]), worker_fn=worker_fn)
 
             records = scheduler.run()
 
-        # 验证结果正确
+        # 验证结果正确（task_id 由 DTS 内部生成）
         results = {r.task.task_id: r.result for r in records}
-        self.assertEqual(results["task1"], "processed_task1")
-        self.assertEqual(results["task2"], "processed_task2")
+        self.assertEqual(len(results), 2)
+        for tid, out in results.items():
+            self.assertEqual(out, f"processed_{tid}")
 
     def test_run_records_executor_rank_when_single_rank(self):
         """测试：TaskExecutionRecord 中记录了正确的执行 rank"""
@@ -104,7 +105,7 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            scheduler.submit(TaskDescriptor("task1", "test", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task1", dependencies=[]), worker_fn=worker_fn)
             records = scheduler.run()
 
         # 单卡场景下 executor_rank 应该是 0
@@ -118,17 +119,17 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
 
         with scheduler:
             # Wave 0: task1(A), task2(B) - 无冲突，合集 {A, B}
-            scheduler.submit(TaskDescriptor("task1", "test", dependencies=["A"]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task2", "test", dependencies=["B"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task1", dependencies=["A"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task2", dependencies=["B"]), worker_fn=worker_fn)
 
             # Wave 1: task3(A) 与 Wave 0 的 task1 冲突（A），合集 {A, C}
-            scheduler.submit(TaskDescriptor("task3", "test", dependencies=["A", "C"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task3", dependencies=["A", "C"]), worker_fn=worker_fn)
 
             # task4(B,D) 与 Wave 1 合集 {A,C} 无交集，加入 Wave 1，合集变为 {A, C, B, D}
-            scheduler.submit(TaskDescriptor("task4", "test", dependencies=["B", "D"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task4", dependencies=["B", "D"]), worker_fn=worker_fn)
 
             # task5(A) 与当前 Wave 1 合集 {A, C, B, D} 有交集（A），创建 Wave 2
-            scheduler.submit(TaskDescriptor("task5", "test", dependencies=["A"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task5", dependencies=["A"]), worker_fn=worker_fn)
 
         # Wave 0: 2 个任务 (task1, task2)
         # Wave 1: 2 个任务 (task3, task4)
@@ -152,9 +153,9 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
 
         with scheduler:
             # 所有任务都依赖相同的模块
-            scheduler.submit(TaskDescriptor("task1", "test", dependencies=["shared"]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task2", "test", dependencies=["shared"]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task3", "test", dependencies=["shared"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task1", dependencies=["shared"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task2", dependencies=["shared"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task3", dependencies=["shared"]), worker_fn=worker_fn)
 
         # 每个任务都应该创建新波次（因为都与前一个冲突）
         self.assertEqual(len(scheduler._waves), 3)
@@ -212,12 +213,12 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
 
         with scheduler:
             scheduler.submit(
-                TaskDescriptor("task1", "test", dependencies=[], payload={"key": "value1"})
+                TaskDescriptor(task_id="task1", dependencies=[], payload={"key": "value1"})
                 ,
                 worker_fn=worker_fn,
             )
             scheduler.submit(
-                TaskDescriptor("task2", "test", dependencies=[], payload={"key": "value2"})
+                TaskDescriptor(task_id="task2", dependencies=[], payload={"key": "value2"})
                 ,
                 worker_fn=worker_fn,
             )
@@ -236,10 +237,10 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
 
         with scheduler:
             # Wave 0
-            scheduler.submit(TaskDescriptor("task1", "test", dependencies=["m1", "m2", "m3"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task1", dependencies=["m1", "m2", "m3"]), worker_fn=worker_fn)
 
             # 新任务多个依赖，其中一个与 Wave 0 冲突即可
-            scheduler.submit(TaskDescriptor("task2", "test", dependencies=["m3", "m4", "m5"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task2", dependencies=["m3", "m4", "m5"]), worker_fn=worker_fn)
 
         self.assertEqual(len(scheduler._waves), 2)
 
@@ -250,11 +251,11 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
 
         with scheduler:
             # Wave 0
-            scheduler.submit(TaskDescriptor("task1", "test", dependencies=["m1"]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task2", "test", dependencies=["m2"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task1", dependencies=["m1"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task2", dependencies=["m2"]), worker_fn=worker_fn)
 
             # 新任务依赖 m3 和 m4，都不在 Wave 0 合集中
-            scheduler.submit(TaskDescriptor("task3", "test", dependencies=["m3", "m4"]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task3", dependencies=["m3", "m4"]), worker_fn=worker_fn)
 
         # 无冲突，加入 Wave 0
         self.assertEqual(len(scheduler._waves), 1)
@@ -266,8 +267,8 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            scheduler.submit(TaskDescriptor("task1", "test", dependencies=[]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task2", "test", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task1", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task2", dependencies=[]), worker_fn=worker_fn)
 
             records = scheduler.run()
 
@@ -275,21 +276,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         self.assertEqual(len(scheduler._waves), 1)
         self.assertEqual(len(scheduler._waves[0]._tasks), 2)
 
-    def test_run_preserves_task_type_in_records_when_tasks_submitted(self):
-        """测试：task_type 正确保留"""
-        worker_fn = lambda t, c: t.task_id
-        scheduler = DistributedTaskScheduler(self.mock_model)
-
-        with scheduler:
-            scheduler.submit(TaskDescriptor("task1", "quantization", dependencies=[]), worker_fn=worker_fn)
-            scheduler.submit(TaskDescriptor("task2", "smoothing", dependencies=[]), worker_fn=worker_fn)
-
-            records = scheduler.run()
-
-        # 验证 task_type 正确
-        task_types = {r.task.task_id: r.task.task_type for r in records}
-        self.assertEqual(task_types["task1"], "quantization")
-        self.assertEqual(task_types["task2"], "smoothing")
+    # task_type 字段已移除，不再做相关保留性测试
 
 
 class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
@@ -306,23 +293,22 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
 
         # 直接使用 DistributedTaskSchedulerImpl（对比）
         with DistributedTaskSchedulerImpl(mock_model) as impl:
-            impl.submit(TaskDescriptor("task1", "test"), worker_fn=worker_fn)
-            impl.submit(TaskDescriptor("task2", "test"), worker_fn=worker_fn)
+            impl.submit(TaskDescriptor(task_id="task1"), worker_fn=worker_fn)
+            impl.submit(TaskDescriptor(task_id="task2"), worker_fn=worker_fn)
             impl_records = impl.run()
 
         # 使用 DistributedTaskScheduler（所有任务无冲突，应该在一个波次）
         # 使用空依赖列表避免模块解析问题
         with DistributedTaskScheduler(mock_model) as wave_dts:
-            wave_dts.submit(TaskDescriptor("task1", "test", dependencies=[]), worker_fn=worker_fn)
-            wave_dts.submit(TaskDescriptor("task2", "test", dependencies=[]), worker_fn=worker_fn)
+            wave_dts.submit(TaskDescriptor(task_id="task1", dependencies=[]), worker_fn=worker_fn)
+            wave_dts.submit(TaskDescriptor(task_id="task2", dependencies=[]), worker_fn=worker_fn)
             wave_records = wave_dts.run()
 
         # 两种调度器都应该执行所有任务（各执行2次，共4次）
         self.assertEqual(len(impl_records), 2)
         self.assertEqual(len(wave_records), 2)
-        # 验证执行次数（顺序可能不同，所以用 count 验证）
-        self.assertEqual(results.count("task1"), 2)
-        self.assertEqual(results.count("task2"), 2)
+        # 验证执行次数（impl 一次 + wave_dts 一次，共 4 条执行记录）
+        self.assertEqual(len(results), 4)
 
     def test_submit_creates_expected_waves_when_mixed_dependency_scenario(self):
         """测试：混合依赖场景（模拟实际量化流程）- 仅验证分波逻辑"""
@@ -337,8 +323,8 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
                 for proj in ["q_proj", "k_proj", "v_proj", "o_proj"]:
                     scheduler.submit(
                         TaskDescriptor(
-                            f"weight_quant_l{layer}_{proj}",
-                            "weight_quant",
+                            task_id=f"weight_quant_l{layer}_{proj}",
+                            payload={"phase": "weight_quant"},
                             dependencies=[f"layer.{layer}.{proj}"],
                         )
                         ,
@@ -349,8 +335,8 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
             for layer in range(3):
                 scheduler.submit(
                     TaskDescriptor(
-                        f"smooth_l{layer}",
-                        "smooth",
+                        task_id=f"smooth_l{layer}",
+                        payload={"phase": "smooth"},
                         dependencies=[f"layer.{layer}.q_proj", f"layer.{layer}.o_proj"],
                     )
                     ,
@@ -361,8 +347,8 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
             for layer in range(3):
                 scheduler.submit(
                     TaskDescriptor(
-                        f"rotate_l{layer}",
-                        "rotation",
+                        task_id=f"rotate_l{layer}",
+                        payload={"phase": "rotation"},
                         dependencies=[f"layer.{layer}.q_proj"],
                     )
                     ,
@@ -386,13 +372,13 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
         # Wave 2: 3 个 rotate 任务（每个都与 Wave 1 冲突）
         self.assertEqual(len(scheduler._waves[2]._tasks), 3)
 
-        # 验证任务类型分布
-        wave0_types = set(t.descriptor.task_type for t in scheduler._waves[0]._tasks)
-        wave1_types = set(t.descriptor.task_type for t in scheduler._waves[1]._tasks)
-        wave2_types = set(t.descriptor.task_type for t in scheduler._waves[2]._tasks)
+        # 验证任务分布（task_id 内部生成，因此使用 payload.phase 断言）
+        wave0_phases = {t.descriptor.payload.get("phase") for t in scheduler._waves[0]._tasks}
+        wave1_phases = {t.descriptor.payload.get("phase") for t in scheduler._waves[1]._tasks}
+        wave2_phases = {t.descriptor.payload.get("phase") for t in scheduler._waves[2]._tasks}
 
-        self.assertEqual(wave0_types, {"weight_quant"})
-        self.assertEqual(wave1_types, {"smooth"})
-        self.assertEqual(wave2_types, {"rotation"})
+        self.assertEqual(wave0_phases, {"weight_quant"})
+        self.assertEqual(wave1_phases, {"smooth"})
+        self.assertEqual(wave2_phases, {"rotation"})
 
 

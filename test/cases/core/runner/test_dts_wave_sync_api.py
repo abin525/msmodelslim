@@ -78,12 +78,12 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            task = TaskDescriptor("task1", "test")
+            task = TaskDescriptor(task_id="task1")
             scheduler.submit(task, worker_fn=worker_fn, sync_fn=custom_sync_fn)
             records = scheduler.run()
 
         self.assertTrue(custom_sync_called)
-        self.assertEqual(received_task.task_id, "task1")
+        self.assertTrue(received_task.task_id.startswith("w0_t"))
         self.assertEqual(received_record.executor_rank, 0)
         self.assertEqual(received_ctx.world_size, 1)
 
@@ -102,7 +102,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
 
         with scheduler:
             # 注意：dependencies 使用模型路径
-            scheduler.submit(TaskDescriptor("task1", "test", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task1", dependencies=[]), worker_fn=worker_fn)
             records = scheduler.run()
 
         # 由于依赖为空，不会解析到具体模块，所以不会调用 __distributed_sync__
@@ -121,7 +121,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
             scheduler = DistributedTaskScheduler(self.mock_model)
 
             with scheduler:
-                scheduler.submit(TaskDescriptor("task1", "test", dependencies=[]), worker_fn=worker_fn)
+                scheduler.submit(TaskDescriptor(task_id="task1", dependencies=[]), worker_fn=worker_fn)
                 records = scheduler.run()
 
             # 注册表同步函数被调用
@@ -136,7 +136,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            scheduler.submit(TaskDescriptor("task1", "test", dependencies=[]), worker_fn=worker_fn)
+            scheduler.submit(TaskDescriptor(task_id="task1", dependencies=[]), worker_fn=worker_fn)
             records = scheduler.run()
 
         self.assertEqual(len(records), 1)

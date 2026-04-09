@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 from dataclasses import dataclass, field
 import queue as py_queue
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import torch
@@ -51,7 +52,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 #   scheduler = DistributedTaskScheduler(model=model)
 #   with scheduler:
 #       scheduler.submit(
-#           TaskDescriptor(task_id="t1", task_type="demo", payload={...}),
+#           TaskDescriptor(task_id="t1", payload={...}),
 #           worker_fn=worker_fn,
 #           sync_fn=my_sync,
 #       )
@@ -123,13 +124,11 @@ class TaskDescriptor:
 
     Attributes:
         task_id: 全局唯一任务 id，用于汇总 ``owner_map`` 与执行记录。
-        task_type: 业务类型字符串，便于日志与扩展。
         payload: 任意业务负载（如模块名、超参等）。
         dependencies: 依赖的模型节点路径列表；用于波次冲突检测与同步阶段模块定位。
     """
 
-    task_id: str
-    task_type: str
+    task_id: str = ""
     payload: Any = None
     dependencies: List[str] = field(default_factory=list)
 
@@ -150,6 +149,10 @@ class TaskExecutionRecord:
     task: TaskDescriptor
     executor_rank: int
     result: Any = None
+    # 任务真实执行耗时（由 executor rank 统计并在 multi-rank 下合并广播）
+    exec_time_s: float = 0.0
+    # 本 rank 上该任务同步耗时（跳过同步则为 0）
+    sync_time_s: float = 0.0
     sync_meta: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -292,6 +295,7 @@ class DistributedTaskSchedulerImpl:
         self,
         model: nn.Module,
         disable_parallel: bool = False,
+        task_id_prefix: str = "",
     ) -> None:
         """
         Args:
@@ -303,6 +307,9 @@ class DistributedTaskSchedulerImpl:
         self.model = model
         self.disable_parallel = disable_parallel
         self._tasks: List[Task] = []
+        self._task_id_prefix = str(task_id_prefix or "")
+        # task_id 由 DTS 内部生成：disable_parallel=False 多卡下各 rank submit 顺序一致 → 序号自然一致
+        self._next_task_seq: int = 0
         self._closed = False
 
     def __enter__(self) -> "DistributedTaskSchedulerImpl":
@@ -330,27 +337,40 @@ class DistributedTaskSchedulerImpl:
             return
         if worker_fn is None:
             raise TypeError("DistributedTaskSchedulerImpl.submit() missing required argument: 'worker_fn'")
-        self._tasks.append(Task(descriptor=task, worker_fn=worker_fn, sync_fn=sync_fn))
+        # 生成内部 task_id（忽略/覆盖调用方传入的 task_id）
+        internal_id = f"{self._task_id_prefix}t{self._next_task_seq}"
+        self._next_task_seq += 1
+        desc = TaskDescriptor(
+            task_id=internal_id,
+            payload=task.payload,
+            dependencies=list(task.dependencies or []),
+        )
+        self._tasks.append(Task(descriptor=desc, worker_fn=worker_fn, sync_fn=sync_fn))
 
-    def _execute_local_task(self, task: Task, rank: int, world_size: int) -> Any:
-        """在本 rank 调用任务的 ``worker_fn``，传入统一 ``exec_ctx``。"""
+    def _execute_local_task(self, task: Task, rank: int, world_size: int) -> Tuple[Any, float]:
+        """在本 rank 调用任务的 ``worker_fn``，传入统一 ``exec_ctx``，并返回执行耗时（秒）。"""
         exec_ctx = {
             "model": self.model,
             "rank": rank,
             "world_size": world_size,
         }
-        return task.worker_fn(task.descriptor, exec_ctx)
+        t0 = time.perf_counter()
+        out = task.worker_fn(task.descriptor, exec_ctx)
+        return out, (time.perf_counter() - t0)
 
-    def _run_single_rank(self, rank: int, world_size: int) -> Tuple[Dict[str, Any], Dict[str, int]]:
+    def _run_single_rank(self, rank: int, world_size: int) -> Tuple[Dict[str, Any], Dict[str, int], Dict[str, float]]:
         _log = get_logger()
         local_results: Dict[str, Any] = {}
         owner_map: Dict[str, int] = {}
+        exec_time_map: Dict[str, float] = {}
         for task in self._tasks:
             desc = task.descriptor
-            _log.debug("run single-rank execute: task_id=%s task_type=%s", desc.task_id, desc.task_type)
-            local_results[desc.task_id] = self._execute_local_task(task, rank=rank, world_size=world_size)
+            _log.debug("run single-rank execute: task_id=%s", desc.task_id)
+            out, dur = self._execute_local_task(task, rank=rank, world_size=world_size)
+            local_results[desc.task_id] = out
+            exec_time_map[desc.task_id] = dur
             owner_map[desc.task_id] = rank
-        return local_results, owner_map
+        return local_results, owner_map, exec_time_map
 
     def _execute_all_rank_tasks(
         self,
@@ -360,6 +380,7 @@ class DistributedTaskSchedulerImpl:
         world_size: int,
         local_results: Dict[str, Any],
         local_exec_rank: Dict[str, int],
+        local_exec_time_s: Dict[str, float],
         execute_shared_on_all_ranks: bool = False,
     ) -> None:
         """仅处理全 rank 可执行（shared）任务。
@@ -376,28 +397,21 @@ class DistributedTaskSchedulerImpl:
             for i in shared_task_indices:
                 task = self._tasks[i]
                 desc = task.descriptor
-                local_results[desc.task_id] = self._execute_local_task(task, rank, world_size)
+                out, dur = self._execute_local_task(task, rank, world_size)
+                local_results[desc.task_id] = out
+                local_exec_time_s[desc.task_id] = dur
                 local_exec_rank[desc.task_id] = 0
             return
         _log = get_logger()
-        _log.debug("run multi-rank queue available=%s rank=%s", queue is not None, rank)
-        _log.debug("all-rank task indices: rank=%s indices=%s", rank, shared_task_indices)
+        _log.debug("run multi-rank shared execution: rank=%s queue=%s shared_count=%s", rank, queue is not None, len(shared_task_indices))
         if queue is not None:
             # rank0 投递 shared 任务在 _tasks 中的下标；再投递 world_size 个 None 作为结束哨兵。
             if rank == 0:
-                _log.debug(
-                    "queue dispatch start: rank=%s put_task_count=%s sentinel_count=%s",
-                    rank,
-                    len(shared_task_indices),
-                    world_size,
-                )
                 for i in shared_task_indices:
                     queue.put(i)
                 for _ in range(world_size):
                     queue.put(None)
-                _log.debug("queue dispatch done: rank=%s", rank)
             while True:
-                _log.debug("queue wait item: rank=%s", rank)
                 try:
                     idx = queue.get(timeout=DISTRIBUTED_TASK_QUEUE_GET_TIMEOUT_S)
                 except py_queue.Empty as e:
@@ -405,52 +419,52 @@ class DistributedTaskSchedulerImpl:
                         f"DistributedTaskScheduler queue.get() timeout after {DISTRIBUTED_TASK_QUEUE_GET_TIMEOUT_S}s. "
                         "Possible shared queue visibility issue or upstream producer stall."
                     ) from e
-                _log.debug("queue got item: rank=%s item=%s", rank, idx)
                 if idx is None:
-                    _log.debug("queue got sentinel and break: rank=%s", rank)
                     break
                 task = self._tasks[idx]
                 desc = task.descriptor
-                _log.debug("queue execute task: rank=%s idx=%s task_id=%s", rank, idx, desc.task_id)
-                local_results[desc.task_id] = self._execute_local_task(task, rank, world_size)
+                out, dur = self._execute_local_task(task, rank, world_size)
+                local_results[desc.task_id] = out
+                local_exec_time_s[desc.task_id] = dur
                 local_exec_rank[desc.task_id] = rank
         else:
             for i in shared_task_indices:
                 task = self._tasks[i]
                 desc = task.descriptor
                 owner = i % world_size
-                _log.debug(
-                    "shared_no_queue owner decision: rank=%s idx=%s task_id=%s owner=%s",
-                    rank,
-                    i,
-                    desc.task_id,
-                    owner,
-                )
                 if rank == owner:
-                    _log.debug(
-                        "shared_no_queue execute task: rank=%s idx=%s task_id=%s", rank, i, desc.task_id
-                    )
-                    local_results[desc.task_id] = self._execute_local_task(task, rank, world_size)
+                    out, dur = self._execute_local_task(task, rank, world_size)
+                    local_results[desc.task_id] = out
+                    local_exec_time_s[desc.task_id] = dur
                     local_exec_rank[desc.task_id] = owner
 
     def _merge_owner_map_multirank(self, local_exec_rank: Dict[str, int], world_size: int, rank: int) -> Dict[str, int]:
         """对各 rank 的 ``local_exec_rank`` 做 ``all_gather_object`` 并合并为全局 ``task_id -> executor_rank``。"""
-        _log = get_logger()
         gathered_exec: List[Optional[Dict[str, int]]] = [None] * world_size
-        _log.debug("before all_gather_object execution map: rank=%s local_exec_rank=%s", rank, local_exec_rank)
         dist.all_gather_object(gathered_exec, local_exec_rank)
-        _log.debug("after all_gather_object execution map: rank=%s gathered_exec=%s", rank, gathered_exec)
         owner_map: Dict[str, int] = {}
         for d in gathered_exec:
             if d:
                 owner_map.update(d)
-        _log.debug("merged owner_map: rank=%s owner_map=%s", rank, owner_map)
         return owner_map
+
+    def _merge_exec_time_map_multirank(
+        self, local_exec_time_s: Dict[str, float], world_size: int, rank: int
+    ) -> Dict[str, float]:
+        """对各 rank 的 ``local_exec_time_s`` 做 ``all_gather_object`` 并合并为全局 ``task_id -> exec_time_s``。"""
+        gathered: List[Optional[Dict[str, float]]] = [None] * world_size
+        dist.all_gather_object(gathered, local_exec_time_s)
+        merged: Dict[str, float] = {}
+        for d in gathered:
+            if d:
+                merged.update(d)
+        return merged
 
     def _sync_all_task(
         self,
         owner_map: Dict[str, int],
         local_results: Dict[str, Any],
+        exec_time_map: Dict[str, float],
         rank: int,
         world_size: int,
         skip_sync_task_ids: Optional[set[str]] = None,
@@ -471,20 +485,14 @@ class DistributedTaskSchedulerImpl:
                 task=desc,
                 executor_rank=owner_map[desc.task_id],
                 result=local_results.get(desc.task_id),
-            )
-            _log.debug(
-                "sync task start: rank=%s task_id=%s executor_rank=%s deps=%s",
-                rank,
-                desc.task_id,
-                record.executor_rank,
-                desc.dependencies,
+                exec_time_s=float(exec_time_map.get(desc.task_id, 0.0) or 0.0),
             )
             if skip_sync_task_ids is not None and desc.task_id in skip_sync_task_ids:
-                _log.debug("skip sync task: rank=%s task_id=%s", rank, desc.task_id)
                 records.append(record)
                 continue
+            t0 = time.perf_counter()
             self._sync_task(task, record, sync_ctx)
-            _log.debug("sync task done: rank=%s task_id=%s", rank, desc.task_id)
+            record.sync_time_s = time.perf_counter() - t0
             records.append(record)
         return records
 
@@ -512,9 +520,19 @@ class DistributedTaskSchedulerImpl:
         # 合并构造时参数与全局配置
         effective_disable_parallel = self.disable_parallel or self._global_disable_parallel
 
+        # multi-rank 且启用并行语义时，要求各 rank 的 submit 数量一致（否则 task_id 序号/同步顺序无法保证）
+        if world_size > 1 and not effective_disable_parallel:
+            gathered_counts: List[Optional[int]] = [None] * world_size
+            dist.all_gather_object(gathered_counts, int(len(self._tasks)))
+            if len(set(gathered_counts)) != 1:
+                raise RuntimeError(
+                    "DTS submit mismatch across ranks when disable_parallel=False. "
+                    f"rank={rank} gathered_task_counts={gathered_counts}"
+                )
+
         if world_size == 1:
             _log.info("run stage(single-rank): execute local tasks")
-            local_results, owner_map = self._run_single_rank(0, 1)
+            local_results, owner_map, exec_time_map = self._run_single_rank(0, 1)
             skip_sync_task_ids: set[str] = set()
             if effective_disable_parallel:
                 skip_sync_task_ids = {t.descriptor.task_id for t in self._tasks}
@@ -523,6 +541,7 @@ class DistributedTaskSchedulerImpl:
             shared_count = len(shared_indices)
             local_results: Dict[str, Any] = {}
             local_exec_rank: Dict[str, int] = {}
+            local_exec_time_s: Dict[str, float] = {}
             queue = get_distributed_task_work_queue()
             execute_shared_on_all_ranks = effective_disable_parallel
             shared_executed_count = shared_count if execute_shared_on_all_ranks else sum(
@@ -542,9 +561,11 @@ class DistributedTaskSchedulerImpl:
                 world_size,
                 local_results,
                 local_exec_rank,
+                local_exec_time_s,
                 execute_shared_on_all_ranks=execute_shared_on_all_ranks,
             )
             owner_map = self._merge_owner_map_multirank(local_exec_rank, world_size, rank)
+            exec_time_map = self._merge_exec_time_map_multirank(local_exec_time_s, world_size, rank)
             if effective_disable_parallel:
                 skip_sync_task_ids = {self._tasks[idx].descriptor.task_id for idx in shared_indices}
             else:
@@ -558,10 +579,27 @@ class DistributedTaskSchedulerImpl:
         records = self._sync_all_task(
             owner_map,
             local_results,
+            exec_time_map,
             rank,
             world_size,
             skip_sync_task_ids=skip_sync_task_ids,
         )
+        total_exec_s = sum(float(r.exec_time_s or 0.0) for r in records)
+        total_sync_s = sum(float(r.sync_time_s or 0.0) for r in records)
+        ratio = (total_exec_s / total_sync_s) if total_sync_s > 0 else float("inf")
+        _log.debug(
+            "DTS run time summary: rank=%s world_size=%s total_exec_s=%.6f total_sync_s=%.6f exec_over_sync=%.6f",
+            rank,
+            world_size,
+            total_exec_s,
+            total_sync_s,
+            ratio,
+        )
+        if total_sync_s > 0 and ratio <= 1.0:
+            _log.debug(
+                "DTS not suitable for parallel: exec_over_sync=%.6f (<=1). Sync cost dominates.",
+                ratio,
+            )
         _log.info("DistributedTaskScheduler.run done: rank=%s record_count=%s", rank, len(records))
         return records
 
@@ -725,9 +763,11 @@ class DistributedTaskScheduler:
 
         if self._has_conflict(desc):
             # 创建新波次
+            wave_idx = len(self._waves)
             new_wave = DistributedTaskSchedulerImpl(
                 self.model,
                 disable_parallel=self.disable_parallel,
+                task_id_prefix=f"w{wave_idx}_",
             )
             new_wave.submit(task, worker_fn=worker_fn, sync_fn=sync_fn)
             self._waves.append(new_wave)
