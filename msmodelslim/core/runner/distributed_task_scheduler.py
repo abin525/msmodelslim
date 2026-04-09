@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details.
 from dataclasses import dataclass, field
 import queue as py_queue
 import time
+from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import torch
@@ -65,7 +66,8 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 #
 # 同步阶段
 #   - 若 ``sync_fn`` 非空：由其在各 rank 上按任务顺序调用（需自行保证集合通信顺序一致）。
-#   - 否则：按 ``dependencies`` 解析模块，经 ``ModuleSyncRegistry`` 做类级注册 → 默认 noop 同步。
+#   - 否则：按 ``dependencies`` 定位模块；若模块混入 ``DTSMixin`` 则调用其 ``distributed_sync``；
+#     否则回退到默认同步函数（本文件提供的 ``_default_module_state_sync``）。
 #
 # ---------------------------------------------------------------------------
 
@@ -129,7 +131,7 @@ class Task:
     """DTS 内部管理的任务对象：描述符 + 执行函数 + 同步函数（均为本地对象，不跨进程传递）。"""
 
     spec: _TaskSpec
-    sync_fn: Optional[Callable[[_TaskSpec, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None
+    sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None
 
 
 @dataclass
@@ -151,57 +153,44 @@ class TaskExecutionRecord:
 
 @dataclass
 class TaskSyncContext:
-    """同步阶段传入 ``sync_fn`` / 注册表同步函数的上下文。"""
+    """同步阶段传入 ``sync_fn`` / 模块同步函数的上下文。"""
 
     model: nn.Module
     rank: int
     world_size: int
 
 
-class ModuleSyncRegistry:
-    """按 ``nn.Module`` 类型解析同步函数；未命中类型时使用 ``set_default_sync_fn`` 注册的默认实现。
+class DTSMixin(ABC):
+    """可选的模块同步协议。
 
-    优先级：``Task.sync_fn``（在 ``DistributedTaskSchedulerImpl._sync_task`` 中优先） >
-    依赖路径解析出的模块类型 > 默认 noop。
+    若某个依赖模块需要自定义分布式同步逻辑，可混入该抽象类并实现 ``distributed_sync``。
+    DTS 在同步阶段会对 ``dependencies`` 中解析到的模块按优先级调用该方法。
     """
 
-    _type_sync_fns: Dict[type, Callable[[_TaskSpec, TaskExecutionRecord, TaskSyncContext, nn.Module], Any]] = {}
-    _default_sync_fn: Optional[
-        Callable[[_TaskSpec, TaskExecutionRecord, TaskSyncContext, Optional[nn.Module]], Any]
-    ] = None
+    @abstractmethod
+    def distributed_sync(self, record: "TaskExecutionRecord", sync_ctx: TaskSyncContext) -> None:
+        """在所有 rank 上执行的同步逻辑（需保证集合通信顺序一致）。"""
 
-    @classmethod
-    def register_type(cls, module_cls: type, sync_fn: Callable[[_TaskSpec, TaskExecutionRecord, TaskSyncContext, nn.Module], Any]) -> None:
-        """为某 ``nn.Module`` 子类注册同步回调（如某类量化层在 owner rank 物化后需 broadcast）。"""
-        cls._type_sync_fns[module_cls] = sync_fn
-
-    @classmethod
-    def set_default_sync_fn(
-        cls,
-        sync_fn: Callable[[_TaskSpec, TaskExecutionRecord, TaskSyncContext, Optional[nn.Module]], Any],
+    @staticmethod
+    def default_state_sync(
+        record: "TaskExecutionRecord",
+        sync_ctx: TaskSyncContext,
+        module: Optional[nn.Module],
     ) -> None:
-        """设置未命中任何 ``register_type`` 时的默认同步函数（本模块启动时设为 noop）。"""
-        cls._default_sync_fn = sync_fn
+        """调用 DTS 默认的模块参数/缓冲区同步实现。"""
+        _default_module_state_sync(record, sync_ctx, module)
 
-    @classmethod
-    def resolve(cls, module: Optional[nn.Module]):
-        """根据模块实例选择同步函数；``module is None`` 时返回默认同步函数。"""
-        if module is None:
-            return cls._default_sync_fn
-        for module_cls, sync_fn in cls._type_sync_fns.items():
-            if isinstance(module, module_cls):
-                return sync_fn
-        return cls._default_sync_fn
-
+    @staticmethod
+    def broadcast_tensor(tensor: torch.Tensor, src: int) -> None:
+        """跨 rank broadcast 张量（对 CPU 张量做后端兼容处理）。"""
+        _broadcast_tensor_process_group_safe(tensor, src)
 
 def _default_module_state_sync(
-    task: _TaskSpec,
     record: TaskExecutionRecord,
     sync_ctx: TaskSyncContext,
     module: Optional[nn.Module] = None,
 ) -> None:
     """默认模块状态同步：按 owner rank 同步当前模块的直接参数与缓冲区（recurse=False）。"""
-    _ = task
     if module is None or not dist.is_initialized() or sync_ctx.world_size <= 1:
         return
 
@@ -257,9 +246,6 @@ def _default_module_state_sync(
         _sync_named_tensor(is_param=False, name=bname, tensor_like=b)
 
 
-ModuleSyncRegistry.set_default_sync_fn(_default_module_state_sync)
-
-
 @logger_setter("msmodelslim.core.runner.distributed_task_scheduler")
 class DistributedTaskSchedulerImpl:
     """DP-only 分布式任务调度实现：在 ``with`` 上下文中 ``submit`` 任务并 ``run``。
@@ -268,7 +254,7 @@ class DistributedTaskSchedulerImpl:
         - 执行函数在提交任务时绑定（每个任务可不同），执行时直接调用 ``fn(*args, **kwargs)``。
         - 多卡时所有任务均视为 shared：通过共享队列抢跑；无队列时按 ``idx % world_size`` 轮询指定 owner。
         - ``run()`` 末尾对 ``self._tasks`` 顺序逐条调用 ``_sync_task``，保证各 rank 同步顺序一致。
-        - 同步优先级：``task.sync_fn`` > ``module.__distributed_sync__(task, record, sync_ctx)`` > ``ModuleSyncRegistry``。
+        - 同步优先级：``task.sync_fn`` > ``module.distributed_sync(task, record, sync_ctx)``（需混入 ``DTSMixin``） > 默认同步函数 ``_default_module_state_sync``。
     """
 
     _global_disable_parallel: bool = False
@@ -319,7 +305,7 @@ class DistributedTaskSchedulerImpl:
         /,
         *args: Any,
         dependencies: Optional[List[str]] = None,
-        sync_fn: Optional[Callable[[_TaskSpec, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+        sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
         **kwargs: Any,
     ) -> None:
         """追加任务；须在 ``run()`` 前于 ``with`` 块内调用。退出 ``with`` 后不可再 ``submit``。
@@ -328,7 +314,7 @@ class DistributedTaskSchedulerImpl:
             dependencies: 任务依赖路径列表；用于分波与同步阶段模块定位。默认 ``[]``。
             fn: 待执行的可调用对象。
             args/kwargs: 传入 ``fn`` 的参数；DTS 执行时直接调用 ``fn(*args, **kwargs)``。
-            sync_fn: 可选同步函数，签名 ``(task_spec, record, sync_ctx) -> Any``。
+            sync_fn: 可选同步函数，签名 ``(record, sync_ctx) -> Any``。
         """
         if self._closed:
             raise RuntimeError("scheduler is closed")
@@ -604,9 +590,9 @@ class DistributedTaskSchedulerImpl:
         return records
 
     def _sync_task(self, task: Task, record: TaskExecutionRecord, sync_ctx: TaskSyncContext) -> None:
-        """单条任务同步：task.sync_fn > module.__distributed_sync__ > ModuleSyncRegistry。"""
+        """单条任务同步：task.sync_fn > DTSMixin.distributed_sync > _default_module_state_sync。"""
         if task.sync_fn is not None:
-            task.sync_fn(task.spec, record, sync_ctx)
+            task.sync_fn(record, sync_ctx)
             return
 
         modules: List[Optional[nn.Module]] = []
@@ -618,14 +604,10 @@ class DistributedTaskSchedulerImpl:
             modules = [None]
 
         for module in modules:
-            if module is not None:
-                instance_sync_fn = getattr(module, "__distributed_sync__", None)
-                if callable(instance_sync_fn):
-                    instance_sync_fn(task.spec, record, sync_ctx)
-                    continue
-            sync_fn = ModuleSyncRegistry.resolve(module)
-            if sync_fn is not None:
-                sync_fn(task.spec, record, sync_ctx, module)
+            if module is not None and isinstance(module, DTSMixin):
+                module.distributed_sync(record, sync_ctx)
+                continue
+            _default_module_state_sync(record, sync_ctx, module)
 
 
 @logger_setter("msmodelslim.core.runner.distributed_task_scheduler")
@@ -745,7 +727,7 @@ class DistributedTaskScheduler:
         /,
         *args: Any,
         dependencies: Optional[List[str]] = None,
-        sync_fn: Optional[Callable[[_TaskSpec, "TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+        sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
         **kwargs: Any,
     ) -> None:
         """

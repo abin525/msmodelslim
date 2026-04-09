@@ -38,7 +38,6 @@ import torch.nn as nn
 from msmodelslim.core.runner.distributed_task_scheduler import (
     DistributedTaskScheduler,
     DistributedTaskSchedulerImpl,
-    ModuleSyncRegistry,
 )
 
 from test.cases.core.runner.test_dts_scheduler_test_workers import _run_disable_parallel_worker

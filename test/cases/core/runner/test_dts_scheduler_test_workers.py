@@ -43,7 +43,6 @@ import torch.nn as nn
 from msmodelslim.core.runner.distributed_task_scheduler import (
     DistributedTaskScheduler,
     DistributedTaskSchedulerImpl,
-    ModuleSyncRegistry,
     TaskExecutionRecord,
     TaskSyncContext,
     _TaskSpec,
@@ -204,28 +203,29 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
                 raise RuntimeError(f"unexpected task payload slot={slot}")
             return None
 
-        def _shared_sync_default(task, record: TaskExecutionRecord, sync_ctx):
-            # broadcast executor_rank 的 shared_mod 值
-            src = record.executor_rank
-            obj = [None]
-            if sync_ctx.rank == src:
-                slot = int((task.args[0] or {}).get("slot", -1))
+        def _make_shared_sync_default(slot: int):
+            def _shared_sync_default(record: TaskExecutionRecord, sync_ctx):
+                # broadcast executor_rank 的 shared_mod 值
+                src = record.executor_rank
+                obj = [None]
+                if sync_ctx.rank == src:
+                    if slot == 1:
+                        obj[0] = float(sync_ctx.model.shared_mod1.p.detach().cpu().item())
+                    elif slot == 2:
+                        obj[0] = float(sync_ctx.model.shared_mod2.p.detach().cpu().item())
+                    else:
+                        raise RuntimeError(f"unexpected task payload slot={slot}")
+                dist.broadcast_object_list(obj, src=src)
                 if slot == 1:
-                    obj[0] = float(sync_ctx.model.shared_mod1.p.detach().cpu().item())
+                    sync_ctx.model.shared_mod1.p.data.fill_(obj[0])
                 elif slot == 2:
-                    obj[0] = float(sync_ctx.model.shared_mod2.p.detach().cpu().item())
+                    sync_ctx.model.shared_mod2.p.data.fill_(obj[0])
                 else:
                     raise RuntimeError(f"unexpected task payload slot={slot}")
-            dist.broadcast_object_list(obj, src=src)
-            slot = int((task.args[0] or {}).get("slot", -1))
-            if slot == 1:
-                sync_ctx.model.shared_mod1.p.data.fill_(obj[0])
-            elif slot == 2:
-                sync_ctx.model.shared_mod2.p.data.fill_(obj[0])
-            else:
-                raise RuntimeError(f"unexpected task payload slot={slot}")
 
-        def _shared_sync_should_not_run(task, record: TaskExecutionRecord, sync_ctx):
+            return _shared_sync_default
+
+        def _shared_sync_should_not_run(record: TaskExecutionRecord, sync_ctx):
             raise AssertionError("shared sync should be skipped when disable_parallel=True")
 
         results: Dict[str, Any] = {"rank": rank}
@@ -243,13 +243,13 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
                 _fn,
                 {"slot": 1},
                 dependencies=[],
-                sync_fn=_shared_sync_default,
+                sync_fn=_make_shared_sync_default(1),
             )
             scheduler.submit(
                 _fn,
                 {"slot": 2},
                 dependencies=[],
-                sync_fn=_shared_sync_default,
+                sync_fn=_make_shared_sync_default(2),
             )
             _ = scheduler.run()
         results["impl_default"] = {
@@ -297,13 +297,13 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
                 _fn,
                 {"slot": 1},
                 dependencies=[],
-                sync_fn=_shared_sync_default,
+                sync_fn=_make_shared_sync_default(1),
             )
             wave_scheduler.submit(
                 _fn,
                 {"slot": 2},
                 dependencies=[],
-                sync_fn=_shared_sync_default,
+                sync_fn=_make_shared_sync_default(2),
             )
             _ = wave_scheduler.run()
         results["wave_default"] = {

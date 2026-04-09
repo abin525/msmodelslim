@@ -229,9 +229,41 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 | `fn` | `Callable` | 待执行的业务函数/闭包。DTS 执行时直接调用 `fn(*args, **kwargs)`；若需要 `model/rank/world_size` 等上下文，建议通过闭包或 `functools.partial` 捕获。 |
 | `args/kwargs` | `*args/**kwargs` | 传给 `fn` 的业务参数（类似进程池的 args/kwargs）。 |
 | `dependencies` | `List[str]` | **依赖的模型节点路径列表**：既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`；每条必须是合法 `get_submodule` 路径，且在 `submit` 时校验。 |
-| `sync_fn` | `Optional[Callable]` | 可选同步函数，签名 `sync_fn(task, record, sync_ctx)`；用于覆盖默认模块同步策略。 |
+| `sync_fn` | `Optional[Callable]` | 可选同步函数，签名 `sync_fn(record, sync_ctx)`；用于覆盖默认模块同步策略。 |
 | `task_id` | 内部生成 | DTS 内部生成的调试标识（例如 `w0_t0`），便于日志定位。 |
 | `submit_index` | 内部生成 | **对外对齐键**：按提交顺序单调递增；`run()` 返回的 records 按 `submit_index` 升序稳定排序。 |
+
+### 自定义模块同步：`DTSMixin`
+
+当某些模块的“状态一致”并不能用默认的参数/缓冲区广播覆盖时，可让该模块混入 `DTSMixin` 并实现成员函数 `distributed_sync(...)`。
+
+同步阶段优先级为：
+
+- `sync_fn`（任务级覆盖）
+- `DTSMixin.distributed_sync()`（模块级自定义）
+- 默认同步函数（参数/缓冲区同步）
+
+示例（在依赖模块上实现快速同步）：
+
+```python
+import torch
+import torch.nn as nn
+
+from msmodelslim.core.runner.distributed_task_scheduler import DTSMixin
+
+
+class MyLayer(nn.Module, DTSMixin):
+    def __init__(self):
+        super().__init__()
+        self.register_buffer("scale", torch.ones(1))
+
+    def distributed_sync(self, task, record, sync_ctx):
+        # 1) 需要时可直接复用默认同步（参数/缓冲区广播）
+        DTSMixin.default_state_sync(record, sync_ctx, module=self)
+
+        # 2) 或者自行做集合通信（注意：所有 rank 上的调用顺序必须一致）
+        # DTSMixin.broadcast_tensor(self.scale, src=record.executor_rank)
+```
 
 ### 内部任务对象：`Task`（内部规格 + 本地函数对象）
 
@@ -258,7 +290,7 @@ with DistributedTaskScheduler(model=model) as scheduler:
 ```
 
 * `submit`：按依赖冲突规则将任务放入某一 **wave** 的队列，同时为该任务分配 `submit_index`。
-* `run()`：依次执行各 wave；wave 内并行执行该 wave 的任务，执行时直接调用 `fn(*args, **kwargs)`；之后进入同步阶段，将 owner 上的状态对齐到其他 rank（默认通过 `ModuleSyncRegistry` 或 `sync_fn`）。`run()` 返回 `List[TaskExecutionRecord]`，并保证 **按 `submit_index` 升序稳定排序**，业务侧用 index 对齐每次提交。
+* `run()`：依次执行各 wave；wave 内并行执行该 wave 的任务，执行时直接调用 `fn(*args, **kwargs)`；之后进入同步阶段，将 owner 上的状态对齐到其他 rank（默认调用依赖模块的 `DTSMixin.distributed_sync()`；若未实现则回退到默认同步函数，或使用 `sync_fn` 覆盖）。`run()` 返回 `List[TaskExecutionRecord]`，并保证 **按 `submit_index` 升序稳定排序**，业务侧用 index 对齐每次提交。
 
 ### 基本用法示例（摘自现有 Processor）
 
