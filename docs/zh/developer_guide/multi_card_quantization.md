@@ -211,26 +211,26 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 +--------------------------------------------------------------------------------+
 ```
 
-**实现机制**：DTS 对外提供进程池风格的提交接口：`submit(fn, *args, dependencies=..., sync_fn=..., **kwargs)`。
+**实现机制**：DTS 采用接近进程池的提交方式：`submit(fn, *args, dependencies=..., sync_fn=..., **kwargs)`。调度器只负责调度与同步，执行时会直接调用 `fn(*args, **kwargs)`。
 
-调度器按 **波次（wave）** 切分：依赖无冲突的任务可在同一波次内由不同 rank 并行执行；每波结束后进入同步，将 owner rank 上的结果对齐到全体。因此 `dependencies`（模块路径列表）既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`（或自定义 `sync_fn`）。波次按提交顺序依次执行，波次内由调度器分配 shared 任务的 executor（owner），并在 `_sync_task` 阶段对齐模块状态。
+调度器按 **波次（wave）** 切分：依赖无冲突的任务可在同一波次内由不同 rank 并行执行；每波结束后进入同步，将 owner rank 上的状态对齐到全体。因此 `dependencies`（模块路径列表）既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`（或在提供 `sync_fn` 时走自定义同步）。波次按提交顺序依次执行，波次内由调度器分配 shared 任务的 executor（owner），并在同步阶段对齐模块状态。
 
-**重要约束（与当前实现一致）**：
+**重要约束**：
 
 * `dependencies` 中每条路径必须是当前根模型上合法的 `nn.Module.get_submodule` 路径；DTS 在 `submit(...)` 时即做校验，非法路径会直接抛错。
 * 冲突检测当前为**精确匹配**：仅当新任务的某条依赖路径与“当前 wave 已累计 deps 集合”中某条路径**字符串相等**时，才认为冲突并切到新 wave（不做前缀/祖先链冲突推断）。
 
 ### 任务定义：`(fn, args, kwargs, dependencies, sync_fn)`
 
-对外不再暴露 `TaskDescriptor`；任务以「可调用对象 + 参数」表达，并通过关键字参数提供调度/同步元信息（详见 `msmodelslim/core/runner/distributed_task_scheduler.py`）。
+任务以「可调用对象 + 参数」表达，并通过关键字参数提供调度/同步所需的元信息（详见 `msmodelslim/core/runner/distributed_task_scheduler.py`）。
 
 | 概念 | 形式 | 含义 |
 | --- | --- | --- |
-| `fn` | `Callable` | 待执行的业务函数/闭包。DTS 执行时直接调用 `fn(*args, **kwargs)`，**不会注入 `exec_ctx`**（上下文由闭包捕获）。 |
+| `fn` | `Callable` | 待执行的业务函数/闭包。DTS 执行时直接调用 `fn(*args, **kwargs)`；若需要 `model/rank/world_size` 等上下文，建议通过闭包或 `functools.partial` 捕获。 |
 | `args/kwargs` | `*args/**kwargs` | 传给 `fn` 的业务参数（类似进程池的 args/kwargs）。 |
 | `dependencies` | `List[str]` | **依赖的模型节点路径列表**：既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`；每条必须是合法 `get_submodule` 路径，且在 `submit` 时校验。 |
 | `sync_fn` | `Optional[Callable]` | 可选同步函数，签名 `sync_fn(task, record, sync_ctx)`；用于覆盖默认模块同步策略。 |
-| `task_id` | 内部生成 | DTS 内部生成的调试标识（例如 `w0_t0`），不作为对外对齐键。 |
+| `task_id` | 内部生成 | DTS 内部生成的调试标识（例如 `w0_t0`），便于日志定位。 |
 | `submit_index` | 内部生成 | **对外对齐键**：按提交顺序单调递增；`run()` 返回的 records 按 `submit_index` 升序稳定排序。 |
 
 ### 内部任务对象：`Task`（内部规格 + 本地函数对象）
@@ -238,7 +238,7 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 为兼顾“对外进程池风格”与“内部调度/同步所需的最小信息”，DTS 内部使用 `Task` 作为真正的调度单元：
 
 * **内部 task spec**：只承载调度/同步需要的字段（`submit_index/task_id/dependencies/fn/args/kwargs` 等）。
-* **`sync_fn`**：本地函数对象，不应跨进程传递；在 `submit(...)` 时与内部 spec 组合成内部 `Task`。
+* **`sync_fn`**：本地函数对象；在 `submit(...)` 时与内部 spec 组合成内部 `Task`。
 
 因此在业务侧调用上体现为：
 
