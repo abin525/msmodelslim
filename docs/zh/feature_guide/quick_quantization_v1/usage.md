@@ -776,8 +776,8 @@ modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成�
 
 #### Q5: 如何选择合适的离群值抑制算法？
 
-场景选择可参考[离群值抑制算法对比](../quantization_algorithms/README.md#离群值抑制算法)
+场景选择可参考[离群值抑制算法对比](../../quantization_algorithms/README.md#离群值抑制算法)
 
 #### Q6: 如何选择合适的量化算法？
 
-场景选择可参考[量化算法对比](../quantization_algorithms/README.md#量化算法)
+场景选择可参考[量化算法对比](../../quantization_algorithms/README.md#量化算法)
