@@ -19,6 +19,7 @@
 - **仅支持 DP 语义**：各 rank 持有同构完整模型副本；DTS 的默认同步以“模块状态一致”为前提
 - **不解决通用 DAG 调度**：`dependencies` 仅用于 wave 冲突检测与同步定位，不是通用依赖边表
 - **并行开关**：`disable_parallel=True` 时，每个 rank 可独立执行（常用于不需要跨 rank 对齐的流程）
+- **任务级并行标志**：`submit(..., inter_rank_parallel=...)` 与分波、波次实现类选择相关；详见下文「三级并行控制」
 
 ## 外部接口
 
@@ -27,7 +28,7 @@
 业务侧使用：
 
 ```python
-scheduler.submit(fn, /, *args, dependencies=None, sync_fn=None, **kwargs) -> None
+scheduler.submit(fn, /, *args, dependencies=None, sync_fn=None, inter_rank_parallel=True, **kwargs) -> None
 ```
 
 - **`fn(*args, **kwargs)`**：执行函数，不再注入 `exec_ctx`；需要的 `model/rank/world_size` 通过闭包或 `functools.partial` 捕获
@@ -53,6 +54,20 @@ scheduler.submit(fn, /, *args, dependencies=None, sync_fn=None, **kwargs) -> Non
 
 冲突判定为：若新任务 `dependencies` 与“当前 wave 的依赖合集”存在冲突（含前缀冲突，如 `a.b` 与 `a`），则新任务进入下一 wave。
 
+此外，若新任务在规范化后的 **`inter_rank_parallel` 标志**与当前 wave 不一致，也必须进入下一 wave（即使依赖集合互不冲突）。
+
+### 三级并行控制（全局 / 调度器 / 任务）
+
+执行与分波语义由三层组合决定：
+
+1. **全局**：`DistributedTaskScheduler.set_global_disable_parallel(val)` 写入 `_DtsSingleWaveSchedulerBase._global_disable_parallel`。为 True 时，**跨 rank 并行波次**在 `run()` 中仍按「各 rank 执行全部任务、跳过 `_sync_task`」生效（与历史「全局关并行」一致）；本地波次类不受此项改变类别，本身即跳过跨 rank 同步。
+2. **调度器级**：`DistributedTaskScheduler(..., disable_parallel=True)`。为 True 时，提交任务会先规范为本地波次语义：`effective_local_only` 恒为真，波次实现为 `_DtsLocalAllRankWaveScheduler`，写入 spec 的 `inter_rank_parallel` 为 False。
+3. **任务级**：`submit(..., inter_rank_parallel=False)` 表示该任务在未被调度器强制为本地的前提下，使用本地全 rank 波次并与「跨 rank 并行」任务分波。`DistributedTaskScheduler` 在分波时使用规范化值 `inner_inter_rank = not (disable_parallel or (not inter_rank_parallel))`，同一 wave 内该值必须一致。
+
+**单波次 façade**：`_DtsSingleWaveScheduler(model, disable_parallel=...)` 在内部构造 `_DtsLocalAllRankWaveScheduler` 或 `_DtsInterRankParallelWaveScheduler`。本地波次在 `submit` 内会将 `inter_rank_parallel` 强制为 False，从而与默认参数 `True` 兼容。
+
+**波次实现选择（分波调度器）**：`effective_local_only = scheduler.disable_parallel or (not inter_rank_parallel)`；为真则 `_DtsLocalAllRankWaveScheduler`，否则 `_DtsInterRankParallelWaveScheduler`。
+
 ## 执行模型（多 rank）
 
 ### owner rank 选择
@@ -63,6 +78,10 @@ scheduler.submit(fn, /, *args, dependencies=None, sync_fn=None, **kwargs) -> Non
 - 若未注入队列：按 `task_index % world_size` 轮询指定 owner
 
 为避免跨 rank 行为不一致，DTS 会对各 rank 的 submit 数量做一致性检查（`all_gather_object`）。
+
+**可观测性**：`run()` 进入多卡执行分支时会输出 **INFO** 级别日志 `DTS owner policy: ...`，明确当前是「队列抢占」还是「静态取模」，无需翻源码即可确认 owner 语义。
+
+**扩展建议（若需显式控制 owner）**：默认不提供 per-task `owner_rank` 参数，以保持 API 面简单；若业务强依赖固定映射，可（1）继续依赖取模公式并在文档化任务顺序下推导 owner，或（2）在算法闭包内用 `dist.get_rank()` 自行 no-op 非目标 rank（需与 `disable_parallel`、同步语义一并设计），或（3）仅通过注入共享队列把调度策略交给 runner。
 
 ## 同步协议
 
@@ -82,6 +101,17 @@ scheduler.submit(fn, /, *args, dependencies=None, sync_fn=None, **kwargs) -> Non
 
 - `DTSMixin.default_state_sync(...)`：直接复用 DTS 默认同步
 - `DTSMixin.broadcast_tensor(tensor, src)`：广播张量（含 CPU 张量后端兼容处理）
+
+#### 如何在实际模块上扩展（类级实践）
+
+1. **必须混入 `DTSMixin`**：同步阶段通过 `isinstance(module, DTSMixin)` 判断是否走自定义分支；仅定义同名方法而不继承 `DTSMixin` 时，会**静默回退**到默认参数/缓冲区同步，极易误判“已接入自定义逻辑”。
+2. **多继承顺序**：典型写法为 `class MyLinear(nn.Linear, DTSMixin)`（先具体模块、后 Mixin），再实现 `distributed_sync`。`nn.Module` 子类均可按此模式扩展。
+3. **与 `submit(..., dependencies=[...])` 配合**：`dependencies` 中的路径须能 `model.get_submodule(path)` 解析到该模块实例；`submit` 时即校验路径，避免拖到 `run()` 才失败。
+4. **实现模板**：
+   - 仅需默认行为：在 `distributed_sync` 内调用 `DTSMixin.default_state_sync(record, sync_ctx, module=self)`。
+   - 组合自定义与默认：先对自定义 buffer/标量做 `broadcast_tensor` 或 `broadcast_object_list`，再调用 `default_state_sync` 覆盖参数。
+   - 完全自定义：在 `distributed_sync` 内自行保证**各 rank 按相同任务顺序**发起集合通信（与任务级 `sync_fn` 要求一致）。
+5. **与任务级 `sync_fn` 的关系**：同一任务若同时传 `sync_fn` 与依赖模块上的 `DTSMixin`，**仅 `sync_fn` 会执行**（优先级更高）；模块级实现用于未传 `sync_fn` 时的回退链。
 
 ## 性能观测
 

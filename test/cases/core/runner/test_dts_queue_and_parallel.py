@@ -23,9 +23,12 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _has_conflict 冲突检测逻辑
+    - _must_start_new_wave 冲突与 inter_rank_parallel 判定
     - submit 分波逻辑
     - 单卡场景下的基本执行流程
+
+多 rank「并行」相关用例：``dts_distributed_spawn.run_distributed_spawn``（内部 ``torch.multiprocessing.spawn``）
++子进程 ``gloo`` + ``file://``。
 """
 
 import unittest
@@ -37,18 +40,11 @@ import torch.nn as nn
 
 from msmodelslim.core.runner.distributed_task_scheduler import (
     DistributedTaskScheduler,
-    DistributedTaskSchedulerImpl,
+    _DtsSingleWaveScheduler,
 )
 
+from test.cases.core.runner.dts_distributed_spawn import run_distributed_spawn, spawn_queue
 from test.cases.core.runner.test_dts_scheduler_test_workers import _run_disable_parallel_worker
-
-
-def _find_free_port() -> int:
-    import socket
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
 
 
 class TestDistributedTaskSchedulerQueue(unittest.TestCase):
@@ -114,34 +110,19 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
 
 
 class TestSharedTaskParallelControl(unittest.TestCase):
-    """DistributedTaskSchedulerImpl/DistributedTaskScheduler disable_parallel 行为验证。"""
+    """内部单波调度器与 DistributedTaskScheduler 的 disable_parallel 行为验证（spawn + gloo）。"""
 
     def test_disable_parallel_skips_sync_when_disable_parallel_true(self):
-        import torch.multiprocessing as mp
-
-        mp.set_start_method("spawn", force=True)
         world_size = 2
-        results_queue = mp.Queue()
-        master_port = _find_free_port()
-        processes = []
+        results_queue = spawn_queue()
+        run_distributed_spawn(
+            world_size,
+            _run_disable_parallel_worker,
+            (results_queue,),
+            init_dir_prefix="dts_disable_parallel_gloo_",
+        )
 
-        for rank in range(world_size):
-            p = mp.Process(
-                target=_run_disable_parallel_worker,
-                args=(rank, world_size, results_queue, master_port),
-            )
-            p.start()
-            processes.append(p)
-
-        results = []
-        for _ in range(world_size):
-            results.append(results_queue.get())
-
-        for p in processes:
-            p.join(timeout=60)
-            if p.is_alive():
-                p.terminate()
-                p.join()
+        results = [results_queue.get() for _ in range(world_size)]
 
         results_by_rank = {r["rank"]: r for r in results}
 

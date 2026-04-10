@@ -211,16 +211,16 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 +--------------------------------------------------------------------------------+
 ```
 
-**实现机制**：DTS 采用接近进程池的提交方式：`submit(fn, *args, dependencies=..., sync_fn=..., **kwargs)`。调度器只负责调度与同步，执行时会直接调用 `fn(*args, **kwargs)`。
+**实现机制**：DTS 采用接近进程池的提交方式：`submit(fn, *args, dependencies=..., sync_fn=..., inter_rank_parallel=True, **kwargs)`。调度器只负责调度与同步，执行时会直接调用 `fn(*args, **kwargs)`。
 
-调度器按 **波次（wave）** 切分：依赖无冲突的任务可在同一波次内由不同 rank 并行执行；每波结束后进入同步，将 owner rank 上的状态对齐到全体。因此 `dependencies`（模块路径列表）既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`（或在提供 `sync_fn` 时走自定义同步）。波次按提交顺序依次执行，波次内由调度器分配 shared 任务的 executor（owner），并在同步阶段对齐模块状态。
+调度器按 **波次（wave）** 切分：依赖无冲突且 **`inter_rank_parallel` 规范化后一致**的任务可在同一波次内由不同 rank 并行执行；每波结束后进入同步，将 owner rank 上的状态对齐到全体。因此 `dependencies`（模块路径列表）既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`（或在提供 `sync_fn` 时走自定义同步）。波次按提交顺序依次执行，波次内由调度器分配 shared 任务的 executor（owner），并在同步阶段对齐模块状态。
 
 **重要约束**：
 
 * `dependencies` 中每条路径必须是当前根模型上合法的 `nn.Module.get_submodule` 路径；DTS 在 `submit(...)` 时即做校验，非法路径会直接抛错。
-* 冲突检测当前为**精确匹配**：仅当新任务的某条依赖路径与“当前 wave 已累计 deps 集合”中某条路径**字符串相等**时，才认为冲突并切到新 wave（不做前缀/祖先链冲突推断）。
+* **波次冲突检测**会考虑**路径前缀关系**：例如已存在依赖 `a.b` 时，新任务依赖 `a.b.c`（或反向）也会判定冲突并进入下一 wave，避免同步阶段对父子模块产生竞态。
 
-### 任务定义：`(fn, args, kwargs, dependencies, sync_fn)`
+### 任务定义：`(fn, args, kwargs, dependencies, sync_fn, inter_rank_parallel)`
 
 任务以「可调用对象 + 参数」表达，并通过关键字参数提供调度/同步所需的元信息（详见 `msmodelslim/core/runner/distributed_task_scheduler.py`）。
 
@@ -230,20 +230,21 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 | `args/kwargs` | `*args/**kwargs` | 传给 `fn` 的业务参数（类似进程池的 args/kwargs）。 |
 | `dependencies` | `List[str]` | **依赖的模型节点路径列表**：既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`；每条必须是合法 `get_submodule` 路径，且在 `submit` 时校验。 |
 | `sync_fn` | `Optional[Callable]` | 可选同步函数，签名 `sync_fn(record, sync_ctx)`；用于覆盖默认模块同步策略。 |
+| `inter_rank_parallel` | `bool`，默认 `True` | 任务级并行意图：与 `DistributedTaskScheduler.disable_parallel` 组合后决定是否使用跨 rank owner/队列语义；与当前 wave 不一致时会**单独成波**。详见设计说明书「三级并行控制」。 |
 | `task_id` | 内部生成 | DTS 内部生成的调试标识（例如 `w0_t0`），便于日志定位。 |
 | `submit_index` | 内部生成 | **对外对齐键**：按提交顺序单调递增；`run()` 返回的 records 按 `submit_index` 升序稳定排序。 |
 
 ### 自定义模块同步：`DTSMixin`
 
-当某些模块的“状态一致”并不能用默认的参数/缓冲区广播覆盖时，可让该模块混入 `DTSMixin` 并实现成员函数 `distributed_sync(...)`。
+当某些模块的“状态一致”并不能用默认的参数/缓冲区广播覆盖时，可让该模块混入 `DTSMixin` 并实现成员函数 `distributed_sync(record, sync_ctx)`（**无 task 参数**；与任务级 `sync_fn` 签名一致）。
 
 同步阶段优先级为：
 
 - `sync_fn`（任务级覆盖）
-- `DTSMixin.distributed_sync()`（模块级自定义）
+- `DTSMixin.distributed_sync()`（模块级自定义；**必须**混入 `DTSMixin`，否则不会走该分支）
 - 默认同步函数（参数/缓冲区同步）
 
-示例（在依赖模块上实现快速同步）：
+**类级扩展示例**（在子模块上混入并实现；`submit` 的 `dependencies` 须能解析到该实例）：
 
 ```python
 import torch
@@ -257,7 +258,7 @@ class MyLayer(nn.Module, DTSMixin):
         super().__init__()
         self.register_buffer("scale", torch.ones(1))
 
-    def distributed_sync(self, task, record, sync_ctx):
+    def distributed_sync(self, record, sync_ctx):
         # 1) 需要时可直接复用默认同步（参数/缓冲区广播）
         DTSMixin.default_state_sync(record, sync_ctx, module=self)
 
@@ -265,18 +266,20 @@ class MyLayer(nn.Module, DTSMixin):
         # DTSMixin.broadcast_tensor(self.scale, src=record.executor_rank)
 ```
 
+多卡下 **executor（owner）** 如何选取：若 `DPLayerWiseRunner` 注入了共享任务队列，则各 rank **抢占**任务索引；否则在同一 wave 内按 **任务下标 `i` 对 `world_size` 取模** 静态指定 owner。`run()` 开始多卡执行时会打 **INFO** 日志说明当前采用的是哪一种策略，便于对照日志与算力分布。
+
 ### 内部任务对象：`Task`（内部规格 + 本地函数对象）
 
 为兼顾“对外进程池风格”与“内部调度/同步所需的最小信息”，DTS 内部使用 `Task` 作为真正的调度单元：
 
-* **内部 task spec**：只承载调度/同步需要的字段（`submit_index/task_id/dependencies/fn/args/kwargs` 等）。
+* **内部 task spec**：只承载调度/同步需要的字段（`submit_index/task_id/dependencies/fn/args/kwargs/inter_rank_parallel` 等）。
 * **`sync_fn`**：本地函数对象；在 `submit(...)` 时与内部 spec 组合成内部 `Task`。
 
 因此在业务侧调用上体现为：
 
-* `scheduler.submit(fn, *args, dependencies=..., sync_fn=..., **kwargs)`：由 DTS 在本地将这些信息组合成内部 `Task`；
+* `scheduler.submit(fn, *args, dependencies=..., sync_fn=..., inter_rank_parallel=..., **kwargs)`：由 DTS 在本地将这些信息组合成内部 `Task`；
 
-`dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。当前实现下，冲突判定为**精确匹配**：无交集则可同 wave 并行，有交集则进入下一 wave。
+`dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。冲突判定在**字符串相等或前缀包含关系**（父子路径）时都会切分 wave，详见设计说明书中的 wave 模型说明。
 
 ### 任务提交与执行
 
@@ -284,7 +287,7 @@ class MyLayer(nn.Module, DTSMixin):
 
 ```python
 with DistributedTaskScheduler(model=model) as scheduler:
-    scheduler.submit(fn, *args, dependencies=[...], sync_fn=sync_fn, **kwargs)
+    scheduler.submit(fn, *args, dependencies=[...], sync_fn=sync_fn, inter_rank_parallel=True, **kwargs)
     ...
     records = scheduler.run()
 ```

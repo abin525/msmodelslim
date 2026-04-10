@@ -23,7 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _has_conflict 冲突检测逻辑
+    - _must_start_new_wave 冲突与 inter_rank_parallel 判定
     - submit 分波逻辑
     - 单卡场景下的基本执行流程
 """
@@ -37,9 +37,10 @@ import torch.nn as nn
 
 from msmodelslim.core.runner.distributed_task_scheduler import (
     DistributedTaskScheduler,
-    DistributedTaskSchedulerImpl,
+    _DtsSingleWaveScheduler,
 )
 
+from test.cases.core.runner.dts_test_utils import build_dts_dependency_mock_model
 
 
 class TestDistributedTaskSchedulerExecution(unittest.TestCase):
@@ -111,7 +112,7 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
     def test_submit_creates_expected_waves_when_dependencies_alternate(self):
         """测试：交替依赖模式（A->B->A->B）- 仅验证分波逻辑，不执行"""
         fn = lambda payload: str(payload)
-        scheduler = DistributedTaskScheduler(self.mock_model)
+        scheduler = DistributedTaskScheduler(build_dts_dependency_mock_model())
 
         with scheduler:
             # Wave 0: task1(A), task2(B) - 无冲突，合集 {A, B}
@@ -140,7 +141,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
     """DistributedTaskScheduler 边界条件测试"""
 
     def setUp(self):
-        self.mock_model = nn.Linear(10, 10)
+        self.mock_model = build_dts_dependency_mock_model()
 
     def test_submit_creates_new_wave_per_task_when_all_dependencies_same(self):
         """测试：所有任务具有相同依赖"""
@@ -271,7 +272,7 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
     """DistributedTaskScheduler 集成测试"""
 
     def test_run_matches_impl_behavior_when_no_dependencies(self):
-        """测试：DistributedTaskScheduler(wave) 与 DistributedTaskSchedulerImpl 的兼容性（使用空依赖）"""
+        """测试：DistributedTaskScheduler(wave) 与内部单波调度器的兼容性（使用空依赖）"""
         mock_model = nn.Linear(10, 10)
         results = []
 
@@ -279,8 +280,8 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
             results.append(str(payload))
             return str(payload)
 
-        # 直接使用 DistributedTaskSchedulerImpl（对比）
-        with DistributedTaskSchedulerImpl(mock_model) as impl:
+        # 直接使用内部单波调度器（对比）
+        with _DtsSingleWaveScheduler(mock_model) as impl:
             impl.submit(fn, "task1", dependencies=[])
             impl.submit(fn, "task2", dependencies=[])
             impl_records = impl.run()
@@ -300,7 +301,7 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
 
     def test_submit_creates_expected_waves_when_mixed_dependency_scenario(self):
         """测试：混合依赖场景（模拟实际量化流程）- 仅验证分波逻辑"""
-        mock_model = nn.Linear(10, 10)
+        mock_model = build_dts_dependency_mock_model()
 
         fn = lambda payload: payload
         scheduler = DistributedTaskScheduler(mock_model)

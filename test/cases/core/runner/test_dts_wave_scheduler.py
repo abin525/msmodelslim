@@ -23,7 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _has_conflict 冲突检测逻辑
+    - _must_start_new_wave 冲突与 inter_rank_parallel 判定
     - submit 分波逻辑
     - 单卡场景下的基本执行流程
 """
@@ -37,8 +37,11 @@ import torch.nn as nn
 
 from msmodelslim.core.runner.distributed_task_scheduler import (
     DistributedTaskScheduler,
+    _DtsInterRankParallelWaveScheduler,
+    _DtsLocalAllRankWaveScheduler,
 )
 
+from test.cases.core.runner.dts_test_utils import build_dts_dependency_mock_model
 
 
 class TestDistributedTaskScheduler(unittest.TestCase):
@@ -46,7 +49,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
 
     def setUp(self):
         """测试前置准备"""
-        self.mock_model = nn.Linear(10, 10)
+        self.mock_model = build_dts_dependency_mock_model()
         self.executed_payloads: List[str] = []
 
         def mock_worker_fn(payload: Any) -> str:
@@ -56,51 +59,57 @@ class TestDistributedTaskScheduler(unittest.TestCase):
 
         self.mock_worker_fn = mock_worker_fn
 
-    def test_has_conflict_returns_true_when_first_task(self):
-        """测试：第一个任务应该触发冲突（创建第一个波次）"""
+    def test_must_start_new_wave_true_when_first_task(self):
+        """测试：第一个任务应开启新波次"""
         scheduler = DistributedTaskScheduler(self.mock_model)
+        self.assertTrue(scheduler._must_start_new_wave(["module1"], True))
 
-        # 第一个任务应该返回 True（冲突，需要创建波次）
-        self.assertTrue(scheduler._has_conflict(["module1"]))
-
-    def test_has_conflict_returns_false_when_no_dependency_overlap(self):
-        """测试：无冲突场景 - 新任务与当前波次无交集"""
+    def test_must_start_new_wave_false_when_no_dependency_overlap(self):
+        """测试：无依赖冲突且 inter_rank_parallel 一致时可并入当前波次"""
         scheduler = DistributedTaskScheduler(self.mock_model)
-
-        # 先提交第一个任务创建波次
         scheduler.submit(self.mock_worker_fn, "task1", dependencies=["module1", "module2"])
+        self.assertFalse(scheduler._must_start_new_wave(["module3"], True))
 
-        # 新任务与当前波次无交集
-        self.assertFalse(scheduler._has_conflict(["module3"]))
-
-    def test_has_conflict_returns_true_when_dependency_overlap_exists(self):
-        """测试：有冲突场景 - 新任务与当前波次有交集"""
+    def test_must_start_new_wave_true_when_dependency_overlap_exists(self):
+        """测试：依赖冲突时开启新波次"""
         scheduler = DistributedTaskScheduler(self.mock_model)
-
-        # 先提交任务创建波次
         scheduler.submit(self.mock_worker_fn, "task1", dependencies=["module1", "module2"])
+        self.assertTrue(scheduler._must_start_new_wave(["module1", "module3"], True))
 
-        # 新任务与当前波次有交集（module1）
-        self.assertTrue(scheduler._has_conflict(["module1", "module3"]))
-
-    def test_has_conflict_returns_true_when_dependency_has_prefix_conflict(self):
-        """测试：前缀依赖也视为冲突（浅层路径完全匹配）"""
+    def test_must_start_new_wave_true_when_dependency_has_prefix_conflict(self):
+        """测试：前缀依赖也视为冲突"""
         scheduler = DistributedTaskScheduler(self.mock_model)
-
-        # Wave 0: 先提交浅层依赖
         scheduler.submit(self.mock_worker_fn, "task1", dependencies=["model.layers.0.self_attn"])
+        self.assertTrue(scheduler._must_start_new_wave(["model.layers.0.self_attn.q_proj"], True))
 
-        # 新任务依赖更深的子路径，应判定冲突
-        self.assertTrue(scheduler._has_conflict(["model.layers.0.self_attn.q_proj"]))
-
-        # 反向：当前波次更深，新任务更浅，也应冲突
         scheduler2 = DistributedTaskScheduler(self.mock_model)
         scheduler2.submit(self.mock_worker_fn, "task_deep", dependencies=["model.layers.0.self_attn.q_proj"])
-        self.assertTrue(
-            scheduler2._has_conflict(
-                ["model.layers.0.self_attn"]
-            )
-        )
+        self.assertTrue(scheduler2._must_start_new_wave(["model.layers.0.self_attn"], True))
+
+    def test_must_start_new_wave_true_when_inter_rank_parallel_changes(self):
+        """测试：依赖无交集但 inter_rank_parallel 与当前波次不一致时也应分波"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        scheduler.submit(self.mock_worker_fn, "task1", dependencies=["m1"], inter_rank_parallel=True)
+        self.assertTrue(scheduler._must_start_new_wave(["m2"], False))
+
+    def test_submit_splits_waves_when_inter_rank_parallel_changes_disjoint_deps(self):
+        """分波：deps 不冲突但 inter_rank_parallel 不同 → 两波"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        with scheduler:
+            scheduler.submit(self.mock_worker_fn, "a", dependencies=["m1"], inter_rank_parallel=True)
+            scheduler.submit(self.mock_worker_fn, "b", dependencies=["m2"], inter_rank_parallel=False)
+        self.assertEqual(len(scheduler._waves), 2)
+        self.assertIsInstance(scheduler._waves[0], _DtsInterRankParallelWaveScheduler)
+        self.assertIsInstance(scheduler._waves[1], _DtsLocalAllRankWaveScheduler)
+
+    def test_scheduler_disable_parallel_coerces_to_local_wave(self):
+        """调度器级 disable_parallel=True 时默认 submit 仍落本地波次且 spec 中 inter_rank_parallel 为 False"""
+        scheduler = DistributedTaskScheduler(self.mock_model, disable_parallel=True)
+        with scheduler:
+            scheduler.submit(self.mock_worker_fn, "a", dependencies=["m1"])
+        self.assertEqual(len(scheduler._waves), 1)
+        self.assertIsInstance(scheduler._waves[0], _DtsLocalAllRankWaveScheduler)
+        self.assertFalse(scheduler._waves[0]._tasks[0].spec.inter_rank_parallel)
 
     def test_submit_creates_expected_waves_when_dependencies_conflict_across_tasks(self):
         """测试：submit 方法正确创建波次"""
@@ -146,6 +155,15 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             scheduler.submit(self.mock_worker_fn, "task2", dependencies=["m2"])
 
         self.assertIn("closed", str(context.exception).lower())
+
+    def test_submit_raises_when_dependency_path_not_under_model(self):
+        """测试：非法 ``dependencies`` 在 submit 阶段即失败。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        fn = lambda: None
+        with scheduler:
+            with self.assertRaises(ValueError) as ctx:
+                scheduler.submit(fn, dependencies=["no_such_submodule"])
+        self.assertIn("invalid dependency path", str(ctx.exception).lower())
 
     def test_run_executes_all_tasks_when_single_rank(self):
         """测试：单卡场景下的基本执行流程（使用空依赖避免模块解析）"""

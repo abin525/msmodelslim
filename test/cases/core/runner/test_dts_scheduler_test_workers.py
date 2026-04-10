@@ -23,9 +23,12 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _has_conflict 冲突检测逻辑
+    - _must_start_new_wave 冲突与 inter_rank_parallel 判定
     - submit 分波逻辑
     - 单卡场景下的基本执行流程
+
+多 rank worker（``_run_*_worker``）由 ``dts_distributed_spawn.run_distributed_spawn`` 以
+``torch.multiprocessing.spawn`` 拉起；子进程内统一 ``gloo`` + ``file://`` 初始化与销毁。
 """
 
 import os
@@ -42,7 +45,7 @@ import torch.nn as nn
 
 from msmodelslim.core.runner.distributed_task_scheduler import (
     DistributedTaskScheduler,
-    DistributedTaskSchedulerImpl,
+    _DtsSingleWaveScheduler,
     TaskExecutionRecord,
     TaskSyncContext,
     _TaskSpec,
@@ -57,37 +60,17 @@ def _run_sync_worker_fn(
     module_kwargs: dict,
     owner_rank: int,
     results_queue,
-    init_file_abs: str,
 ):
-    """分布式同步测试的 worker 函数（模块级别，用于 multiprocessing spawn）
-
-    Args:
-        rank: 当前进程 rank
-        world_size: 总进程数
-        module_cls: 要测试的模块类 (nn.Linear, nn.Embedding 等)
-        module_kwargs: 模块构造参数
-        owner_rank: owner rank (执行同步的 rank)
-        results_queue: 用于返回结果的队列
-        init_file_abs: ``file://`` 共享初始化文件的绝对路径（父进程在空目录下预留，避免 TCP 端口竞态）
-    """
+    """分布式同步测试：由 ``run_distributed_spawn`` 在子进程内 init gloo 后调用。"""
     import traceback
 
     import torch
-    from torch import distributed as dist
 
     from msmodelslim.core.runner.distributed_task_scheduler import (
         _default_module_state_sync,
     )
 
-    init_url = "file://" + init_file_abs.replace("\\", "/")
     try:
-        dist.init_process_group(
-            backend="gloo",
-            init_method=init_url,
-            world_size=world_size,
-            rank=rank,
-        )
-
         # 创建模块并设置不同的初始值
         module = module_cls(**module_kwargs)
 
@@ -122,7 +105,7 @@ def _run_sync_worker_fn(
         )
 
         # 执行同步
-        _default_module_state_sync(task, record, sync_ctx, module)
+        _default_module_state_sync(record, sync_ctx, module)
 
         # 记录同步后的值
         post_sync_values = {}
@@ -131,12 +114,15 @@ def _run_sync_worker_fn(
         for name, buffer in module.named_buffers(recurse=False):
             post_sync_values[f"buffer_{name}"] = buffer.clone()
 
+        def _tensor_dict_to_numpy_copy(td: Dict[str, Any]) -> Dict[str, Any]:
+            return {k: v.detach().cpu().numpy().copy() for k, v in td.items()}
+
         results_queue.put(
             {
                 "ok": True,
                 "rank": rank,
-                "pre_sync": pre_sync_values,
-                "post_sync": post_sync_values,
+                "pre_sync": _tensor_dict_to_numpy_copy(pre_sync_values),
+                "post_sync": _tensor_dict_to_numpy_copy(post_sync_values),
                 "module_type": module_cls.__name__,
             }
         )
@@ -151,21 +137,18 @@ def _run_sync_worker_fn(
             )
         except Exception:
             pass
-    finally:
-        if dist.is_initialized():
-            dist.destroy_process_group()
 
 
 
-def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, master_port: int) -> None:
-    """验证 disable_parallel 控制的 shared 执行与同步跳过语义。"""
+def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> None:
+    """验证 disable_parallel 控制的 shared 执行与同步跳过语义（由 ``run_distributed_spawn`` 拉起）。"""
     import torch
     import torch.distributed as dist
     from torch import nn
 
     from msmodelslim.core.runner.distributed_task_scheduler import (
         DistributedTaskScheduler,
-        DistributedTaskSchedulerImpl,
+        _DtsSingleWaveScheduler,
         TaskExecutionRecord,
         clear_distributed_task_work_queue,
     )
@@ -173,173 +156,250 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue, mast
     # 防止跨用例残留队列全局状态影响结果
     clear_distributed_task_work_queue()
 
-    dist.init_process_group(
-        backend="gloo",
-        init_method=f"tcp://127.0.0.1:{master_port}",
-        world_size=world_size,
-        rank=rank,
-    )
-    try:
-        class _ScalarMod(nn.Module):
-            def __init__(self, init_val: float):
-                super().__init__()
-                self.p = nn.Parameter(torch.tensor(init_val, dtype=torch.float32))
+    class _ScalarMod(nn.Module):
+        def __init__(self, init_val: float):
+            super().__init__()
+            self.p = nn.Parameter(torch.tensor(init_val, dtype=torch.float32))
 
-        class _Root(nn.Module):
-            def __init__(self):
-                super().__init__()
-                self.shared_mod1 = _ScalarMod(0.0)
-                self.shared_mod2 = _ScalarMod(0.0)
+    class _Root(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.shared_mod1 = _ScalarMod(0.0)
+            self.shared_mod2 = _ScalarMod(0.0)
 
-        r = rank
+    r = rank
 
-        def _fn(payload: Any):
-            slot = int((payload or {}).get("slot", -1))
-            if slot == 1:
-                model.shared_mod1.p.data.fill_(100.0 + float(r))
-            elif slot == 2:
-                model.shared_mod2.p.data.fill_(200.0 + float(r))
-            else:
-                raise RuntimeError(f"unexpected task payload slot={slot}")
-            return None
+    def _fn(payload: Any):
+        slot = int((payload or {}).get("slot", -1))
+        if slot == 1:
+            model.shared_mod1.p.data.fill_(100.0 + float(r))
+        elif slot == 2:
+            model.shared_mod2.p.data.fill_(200.0 + float(r))
+        else:
+            raise RuntimeError(f"unexpected task payload slot={slot}")
+        return None
 
-        def _make_shared_sync_default(slot: int):
-            def _shared_sync_default(record: TaskExecutionRecord, sync_ctx):
-                # broadcast executor_rank 的 shared_mod 值
-                src = record.executor_rank
-                obj = [None]
-                if sync_ctx.rank == src:
-                    if slot == 1:
-                        obj[0] = float(sync_ctx.model.shared_mod1.p.detach().cpu().item())
-                    elif slot == 2:
-                        obj[0] = float(sync_ctx.model.shared_mod2.p.detach().cpu().item())
-                    else:
-                        raise RuntimeError(f"unexpected task payload slot={slot}")
-                dist.broadcast_object_list(obj, src=src)
+    def _make_shared_sync_default(slot: int):
+        def _shared_sync_default(record: TaskExecutionRecord, sync_ctx):
+            # broadcast executor_rank 的 shared_mod 值
+            src = record.executor_rank
+            obj = [None]
+            if sync_ctx.rank == src:
                 if slot == 1:
-                    sync_ctx.model.shared_mod1.p.data.fill_(obj[0])
+                    obj[0] = float(sync_ctx.model.shared_mod1.p.detach().cpu().item())
                 elif slot == 2:
-                    sync_ctx.model.shared_mod2.p.data.fill_(obj[0])
+                    obj[0] = float(sync_ctx.model.shared_mod2.p.detach().cpu().item())
                 else:
                     raise RuntimeError(f"unexpected task payload slot={slot}")
+            dist.broadcast_object_list(obj, src=src)
+            if slot == 1:
+                sync_ctx.model.shared_mod1.p.data.fill_(obj[0])
+            elif slot == 2:
+                sync_ctx.model.shared_mod2.p.data.fill_(obj[0])
+            else:
+                raise RuntimeError(f"unexpected task payload slot={slot}")
 
-            return _shared_sync_default
+        return _shared_sync_default
 
-        def _shared_sync_should_not_run(record: TaskExecutionRecord, sync_ctx):
-            raise AssertionError("shared sync should be skipped when disable_parallel=True")
+    def _shared_sync_should_not_run(record: TaskExecutionRecord, sync_ctx):
+        raise AssertionError("shared sync should be skipped when disable_parallel=True")
 
-        results: Dict[str, Any] = {"rank": rank}
+    results: Dict[str, Any] = {"rank": rank}
 
-        # ---------------------------
-        # DistributedTaskSchedulerImpl: default
-        # ---------------------------
-        model = _Root()
-        scheduler = DistributedTaskSchedulerImpl(
-            model=model,
-            disable_parallel=False,
+    # ---------------------------
+    # _DtsSingleWaveScheduler: default
+    # ---------------------------
+    model = _Root()
+    scheduler = _DtsSingleWaveScheduler(
+        model=model,
+        disable_parallel=False,
+    )
+    with scheduler:
+        scheduler.submit(
+            _fn,
+            {"slot": 1},
+            dependencies=[],
+            sync_fn=_make_shared_sync_default(1),
         )
-        with scheduler:
-            scheduler.submit(
-                _fn,
-                {"slot": 1},
-                dependencies=[],
-                sync_fn=_make_shared_sync_default(1),
-            )
-            scheduler.submit(
-                _fn,
-                {"slot": 2},
-                dependencies=[],
-                sync_fn=_make_shared_sync_default(2),
-            )
-            _ = scheduler.run()
-        results["impl_default"] = {
-            "shared1": float(model.shared_mod1.p.detach().cpu().item()),
-            "shared2": float(model.shared_mod2.p.detach().cpu().item()),
-        }
-
-        # ---------------------------
-        # DistributedTaskSchedulerImpl: disable_parallel
-        # ---------------------------
-        model = _Root()
-        scheduler = DistributedTaskSchedulerImpl(
-            model=model,
-            disable_parallel=True,
+        scheduler.submit(
+            _fn,
+            {"slot": 2},
+            dependencies=[],
+            sync_fn=_make_shared_sync_default(2),
         )
-        with scheduler:
-            scheduler.submit(
-                _fn,
-                {"slot": 1},
-                dependencies=[],
-                sync_fn=_shared_sync_should_not_run,
-            )
-            scheduler.submit(
-                _fn,
-                {"slot": 2},
-                dependencies=[],
-                sync_fn=_shared_sync_should_not_run,
-            )
-            _ = scheduler.run()
-        results["impl_disable"] = {
-            "shared1": float(model.shared_mod1.p.detach().cpu().item()),
-            "shared2": float(model.shared_mod2.p.detach().cpu().item()),
-        }
+        _ = scheduler.run()
+    results["impl_default"] = {
+        "shared1": float(model.shared_mod1.p.detach().cpu().item()),
+        "shared2": float(model.shared_mod2.p.detach().cpu().item()),
+    }
 
-        # ---------------------------
-        # DistributedTaskScheduler(wave): default
-        # ---------------------------
-        model = _Root()
-        wave_scheduler = DistributedTaskScheduler(
-            model=model,
-            disable_parallel=False,
+    # ---------------------------
+    # _DtsSingleWaveScheduler: disable_parallel
+    # ---------------------------
+    model = _Root()
+    scheduler = _DtsSingleWaveScheduler(
+        model=model,
+        disable_parallel=True,
+    )
+    with scheduler:
+        scheduler.submit(
+            _fn,
+            {"slot": 1},
+            dependencies=[],
+            sync_fn=_shared_sync_should_not_run,
         )
-        with wave_scheduler:
-            wave_scheduler.submit(
-                _fn,
-                {"slot": 1},
-                dependencies=[],
-                sync_fn=_make_shared_sync_default(1),
-            )
-            wave_scheduler.submit(
-                _fn,
-                {"slot": 2},
-                dependencies=[],
-                sync_fn=_make_shared_sync_default(2),
-            )
-            _ = wave_scheduler.run()
-        results["wave_default"] = {
-            "shared1": float(model.shared_mod1.p.detach().cpu().item()),
-            "shared2": float(model.shared_mod2.p.detach().cpu().item()),
-        }
-
-        # ---------------------------
-        # DistributedTaskScheduler(wave): disable_parallel
-        # ---------------------------
-        model = _Root()
-        wave_scheduler = DistributedTaskScheduler(
-            model=model,
-            disable_parallel=True,
+        scheduler.submit(
+            _fn,
+            {"slot": 2},
+            dependencies=[],
+            sync_fn=_shared_sync_should_not_run,
         )
-        with wave_scheduler:
-            wave_scheduler.submit(
-                _fn,
-                {"slot": 1},
-                dependencies=[],
-                sync_fn=_shared_sync_should_not_run,
-            )
-            wave_scheduler.submit(
-                _fn,
-                {"slot": 2},
-                dependencies=[],
-                sync_fn=_shared_sync_should_not_run,
-            )
-            _ = wave_scheduler.run()
-        results["wave_disable"] = {
-            "shared1": float(model.shared_mod1.p.detach().cpu().item()),
-            "shared2": float(model.shared_mod2.p.detach().cpu().item()),
-        }
+        _ = scheduler.run()
+    results["impl_disable"] = {
+        "shared1": float(model.shared_mod1.p.detach().cpu().item()),
+        "shared2": float(model.shared_mod2.p.detach().cpu().item()),
+    }
 
-        results_queue.put(results)
+    # ---------------------------
+    # DistributedTaskScheduler(wave): default
+    # ---------------------------
+    model = _Root()
+    wave_scheduler = DistributedTaskScheduler(
+        model=model,
+        disable_parallel=False,
+    )
+    with wave_scheduler:
+        wave_scheduler.submit(
+            _fn,
+            {"slot": 1},
+            dependencies=[],
+            sync_fn=_make_shared_sync_default(1),
+        )
+        wave_scheduler.submit(
+            _fn,
+            {"slot": 2},
+            dependencies=[],
+            sync_fn=_make_shared_sync_default(2),
+        )
+        _ = wave_scheduler.run()
+    results["wave_default"] = {
+        "shared1": float(model.shared_mod1.p.detach().cpu().item()),
+        "shared2": float(model.shared_mod2.p.detach().cpu().item()),
+    }
+
+    # ---------------------------
+    # DistributedTaskScheduler(wave): disable_parallel
+    # ---------------------------
+    model = _Root()
+    wave_scheduler = DistributedTaskScheduler(
+        model=model,
+        disable_parallel=True,
+    )
+    with wave_scheduler:
+        wave_scheduler.submit(
+            _fn,
+            {"slot": 1},
+            dependencies=[],
+            sync_fn=_shared_sync_should_not_run,
+        )
+        wave_scheduler.submit(
+            _fn,
+            {"slot": 2},
+            dependencies=[],
+            sync_fn=_shared_sync_should_not_run,
+        )
+        _ = wave_scheduler.run()
+    results["wave_disable"] = {
+        "shared1": float(model.shared_mod1.p.detach().cpu().item()),
+        "shared2": float(model.shared_mod2.p.detach().cpu().item()),
+    }
+
+    results_queue.put(results)
+
+
+def _run_dts_multirank_perf_worker(
+    rank: int,
+    world_size: int,
+    work_queue,
+    results_queue,
+    num_tasks: int,
+    exec_sleep_s: float,
+    sync_sleep_s: float,
+    use_work_queue: bool,
+) -> None:
+    """多进程性能单测：``run_distributed_spawn`` 已 init gloo，此处走 ``world_size>1`` 的 ``run()``。
+
+    Args:
+        work_queue: 父进程构造的 ``multiprocessing.Queue``；``use_work_queue=False`` 时传 ``None``，
+            子进程不注入共享队列（静态 ``idx % world_size`` owner）。
+    """
+    import time
+    import traceback
+
+    from torch import nn
+
+    from msmodelslim.core.runner.distributed_task_scheduler import (
+        TaskExecutionRecord,
+        TaskSyncContext,
+        _DtsSingleWaveScheduler,
+        clear_distributed_task_work_queue,
+        set_distributed_task_work_queue,
+    )
+
+    clear_distributed_task_work_queue()
+    if use_work_queue and work_queue is not None:
+        set_distributed_task_work_queue(work_queue)
+
+    try:
+        model = nn.Linear(2, 2)
+
+        def _sync_slow(_record: TaskExecutionRecord, _sync_ctx: TaskSyncContext) -> None:
+            if sync_sleep_s > 0:
+                time.sleep(float(sync_sleep_s))
+
+        sync_fn = _sync_slow if sync_sleep_s > 0 else None
+
+        from functools import partial
+
+        sch = _DtsSingleWaveScheduler(model=model)
+        with sch:
+            for _ in range(int(num_tasks)):
+                sch.submit(
+                    partial(time.sleep, float(exec_sleep_s)),
+                    dependencies=[],
+                    sync_fn=sync_fn,
+                )
+            t0 = time.perf_counter()
+            records = sch.run()
+            t_run = time.perf_counter() - t0
+
+        sum_exec = sum(float(r.exec_time_s) for r in records)
+        sum_sync = sum(float(r.sync_time_s) for r in records)
+        ratio = (t_run / sum_exec) if sum_exec > 0 else -1.0
+
+        results_queue.put(
+            {
+                "ok": True,
+                "rank": rank,
+                "t_run": t_run,
+                "sum_exec": sum_exec,
+                "sum_sync": sum_sync,
+                "ratio": ratio,
+                "executors": [int(r.executor_rank) for r in records],
+            }
+        )
+    except Exception:
+        try:
+            results_queue.put(
+                {
+                    "ok": False,
+                    "rank": rank,
+                    "error": traceback.format_exc(),
+                }
+            )
+        except Exception:
+            pass
     finally:
-        dist.destroy_process_group()
+        clear_distributed_task_work_queue()
 
 

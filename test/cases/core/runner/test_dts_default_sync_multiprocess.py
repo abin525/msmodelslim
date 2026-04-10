@@ -23,14 +23,14 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _has_conflict 冲突检测逻辑
+    - _must_start_new_wave 冲突与 inter_rank_parallel 判定
     - submit 分波逻辑
     - 单卡场景下的基本执行流程
+
+多 rank 同步验证：``run_distributed_spawn``（``torch.multiprocessing.spawn``）+子进程 ``gloo`` + ``file://``。
 """
 
 import os
-import shutil
-import tempfile
 import unittest
 from typing import Any, Dict, List, Tuple
 from unittest.mock import MagicMock
@@ -44,10 +44,15 @@ import torch.nn as nn
 from msmodelslim.core.runner.distributed_task_scheduler import (
     TaskExecutionRecord,
     TaskSyncContext,
-    _TaskSpec,
 )
 
+from test.cases.core.runner.dts_distributed_spawn import run_distributed_spawn, spawn_queue
 from test.cases.core.runner.test_dts_scheduler_test_workers import _run_sync_worker_fn
+
+
+def _sync_np_to_tensor(x):
+    """子进程经 Queue 传回的是 numpy 数组（避免 spawn 下 Tensor fd 反序列化失败）。"""
+    return torch.as_tensor(x)
 
 
 class TestSyncFunctions(unittest.TestCase):
@@ -68,8 +73,7 @@ class TestSyncFunctions(unittest.TestCase):
             _default_module_state_sync,
         )
 
-        task = _TaskSpec(submit_index=0, task_id="task1")
-        record = TaskExecutionRecord(submit_index=0, task_id=task.task_id, executor_rank=0)
+        record = TaskExecutionRecord(submit_index=0, task_id="task1", executor_rank=0)
         sync_ctx = TaskSyncContext(
             model=self.mock_model,
             rank=0,
@@ -77,7 +81,7 @@ class TestSyncFunctions(unittest.TestCase):
         )
 
         # 单卡场景不应抛出异常，也不应执行通信
-        result = _default_module_state_sync(task, record, sync_ctx, self.mock_model)
+        result = _default_module_state_sync(record, sync_ctx, self.mock_model)
 
         # 无返回值，但不应抛出异常
         self.assertIsNone(result)
@@ -94,56 +98,25 @@ class TestSyncFunctions(unittest.TestCase):
         Returns:
             list: 各 rank 的同步结果
         """
-        import torch.multiprocessing as mp
+        results_queue = spawn_queue()
+        run_distributed_spawn(
+            world_size,
+            _run_sync_worker_fn,
+            (module_cls, module_kwargs, owner_rank, results_queue),
+            init_dir_prefix="dts_gloo_sync_",
+        )
 
-        # 使用 spawn 启动方法
-        try:
-            mp.set_start_method("spawn", force=True)
-        except RuntimeError:
-            pass  # 已经设置过了
+        results = []
+        for _ in range(world_size):
+            results.append(results_queue.get(timeout=120))
 
-        results_queue = mp.Queue()
-        init_dir = tempfile.mkdtemp(prefix="dts_gloo_sync_")
-        init_file_abs = os.path.join(init_dir, "store")
-        try:
-            # 启动多个进程，使用模块级别的 worker 函数
-            processes = []
-            for rank in range(world_size):
-                p = mp.Process(
-                    target=_run_sync_worker_fn,
-                    args=(
-                        rank,
-                        world_size,
-                        module_cls,
-                        module_kwargs,
-                        owner_rank,
-                        results_queue,
-                        os.path.abspath(init_file_abs),
-                    ),
+        for r in results:
+            if not r.get("ok", True):
+                self.fail(
+                    f"DTS sync worker rank {r.get('rank')} failed:\n{r.get('error', r)}"
                 )
-                p.start()
-                processes.append(p)
 
-            # 收集结果（子进程异常时也会 put 失败信息，避免父进程 EOFError）
-            results = []
-            for _ in range(world_size):
-                results.append(results_queue.get(timeout=120))
-
-            for p in processes:
-                p.join(timeout=30)
-                if p.is_alive():
-                    p.terminate()
-                    p.join()
-
-            for r in results:
-                if not r.get("ok", True):
-                    self.fail(
-                        f"DTS sync worker rank {r.get('rank')} failed:\n{r.get('error', r)}"
-                    )
-
-            return results
-        finally:
-            shutil.rmtree(init_dir, ignore_errors=True)
+        return results
 
     def test_default_module_state_sync_syncs_linear_when_multirank_real_dist(self):
         """测试：使用真实分布式环境验证 nn.Linear 参数同步正确性
@@ -168,17 +141,19 @@ class TestSyncFunctions(unittest.TestCase):
         # 验证 rank 0 (owner) 的值保持不变
         rank0_result = results_by_rank[0]
         for key, value in rank0_result["post_sync"].items():
+            t = _sync_np_to_tensor(value)
             self.assertTrue(
-                torch.allclose(value, torch.tensor(1.0)),
-                f"Rank 0 {key} should remain 1.0 after sync, got {value.mean().item()}",
+                torch.allclose(t, torch.tensor(1.0)),
+                f"Rank 0 {key} should remain 1.0 after sync, got {t.mean().item()}",
             )
 
         # 验证 rank 1 的值被同步为 owner 的值 (1.0)
         rank1_result = results_by_rank[1]
         for key, value in rank1_result["post_sync"].items():
+            t = _sync_np_to_tensor(value)
             self.assertTrue(
-                torch.allclose(value, torch.tensor(1.0)),
-                f"Rank 1 {key} should be synced to 1.0, got {value.mean().item()}",
+                torch.allclose(t, torch.tensor(1.0)),
+                f"Rank 1 {key} should be synced to 1.0, got {t.mean().item()}",
             )
 
     def test_default_module_state_sync_syncs_embedding_when_multirank_real_dist(self):
@@ -203,17 +178,19 @@ class TestSyncFunctions(unittest.TestCase):
         # 验证 rank 0 (owner) 的值保持不变
         rank0_result = results_by_rank[0]
         for key, value in rank0_result["post_sync"].items():
+            t = _sync_np_to_tensor(value)
             self.assertTrue(
-                torch.allclose(value, torch.tensor(1.0)),
-                f"Rank 0 {key} should remain 1.0 after sync, got {value.mean().item()}",
+                torch.allclose(t, torch.tensor(1.0)),
+                f"Rank 0 {key} should remain 1.0 after sync, got {t.mean().item()}",
             )
 
         # 验证 rank 1 的值被同步
         rank1_result = results_by_rank[1]
         for key, value in rank1_result["post_sync"].items():
+            t = _sync_np_to_tensor(value)
             self.assertTrue(
-                torch.allclose(value, torch.tensor(1.0)),
-                f"Rank 1 {key} should be synced to 1.0, got {value.mean().item()}",
+                torch.allclose(t, torch.tensor(1.0)),
+                f"Rank 1 {key} should be synced to 1.0, got {t.mean().item()}",
             )
 
     def test_default_module_state_sync_syncs_layernorm_when_multirank_real_dist(self):
@@ -239,8 +216,8 @@ class TestSyncFunctions(unittest.TestCase):
 
         # 验证所有参数都被同步
         for key in rank0_result["post_sync"].keys():
-            owner_value = rank0_result["post_sync"][key]
-            synced_value = rank1_result["post_sync"][key]
+            owner_value = _sync_np_to_tensor(rank0_result["post_sync"][key])
+            synced_value = _sync_np_to_tensor(rank1_result["post_sync"][key])
             self.assertTrue(
                 torch.allclose(owner_value, synced_value),
                 f"{key} not synced correctly: rank0={owner_value.mean().item()}, "
@@ -270,8 +247,8 @@ class TestSyncFunctions(unittest.TestCase):
 
         # 验证所有参数都被同步
         for key in rank0_result["post_sync"].keys():
-            owner_value = rank0_result["post_sync"][key]
-            synced_value = rank1_result["post_sync"][key]
+            owner_value = _sync_np_to_tensor(rank0_result["post_sync"][key])
+            synced_value = _sync_np_to_tensor(rank1_result["post_sync"][key])
             self.assertTrue(
                 torch.allclose(owner_value, synced_value),
                 f"{key} not synced correctly: rank0={owner_value.mean().item()}, "
@@ -300,10 +277,11 @@ class TestSyncFunctions(unittest.TestCase):
         # 验证 rank 0 的值被同步为 rank 1 (owner) 的值
         rank0_result = results_by_rank[0]
         for key, value in rank0_result["post_sync"].items():
+            t = _sync_np_to_tensor(value)
             self.assertTrue(
-                torch.allclose(value, torch.tensor(1.0)),
+                torch.allclose(t, torch.tensor(1.0)),
                 f"Rank 0 {key} should be synced to owner (rank 1) value 1.0, "
-                f"got {value.mean().item()}",
+                f"got {t.mean().item()}",
             )
 
 
