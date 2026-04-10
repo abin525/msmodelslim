@@ -1,0 +1,68 @@
+apiversion: modelslim_v1
+metadata:
+  config_id: qwen3_next_80b_a3b_w4a8
+  score: 90
+  verified_model_types:
+    - Qwen3-Next-80B-A3B-Instruct
+  label:
+    w_bit: 4
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+default_w8a8_dynamic: &default_w8a8_dynamic
+  act:
+    scope: "per_token"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_channel"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+default_w4a8_dynamic: &default_w4a8_dynamic
+  act:
+    scope: "per_token"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_channel"
+    dtype: "int4"
+    symmetric: True
+    method: "ssz"
+spec:
+  process:
+    - type: "flex_smooth_quant"
+      enable_subgraph_type:
+        - 'norm-linear'
+      include:
+        - '*'
+    - type: "group"
+      configs:
+        # Full attention layers: W8A8
+        - type: "linear_quant"
+          qconfig: *default_w8a8_dynamic
+          include: ["*self_attn*"]
+          exclude:
+            - "*self_attn.o_proj*"
+            - "model.layers.43.self_attn.o_proj"   # 排除高敏感 self_attn.o_proj
+        # Linear attention in_proj: W8A8
+        - type: "linear_quant"
+          qconfig: *default_w8a8_dynamic
+          include: ["*linear_attn.in_proj_qkvz*"]
+          # 无排除
+        # MoE experts: W4A8，但整层排除敏感层
+        - type: "linear_quant"
+          qconfig: *default_w4a8_dynamic
+          include: ["*mlp.experts*"]
+          exclude:
+            # 整层排除包含高敏感专家的层（所有专家保持FP16）
+            - "model.layers.0.mlp.experts*"
+            - "model.layers.2.mlp.experts*"
+        - type: "linear_quant"
+          qconfig: *default_w8a8_dynamic
+          include: ["*mlp.experts*"]
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
