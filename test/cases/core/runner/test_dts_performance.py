@@ -81,12 +81,10 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
 
         self.assertEqual(len(records), 1)
         self.assertAlmostEqual(records[0].exec_time_s, 80.0, places=5)
-        self.assertAlmostEqual(records[0].sync_time_s, 0.05, places=5)
+        self.assertAlmostEqual(records[0].sync_time_s, 0.0, places=5)
         total_exec = sum(r.exec_time_s for r in records)
         total_sync = sum(r.sync_time_s for r in records)
-        self.assertGreater(total_sync, 0.0)
-        ratio = total_exec / total_sync
-        self.assertGreater(ratio, 1.0)
+        self.assertEqual(total_sync, 0.0)
         not_suitable = [
             c for c in mock_log.debug.call_args_list if c.args and "not suitable for parallel" in c.args[0]
         ]
@@ -105,10 +103,10 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
 
         self.assertEqual(len(records), 1)
         self.assertAlmostEqual(records[0].exec_time_s, 2.0, places=5)
-        self.assertAlmostEqual(records[0].sync_time_s, 8.0, places=5)
+        self.assertAlmostEqual(records[0].sync_time_s, 0.0, places=5)
         total_exec = sum(r.exec_time_s for r in records)
         total_sync = sum(r.sync_time_s for r in records)
-        self.assertLessEqual(total_exec / total_sync, 1.0)
+        self.assertEqual(total_sync, 0.0)
 
         not_suitable_calls = [
             c
@@ -117,8 +115,8 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
         ]
         self.assertEqual(
             len(not_suitable_calls),
-            1,
-            "应在 total_sync>0 且 exec/sync<=1 时输出 DTS not suitable for parallel debug",
+            0,
+            "串行语义下不执行同步，不应输出 not suitable for parallel debug",
         )
 
     def test_multi_task_when_sync_much_less_than_exec(self):
@@ -135,8 +133,7 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
 
         self.assertEqual(len(records), 2)
         self.assertAlmostEqual(sum(r.exec_time_s for r in records), 60.0, places=5)
-        self.assertAlmostEqual(sum(r.sync_time_s for r in records), 0.02, places=5)
-        self.assertGreater(sum(r.exec_time_s for r in records) / sum(r.sync_time_s for r in records), 1.0)
+        self.assertAlmostEqual(sum(r.sync_time_s for r in records), 0.0, places=5)
         not_suitable = [
             c for c in mock_log.debug.call_args_list if c.args and "not suitable for parallel" in c.args[0]
         ]
@@ -157,12 +154,11 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
         total_exec = sum(r.exec_time_s for r in records)
         total_sync = sum(r.sync_time_s for r in records)
         self.assertEqual(total_exec, 2.0)
-        self.assertEqual(total_sync, 6.0)
-        self.assertLessEqual(total_exec / total_sync, 1.0)
+        self.assertEqual(total_sync, 0.0)
         not_suitable = [
             c for c in mock_log.debug.call_args_list if c.args and "not suitable for parallel" in c.args[0]
         ]
-        self.assertEqual(len(not_suitable), 1)
+        self.assertEqual(len(not_suitable), 0)
 
     def test_single_rank_run_does_not_emit_speedup_ratio_info(self):
         """单卡（world_size==1）不打印加速比 INFO（仅多卡且未 disable_parallel 时有意义）。"""

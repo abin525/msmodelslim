@@ -23,7 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave 冲突与 inter_rank_parallel 判定
+    - _must_start_new_wave 冲突与 parallel 判定
     - submit 分波逻辑
     - 单卡场景下的基本执行流程
 """
@@ -63,10 +63,10 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
 
         with scheduler:
             # 使用空依赖列表，所有任务在同一个波次
-            scheduler.submit(fn, "task1", dependencies=[])
-            scheduler.submit(fn, "task2", dependencies=[])
-            scheduler.submit(fn, "task3", dependencies=[])
-            scheduler.submit(fn, "task4", dependencies=[])
+            scheduler.submit(fn, args=("task1",), dependencies=[])
+            scheduler.submit(fn, args=("task2",), dependencies=[])
+            scheduler.submit(fn, args=("task3",), dependencies=[])
+            scheduler.submit(fn, args=("task4",), dependencies=[])
 
             records = scheduler.run()
 
@@ -83,8 +83,8 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            scheduler.submit(fn, "task1", dependencies=[])
-            scheduler.submit(fn, "task2", dependencies=[])
+            scheduler.submit(fn, args=("task1",), dependencies=[])
+            scheduler.submit(fn, args=("task2",), dependencies=[])
 
             records = scheduler.run()
 
@@ -102,7 +102,7 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            scheduler.submit(fn, "task1", dependencies=[])
+            scheduler.submit(fn, args=("task1",), dependencies=[])
             records = scheduler.run()
 
         # 单卡场景下 executor_rank 应该是 0
@@ -116,17 +116,17 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
 
         with scheduler:
             # Wave 0: task1(A), task2(B) - 无冲突，合集 {A, B}
-            scheduler.submit(fn, "task1", dependencies=["A"])
-            scheduler.submit(fn, "task2", dependencies=["B"])
+            scheduler.submit(fn, args=("task1",), dependencies=["A"])
+            scheduler.submit(fn, args=("task2",), dependencies=["B"])
 
             # Wave 1: task3(A) 与 Wave 0 的 task1 冲突（A），合集 {A, C}
-            scheduler.submit(fn, "task3", dependencies=["A", "C"])
+            scheduler.submit(fn, args=("task3",), dependencies=["A", "C"])
 
             # task4(B,D) 与 Wave 1 合集 {A,C} 无交集，加入 Wave 1，合集变为 {A, C, B, D}
-            scheduler.submit(fn, "task4", dependencies=["B", "D"])
+            scheduler.submit(fn, args=("task4",), dependencies=["B", "D"])
 
             # task5(A) 与当前 Wave 1 合集 {A, C, B, D} 有交集（A），创建 Wave 2
-            scheduler.submit(fn, "task5", dependencies=["A"])
+            scheduler.submit(fn, args=("task5",), dependencies=["A"])
 
         # Wave 0: 2 个任务 (task1, task2)
         # Wave 1: 2 个任务 (task3, task4)
@@ -150,9 +150,9 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
 
         with scheduler:
             # 所有任务都依赖相同的模块
-            scheduler.submit(fn, "task1", dependencies=["shared"])
-            scheduler.submit(fn, "task2", dependencies=["shared"])
-            scheduler.submit(fn, "task3", dependencies=["shared"])
+            scheduler.submit(fn, args=("task1",), dependencies=["shared"])
+            scheduler.submit(fn, args=("task2",), dependencies=["shared"])
+            scheduler.submit(fn, args=("task3",), dependencies=["shared"])
 
         # 每个任务都应该创建新波次（因为都与前一个冲突）
         self.assertEqual(len(scheduler._waves), 3)
@@ -169,10 +169,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         with scheduler:
             for i in range(num_tasks):
                 # 每个任务依赖不同的模块，无冲突
-                scheduler.submit(
-                    fn,
-                    f"task{i}",
-                    dependencies=[f"module{i}"],
+                scheduler.submit(fn, args=(f"task{i}",), dependencies=[f"module{i}"],
                 )
 
         # 所有任务都在同一个波次
@@ -189,10 +186,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         with scheduler:
             for i in range(num_waves):
                 # 每个任务都与前一个冲突（依赖相同的模块）
-                scheduler.submit(
-                    fn,
-                    f"task{i}",
-                    dependencies=["shared_module"],
+                scheduler.submit(fn, args=(f"task{i}",), dependencies=["shared_module"],
                 )
 
         # 每个任务创建一个新波次
@@ -209,8 +203,8 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            scheduler.submit(fn, {"key": "value1"}, dependencies=[])
-            scheduler.submit(fn, {"key": "value2"}, dependencies=[])
+            scheduler.submit(fn, args=({"key": "value1"},), dependencies=[])
+            scheduler.submit(fn, args=({"key": "value2"},), dependencies=[])
 
             records = scheduler.run()
 
@@ -226,10 +220,10 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
 
         with scheduler:
             # Wave 0
-            scheduler.submit(fn, "task1", dependencies=["m1", "m2", "m3"])
+            scheduler.submit(fn, args=("task1",), dependencies=["m1", "m2", "m3"])
 
             # 新任务多个依赖，其中一个与 Wave 0 冲突即可
-            scheduler.submit(fn, "task2", dependencies=["m3", "m4", "m5"])
+            scheduler.submit(fn, args=("task2",), dependencies=["m3", "m4", "m5"])
 
         self.assertEqual(len(scheduler._waves), 2)
 
@@ -240,11 +234,11 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
 
         with scheduler:
             # Wave 0
-            scheduler.submit(fn, "task1", dependencies=["m1"])
-            scheduler.submit(fn, "task2", dependencies=["m2"])
+            scheduler.submit(fn, args=("task1",), dependencies=["m1"])
+            scheduler.submit(fn, args=("task2",), dependencies=["m2"])
 
             # 新任务依赖 m3 和 m4，都不在 Wave 0 合集中
-            scheduler.submit(fn, "task3", dependencies=["m3", "m4"])
+            scheduler.submit(fn, args=("task3",), dependencies=["m3", "m4"])
 
         # 无冲突，加入 Wave 0
         self.assertEqual(len(scheduler._waves), 1)
@@ -256,8 +250,8 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         with scheduler:
-            scheduler.submit(fn, "task1", dependencies=[])
-            scheduler.submit(fn, "task2", dependencies=[])
+            scheduler.submit(fn, args=("task1",), dependencies=[])
+            scheduler.submit(fn, args=("task2",), dependencies=[])
 
             records = scheduler.run()
 
@@ -282,15 +276,15 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
 
         # 直接使用内部单波调度器（对比）
         with _DtsSingleWaveScheduler(mock_model) as impl:
-            impl.submit(fn, "task1", dependencies=[])
-            impl.submit(fn, "task2", dependencies=[])
+            impl.submit(fn, args=("task1",), dependencies=[])
+            impl.submit(fn, args=("task2",), dependencies=[])
             impl_records = impl.run()
 
         # 使用 DistributedTaskScheduler（所有任务无冲突，应该在一个波次）
         # 使用空依赖列表避免模块解析问题
         with DistributedTaskScheduler(mock_model) as wave_dts:
-            wave_dts.submit(fn, "task1", dependencies=[])
-            wave_dts.submit(fn, "task2", dependencies=[])
+            wave_dts.submit(fn, args=("task1",), dependencies=[])
+            wave_dts.submit(fn, args=("task2",), dependencies=[])
             wave_records = wave_dts.run()
 
         # 两种调度器都应该执行所有任务（各执行2次，共4次）
@@ -312,7 +306,7 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
                 for proj in ["q_proj", "k_proj", "v_proj", "o_proj"]:
                     scheduler.submit(
                         fn,
-                        {"phase": "weight_quant", "name": f"l{layer}_{proj}"},
+                        args=({"phase": "weight_quant", "name": f"l{layer}_{proj}"},),
                         dependencies=[f"layer.{layer}.{proj}"],
                     )
 
@@ -320,7 +314,7 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
             for layer in range(3):
                 scheduler.submit(
                     fn,
-                    {"phase": "smooth", "name": f"l{layer}"},
+                    args=({"phase": "smooth", "name": f"l{layer}"},),
                     dependencies=[f"layer.{layer}.q_proj", f"layer.{layer}.o_proj"],
                 )
 
@@ -328,7 +322,7 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
             for layer in range(3):
                 scheduler.submit(
                     fn,
-                    {"phase": "rotation", "name": f"l{layer}"},
+                    args=({"phase": "rotation", "name": f"l{layer}"},),
                     dependencies=[f"layer.{layer}.q_proj"],
                 )
 

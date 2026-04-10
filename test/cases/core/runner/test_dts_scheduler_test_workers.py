@@ -23,7 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave 冲突与 inter_rank_parallel 判定
+    - _must_start_new_wave 冲突与 parallel 判定
     - submit 分波逻辑
     - 单卡场景下的基本执行流程
 
@@ -215,16 +215,10 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
         disable_parallel=False,
     )
     with scheduler:
-        scheduler.submit(
-            _fn,
-            {"slot": 1},
-            dependencies=[],
+        scheduler.submit(_fn, args=({"slot": 1},), dependencies=[],
             sync_fn=_make_shared_sync_default(1),
         )
-        scheduler.submit(
-            _fn,
-            {"slot": 2},
-            dependencies=[],
+        scheduler.submit(_fn, args=({"slot": 2},), dependencies=[],
             sync_fn=_make_shared_sync_default(2),
         )
         _ = scheduler.run()
@@ -242,16 +236,10 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
         disable_parallel=True,
     )
     with scheduler:
-        scheduler.submit(
-            _fn,
-            {"slot": 1},
-            dependencies=[],
+        scheduler.submit(_fn, args=({"slot": 1},), dependencies=[],
             sync_fn=_shared_sync_should_not_run,
         )
-        scheduler.submit(
-            _fn,
-            {"slot": 2},
-            dependencies=[],
+        scheduler.submit(_fn, args=({"slot": 2},), dependencies=[],
             sync_fn=_shared_sync_should_not_run,
         )
         _ = scheduler.run()
@@ -269,16 +257,10 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
         disable_parallel=False,
     )
     with wave_scheduler:
-        wave_scheduler.submit(
-            _fn,
-            {"slot": 1},
-            dependencies=[],
+        wave_scheduler.submit(_fn, args=({"slot": 1},), dependencies=[],
             sync_fn=_make_shared_sync_default(1),
         )
-        wave_scheduler.submit(
-            _fn,
-            {"slot": 2},
-            dependencies=[],
+        wave_scheduler.submit(_fn, args=({"slot": 2},), dependencies=[],
             sync_fn=_make_shared_sync_default(2),
         )
         _ = wave_scheduler.run()
@@ -296,16 +278,10 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
         disable_parallel=True,
     )
     with wave_scheduler:
-        wave_scheduler.submit(
-            _fn,
-            {"slot": 1},
-            dependencies=[],
+        wave_scheduler.submit(_fn, args=({"slot": 1},), dependencies=[],
             sync_fn=_shared_sync_should_not_run,
         )
-        wave_scheduler.submit(
-            _fn,
-            {"slot": 2},
-            dependencies=[],
+        wave_scheduler.submit(_fn, args=({"slot": 2},), dependencies=[],
             sync_fn=_shared_sync_should_not_run,
         )
         _ = wave_scheduler.run()

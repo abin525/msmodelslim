@@ -19,7 +19,7 @@
 - **仅支持 DP 语义**：各 rank 持有同构完整模型副本；DTS 的默认同步以“模块状态一致”为前提
 - **不解决通用 DAG 调度**：`dependencies` 仅用于 wave 冲突检测与同步定位，不是通用依赖边表
 - **并行开关**：`disable_parallel=True` 时，每个 rank 可独立执行（常用于不需要跨 rank 对齐的流程）
-- **任务级并行标志**：`submit(..., inter_rank_parallel=...)` 与分波、波次实现类选择相关；详见下文「三级并行控制」
+- **任务级并行标志**：`submit(..., parallel=...)` 与分波、波次实现类选择相关；详见下文「三级并行控制」
 
 ## 外部接口
 
@@ -28,14 +28,39 @@
 业务侧使用：
 
 ```python
-scheduler.submit(fn, /, *args, dependencies=None, sync_fn=None, inter_rank_parallel=True, **kwargs) -> None
+scheduler.submit(
+    fn,
+    /,
+    *,
+    args: Tuple[Any, ...] = (),
+    kwargs: Optional[Dict[str, Any]] = None,
+    dependencies: Optional[List[str]] = None,
+    sync_fn: Optional[Callable[[TaskExecutionRecord, TaskSyncContext], Any]] = None,
+    parallel: bool = True,
+) -> None
 ```
 
-- **`fn(*args, **kwargs)`**：执行函数，不再注入 `exec_ctx`；需要的 `model/rank/world_size` 通过闭包或 `functools.partial` 捕获
-- **`dependencies: List[str]`**：模块路径列表（`model.get_submodule(path)`），用于：
+- **`fn: Callable[..., Any]`**：执行函数，不再注入 `exec_ctx`；需要的 `model/rank/world_size` 通过闭包或 `functools.partial` 捕获
+- **`args: Tuple[Any, ...] = ()`**：显式位置参数，最终以 `fn(*args, **kwargs)` 形式调用
+- **`kwargs: Optional[Dict[str, Any]] = None`**：显式关键字参数，`None` 等价于空字典
+- **`dependencies: Optional[List[str]] = None`**：模块路径列表（`model.get_submodule(path)`），用于：
   - wave 冲突检测
   - 同步阶段定位需要同步的模块实例
-- **`sync_fn(record, sync_ctx)`**：任务级同步覆盖（优先级最高）
+- **`sync_fn: Optional[Callable[[TaskExecutionRecord, TaskSyncContext], Any]] = None`**：任务级同步覆盖（优先级最高）
+- **`parallel: bool = True`**：任务级并行意图。其“生效值”受调度器/全局开关规范化后用于分波与执行类选择：
+  - `effective_local_only = scheduler.disable_parallel or scheduler.get_global_disable_parallel() or (not parallel)`
+  - `inner_parallel = not effective_local_only`
+  - 当 `inner_parallel` 与当前 wave 不一致时，即使依赖无冲突也会新开 wave
+
+常见调用示例：
+
+```python
+# 默认：可跨 rank 并行
+scheduler.submit(fn_a, data, dependencies=["model.layers.0"], parallel=True)
+
+# 强制本地全 rank 执行（不走 owner/队列并行）
+scheduler.submit(fn_b, data, dependencies=["model.layers.1"], parallel=False)
+```
 
 ### `run()` 返回值与对齐键
 
@@ -54,19 +79,19 @@ scheduler.submit(fn, /, *args, dependencies=None, sync_fn=None, inter_rank_paral
 
 冲突判定为：若新任务 `dependencies` 与“当前 wave 的依赖合集”存在冲突（含前缀冲突，如 `a.b` 与 `a`），则新任务进入下一 wave。
 
-此外，若新任务在规范化后的 **`inter_rank_parallel` 标志**与当前 wave 不一致，也必须进入下一 wave（即使依赖集合互不冲突）。
+此外，若新任务在规范化后的 **`parallel` 标志**与当前 wave 不一致，也必须进入下一 wave（即使依赖集合互不冲突）。
 
 ### 三级并行控制（全局 / 调度器 / 任务）
 
 执行与分波语义由三层组合决定：
 
-1. **全局**：`DistributedTaskScheduler.set_global_disable_parallel(val)` 写入 `_DtsSingleWaveSchedulerBase._global_disable_parallel`。为 True 时，**跨 rank 并行波次**在 `run()` 中仍按「各 rank 执行全部任务、跳过 `_sync_task`」生效（与历史「全局关并行」一致）；本地波次类不受此项改变类别，本身即跳过跨 rank 同步。
-2. **调度器级**：`DistributedTaskScheduler(..., disable_parallel=True)`。为 True 时，提交任务会先规范为本地波次语义：`effective_local_only` 恒为真，波次实现为 `_DtsLocalAllRankWaveScheduler`，写入 spec 的 `inter_rank_parallel` 为 False。
-3. **任务级**：`submit(..., inter_rank_parallel=False)` 表示该任务在未被调度器强制为本地的前提下，使用本地全 rank 波次并与「跨 rank 并行」任务分波。`DistributedTaskScheduler` 在分波时使用规范化值 `inner_inter_rank = not (disable_parallel or (not inter_rank_parallel))`，同一 wave 内该值必须一致。
+1. **全局**：`DistributedTaskScheduler.set_global_disable_parallel(val)` 设置调度器级全局开关。该开关在 `submit` 阶段参与 `effective_local_only` 计算，决定新任务落到并行波次还是本地波次。
+2. **调度器级**：`DistributedTaskScheduler(..., disable_parallel=True)`。为 True 时，提交任务会先规范为本地波次语义：`effective_local_only` 恒为真，波次实现为 `_DtsSequtentialWaveScheduler`，写入 spec 的 `parallel` 为 False。
+3. **任务级**：`submit(..., parallel=False)` 表示该任务在未被调度器/全局开关强制为本地的前提下，使用本地全 rank 波次并与「跨 rank 并行」任务分波。`DistributedTaskScheduler` 在分波时使用规范化值 `inner_parallel = not (disable_parallel or global_disable_parallel or (not parallel))`，同一 wave 内该值必须一致。
 
-**单波次 façade**：`_DtsSingleWaveScheduler(model, disable_parallel=...)` 在内部构造 `_DtsLocalAllRankWaveScheduler` 或 `_DtsInterRankParallelWaveScheduler`。本地波次在 `submit` 内会将 `inter_rank_parallel` 强制为 False，从而与默认参数 `True` 兼容。
+**单波次 façade**：`_DtsSingleWaveScheduler(model, disable_parallel=...)` 在内部构造 `_DtsSequtentialWaveScheduler` 或 `_DtsMultiRankParallelWaveScheduler`。本地波次在 `submit` 内会将 `parallel` 强制为 False，从而与默认参数 `True` 兼容。
 
-**波次实现选择（分波调度器）**：`effective_local_only = scheduler.disable_parallel or (not inter_rank_parallel)`；为真则 `_DtsLocalAllRankWaveScheduler`，否则 `_DtsInterRankParallelWaveScheduler`。
+**波次实现选择（分波调度器）**：`effective_local_only = scheduler.disable_parallel or scheduler.get_global_disable_parallel() or (not parallel)`；为真则 `_DtsSequtentialWaveScheduler`，否则 `_DtsMultiRankParallelWaveScheduler`。
 
 ## 执行模型（多 rank）
 

@@ -23,7 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave 冲突与 inter_rank_parallel 判定
+    - _must_start_new_wave 冲突与 parallel 判定
     - submit 分波逻辑
     - 单卡场景下的基本执行流程
 

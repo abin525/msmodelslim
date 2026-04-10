@@ -23,7 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave 冲突与 inter_rank_parallel 判定
+    - _must_start_new_wave 冲突与 parallel 判定
     - submit 分波逻辑
     - 单卡场景下的基本执行流程
 """
@@ -56,8 +56,8 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
         """测试前置准备"""
         self.mock_model = nn.Linear(10, 10)
 
-    def test_sync_task_calls_custom_sync_fn_when_provided(self):
-        """测试：自定义 sync_fn 被正确调用"""
+    def test_sync_task_does_not_call_custom_sync_fn_on_single_rank_sequential(self):
+        """测试：单卡串行语义下不执行自定义 sync_fn（仅并行可执行条件下才同步）"""
         custom_sync_called = False
         received_record = None
         received_ctx = None
@@ -75,12 +75,12 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
             scheduler.submit(fn, dependencies=[], sync_fn=custom_sync_fn)
             records = scheduler.run()
 
-        self.assertTrue(custom_sync_called)
-        self.assertEqual(received_record.executor_rank, 0)
-        self.assertEqual(received_ctx.world_size, 1)
+        self.assertFalse(custom_sync_called)
+        self.assertIsNone(received_record)
+        self.assertIsNone(received_ctx)
 
-    def test_sync_task_calls_module_distributed_sync_when_method_defined(self):
-        """测试：DTSMixin.distributed_sync 被调用"""
+    def test_sync_task_does_not_call_module_distributed_sync_on_single_rank_sequential(self):
+        """测试：单卡串行语义下不执行 DTSMixin.distributed_sync"""
         sync_called = False
 
         class SyncableModule(nn.Linear, DTSMixin):
@@ -102,7 +102,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
             scheduler.submit(fn, dependencies=["m1"])
             records = scheduler.run()
 
-        self.assertTrue(sync_called)
+        self.assertFalse(sync_called)
         self.assertEqual(len(records), 1)
 
     def test_sync_task_falls_back_to_default_sync_when_no_task_or_instance_sync(self):
