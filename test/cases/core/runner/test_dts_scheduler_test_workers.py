@@ -379,3 +379,151 @@ def _run_dts_multirank_perf_worker(
         clear_distributed_task_work_queue()
 
 
+def _run_dts_dp_serial_oracle_equivalence_worker(
+    rank: int,
+    world_size: int,
+    results_queue,
+    task_seed: int,
+    init_seed: int,
+) -> None:
+    """多卡：串行 oracle 与 ``DistributedTaskScheduler``（并行波次 + 默认同步）终态 ``state_dict`` 应对齐。
+
+各 rank 使用相同随机种子生成任务序列并执行相同 ``submit`` 顺序；oracle 在本地独立重放以得到 ref。
+    """
+    import random
+    import traceback
+
+    import torch
+    from torch import nn
+
+    from msmodelslim.core.runner.distributed_task_scheduler import (
+        DistributedTaskScheduler,
+        clear_distributed_task_work_queue,
+    )
+
+    from test.cases.core.runner.dts_test_utils import build_dts_dependency_mock_model
+
+    clear_distributed_task_work_queue()
+    try:
+        n_tasks = 40
+
+        dep_pool = [
+            "module1",
+            "module2",
+            "m1",
+            "m2",
+            "m3",
+            "layer.0.q_proj",
+            "layer.0.k_proj",
+            "layer.0.v_proj",
+            "layer.0.o_proj",
+            "layer.1.q_proj",
+            "layer.1.k_proj",
+            "layer.2.q_proj",
+            "layer.3.o_proj",
+            "model.layers.0.self_attn.q_proj",
+            "shared",
+            "shared_module",
+        ]
+
+        rng = random.Random(task_seed)
+        specs: List[Dict[str, Any]] = []
+        for _ in range(n_tasks):
+            specs.append(
+                {
+                    "path": rng.choice(dep_pool),
+                    "mult": rng.uniform(0.98, 1.02),
+                    "add": rng.uniform(-0.02, 0.02),
+                }
+            )
+
+        def _apply_linear_inplace(model: nn.Module, path: str, mult: float, add: float) -> None:
+            m = model.get_submodule(path)
+            if not isinstance(m, nn.Linear):
+                raise RuntimeError(f"expected nn.Linear at {path!r}, got {type(m)}")
+            with torch.no_grad():
+                m.weight.data.mul_(mult).add_(add)
+                if m.bias is not None:
+                    m.bias.data.mul_(mult).add_(add)
+
+        def _init_params_bounded(m: nn.Module) -> None:
+            with torch.no_grad():
+                for p in m.parameters():
+                    p.uniform_(0.7, 1.3)
+
+        def _assert_finite_sd(sd: Dict[str, torch.Tensor], where: str) -> None:
+            for k, t in sd.items():
+                if not torch.isfinite(t).all():
+                    raise RuntimeError(f"non-finite tensor in {where}: {k}")
+
+        # --- oracle（严格按提交序）---
+        torch.manual_seed(init_seed)
+        model_o = build_dts_dependency_mock_model()
+        _init_params_bounded(model_o)
+        for spec in specs:
+            _apply_linear_inplace(model_o, spec["path"], spec["mult"], spec["add"])
+        ref_sd = {k: v.detach().cpu().clone() for k, v in model_o.state_dict().items()}
+        del model_o
+        _assert_finite_sd(ref_sd, "oracle")
+
+        # --- DTS 并行路径 ---
+        DistributedTaskScheduler.set_global_disable_parallel(False)
+        torch.manual_seed(init_seed)
+        model_d = build_dts_dependency_mock_model()
+        _init_params_bounded(model_d)
+
+        with DistributedTaskScheduler(model_d) as sched:
+            for spec in specs:
+                p = spec["path"]
+                mu = float(spec["mult"])
+                ad = float(spec["add"])
+
+                def _fn(p=p, mu=mu, ad=ad) -> None:
+                    _apply_linear_inplace(model_d, p, mu, ad)
+
+                sched.submit(_fn, dependencies=[p], parallel=True)
+            sched.run()
+
+        dts_sd = {k: v.detach().cpu() for k, v in model_d.state_dict().items()}
+        _assert_finite_sd(dts_sd, "dts")
+
+        ok = True
+        worst_key = None
+        worst = 0.0
+        atol, rtol = 1e-5, 1e-5
+        for k in ref_sd:
+            if not torch.allclose(ref_sd[k], dts_sd[k], atol=atol, rtol=rtol):
+                ok = False
+                diff = (ref_sd[k] - dts_sd[k]).abs().max().item()
+                if diff > worst:
+                    worst = diff
+                    worst_key = k
+
+        results_queue.put(
+            {
+                "ok": ok,
+                "rank": int(rank),
+                "task_seed": int(task_seed),
+                "init_seed": int(init_seed),
+                "worst_key": worst_key,
+                "worst": float(worst),
+            }
+        )
+    except Exception:
+        try:
+            results_queue.put(
+                {
+                    "ok": False,
+                    "rank": int(rank),
+                    "task_seed": int(task_seed),
+                    "init_seed": int(init_seed),
+                    "error": traceback.format_exc(),
+                }
+            )
+        except Exception:
+            pass
+    finally:
+        DistributedTaskScheduler.set_global_disable_parallel(False)
+        clear_distributed_task_work_queue()
+
+

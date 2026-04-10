@@ -44,7 +44,10 @@ from msmodelslim.core.runner.distributed_task_scheduler import (
 )
 
 from test.cases.core.runner.dts_distributed_spawn import run_distributed_spawn, spawn_queue
-from test.cases.core.runner.test_dts_scheduler_test_workers import _run_disable_parallel_worker
+from test.cases.core.runner.test_dts_scheduler_test_workers import (
+    _run_disable_parallel_worker,
+    _run_dts_dp_serial_oracle_equivalence_worker,
+)
 
 
 class TestDistributedTaskSchedulerQueue(unittest.TestCase):
@@ -147,6 +150,34 @@ class TestSharedTaskParallelControl(unittest.TestCase):
         self.assertEqual(results_by_rank[1]["wave_disable"]["shared1"], 101.0)
         self.assertEqual(results_by_rank[0]["wave_disable"]["shared2"], 200.0)
         self.assertEqual(results_by_rank[1]["wave_disable"]["shared2"], 201.0)
+
+
+class TestDtsDpSerialOracleEquivalence(unittest.TestCase):
+    """DP 语义：多卡并行 DTS 终态与严格串行 oracle 一致（顺序敏感就地更新）。"""
+
+    _SEED_PAIRS = (
+        (20260211, 424242),
+        (77331, 991881),
+    )
+
+    def test_multirank_parallel_dts_matches_serial_oracle_state_dict(self):
+        world_size = 2
+        for task_seed, init_seed in self._SEED_PAIRS:
+            with self.subTest(task_seed=task_seed, init_seed=init_seed):
+                results_queue = spawn_queue()
+                run_distributed_spawn(
+                    world_size,
+                    _run_dts_dp_serial_oracle_equivalence_worker,
+                    (results_queue, task_seed, init_seed),
+                    init_dir_prefix=f"dts_dp_oracle_equiv_gloo_{task_seed}_{init_seed}_",
+                )
+                results = [results_queue.get() for _ in range(world_size)]
+                by_rank = {int(r["rank"]): r for r in results}
+                for r in range(world_size):
+                    self.assertIn(r, by_rank, msg=f"missing rank {r} in results")
+                    self.assertTrue(by_rank[r].get("ok"), msg=by_rank[r])
+                self.assertEqual(by_rank[0]["worst_key"], by_rank[1]["worst_key"])
+                self.assertEqual(by_rank[0]["worst"], by_rank[1]["worst"])
 
 
 if __name__ == "__main__":
