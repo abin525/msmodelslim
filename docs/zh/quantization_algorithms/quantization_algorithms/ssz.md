@@ -29,21 +29,22 @@ SSZ算法基于以下核心思想：
 
 ### 实现
 
-- 算法在 `msmodelslim/core/quantizer/impl/ssz.py` 中实现，核心函数为 `ssz_calculate_qparam`：
+#### 代码实现
+    - 算法在 [msmodelslim/core/quantizer/impl/ssz.py](../../../../msmodelslim/core/quantizer/impl/ssz.py) 中实现，核心函数为 `ssz_calculate_qparam`。
 
-#### 1. 初始化阶段
+#### 初始化阶段
 
     - 使用MinMax观察器计算权重的统计信息（min/max值）。
     - 基于统计信息计算初始的量化参数（scale和offset）。
 
-#### 2. 迭代优化阶段
+#### 迭代优化阶段
 
     - 对称量化：offset固定为0，只优化scale。
     - 非对称量化：同时优化scale和offset。
     - 使用最小二乘法计算最优参数。
     - 贪心更新策略：只保留能改善量化误差的参数。
 
-#### 3. 收敛判断
+#### 收敛判断
 
     - 相对误差变化：`(best_mse - current_mse) / best_mse < threshold`。
     - 绝对误差变化：`|best_mse - current_mse| < threshold`。
@@ -176,7 +177,7 @@ print(f"量化参数: {q_param}")
 
 ## 算法参数
 
-SSZ算法内部使用以下参数（可通过修改源码调整，`msmodelslim/quant/quantizer/impl/ssz.py`）：
+SSZ算法内部使用以下参数（可通过修改源码调整，[msmodelslim/core/quantizer/impl/ssz.py](../../../../msmodelslim/core/quantizer/impl/ssz.py)）：
 
 ```python
 SCALE_SEARCH_ITER_NUM = 20                    # 最大迭代次数
@@ -197,22 +198,22 @@ QConfig(
 
 ## FAQ
 
-### 1. 权重维度错误
+### 权重维度错误
 
 **现象**：输入的权重维度错误，导致量化失败。  
 **解决方案**：检查权重维度是否正确，确保权重是2D张量。
 
-### 2. 量化配置错误
+### 量化配置错误
 
 **现象**：量化配置错误，导致量化失败。  
 **解决方案**：检查dtype、scope、method、symmetric参数设置是否正确。
 
-### 3. 初始化顺序错误
+### 初始化顺序错误
 
 **现象**：初始化顺序错误，导致量化失败。  
 **解决方案**：必须先调用init_weight，再调用forward。
 
-### 4. 收敛问题
+### 收敛问题
 
 **现象**：如果算法不收敛，可以调整SCALE_SEARCH_CONVERGE_THRESHOLD参数。  
 **解决方案**：调整SCALE_SEARCH_CONVERGE_THRESHOLD参数。
