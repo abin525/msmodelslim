@@ -1,14 +1,14 @@
 # Standing High 调优算法
 
-## 算法概述
+## 简介
 
 Standing High（摸高算法）是一种基于量化回退层选择和离群值抑制策略的自动调优算法。该算法通过逐步减少量化回退级别（disable level）和尝试不同的离群值抑制策略，找到在满足精度要求的前提下，尽可能量化更多层的量化配置方案。量化回退是指部分层不做量化而是回退到浮点精度。
 
-## 算法原理
+## 原理与特点
+
+### 算法原理
 
 Standing High 算法的核心思想是"摸高"：算法首先使用配置文件中的初始配置进行评估，如果满足精度要求则直接返回。否则，使用二分搜索快速定位满足精度要求的最小回退级别，然后通过摸高过程逐步减少回退层数，结合不同的离群值抑制策略，寻找最优配置。算法采用自适应步长机制，在找到满足要求的配置时加快搜索速度。
-
-## 算法流程
 
 **1. 初始化阶段**
 
@@ -34,25 +34,76 @@ Standing High 算法的核心思想是"摸高"：算法首先使用配置文件�
 
 4） **自适应步长**：如果找到满足精度要求的配置，算法会记录该配置，并将步长翻倍（最大不超过当前回退级别），以加快搜索速度。如果所有策略都不满足要求，则重置步长为1，继续尝试。
 
-5） **终止条件**：当步长已经是1，且所有离群值抑制策略都不满足要求时，算法返回之前找到的最佳配置。
+5） **终止条件**：出现以下任一情况时终止并返回当前记录的最佳配置：初始配置已满足精度要求；摸高过程中回退级别已到 0 且所有离群值抑制策略均已尝试；或步长已为 1 且所有离群值抑制策略均不满足精度要求。
 
 **5. 离群值抑制策略遍历**
 
 算法在遍历离群值抑制策略时具有记忆功能，从上次成功的策略开始遍历，以提高搜索效率。策略遍历顺序按照配置文件中 `anti_outlier_strategies` 的顺序进行。
 
-## 算法终止条件
+### 算法特点
 
-算法会在以下情况下终止：
+1. **高效搜索机制**：算法采用两种机制提高搜索效率：
+   - **二分搜索**：在定位最小回退级别时，使用二分搜索快速缩小搜索范围。
+   - **自适应步长**：在摸高过程中，如果找到满足要求的配置，步长会翻倍，加快搜索速度。
 
-1. **初始配置满足要求**：如果使用第一个离群值抑制策略且不设置任何回退层（所有层都量化）的配置满足精度要求，算法直接返回。
+2. **策略记忆**：离群值抑制策略的遍历具有记忆功能，从上次成功的策略开始，提高搜索效率。
 
-2. **找到最优配置**：在摸高过程中，如果当前回退级别已经是0（不设置任何回退层，所有层都量化），且所有离群值抑制策略都已尝试，算法返回找到的最佳配置。
+3. **逐步优化**：从满足精度要求的最小回退级别开始，逐步减少回退层数（量化更多层），找到最优配置。
 
-3. **无法进一步优化**：如果步长已经是1，且所有离群值抑制策略都不满足要求，算法返回之前找到的最佳配置。
+## 适用要求
 
-## 关键参数
+**推理引擎支持**：需要注意推理引擎对任意回退的支持情况。一般情况下，单算子模式下 vLLM-Ascend 支持任意回退，但使用混合算子时可能不支持任意回退。在使用 Standing High 算法时，请确保配置的推理引擎（如 vLLM-Ascend）能够支持量化回退功能。
 
-### type - 策略类型
+## 功能介绍
+
+### 使用说明
+
+在自动调优流程中通过 `msmodelslim tune` 启动；在调优 YAML 的 `strategy` 段将 `type` 设为 `standing_high`，并按下文配置其他字段即可。完整调优配置与命令参数见 [自动调优使用说明](../../feature_guide/auto_precision_tuning/usage.md)。
+
+### YAML 配置示例
+
+对应于自动调优配置文件中的 `strategy` 字段
+
+```yaml
+strategy:
+  type: standing_high
+  anti_outlier_strategies:
+    - [ ]
+    - - type: "iter_smooth"
+        alpha: 0.5
+  template:
+    runner: auto
+    process:
+      - type: linear_quant
+        qconfig:
+          act:
+            scope: per_tensor
+            dtype: int8
+            symmetric: false
+            method: minmax
+          weight:
+            scope: per_channel
+            dtype: int8
+            symmetric: true
+            method: minmax
+        include: [ "*" ]
+        exclude: [ ]
+    save:
+      - type: ascendv1_saver
+        part_file_size: 4
+    dataset: mix_calib.jsonl
+  metadata:
+    config_id: standing_high
+    label:
+      w_bit: 8
+      a_bit: 8
+      is_sparse: false
+      kv_cache: false
+```
+
+### YAML 配置字段详解
+
+#### type - 策略类型
 
 **作用**: 指定调优算法的类型，对于 Standing High 算法，该字段应设置为 `standing_high`。
 
@@ -60,7 +111,7 @@ Standing High 算法的核心思想是"摸高"：算法首先使用配置文件�
 
 **值**: `standing_high`
 
-### anti_outlier_strategies - 离群值抑制策略列表
+#### anti_outlier_strategies - 离群值抑制策略列表
 
 离群值抑制策略列表，每个元素是一个处理器配置列表。算法会遍历这些策略组合，寻找满足精度要求的配置。
 
@@ -85,7 +136,7 @@ anti_outlier_strategies:
     - type: "quarot"
 ```
 
-### template - 量化基础配置
+#### template - 量化基础配置
 
 量化基础配置模板，定义了量化处理的基础配置，包括量化调度器、处理器、保存器和数据集配置。该配置是开启调优的起点，基础配置的选择一定程度上会影响调优的迭代次数。
 
@@ -127,16 +178,18 @@ template:
   dataset: mix_calib.jsonl
 ```
 
-### metadata - 策略元数据
+#### metadata - 策略元数据
 
-**作用**: 定义策略的元数据信息，用于标识和分类量化配置。若已在启动自动调优前设置环境变量 `MSMODELSLIM_CUSTOM_PRACTICE_REPO`，且调优在精度达标时将最终量化配置保存到该路径对应的实践库中，则后续可以通过使用一键量化命令，只需指定与调优一致的 `quant_type`（保持在同一 `MSMODELSLIM_CUSTOM_PRACTICE_REPO` 环境），工具会从该实践库中自动检索并匹配适用的量化配置。
+**作用**: 定义策略的元数据信息，用于标识和分类量化配置（如量化位宽标签），便于在“最佳实践库”中被检索与复用。
+
+当在启动自动调优前设置环境变量 `MSMODELSLIM_CUSTOM_PRACTICE_REPO` 时，调优在精度达标后会将最终量化配置写入该路径对应的实践库。后续执行一键量化（`msmodelslim quant`）时，只需在同一 `MSMODELSLIM_CUSTOM_PRACTICE_REPO` 环境下指定与调优一致的 `quant_type`，工具即可按一键量化的实践库检索规则，从该实践库中自动匹配并使用对应配置。
 
 **字段说明**:
 
 | 字段名 | 作用 | 类型 | 说明 |
 |--------|------|------|------|
-| config_id | 配置ID | string | 量化配置的标识符 |
-| label | 标签 | object | 量化配置的标签信息，包括量化位数、稀疏性等 |
+| config_id | 配置文件名称 | string | 量化配置的标识符 |
+| label | 配置文件标签 | object | 量化配置的标签信息，包括量化位数、稀疏性等 |
 
 **label 字段说明**:
 
@@ -144,7 +197,7 @@ template:
 |--------|------|------|------|
 | w_bit | 权重量化位数 | int | 权重量化的位数，如8表示8bit量化 |
 | a_bit | 激活值量化位数 | int | 激活值量化的位数，如8表示8bit量化 |
-| is_sparse | 是否稀疏 | bool | 是否为稀疏量化 |
+| is_sparse | 是否使用稀疏量化 | bool | 是否为稀疏量化 |
 | kv_cache | 是否量化KV缓存 | bool | 是否对KV缓存进行量化 |
 
 **配置示例**:
@@ -158,62 +211,3 @@ metadata:
     is_sparse: false
     kv_cache: false
 ```
-
-##  使用示例
-
-对应于自动调优配置文件中的 `strategy` 字段
-
-```yaml
-strategy:
-  type: standing_high
-  anti_outlier_strategies:
-    - [ ]
-    - - type: "iter_smooth"
-        alpha: 0.5
-  template:
-    runner: auto
-    process:
-      - type: linear_quant
-        qconfig:
-          act:
-            scope: per_tensor
-            dtype: int8
-            symmetric: false
-            method: minmax
-          weight:
-            scope: per_channel
-            dtype: int8
-            symmetric: true
-            method: minmax
-        include: [ "*" ]
-        exclude: [ ]
-    save:
-      - type: ascendv1_saver
-        part_file_size: 4
-    dataset: mix_calib.jsonl
-  metadata:
-    config_id: standing_high
-    label:
-      w_bit: 8
-      a_bit: 8
-      is_sparse: false
-      kv_cache: false
-```
-
-## 算法特点
-
-1. **高效搜索机制**：算法采用两种机制提高搜索效率：
-   - **二分搜索**：在定位最小回退级别时，使用二分搜索快速缩小搜索范围。
-   - **自适应步长**：在摸高过程中，如果找到满足要求的配置，步长会翻倍，加快搜索速度。
-
-2. **策略记忆**：离群值抑制策略的遍历具有记忆功能，从上次成功的策略开始，提高搜索效率。
-
-3. **逐步优化**：从满足精度要求的最小回退级别开始，逐步减少回退层数（量化更多层），找到最优配置。
-
-## 注意事项
-
-1. **模板配置要求**：`template` 中必须包含至少一个 `linear_quant` 处理器，否则会抛出配置错误。
-
-2. **回退级别**：回退级别由量化回退层选择器根据模型结构和校准数据自动计算，级别越高，回退到浮点的层越多。回退级别为0表示所有层都量化，不回退任何层。
-
-3. **推理引擎支持**：需要注意推理引擎对任意回退的支持情况。一般情况下，单算子模式下 vLLM-Ascend 支持任意回退，但使用混合算子时可能不支持任意回退。在使用 Standing High 算法时，请确保配置的推理引擎（如 vLLM-Ascend）能够支持量化回退功能。
