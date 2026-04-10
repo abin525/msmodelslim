@@ -29,6 +29,9 @@ import torch
 from safetensors import safe_open
 from torch import nn
 from tqdm import tqdm
+from transformers import AutoProcessor
+# from transformers.masking_utils import create_causal_mask
+# from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLTextDecoderLayer
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
@@ -42,30 +45,32 @@ from msmodelslim.model.interface_hub import (
     IterSmoothInterface,
     FlexSmoothQuantInterface,
     ModelSlimPipelineInterfaceV1,
-    AscendV1SaveInterface,
 )
 from msmodelslim.processor.quarot import QuaRotInterface
-from msmodelslim.model.common.vlm_base import SafeGenerator, VLMBaseModelAdapter
-from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
+from msmodelslim.infra.vlm_dataset_loader import VlmCalibSample
+from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import (
     get_valid_read_path,
     json_safe_load,
     MAX_READ_FILE_SIZE_32G,
-    safe_copy_file,
 )
 
-from transformers import AutoProcessor, AutoTokenizer
+from msmodelslim.model.kimi_k2_5.modeling_kimi_k25 import KimiK25ForConditionalGeneration
+from msmodelslim.model.kimi_k2_5.modeling_deepseek import DeepseekV3DecoderLayer
+
+from msmodelslim.model.kimi_k2_5.kimi_k25_processor import KimiK25Processor  # 确保路径正确
+from msmodelslim.model.kimi_k2_5.kimi_k25_vision_processing import KimiK25VisionProcessor
+from msmodelslim.model.kimi_k2_5.tokenization_kimi import TikTokenTokenizer           # 替换为实际 tokenizer 路径
+
+# from .convert_fp8_to_bf16 import auto_convert_module_fp8_to_bf16
+
 from transformers.modeling_attn_mask_utils import _prepare_4d_causal_attention_mask
-from transformers.modeling_utils import PreTrainedModel
 
+from msmodelslim.utils.security.model import SafeGenerator
 from contextlib import contextmanager
-
-from .convert_int4_to_bf16 import (
-    auto_convert_module_int4_to_bf16,
-    replace_compressed_linear_with_bf16,
-)
-
+import traceback
 
 @contextmanager
 def default_dtype(dtype):
@@ -77,7 +82,6 @@ def default_dtype(dtype):
     finally:
         torch.set_default_dtype(original_dtype)
 
-
 @logger_setter()
 class KimiK25ModelAdapter(
     VLMBaseModelAdapter,
@@ -86,7 +90,6 @@ class KimiK25ModelAdapter(
     IterSmoothInterface,
     FlexSmoothQuantInterface,
     QuaRotInterface,
-    AscendV1SaveInterface,
 ):
 
     def __init__(
@@ -105,10 +108,8 @@ class KimiK25ModelAdapter(
         """Return model type"""
         return self.model_type
 
-    def get_preferred_offload_device(self) -> str:
-        """Return preferred offload device for layer-wise runner."""
-        return "meta"
 
+# ============================== 需要修改 ============================
     def handle_dataset(
         self, dataset: Any, device: DeviceType = DeviceType.NPU
     ) -> List[Any]:
@@ -127,42 +128,20 @@ class KimiK25ModelAdapter(
         Returns a list of processor-ready dicts for LayerWiseRunner.
         """
 
-        # 从模型目录动态加载 processor（权重目录自带源码时可直接使用）
-        try:
-            self._processor = AutoProcessor.from_pretrained(
+        # Load processor using custom classes
+        self._processor = KimiK25Processor(
+            image_processor=KimiK25VisionProcessor.from_pretrained(
                 self.model_path,
                 trust_remote_code=self.trust_remote_code,
                 local_files_only=True,
-            )
-        except Exception as e:
-            get_logger().warning(
-                "AutoProcessor load failed from %s, try tokenizer fallback: %s",
+            ),
+            tokenizer=TikTokenTokenizer.from_pretrained(
                 self.model_path,
-                str(e),
-            )
-            try:
-                self._tokenizer = AutoTokenizer.from_pretrained(
-                    self.model_path,
-                    trust_remote_code=self.trust_remote_code,
-                    local_files_only=True,
-                )
-            except Exception as e_tokenizer:
-                raise UnsupportedError(
-                    f"Failed to load processor/tokenizer from model_path={self.model_path}.",
-                    action=(
-                        "Ensure model directory contains processor/tokenizer files and remote code "
-                        "definitions (e.g., config.json with auto_map, processor/tokenizer py/json files). "
-                        f"processor_error={e}; tokenizer_error={e_tokenizer}"
-                    ),
-                )
-
-            raise UnsupportedError(
-                "Kimi2.5 multimodal calibration requires AutoProcessor, but only tokenizer is available.",
-                action=(
-                    "Provide processor assets in model_path (processor_config.json and corresponding "
-                    "remote code), or keep a compatible processor implementation in runtime environment."
-                ),
-            )
+                trust_remote_code=self.trust_remote_code,
+                local_files_only=True,
+            ),
+            # chat_template 可选：若模型卡中未提供，需手动传入
+        )
 
         # Validate modality: Kimi2.5 requires both image and text
         for item in dataset:
@@ -188,6 +167,7 @@ class KimiK25ModelAdapter(
                 messages=messages,
                 return_tensors="pt"
             )  # Returns BatchFeature
+            
 
             # Collect required tensors and move to device
             processed_item = self._collect_inputs_to_device(
@@ -203,9 +183,13 @@ class KimiK25ModelAdapter(
             )
             processed_data.append(processed_item)
 
-        get_logger().info("Kimi2.5 dataset preprocessing finished, samples=%d", len(processed_data))
+        get_logger().info(f"processed_data >>>")
+        get_logger().info(processed_data)
+        get_logger().info(f"Processed {len(processed_data)} Kimi2.5 multimodal samples")
         return processed_data
 
+
+# ============== 已修改，加载模型需要修改 ===============
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
         """
         Initialize model with vision encoder on CPU and text decoder with only 1 layer.
@@ -236,6 +220,7 @@ class KimiK25ModelAdapter(
                 str(self.model_path), is_dir=True, check_user_stat=True
             )
 
+
             # Load model with only 1 text decoder layer
             # Vision encoder is fully loaded, text decoder has only 1 layer
             get_logger().info("Loading vision encoder and first text decoder layer...")
@@ -243,21 +228,24 @@ class KimiK25ModelAdapter(
             self.config._attn_implementation = "eager"
             self.config.text_config._attn_implementation = "eager"
             self.config.vision_config._attn_implementation = "eager"
-
-            _original_initialize_missing_keys = PreTrainedModel._initialize_missing_keys
-            try:
-                # 避免 compressed linear 在初始化缺失键时访问 module.weight 导致 AttributeError
-                PreTrainedModel._initialize_missing_keys = lambda *args, **kwargs: None
-                model = SafeGenerator.get_model_from_pretrained(
-                    model_path=str(self.model_path),
-                    config=self.config,
-                    trust_remote_code=self.trust_remote_code,
-                    device_map="cpu",
-                    torch_dtype="auto",
-                    low_cpu_mem_usage=False,
-                    attn_implementation='eager')
-            finally:
-                PreTrainedModel._initialize_missing_keys = _original_initialize_missing_keys
+            # --------------------------------这里需要改写纯模型------------------------------
+            # model = KimiK25ForConditionalGeneration.from_pretrained(
+            #     self.model_path,
+            #     config=self.config,
+            #     trust_remote_code=self.trust_remote_code,
+            #     torch_dtype="auto",
+            #     local_files_only=True,
+            #     device_map="cpu",  # All on CPU for now
+            #     attn_implementation="eager",  # Required: prevents KeyError when accessing ALL_ATTENTION_FUNCTIONS
+            # ).eval()
+            model = SafeGenerator.get_model_from_pretrained(model_path=str(self.model_path),
+                                                                config=self.config,
+                                                                trust_remote_code=self.trust_remote_code,
+                                                                device_map="cpu",
+                                                                torch_dtype="auto",
+                                                                low_cpu_mem_usage=False,
+                                                                attn_implementation='eager')
+            # --------------------------------------------------------------------
 
             # Restore original layer count
             self.config.text_config.num_hidden_layers = origin_layers
@@ -272,28 +260,10 @@ class KimiK25ModelAdapter(
                 "Loading weights for vision encoder, first decoder layer, and lm_head..."
             )
             state_dict = self._get_state_dict(model)
-            model.load_state_dict(state_dict, strict=False)
-            auto_convert_module_int4_to_bf16("", model, str(self.model_path))
+            model.load_state_dict(state_dict)
 
-            model.vision_tower = replace_compressed_linear_with_bf16(
-                model.vision_tower,
-                "vision_tower",
-                str(self.model_path),
-            )
-            if model.mm_projector is not None:
-                model.mm_projector = replace_compressed_linear_with_bf16(
-                    model.mm_projector,
-                    "mm_projector",
-                    str(self.model_path),
-                )
-            model.language_model.lm_head = replace_compressed_linear_with_bf16(
-                model.language_model.lm_head,
-                "language_model.lm_head",
-                str(self.model_path),
-            )
-
+            # auto_convert_module_fp8_to_bf16("", model, str(self.model_path))
             model.eval()
-
             # CRITICAL: Copy text_config attention heads to model.config for OV smoothing
             # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config, not model.config.text_config
             # This must be done AFTER model is loaded
@@ -308,7 +278,9 @@ class KimiK25ModelAdapter(
                 model.config.num_key_value_heads = (
                     model.config.text_config.num_key_value_heads
                 )
-                get_logger().info(f"Set model.config.num_key_value_heads = {model.config.num_key_value_heads}")
+                get_logger().info(
+                    f"Set model.config.num_key_value_heads = {model.config.num_key_value_heads}"
+                )
 
             get_logger().info(
                 f"Model initialized with {origin_layers} layers (1 loaded, others will be loaded on-demand)"
@@ -316,6 +288,8 @@ class KimiK25ModelAdapter(
 
             return model
 
+
+# ============== 已修改==============
     def generate_model_visit(
         self, model: nn.Module
     ) -> Generator[ProcessRequest, Any, None]:
@@ -347,7 +321,44 @@ class KimiK25ModelAdapter(
         yield from generated_decoder_layer_visit_func(
             model, transformer_blocks=self.generate_decoder_layer(model)
         )
+# =================================
+    
+    def log_model_device_info(self, model, prefix="model"):
+        """Log device info for all model parameters and buffers"""
+        device_info = {}
+        
+        # Check parameters
+        for name, param in model.named_parameters():
+            device = str(param.device)
+            device_info.setdefault(device, []).append(f"param:{name}")
+        
+        # Check buffers (like running_mean in BatchNorm)
+        for name, buffer in model.named_buffers():
+            device = str(buffer.device)
+            device_info.setdefault(device, []).append(f"buffer:{name}")
+        
+        get_logger().info(f"{prefix} device distribution:")
+        for device, items in device_info.items():
+            get_logger().info(f"  {device}: {len(items)} tensors")
 
+
+    def log_tensor_devices(self, name: str, tensor):
+        """Log device of a tensor or list of tensors"""
+        if tensor is None:
+            get_logger().info(f"{name}: None")
+        elif isinstance(tensor, torch.Tensor):
+            get_logger().info(f"{name}: shape={tensor.shape}, dtype={tensor.dtype}, device={tensor.device}")
+        elif isinstance(tensor, (list, tuple)) and len(tensor) > 0:
+            if isinstance(tensor[0], torch.Tensor):
+                get_logger().info(f"{name}: list of {len(tensor)} tensors, first: shape={tensor[0].shape}, dtype={tensor[0].dtype}, device={tensor[0].device}")
+            else:
+                get_logger().info(f"{name}: list with non-tensor elements")
+        else:
+            get_logger().info(f"{name}: type={type(tensor)}")
+
+# 1.handle daraset中的default是什么
+
+#  ---------- 需修改，周一完成修改 ------------
     def generate_model_forward(
         self, model: nn.Module, inputs: Any
     ) -> Generator[ProcessRequest, Any, None]:
@@ -372,41 +383,73 @@ class KimiK25ModelAdapter(
         Yields:
             ProcessRequest for vision_tower, mm_projector, and each decoder layer.
         """
-        get_logger().debug("Start Kimi2.5 multimodal forward pipeline")
-        # 提取首个样本作为校准输入（与现有计算逻辑保持一致）
+        get_logger().info("=== generate_model_forward 被调用 ===")
+        get_logger().info("调用栈:\n")
+        get_logger().info(traceback.format_stack())
+        # For multimodal models, forward is more complex
+        # We need to handle the vision-language fusion
+
+        # get_logger().info("=" * 50)
+        # self.log_model_device_info(model, "Kimi2.5")
+        # get_logger().info("=" * 50)
+        # 1. Extract first sample for calibration
+        # 1. 提取校准样本
         if isinstance(inputs, list):
             sample = inputs[0]
         else:
             sample = inputs
 
-        # 阶段1：准备视觉与文本输入
+        # ========== 阶段1: 视觉编码器完整前向传播 ==========
+        # 根据inputs中不为None的字段，明确视觉部分的输入参数
+        # 具体的实现逻辑，请参考原模型定义
+        # 2. Vision encoder forward
         input_ids = sample["input_ids"]
         attention_mask = sample.get("attention_mask", None)
         pixel_values = sample.get("pixel_values", None)
         grid_thws = sample.get("grid_thws", None)
 
+        get_logger().info(f"model >>>")
+        get_logger().info(model)
+        # get_logger().info(f"sample >>> {sample}")
         inputs_embeds = model.language_model.model.embed_tokens(input_ids)
+        
+        get_logger().info(f"inputs_embeds >>> {inputs_embeds}")
+        print("model attributes:", [attr for attr in dir(model) if 'vision' in attr or 'tower' in attr])
 
-        # 保持视觉输入与视觉塔权重 dtype 一致，避免前向中出现 dtype 不匹配
+        get_logger().info(f"before pixel_values dtype: {pixel_values.dtype}")
+        get_logger().info(f"before vision_tower weight dtype: {model.vision_tower.patch_embed.proj.weight.dtype}")
+
         target_dtype = model.vision_tower.patch_embed.proj.weight.dtype
         pixel_values = pixel_values.to(target_dtype)
+        get_logger().info(f"after pixel_values dtype: {pixel_values.dtype}")
+        get_logger().info(f"after vision_tower weight dtype: {model.vision_tower.patch_embed.proj.weight.dtype}")
 
-        get_logger().debug(
-            "Prepared forward inputs: input_ids=%s, pixel_values=%s, grid_thws=%s, attention_mask=%s",
-            tuple(input_ids.shape) if input_ids is not None else None,
-            tuple(pixel_values.shape) if pixel_values is not None else None,
-            tuple(grid_thws.shape) if isinstance(grid_thws, torch.Tensor) else None,
-            tuple(attention_mask.shape) if attention_mask is not None else None,
-        )
+
+
+        get_logger().info("=" * 50)
+        # 在处理输入后
+        self.log_tensor_devices("input_ids", input_ids)
+        self.log_tensor_devices("pixel_values", pixel_values)
+        self.log_tensor_devices("grid_thws", grid_thws)
+        self.log_tensor_devices("attention_mask", attention_mask)
+
+        # 在 vision_tower 调用前
+        self.log_tensor_devices("pixel_values (before vision_tower)", pixel_values)
+        get_logger().info(f"vision_tower weight device: {model.vision_tower.patch_embed.proj.weight.device}")
+
+        # 在 language_model 处理前
+        self.log_tensor_devices("inputs_embeds", inputs_embeds)
+        get_logger().info(f"language_model.embed_tokens weight device: {model.language_model.model.embed_tokens.weight.device}")
+        get_logger().info("=" * 50)
 
         if pixel_values is None or len(pixel_values) == 0 or input_ids.shape[1] == 1:
-
+            
             position_ids = torch.arange(
                 input_ids.shape[1], device=input_ids.device
             ).unsqueeze(0).expand_as(input_ids)
             if attention_mask is None:
                 attention_mask = torch.ones_like(input_ids)
-
+        
         else:
             image_features = yield ProcessRequest(
                 name="vision_tower",
@@ -424,8 +467,8 @@ class KimiK25ModelAdapter(
                     kwargs={},
                 )
 
-            get_logger().debug("Image features projected by mm_projector")
-            # 对齐 dtype，保持后续融合与解码计算一致
+            get_logger().info("after mm_projector")
+            # Ensure consistent dtype
             inputs_embeds = inputs_embeds.to(image_features[0].dtype)
 
             merged_result = model._merge_input_ids_with_image_features(
@@ -436,20 +479,35 @@ class KimiK25ModelAdapter(
                 labels=None,
             )
             inputs_embeds, attention_mask, _, position_ids = merged_result
+            get_logger().info(f"merged_result >>>")
+            get_logger().info(merged_result)
 
-        get_logger().debug("Building 4D causal attention mask")
+            get_logger().info(f"inputs_embeds >>>")
+            get_logger().info(inputs_embeds)
+            get_logger().info(f"inputs_embeds dtype >>> {inputs_embeds.dtype}")
+
+        get_logger().info("Before attention_mask_4d")
         attention_mask_4d = _prepare_4d_causal_attention_mask(
             attention_mask,
             (inputs_embeds.shape[0], inputs_embeds.shape[1]),
             inputs_embeds,
             past_key_values_length=0,
         )
-        get_logger().debug("4D causal attention mask ready")
+        get_logger().info("after attention_mask_4d")
+        # for name, layer in self.generate_decoder_layer(model):
+        #     # Check if all submodules are on same device
+        #     devices = {str(p.device) for p in layer.parameters()}
+        #     get_logger().info(f"Layer {name} devices: {devices}")
+            
+        #     if len(devices) > 1:
+        #         get_logger().warning(f"Layer {name} has mixed devices!")
 
         hidden_states = inputs_embeds
-        get_logger().debug("Start layer-wise decoding")
+        get_logger().info("Before generate_decoder_layer")
         for name, layer in self.generate_decoder_layer(model):
-            get_logger().debug("Processing decoder layer: %s", name)
+            devices = {str(p.device) for p in layer.parameters()} 
+            get_logger().info(f"Layer {name} devices: {devices}")
+            get_logger().info(f"Processing layer: {name}")
             hidden_states = yield ProcessRequest(
                 name=name,
                 module=layer,
@@ -464,7 +522,10 @@ class KimiK25ModelAdapter(
             )
             if isinstance(hidden_states, tuple):
                 hidden_states = hidden_states[0]
+#  ----------
 
+
+#  ===================== 已修改 ========================
     def generate_decoder_layer(
         self, model: nn.Module
     ) -> Generator[Tuple[str, nn.Module], None, None]:
@@ -486,6 +547,7 @@ class KimiK25ModelAdapter(
 
             yield name, layer
 
+#  ===================== 修改, 看着好像不用改什么 ========================
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         """
         Enable/disable KV cache.
@@ -495,32 +557,29 @@ class KimiK25ModelAdapter(
         model.config.use_cache = need_kv_cache
         get_logger().info(f"KV cache {'enabled' if need_kv_cache else 'disabled'}")
 
+
+
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
         # mtp layer does not apply smooth due to the compatible with pre-refactor
         for layer_idx in range(self.config.text_config.num_hidden_layers - 1):
             # OKV_b融合的映射配置：o_proj -> kv_b_proj
             okv_b_mapping_config = MappingConfig(
-                # KV_b投影层
-                source=f"language_model.model.layers.{layer_idx}.self_attn.kv_b_proj",
-                # 输出投影层
-                targets=[f"language_model.model.layers.{layer_idx}.self_attn.o_proj"]
+                source=f"model.language_model.model.layers.{layer_idx}.self_attn.kv_b_proj",  # KV_b投影层
+                targets=[f"model.language_model.model..layers.{layer_idx}.self_attn.o_proj"]  # 输出投影层
             )
 
             # Norm-Linear融合的映射配置1：q_a_proj, kv_a_proj_with_mqa -> input_layernorm
             norm_linear_mapping_config1 = MappingConfig(
-                # 第一个LayerNorm
-                source=f"language_model.model.layers.{layer_idx}.input_layernorm",
-                targets=[f"language_model.model.layers.{layer_idx}.self_attn.q_a_proj",
-                         f"language_model.model.layers.{layer_idx}.self_attn.kv_a_proj_with_mqa"]  # 注意力层的Q_a,KV_a投影
+                source=f"model.language_model.model..layers.{layer_idx}.input_layernorm",  # 第一个LayerNorm
+                targets=[f"model.language_model.model..layers.{layer_idx}.self_attn.q_a_proj",
+                         f"model.language_model.model..layers.{layer_idx}.self_attn.kv_a_proj_with_mqa"]  # 注意力层的Q_a,KV_a投影
             )
 
             # Norm-Linear融合的映射配置2：q_b_proj -> q_a_layernorm
             norm_linear_mapping_config2 = MappingConfig(
-                # q_a_layernorm
-                source=f"language_model.model.layers.{layer_idx}.self_attn.q_a_layernorm",
-                # q_b投影
-                targets=[f"language_model.model.layers.{layer_idx}.self_attn.q_b_proj"]
+                source=f"model.language_model.model.layers.{layer_idx}.self_attn.q_a_layernorm",  # q_a_layernorm
+                targets=[f"model.language_model.model.layers.{layer_idx}.self_attn.q_b_proj"]  # q_b投影
             )
 
             # 为当前layer添加4个配置
@@ -529,7 +588,7 @@ class KimiK25ModelAdapter(
                     subgraph_type="ov",
                     mapping=okv_b_mapping_config,
                     extra_config={
-                        'group_method': 'max'
+                        'group_method': 'max'   
                     },
                     fusion=FusionConfig(
                         fusion_type="kv",
@@ -552,6 +611,8 @@ class KimiK25ModelAdapter(
             ])
 
         return adapter_config
+
+
 
     def get_ln_fuse_map(self):
         """
@@ -620,25 +681,17 @@ class KimiK25ModelAdapter(
             - rotate_pairs: List of RotatePairs for decoder layers
         """
         return [], []
+#  -----------------------
 
-    def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
-        """
-        导出件后处理：复制 tiktoken.model 文件到保存路径
-        @param model: 量化模型（未使用）
-        @param save_directory: 量化模型导出目录
-        """
-        tiktoken_file = os.path.join(self.model_path, "tiktoken.model")
-        if os.path.isfile(tiktoken_file):
-            dest_file = os.path.join(save_directory, "tiktoken.model")
-            safe_copy_file(src_path=tiktoken_file, dest_path=dest_file)
-            os.chmod(dest_file, int("600", 8))
 
+#  ===================== 修改，已修改 ==================
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
         """Get weight map from model.safetensors.index.json"""
         index_path = os.path.join(self.model_path, "model.safetensors.index.json")
         index_data = json_safe_load(index_path)
         return index_data["weight_map"]
+
 
     def _get_state_dict(
         self, module: nn.Module, prefix: str = ""
@@ -665,7 +718,7 @@ class KimiK25ModelAdapter(
             if full_name in weight_map:
                 file_name = weight_map[full_name]
                 file_groups[file_name].append(param_name)
-
+        # defaultdict(<class 'list'>, {'model-00002-of-000064.safetensors': ['self_attn.q_a_proj.weight']})
         # Load weights file by file
         state_dict = {}
         for file_name, names in tqdm(
@@ -727,24 +780,12 @@ class KimiK25ModelAdapter(
             get_logger().info(f"Creating decoder layer {idx} structure...")
 
             # Create layer structure (weights will be on meta or uninitialized)
-            layer_cls = None
-            module_list: nn.ModuleList = model.language_model.model.layers
-            if len(module_list) > 0 and module_list[0] is not None:
-                layer_cls = module_list[0].__class__
-            if layer_cls is None:
-                raise UnsupportedError(
-                    "Failed to infer decoder layer class from loaded model.",
-                    action=(
-                        "Ensure model_path contains complete remote model code and "
-                        "the first decoder layer can be initialized via from_pretrained."
-                    ),
-                )
-            decoder = layer_cls(self.config.text_config, layer_idx=idx)
+            decoder = DeepseekV3DecoderLayer(self.config.text_config, layer_idx=idx)
 
             # Load weights from safetensors
             state_dict = self._get_state_dict(decoder, prefix=name)
-            decoder.load_state_dict(state_dict, strict=False)
-            auto_convert_module_int4_to_bf16(name, decoder, str(self.model_path))
+            decoder.load_state_dict(state_dict)
+            # auto_convert_module_fp8_to_bf16(name, decoder, str(self.model_path))
             decoder.eval()
 
             # Add layer to model's layer list
@@ -759,3 +800,6 @@ class KimiK25ModelAdapter(
         # Perform architecture adaptation if needed
         # Similar to DeepSeek-V3's MTP layer wrapping in load_mtp_if_not_load
         return decoder
+#  ==================
+
+

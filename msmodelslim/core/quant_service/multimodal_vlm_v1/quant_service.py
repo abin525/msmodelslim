@@ -210,13 +210,7 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
             get_logger().warning(
                 f"runner for multimodal_vlm_modelslim_v1 is not layer_wise, will be converted to layer_wise.")
 
-        offload_device = "cpu"
-        if hasattr(model_adapter, "get_preferred_offload_device"):
-            preferred_offload = model_adapter.get_preferred_offload_device()
-            if isinstance(preferred_offload, str) and preferred_offload:
-                offload_device = preferred_offload
-
-        runner = LayerWiseRunner(adapter=model_adapter, offload_device=offload_device)
+        runner = LayerWiseRunner(adapter=model_adapter, offload_device="cpu")
         ctx = self.context_factory.create()
         get_logger().info(f"Created runner LayerWiseRunner successfully")
         with ContextManager(ctx=ctx):
