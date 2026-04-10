@@ -29,6 +29,7 @@ DistributedTaskScheduler（分波调度器）的单元测试
 """
 
 import unittest
+import random
 from typing import Any, Dict, List, Tuple
 from unittest.mock import MagicMock
 
@@ -86,6 +87,44 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         scheduler2 = DistributedTaskScheduler(self.mock_model)
         scheduler2.submit(self.mock_worker_fn, args=("task_deep",), dependencies=["model.layers.0.self_attn.q_proj"])
         self.assertTrue(scheduler2._must_start_new_wave(["model.layers.0.self_attn"], True))
+
+    def test_dependencies_conflict_detects_subtree_prefix_with_trie(self):
+        """测试：前缀树可识别“新路径是当前wave父路径”场景。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["model.layers.0.self_attn.q_proj"])
+        self.assertTrue(scheduler._dependencies_conflict_with_current_wave(["model.layers.0.self_attn"]))
+
+    def test_dependency_conflicts_supports_equal_and_parent_child_cases(self):
+        """测试：同路径、父子路径、无关路径的冲突判定。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        self.assertTrue(scheduler._dependency_conflicts("a.b", "a.b"))
+        self.assertTrue(scheduler._dependency_conflicts("a.b", "a.b.c"))
+        self.assertTrue(scheduler._dependency_conflicts("a.b.c", "a.b"))
+        self.assertFalse(scheduler._dependency_conflicts("a.b", "a.c"))
+
+    def test_dependency_conflicts_normalizes_whitespace_and_dots(self):
+        """测试：前后空格/点号规范化后仍可正确判定。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        self.assertTrue(scheduler._dependency_conflicts("  .a.b.  ", "a.b"))
+        self.assertTrue(scheduler._dependency_conflicts("a.b.c", " .a.b "))
+        self.assertFalse(scheduler._dependency_conflicts("  ", "a.b"))
+        self.assertFalse(scheduler._dependency_conflicts("", ""))
+
+    def test_dependencies_conflict_with_current_wave_multi_dependency_input(self):
+        """测试：输入 deps 列表中任一元素冲突即返回 True。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["model.layers.0.self_attn"])
+        # 前两个无冲突，第三个冲突（前缀关系）
+        self.assertTrue(
+            scheduler._dependencies_conflict_with_current_wave(
+                ["model.layers.1.mlp", "model.norm", "model.layers.0.self_attn.q_proj"]
+            )
+        )
+        self.assertFalse(
+            scheduler._dependencies_conflict_with_current_wave(
+                ["model.layers.1.mlp", "model.layers.2.mlp", "model.embed_tokens"]
+            )
+        )
 
     def test_must_start_new_wave_true_when_parallel_changes(self):
         """测试：依赖无交集但 parallel 与当前波次不一致时也应分波"""
@@ -265,5 +304,107 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         self.assertEqual(len(scheduler._waves[0]._tasks), 8)  # 8 个量化任务
         self.assertEqual(len(scheduler._waves[1]._tasks), 2)  # 2 个平滑任务
         self.assertEqual(len(scheduler._waves[2]._tasks), 1)  # 1 个旋转任务
+
+    def test_submit_splits_waves_in_mixed_prefix_and_parallel_scenario(self):
+        """测试：复杂混合场景（依赖前缀冲突 + parallel 切换）的分波结果。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        with scheduler:
+            # Wave0 (parallel=True): 两个无冲突任务
+            scheduler.submit(self.mock_worker_fn, args=("t1",), dependencies=["model.layers.0.self_attn"], parallel=True)
+            scheduler.submit(self.mock_worker_fn, args=("t2",), dependencies=["layer.1.q_proj"], parallel=True)
+
+            # Wave1 (parallel=True): 与 Wave0 前缀冲突（...q_proj vs ...self_attn）
+            scheduler.submit(
+                self.mock_worker_fn,
+                args=("t3",),
+                dependencies=["model.layers.0.self_attn.q_proj"],
+                parallel=True,
+            )
+
+            # Wave2 (parallel=False): parallel 切换触发新波
+            scheduler.submit(self.mock_worker_fn, args=("t4",), dependencies=["layer.2.q_proj"], parallel=False)
+            scheduler.submit(self.mock_worker_fn, args=("t5",), dependencies=["layer.3.q_proj"], parallel=False)
+
+            # Wave3 (parallel=True): parallel 再切换触发新波（依赖无冲突也要分波）
+            scheduler.submit(self.mock_worker_fn, args=("t6",), dependencies=["layer.0"], parallel=True)
+
+            # Wave4 (parallel=True): 与 Wave3 前缀冲突（layer.0.q_proj vs layer.0）
+            scheduler.submit(self.mock_worker_fn, args=("t7",), dependencies=["layer.0.q_proj"], parallel=True)
+
+        self.assertEqual(len(scheduler._waves), 5)
+        self.assertEqual([len(w._tasks) for w in scheduler._waves], [2, 1, 2, 1, 1])
+
+    def test_submit_splits_waves_in_mixed_parent_child_and_disjoint_batches(self):
+        """测试：父子冲突与批量无冲突任务混合提交时的分波稳定性。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        with scheduler:
+            # Wave0
+            scheduler.submit(self.mock_worker_fn, args=("w0_1",), dependencies=["model.layers.0.self_attn.q_proj"], parallel=True)
+            scheduler.submit(self.mock_worker_fn, args=("w0_2",), dependencies=["layer.1.q_proj"], parallel=True)
+            scheduler.submit(self.mock_worker_fn, args=("w0_3",), dependencies=["layer.2.q_proj"], parallel=True)
+
+            # Wave1: 与 wave0 父子冲突（...self_attn 与 ...self_attn.q_proj）
+            scheduler.submit(self.mock_worker_fn, args=("w1_1",), dependencies=["model.layers.0.self_attn"], parallel=True)
+            scheduler.submit(self.mock_worker_fn, args=("w1_2",), dependencies=["layer.3.q_proj"], parallel=True)
+
+            # Wave2: parallel=False
+            scheduler.submit(self.mock_worker_fn, args=("w2_1",), dependencies=["layer.2.k_proj"], parallel=False)
+            scheduler.submit(self.mock_worker_fn, args=("w2_2",), dependencies=["layer.3.k_proj"], parallel=False)
+
+            # Wave3: 回到 parallel=True，且与 Wave2 无关
+            scheduler.submit(self.mock_worker_fn, args=("w3_1",), dependencies=["module1"], parallel=True)
+            scheduler.submit(self.mock_worker_fn, args=("w3_2",), dependencies=["module2"], parallel=True)
+
+        self.assertEqual(len(scheduler._waves), 4)
+        self.assertEqual([len(w._tasks) for w in scheduler._waves], [3, 2, 2, 2])
+
+    def test_dependencies_conflict_matches_baseline_in_seeded_random_cases(self):
+        """压力测试：固定随机种子下，Trie 冲突判定应与基线双循环判定一致。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+
+        seed = 20260410
+        rng = random.Random(seed)
+        dep_pool = [
+            "model.layers.0.self_attn",
+            "model.layers.0.self_attn.q_proj",
+            "layer.0",
+            "layer.0.q_proj",
+            "layer.0.k_proj",
+            "layer.1.q_proj",
+            "layer.1.k_proj",
+            "layer.2.q_proj",
+            "layer.3.q_proj",
+            "module1",
+            "module2",
+            "m1",
+            "m2",
+        ]
+
+        with scheduler:
+            # 构造当前 wave 的依赖集合（全部合法路径）
+            for idx in range(10):
+                scheduler.submit(
+                    self.mock_worker_fn,
+                    args=(f"seeded_base_{idx}",),
+                    dependencies=[rng.choice(dep_pool)],
+                    parallel=True,
+                )
+
+        def baseline_conflict(new_deps: List[str]) -> bool:
+            for d in new_deps:
+                for existing in scheduler._current_wave_deps:
+                    if scheduler._dependency_conflicts(d, existing):
+                        return True
+            return False
+
+        # 多组随机样本，覆盖单依赖与多依赖组合
+        for case_idx in range(120):
+            k = rng.randint(1, 4)
+            sample = [rng.choice(dep_pool) for _ in range(k)]
+            with self.subTest(case_idx=case_idx, deps=sample):
+                self.assertEqual(
+                    scheduler._dependencies_conflict_with_current_wave(sample),
+                    baseline_conflict(sample),
+                )
 
 

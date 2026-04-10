@@ -25,6 +25,7 @@ import time
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import pygtrie
 import torch
 from torch import distributed as dist
 from torch import nn
@@ -344,8 +345,6 @@ class _DtsSingleWaveSchedulerBase(ABC):
     def submit(
         self,
         fn: Callable[..., Any],
-        /,
-        *,
         args: Tuple[Any, ...] = (),
         kwargs: Optional[Dict[str, Any]] = None,
         dependencies: Optional[List[str]] = None,
@@ -365,8 +364,6 @@ class _DtsSingleWaveSchedulerBase(ABC):
     def _submit_common(
         self,
         fn: Callable[..., Any],
-        /,
-        *,
         args: Tuple[Any, ...] = (),
         kwargs: Optional[Dict[str, Any]] = None,
         dependencies: Optional[List[str]] = None,
@@ -581,8 +578,6 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
     def submit(
         self,
         fn: Callable[..., Any],
-        /,
-        *,
         args: Tuple[Any, ...] = (),
         kwargs: Optional[Dict[str, Any]] = None,
         dependencies: Optional[List[str]] = None,
@@ -721,8 +716,6 @@ class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
     def submit(
         self,
         fn: Callable[..., Any],
-        /,
-        *,
         args: Tuple[Any, ...] = (),
         kwargs: Optional[Dict[str, Any]] = None,
         dependencies: Optional[List[str]] = None,
@@ -901,6 +894,7 @@ class DistributedTaskScheduler:
         self.disable_parallel = disable_parallel
         self._waves: List[_DtsSingleWaveSchedulerBase] = []
         self._current_wave_deps: set[str] = set()
+        self._current_wave_dep_trie: pygtrie.StringTrie = pygtrie.StringTrie(separator=".")
         self._current_wave_parallel: Optional[bool] = None
         self._closed = False
         self._next_submit_index: int = 0
@@ -923,14 +917,36 @@ class DistributedTaskScheduler:
             return True
         return a.startswith(b + ".") or b.startswith(a + ".")
 
+    def _has_prefix_conflict_in_current_wave(self, dep: str) -> bool:
+        """基于前缀树判断 dep 与当前 wave 是否冲突（同路径/前缀/子路径）。"""
+        d = (dep or "").strip().strip(".")
+        if not d:
+            return False
+        trie = self._current_wave_dep_trie
+        if trie.has_key(d):
+            return True
+        if trie.has_subtrie(d):
+            return True
+        # 任一已存在路径是 d 的前缀（例如 existing='a.b'，d='a.b.c'）即冲突。
+        for _ in trie.prefixes(d):
+            return True
+        return False
+
+    def _rebuild_current_wave_dep_trie(self, deps: List[str]) -> None:
+        """重建当前 wave 依赖前缀树。"""
+        self._current_wave_dep_trie = pygtrie.StringTrie(separator=".")
+        for dep in deps:
+            d = (dep or "").strip().strip(".")
+            if d:
+                self._current_wave_dep_trie[d] = True
+
     def _dependencies_conflict_with_current_wave(self, deps: List[str]) -> bool:
         """新任务 deps 是否与当前波次 deps 集合冲突（含前缀冲突）。"""
         if not deps or not self._current_wave_deps:
             return False
         for d in deps:
-            for existing in self._current_wave_deps:
-                if self._dependency_conflicts(d, existing):
-                    return True
+            if self._has_prefix_conflict_in_current_wave(d):
+                return True
         return False
 
     def _must_start_new_wave(self, deps: List[str], parallel: bool) -> bool:
@@ -946,8 +962,6 @@ class DistributedTaskScheduler:
     def submit(
         self,
         fn: Callable[..., Any],
-        /,
-        *,
         args: Tuple[Any, ...] = (),
         kwargs: Optional[Dict[str, Any]] = None,
         dependencies: Optional[List[str]] = None,
@@ -989,6 +1003,7 @@ class DistributedTaskScheduler:
             new_wave._tasks[-1].spec.submit_index = submit_index
             self._waves.append(new_wave)
             self._current_wave_deps = set(deps)
+            self._rebuild_current_wave_dep_trie(deps)
             self._current_wave_parallel = wave_parallel_key
         else:
             self._waves[-1].submit(
@@ -1001,6 +1016,10 @@ class DistributedTaskScheduler:
             )
             self._waves[-1]._tasks[-1].spec.submit_index = submit_index
             self._current_wave_deps.update(deps)
+            for dep in deps:
+                d = (dep or "").strip().strip(".")
+                if d:
+                    self._current_wave_dep_trie[d] = True
         return None
 
     def run(self) -> List[TaskExecutionRecord]:

@@ -30,8 +30,6 @@
 ```python
 scheduler.submit(
     fn,
-    /,
-    *,
     args: Tuple[Any, ...] = (),
     kwargs: Optional[Dict[str, Any]] = None,
     dependencies: Optional[List[str]] = None,
