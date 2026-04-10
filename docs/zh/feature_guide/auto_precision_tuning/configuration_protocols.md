@@ -13,8 +13,6 @@
 
 用户需要自定义调优配置文件，可以参考 [example](./example/) 目录下的配置文件格式进行自定义。
 
-## 自动调优基础配置协议
-
 ### 基础配置结构
 
 ```yaml
@@ -50,7 +48,7 @@ evaluation:
 
 **策略特有配置字段**
 
-不同调优策略的配置字段差异较大，本协议文档不展开具体策略参数。请在选择策略后，直接参考对应策略文档中的“关键参数/配置示例”：
+不同调优策略的配置字段差异较大，详细的配置项请参考相应算法文档的“关键参数”章节。目前已支持的算法如下：
 
 - [Standing High 调优算法](../../quantization_algorithms/auto_tuning_strategies/standing_high.md)
 - [Standing High With Experience 调优算法](../../quantization_algorithms/auto_tuning_strategies/standing_high_with_experience.md)
@@ -135,7 +133,7 @@ demand:
 |--------|------|------|----------|------|
 | type | 测评工具类型 | string | 必选 | 当前支持 `aisbench`。 |
 | precheck | 预检查配置 | list | 可选 | 定义正式评估前的预检查配置，空列表表示跳过预检查。默认值：`[]` |
-| aisbench | AISbench 测评工具配置 | object | 必选 | AISbench 测评工具的详细配置参数（如 `timeout`、`batch_size`、`generation_kwargs` 等）。 |
+| aisbench | AISBench 测评工具配置 | object | 必选 | AISBench 测评工具的详细配置参数（如 `timeout`、`batch_size`、`generation_kwargs` 等）。 |
 | datasets | 数据集配置 | dict | 必选 | 定义需要评估的数据集及其配置，必须至少包含 `demand.expectations` 中指定的所有数据集。 |
 | host | 服务主机地址 | string | 可选 | 测评端连接推理服务的地址。**需与推理引擎侧保持一致**。默认值：`"localhost"` |
 | port | 服务端口 | int | 可选 | 测评端连接推理服务的端口。**需与推理引擎侧保持一致**。默认值：`1234` |
@@ -192,7 +190,7 @@ evaluation:
 
 **aisbench 字段说明**:
 
-AISbench 测评工具的详细配置参数：
+AISBench 测评工具的详细配置参数：
 
 | 字段名 | 作用 | 类型 | 必选/可选 | 说明 |
 |--------|------|------|----------|------|
@@ -232,13 +230,13 @@ AISbench 测评工具的详细配置参数：
 
 **datasets 字段说明**:
 
-该字段指定了不同的数据集字段对应的 AISbench 拉起测评服务的字段。当前示例中仅支持三个数据集（gsm8k、aime25、bfcl-simple），用户可以参考 [AISbench 文档数据集支持列表](https://ais-bench-benchmark.readthedocs.io/zh-cn/latest/get_started/datasets.html)添加更多支持的数据集。
+该字段指定了不同的数据集字段对应的 AISBench 拉起测评服务的字段。当前示例中仅支持三个数据集（gsm8k、aime25、bfcl-simple），用户可以参考 [AISBench 文档数据集支持列表](https://ais-bench-benchmark.readthedocs.io/zh-cn/latest/get_started/datasets.html) 添加更多支持的数据集。
 
 每个数据集的配置字段说明：
 
 | 字段名 | 作用 | 类型 | 必选/可选 | 说明 |
 |--------|------|------|----------|------|
-| config_name | 指定 AISbench 中的配置名称 | string | 必选 | 数据集在 AISbench 中的配置名称，非空字符串 |
+| config_name | 指定 AISBench 中的配置名称 | string | 必选 | 数据集在 AISBench 中的配置名称，非空字符串 |
 | mode | 设置该数据集的评测模式 | string | 可选 | 评测模式，空字符串表示使用全局模式。默认值：`""` |
 | request_rate | 设置该数据集的请求速率 | float | 可选 | 请求速率，0.0 表示使用全局默认值。必须大于等于 0。默认值：`0.0` |
 | max_out_len | 设置该数据集的最大输出长度 | int | 可选 | 最大输出长度，None 表示使用全局默认值。如果指定则必须大于 0。默认值：`None` |
@@ -321,9 +319,9 @@ precheck:
 | port | 指定服务端口 | int | 可选 | 推理服务监听端口，范围：1-65535。**需与测评端保持一致**。默认值：`1234` |
 | health_check_endpoint | 指定健康检查端点 | string | 可选 | 就绪探测时请求的 **HTTP 路径**，须与推理进程实际提供的、可返回成功响应的 URL 一致。默认 `"/v1/models"` 对应常见 OpenAI 兼容服务的模型列表接口。必须以 `/` 开头，其它取值无统一列表，可按部署的 vLLM-Ascend 真实路由自定义。 |
 | startup_timeout | 设置启动超时时间 | int | 可选 | 启动超时时间（秒），必须大于 0。默认值：`600` |
-| args | 配置推理引擎启动参数 | dict | 可选 | 推理引擎启动参数，用于添加其他vllm-ascend参数配置。默认值：`{}` |
+| args | 配置推理引擎启动参数 | dict | 可选 | 推理引擎启动参数，用于添加其他 vLLM-Ascend 参数配置。默认值：`{}` |
 
-**注意**: 不同模型拉起服务化时需要的参数可能不同，用户需要根据实际模型调整服务化参数。可以参考 [vLLM-Ascend 教程](https://docs.vllm.ai/projects/vllm-ascend-cn/zh-cn/latest/user_guide/configuration/index.html) 适应不同模型的参数配置，启动参数可以在 `args` 中进行添加，环境变量可以在 `env_vars` 中添加。
+**注意**: 不同模型拉起服务化时需要的参数可能不同，用户需要根据实际模型调整服务化参数。可以参考 [vLLM-Ascend 教程](https://docs.vllm.ai/projects/vllm-ascend-cn/zh-cn/latest/user_guide/configuration/index.html) 按模型需求配置参数，启动参数可以在 `args` 中进行添加，环境变量可以在 `env_vars` 中添加。
 
 **配置示例**:
 
@@ -357,7 +355,7 @@ inference_engine:
       enable_weight_nz_layout: true
 ```
 
-## 配置示例
+### 使用示例
 
 完整的自动调优配置示例请参考：
 
