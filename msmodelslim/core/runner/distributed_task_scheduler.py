@@ -906,17 +906,6 @@ class DistributedTaskScheduler:
         _ = (exc_type, exc, tb)
         self._closed = True
 
-    @staticmethod
-    def _dependency_conflicts(dep_a: str, dep_b: str) -> bool:
-        """判断两条依赖路径是否冲突（同路径或一方为另一方的前缀路径）。"""
-        a = (dep_a or "").strip().strip(".")
-        b = (dep_b or "").strip().strip(".")
-        if not a or not b:
-            return False
-        if a == b:
-            return True
-        return a.startswith(b + ".") or b.startswith(a + ".")
-
     def _has_prefix_conflict_in_current_wave(self, dep: str) -> bool:
         """基于前缀树判断 dep 与当前 wave 是否冲突（同路径/前缀/子路径）。"""
         d = (dep or "").strip().strip(".")
