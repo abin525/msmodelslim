@@ -101,10 +101,8 @@ def unpack_from_int32(value: torch.Tensor, num_bits: int, shape: torch.Size,
 def weight_dequant(weight: torch.Tensor, scale: torch.Tensor) -> torch.Tensor:
     m, n = weight.shape
     scale_m, scale_n = scale.shape
-    if n % scale_n != 0:
-        raise ValueError(f"N ({n}) is not divisible by K ({scale_n})")
-    if scale_m != m:
-        raise ValueError(f"Mismatch in scale rows ({scale_m}) and weight rows ({m}).")
+    assert n % scale_n == 0, f"N ({n}) is not divisible by K ({scale_n})"
+    assert scale_m == m, f"Mismatch in scale rows ({scale_m}) and weight rows ({m})."
 
     group_size = n // scale_n
     weight_f32 = weight.to(torch.float32)
