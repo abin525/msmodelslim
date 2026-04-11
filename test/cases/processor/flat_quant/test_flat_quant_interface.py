@@ -74,21 +74,40 @@ class TestFlatQuantInterface(unittest.TestCase):
         self.assertTrue(callable(FlatQuantInterface.get_flatquant_subgraph))
 
 
-class TestMockFlatQuantAdapter(unittest.TestCase):
-    """Unit tests for MockFlatQuantAdapter."""
+class TestFlatQuantInterface(unittest.TestCase):
+    """Unit tests for FlatQuantInterface."""
 
-    def setUp(self):
-        self.adapter = MockFlatQuantAdapter()
+    def test_FlatQuantInterface_has_method_get_flatquant_subgraph(self):
+        """FlatQuantInterface-检查-包含get_flatquant_subgraph方法"""
+        self.assertTrue(hasattr(FlatQuantInterface, 'get_flatquant_subgraph'))
+
+    def test_FlatQuantInterface_get_flatquant_subgraph_is_callable(self):
+        """FlatQuantInterface-检查-get_flatquant_subgraph可调用"""
+        self.assertTrue(callable(FlatQuantInterface.get_flatquant_subgraph))
+
+
+class TestFlatQuantInterface(unittest.TestCase):
+    """测试 FlatQuantInterface 类 - FlatQuant适配器接口"""
+
+    def test_FlatQuantInterface_has_method_get_flatquant_subgraph(self):
+        """FlatQuantInterface-检查-包含get_flatquant_subgraph方法"""
+        self.assertTrue(hasattr(FlatQuantInterface, 'get_flatquant_subgraph'))
+
+    def test_FlatQuantInterface_get_flatquant_subgraph_is_callable(self):
+        """FlatQuantInterface-检查-get_flatquant_subgraph可调用"""
+        self.assertTrue(callable(FlatQuantInterface.get_flatquant_subgraph))
 
     def test_MockFlatQuantAdapter_returns_list_when_get_flatquant_subgraph(self):
         """MockFlatQuantAdapter-调用get_flatquant_subgraph-返回列表"""
-        structure_configs = self.adapter.get_flatquant_subgraph()
+        adapter = MockFlatQuantAdapter()
+        structure_configs = adapter.get_flatquant_subgraph()
         self.assertIsInstance(structure_configs, list)
         self.assertEqual(len(structure_configs), 4)
 
     def test_MockFlatQuantAdapter_config_has_required_keys_when_get_flatquant_subgraph(self):
         """MockFlatQuantAdapter-调用get_flatquant_subgraph-配置包含必需键"""
-        structure_configs = self.adapter.get_flatquant_subgraph()
+        adapter = MockFlatQuantAdapter()
+        structure_configs = adapter.get_flatquant_subgraph()
         for config in structure_configs:
             self.assertIn("source", config)
             self.assertIn("targets", config)
