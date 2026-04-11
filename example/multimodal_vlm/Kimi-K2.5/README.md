@@ -12,7 +12,7 @@ Kimi-K2.5 是月之暗面（Moonshot AI）研发的原生多模态模型。基�
 - 需安装 `compressed-tensors`（用于加载原生量化模型）：
 
   ```bash
-  pip install compressed-tensors=0.13.0
+  pip install compressed-tensors==0.13.0
   ```
 
 ## Kimi-K2.5 模型当前已验证的量化方法
