@@ -265,3 +265,200 @@ def test_generate_model_forward_given_pixel_values_when_with_mm_projector_then_y
     assert r2.name == "mm_projector"
     r3 = gen.send([torch.ones((1, 2, 4), dtype=torch.float32)])
     assert r3.name == "language_model.model.layers.0"
+
+
+def test_generate_model_forward_given_input_list_and_no_mm_projector_when_called_then_skip_projector(monkeypatch):
+    adapter = KimiK25ModelAdapter.__new__(KimiK25ModelAdapter)
+
+    class EchoLayer(nn.Module):
+        def forward(self, hidden_states, **kwargs):
+            return hidden_states
+
+    adapter.generate_decoder_layer = lambda model: iter([("language_model.model.layers.0", EchoLayer())])
+
+    class M:
+        def __init__(self):
+            self.language_model = SimpleNamespace(model=SimpleNamespace(embed_tokens=nn.Embedding(10, 4)))
+            self.vision_tower = SimpleNamespace(patch_embed=SimpleNamespace(proj=SimpleNamespace(weight=torch.ones(1, dtype=torch.float16))))
+            self.mm_projector = None
+
+        def _merge_input_ids_with_image_features(self, image_features, inputs_embeds, input_ids, attention_mask, labels):
+            return inputs_embeds, attention_mask, None, torch.arange(input_ids.shape[1]).unsqueeze(0)
+
+    monkeypatch.setattr(target, "_prepare_4d_causal_attention_mask", lambda *args, **kwargs: torch.ones((1, 1, 2, 2)))
+
+    sample = [{
+        "input_ids": torch.tensor([[1, 2]], dtype=torch.long),
+        "attention_mask": None,
+        "pixel_values": torch.ones((1, 3, 2, 2), dtype=torch.float32),
+        "grid_thws": None,
+    }]
+
+    gen = adapter.generate_model_forward(M(), sample)
+    r1 = next(gen)
+    assert r1.name == "vision_tower"
+
+    r2 = gen.send([torch.ones((1, 2, 4), dtype=torch.float16)])
+    assert r2.name == "language_model.model.layers.0"
+    assert r1.args[0].dtype == torch.float16
+
+
+def test_generate_model_forward_given_decoder_returns_tuple_when_called_then_unwrap_hidden_states(monkeypatch):
+    adapter = KimiK25ModelAdapter.__new__(KimiK25ModelAdapter)
+
+    class TupleLayer(nn.Module):
+        def forward(self, hidden_states, **kwargs):
+            return (hidden_states + 1,)
+
+    adapter.generate_decoder_layer = lambda model: iter([
+        ("language_model.model.layers.0", TupleLayer()),
+        ("language_model.model.layers.1", nn.Identity()),
+    ])
+
+    model = SimpleNamespace(
+        language_model=SimpleNamespace(model=SimpleNamespace(embed_tokens=nn.Embedding(10, 4))),
+        vision_tower=SimpleNamespace(patch_embed=SimpleNamespace(proj=SimpleNamespace(weight=torch.ones(1, dtype=torch.float32)))),
+    )
+    monkeypatch.setattr(target, "_prepare_4d_causal_attention_mask", lambda *args, **kwargs: torch.ones((1, 1, 2, 2)))
+
+    gen = adapter.generate_model_forward(model, {"input_ids": torch.tensor([[1, 2]], dtype=torch.long), "pixel_values": None})
+    req1 = next(gen)
+    assert req1.name == "language_model.model.layers.0"
+    req2 = gen.send((torch.ones((1, 2, 4), dtype=torch.float32),))
+    assert req2.name == "language_model.model.layers.1"
+
+
+def test_load_decoder_if_not_exist_given_meta_like_decoder_when_called_then_replace_in_module_list(monkeypatch):
+    adapter = KimiK25ModelAdapter.__new__(KimiK25ModelAdapter)
+    adapter.config = SimpleNamespace(text_config=SimpleNamespace())
+    adapter.model_path = "/tmp/model"
+
+    class DummyLayer(nn.Module):
+        def __init__(self, config=None, layer_idx=0):
+            super().__init__()
+            self.input_layernorm = nn.LayerNorm(1)
+
+    class MetaWeight:
+        @property
+        def device(self):
+            raise RuntimeError("meta")
+
+    loaded_decoder = SimpleNamespace(input_layernorm=SimpleNamespace(weight=MetaWeight()))
+    module_list = [DummyLayer()]
+
+    class M:
+        def get_submodule(self, name):
+            return loaded_decoder
+
+        language_model = SimpleNamespace(model=SimpleNamespace(layers=module_list))
+
+    monkeypatch.setattr(adapter, "_get_state_dict", lambda decoder, prefix="": {})
+    monkeypatch.setattr(target, "auto_convert_module_int4_to_bf16", lambda *args, **kwargs: None)
+
+    out = adapter._load_decoder_if_not_exist(M(), "language_model.model.layers.0", 0)
+    assert isinstance(out, DummyLayer)
+    assert isinstance(module_list[0], DummyLayer)
+
+
+def test_generate_model_visit_given_model_when_called_then_yield_vision_mm_and_decoder(monkeypatch):
+    adapter = KimiK25ModelAdapter.__new__(KimiK25ModelAdapter)
+    adapter.generate_decoder_layer = lambda model: iter([("language_model.model.layers.0", nn.Identity())])
+
+    def fake_generated_decoder_layer_visit_func(model, transformer_blocks):
+        for name, layer in transformer_blocks:
+            yield target.ProcessRequest(name=name, module=layer, args=(), kwargs={})
+
+    monkeypatch.setattr(target, "generated_decoder_layer_visit_func", fake_generated_decoder_layer_visit_func)
+
+    model = SimpleNamespace(vision_tower=object(), mm_projector=object())
+    requests = list(adapter.generate_model_visit(model))
+
+    assert requests[0].name == "vision_tower"
+    assert requests[1].name == "mm_projector"
+    assert requests[2].name == "language_model.model.layers.0"
+
+
+def test_init_model_given_mm_projector_exists_when_called_then_replace_and_copy_heads(monkeypatch):
+    adapter = KimiK25ModelAdapter.__new__(KimiK25ModelAdapter)
+    adapter.model_path = "/tmp/model"
+    adapter.trust_remote_code = False
+    adapter.config = SimpleNamespace(
+        text_config=SimpleNamespace(num_hidden_layers=4, num_attention_heads=16, num_key_value_heads=8),
+        vision_config=SimpleNamespace(vt_num_hidden_layers=2),
+        use_cache=True,
+    )
+
+    class FakeModel:
+        def __init__(self):
+            self.vision_tower = object()
+            self.mm_projector = object()
+            self.language_model = SimpleNamespace(lm_head=object())
+            self.config = SimpleNamespace(text_config=SimpleNamespace(num_attention_heads=16, num_key_value_heads=8))
+
+        def load_state_dict(self, state_dict, strict=False):
+            return None
+
+        def eval(self):
+            return None
+
+    fake_model = FakeModel()
+
+    monkeypatch.setattr(target, "get_valid_read_path", lambda p, **kwargs: p)
+    monkeypatch.setattr(target.SafeGenerator, "get_model_from_pretrained", lambda **kwargs: fake_model)
+    monkeypatch.setattr(adapter, "_get_state_dict", lambda model: {})
+    monkeypatch.setattr(target, "auto_convert_module_int4_to_bf16", lambda *args, **kwargs: None)
+    monkeypatch.setattr(target, "replace_compressed_linear_with_bf16", lambda module, prefix, model_path: (prefix, module))
+
+    out = adapter.init_model(DeviceType.CPU)
+
+    assert out is fake_model
+    assert adapter.config.text_config.num_hidden_layers == 4
+    assert adapter.config.use_cache is False
+    assert fake_model.config.num_attention_heads == 16
+    assert fake_model.config.num_key_value_heads == 8
+    assert isinstance(fake_model.vision_tower, tuple) and fake_model.vision_tower[0] == "vision_tower"
+    assert isinstance(fake_model.mm_projector, tuple) and fake_model.mm_projector[0] == "mm_projector"
+    assert isinstance(fake_model.language_model.lm_head, tuple) and fake_model.language_model.lm_head[0] == "language_model.lm_head"
+
+
+def test_init_model_given_mm_projector_none_when_called_then_skip_mm_replace(monkeypatch):
+    adapter = KimiK25ModelAdapter.__new__(KimiK25ModelAdapter)
+    adapter.model_path = "/tmp/model"
+    adapter.trust_remote_code = False
+    adapter.config = SimpleNamespace(
+        text_config=SimpleNamespace(num_hidden_layers=2),
+        vision_config=SimpleNamespace(vt_num_hidden_layers=1),
+        use_cache=True,
+    )
+
+    class FakeModel:
+        def __init__(self):
+            self.vision_tower = object()
+            self.mm_projector = None
+            self.language_model = SimpleNamespace(lm_head=object())
+            self.config = SimpleNamespace(text_config=SimpleNamespace())
+
+        def load_state_dict(self, state_dict, strict=False):
+            return None
+
+        def eval(self):
+            return None
+
+    fake_model = FakeModel()
+    replace_calls = {"count": 0}
+
+    monkeypatch.setattr(target, "get_valid_read_path", lambda p, **kwargs: p)
+    monkeypatch.setattr(target.SafeGenerator, "get_model_from_pretrained", lambda **kwargs: fake_model)
+    monkeypatch.setattr(adapter, "_get_state_dict", lambda model: {})
+    monkeypatch.setattr(target, "auto_convert_module_int4_to_bf16", lambda *args, **kwargs: None)
+
+    def fake_replace(module, prefix, model_path):
+        replace_calls["count"] += 1
+        return module
+
+    monkeypatch.setattr(target, "replace_compressed_linear_with_bf16", fake_replace)
+
+    out = adapter.init_model(DeviceType.CPU)
+
+    assert out is fake_model
+    assert replace_calls["count"] == 2
