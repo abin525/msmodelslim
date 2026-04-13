@@ -256,7 +256,7 @@ scheduler.submit(run_local_stage, layer_name, dependencies=[layer_dep], parallel
 
 ### 任务定义：`(fn, args, kwargs, dependencies, sync_fn, parallel)`
 
-任务以「可调用对象 + 参数」表达，并通过关键字参数提供调度/同步所需的元信息（详见 `msmodelslim/core/runner/distributed_task_scheduler.py`）。
+任务以「可调用对象 + 参数」表达，并通过关键字参数提供调度/同步所需的元信息（详见 `msmodelslim/utils/distributed/distributed_task_scheduler.py`）。
 
 | 概念 | 形式 | 含义 |
 | --- | --- | --- |
@@ -285,7 +285,7 @@ scheduler.submit(run_local_stage, layer_name, dependencies=[layer_dep], parallel
 import torch
 import torch.nn as nn
 
-from msmodelslim.core.runner.distributed_task_scheduler import DTSMixin
+from msmodelslim.utils.distributed.distributed_task_scheduler import DTSMixin
 
 
 class MyLayer(nn.Module, DTSMixin):
@@ -314,7 +314,7 @@ class MyLayer(nn.Module, DTSMixin):
 
 * `scheduler.submit(fn, args=..., kwargs=..., dependencies=..., sync_fn=..., parallel=...)`：由 DTS 在本地将这些信息组合成内部 `Task`；
 
-`dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。冲突判定在**字符串相等或前缀包含关系**（父子路径）时都会切分 wave；分波逻辑见 `msmodelslim.core.runner.distributed_task_scheduler` 中 `DistributedTaskScheduler` 与单波次调度基类实现。
+`dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。冲突判定在**字符串相等或前缀包含关系**（父子路径）时都会切分 wave；分波逻辑见 `msmodelslim.utils.distributed.distributed_task_scheduler` 中 `DistributedTaskScheduler` 与单波次调度基类实现。
 
 ### 任务提交与执行
 

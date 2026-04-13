@@ -35,7 +35,7 @@ from unittest.mock import MagicMock
 import torch
 import torch.nn as nn
 
-from msmodelslim.core.runner.distributed_task_scheduler import (
+from msmodelslim.utils.distributed.distributed_task_scheduler import (
     DistributedTaskScheduler,
     _DtsSequtentialWaveScheduler,
 )

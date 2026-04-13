@@ -43,7 +43,7 @@ os.environ.setdefault("TORCH_DEVICE_BACKEND_AUTOLOAD", "0")
 import torch
 import torch.nn as nn
 
-from msmodelslim.core.runner.distributed_task_scheduler import (
+from msmodelslim.utils.distributed.distributed_task_scheduler import (
     DistributedTaskScheduler,
     TaskExecutionRecord,
     TaskSyncContext,
@@ -65,7 +65,7 @@ def _run_sync_worker_fn(
 
     import torch
 
-    from msmodelslim.core.runner.distributed_task_scheduler import (
+    from msmodelslim.utils.distributed.distributed_task_scheduler import (
         _default_module_state_sync,
     )
 
@@ -145,7 +145,7 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
     import torch.distributed as dist
     from torch import nn
 
-    from msmodelslim.core.runner.distributed_task_scheduler import (
+    from msmodelslim.utils.distributed.distributed_task_scheduler import (
         DistributedTaskScheduler,
         TaskExecutionRecord,
         _DtsMultiRankParallelWaveScheduler,
@@ -308,7 +308,7 @@ def _run_dts_multirank_perf_worker(
 
     from torch import nn
 
-    from msmodelslim.core.runner.distributed_task_scheduler import (
+    from msmodelslim.utils.distributed.distributed_task_scheduler import (
         TaskExecutionRecord,
         TaskSyncContext,
         _DtsMultiRankParallelWaveScheduler,
@@ -390,7 +390,7 @@ def _run_dts_dp_serial_oracle_equivalence_worker(
     import torch
     from torch import nn
 
-    from msmodelslim.core.runner.distributed_task_scheduler import (
+    from msmodelslim.utils.distributed.distributed_task_scheduler import (
         DistributedTaskScheduler,
         clear_distributed_task_work_queue,
     )

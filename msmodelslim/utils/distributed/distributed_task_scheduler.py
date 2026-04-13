@@ -243,7 +243,7 @@ def _default_module_state_sync(
         _sync_named_tensor(is_param=False, name=bname, tensor_like=b)
 
 
-@logger_setter("msmodelslim.core.runner.distributed_task_scheduler")
+@logger_setter("msmodelslim.utils.distributed.distributed_task_scheduler")
 class _DtsSingleWaveSchedulerBase(ABC):
     """单波次调度基类（内部）；子类实现并行或本地全量语义。"""
 
@@ -787,7 +787,7 @@ class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
         )
 
 
-@logger_setter("msmodelslim.core.runner.distributed_task_scheduler")
+@logger_setter("msmodelslim.utils.distributed.distributed_task_scheduler")
 class DistributedTaskScheduler:
     """分波调度：依赖/前缀与 parallel 语义冲突则新开波次；详见 multi_card_quantization 文档。"""
 

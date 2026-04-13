@@ -41,7 +41,7 @@ os.environ.setdefault("TORCH_DEVICE_BACKEND_AUTOLOAD", "0")
 import torch
 import torch.nn as nn
 
-from msmodelslim.core.runner.distributed_task_scheduler import (
+from msmodelslim.utils.distributed.distributed_task_scheduler import (
     TaskExecutionRecord,
     TaskSyncContext,
 )
@@ -69,7 +69,7 @@ class TestSyncFunctions(unittest.TestCase):
 
     def test_default_module_state_sync_noops_when_single_rank(self):
         """测试：单卡场景不执行通信"""
-        from msmodelslim.core.runner.distributed_task_scheduler import (
+        from msmodelslim.utils.distributed.distributed_task_scheduler import (
             _default_module_state_sync,
         )
 

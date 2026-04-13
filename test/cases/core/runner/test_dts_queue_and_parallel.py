@@ -38,7 +38,7 @@ from unittest.mock import MagicMock
 import torch
 import torch.nn as nn
 
-from msmodelslim.core.runner.distributed_task_scheduler import DistributedTaskScheduler
+from msmodelslim.utils.distributed.distributed_task_scheduler import DistributedTaskScheduler
 
 from test.cases.core.runner.dts_distributed_spawn import run_distributed_spawn, spawn_queue
 from test.cases.core.runner.test_dts_scheduler_test_workers import (
@@ -58,21 +58,21 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
 
     def setUp(self):
         """测试前置准备：确保队列初始为 None"""
-        from msmodelslim.core.runner.distributed_task_scheduler import (
+        from msmodelslim.utils.distributed.distributed_task_scheduler import (
             clear_distributed_task_work_queue,
         )
         clear_distributed_task_work_queue()
 
     def tearDown(self):
         """测试后置清理"""
-        from msmodelslim.core.runner.distributed_task_scheduler import (
+        from msmodelslim.utils.distributed.distributed_task_scheduler import (
             clear_distributed_task_work_queue,
         )
         clear_distributed_task_work_queue()
 
     def test_get_distributed_task_work_queue_returns_set_queue_when_set(self):
         """测试：设置和获取分布式任务工作队列"""
-        from msmodelslim.core.runner.distributed_task_scheduler import (
+        from msmodelslim.utils.distributed.distributed_task_scheduler import (
             set_distributed_task_work_queue,
             get_distributed_task_work_queue,
         )
@@ -85,7 +85,7 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
 
     def test_clear_distributed_task_work_queue_returns_none_when_cleared(self):
         """测试：清理队列重置全局变量"""
-        from msmodelslim.core.runner.distributed_task_scheduler import (
+        from msmodelslim.utils.distributed.distributed_task_scheduler import (
             set_distributed_task_work_queue,
             get_distributed_task_work_queue,
             clear_distributed_task_work_queue,
@@ -100,7 +100,7 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
 
     def test_get_distributed_task_work_queue_returns_none_when_never_set(self):
         """测试：初始状态队列为 None"""
-        from msmodelslim.core.runner.distributed_task_scheduler import (
+        from msmodelslim.utils.distributed.distributed_task_scheduler import (
             get_distributed_task_work_queue,
         )
 

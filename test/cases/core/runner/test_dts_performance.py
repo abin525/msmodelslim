@@ -37,8 +37,8 @@ os.environ.setdefault("TORCH_DEVICE_BACKEND_AUTOLOAD", "0")
 
 import torch.nn as nn
 
-from msmodelslim.core.runner import distributed_task_scheduler as dts_mod
-from msmodelslim.core.runner.distributed_task_scheduler import (
+import msmodelslim.utils.distributed.distributed_task_scheduler as dts_mod
+from msmodelslim.utils.distributed.distributed_task_scheduler import (
     DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX,
     DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX,
     DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX,
