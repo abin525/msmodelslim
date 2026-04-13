@@ -23,7 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave 冲突与 parallel 判定
+    - _must_start_new_wave：最后一波 submission_conflicts_with_wave（依赖 + 并行类别）
     - submit 分波逻辑
     - 单卡场景下的基本执行流程
 """
@@ -91,20 +91,20 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         """测试：前缀树可识别“新路径是当前wave父路径”场景。"""
         scheduler = DistributedTaskScheduler(self.mock_model)
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["model.layers.0.self_attn.q_proj"])
-        self.assertTrue(scheduler._dependencies_conflict_with_current_wave(["model.layers.0.self_attn"]))
+        self.assertTrue(scheduler._waves[-1].dependencies_conflict_with_wave(["model.layers.0.self_attn"]))
 
-    def test_dependencies_conflict_with_current_wave_multi_dependency_input(self):
+    def test_dependencies_conflict_with_wave_multi_dependency_input(self):
         """测试：输入 deps 列表中任一元素冲突即返回 True。"""
         scheduler = DistributedTaskScheduler(self.mock_model)
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["model.layers.0.self_attn"])
         # 前两个无冲突，第三个冲突（前缀关系）
         self.assertTrue(
-            scheduler._dependencies_conflict_with_current_wave(
+            scheduler._waves[-1].dependencies_conflict_with_wave(
                 ["model.layers.1.mlp", "model.norm", "model.layers.0.self_attn.q_proj"]
             )
         )
         self.assertFalse(
-            scheduler._dependencies_conflict_with_current_wave(
+            scheduler._waves[-1].dependencies_conflict_with_wave(
                 ["model.layers.1.mlp", "model.layers.2.mlp", "model.embed_tokens"]
             )
         )
@@ -114,6 +114,15 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         scheduler = DistributedTaskScheduler(self.mock_model)
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["m1"], parallel=True)
         self.assertTrue(scheduler._must_start_new_wave(["m2"], False))
+
+    def test_submission_conflicts_with_wave_includes_parallel_key(self):
+        """最后一波统一冲突接口：并行类别不一致即冲突（与依赖是否相交无关）。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["m1"], parallel=True)
+        wave = scheduler._waves[-1]
+        self.assertTrue(wave.submission_conflicts_with_wave(["m2"], False))
+        self.assertFalse(wave.submission_conflicts_with_wave(["m2"], True))
+        self.assertTrue(wave.submission_conflicts_with_wave(["m1", "m3"], True))
 
     def test_submit_splits_waves_when_parallel_changes_disjoint_deps(self):
         """分波：deps 不冲突但 parallel 不同 → 两波"""
@@ -221,27 +230,26 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         self.assertEqual(len(scheduler._waves), 0)
 
     def test_current_wave_deps_accumulates_when_tasks_submitted_to_same_wave(self):
-        """测试：当前波次 deps 合集正确累积"""
+        """测试：当前波次 deps 合集正确累积（由最后一个 wave 的前缀树登记）"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         # 初始状态
         self.assertEqual(len(scheduler._waves), 0)
-        self.assertEqual(scheduler._current_wave_deps, set())
 
         # 提交第一个任务
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["m1", "m2"])
         self.assertEqual(len(scheduler._waves), 1)
-        self.assertEqual(scheduler._current_wave_deps, {"m1", "m2"})
+        self.assertEqual(scheduler._waves[-1].registered_dependency_paths(), {"m1", "m2"})
 
         # 提交无冲突任务，加入同一波次
         scheduler.submit(self.mock_worker_fn, args=("task2",), dependencies=["m3"])
         self.assertEqual(len(scheduler._waves), 1)
-        self.assertEqual(scheduler._current_wave_deps, {"m1", "m2", "m3"})
+        self.assertEqual(scheduler._waves[-1].registered_dependency_paths(), {"m1", "m2", "m3"})
 
         # 提交有冲突任务，创建新波次
         scheduler.submit(self.mock_worker_fn, args=("task3",), dependencies=["m1"])
         self.assertEqual(len(scheduler._waves), 2)
-        self.assertEqual(scheduler._current_wave_deps, {"m1"})  # 重置为新波次的 deps
+        self.assertEqual(scheduler._waves[-1].registered_dependency_paths(), {"m1"})  # 新 wave 仅含本波已登记路径
 
     def test_submit_puts_tasks_in_same_wave_when_dependencies_empty(self):
         """测试：空依赖列表的任务处理"""

@@ -265,7 +265,7 @@ scheduler.submit(run_local_stage, layer_name, dependencies=[layer_dep], parallel
 | `kwargs` | `Optional[Dict[str, Any]]` | 显式关键字参数，`None` 视作空字典。 |
 | `dependencies` | `List[str]` | **依赖的模型节点路径列表**：既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`；每条必须是合法 `get_submodule` 路径，且在 `submit` 时校验。 |
 | `sync_fn` | `Optional[Callable]` | 可选同步函数，签名 `sync_fn(record, sync_ctx)`；用于覆盖默认模块同步策略。 |
-| `parallel` | `bool`，默认 `True` | 任务级并行意图：与 `DistributedTaskScheduler.disable_parallel` 组合后决定是否使用跨 rank owner/队列语义；与当前 wave 不一致时会**单独成波**。详见设计说明书「三级并行控制」。 |
+| `parallel` | `bool`，默认 `True` | 任务级并行意图：与 `DistributedTaskScheduler.disable_parallel`、全局 `set_global_disable_parallel` 组合后决定是否使用跨 rank owner/队列语义；与当前 wave 的 `parallel` 提交语义不一致时会**单独成波**。 |
 | `task_id` | 内部生成 | DTS 内部生成的调试标识（例如 `w0_t0`），便于日志定位。 |
 | `submit_index` | 内部生成 | **对外对齐键**：按提交顺序单调递增；`run()` 返回的 records 按 `submit_index` 升序稳定排序。 |
 
@@ -314,7 +314,7 @@ class MyLayer(nn.Module, DTSMixin):
 
 * `scheduler.submit(fn, args=..., kwargs=..., dependencies=..., sync_fn=..., parallel=...)`：由 DTS 在本地将这些信息组合成内部 `Task`；
 
-`dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。冲突判定在**字符串相等或前缀包含关系**（父子路径）时都会切分 wave，详见设计说明书中的 wave 模型说明。
+`dependencies` 的语义是「这些路径上的模块参与冲突判断与默认同步解析」，而非通用 DAG 边表。冲突判定在**字符串相等或前缀包含关系**（父子路径）时都会切分 wave；分波逻辑见 `msmodelslim.core.runner.distributed_task_scheduler` 中 `DistributedTaskScheduler` 与单波次调度基类实现。
 
 ### 任务提交与执行
 

@@ -63,7 +63,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 #     同步阶段再按提交顺序在各 rank 对齐。
 #   - ``disable_parallel=True`` 时：每个 rank 本地执行全部任务，并跳过跨 rank 同步对齐（由调用方保证语义）。
 #   - 三级并行控制：全局 ``set_global_disable_parallel``、调度器 ``disable_parallel``、任务 ``submit(..., parallel=...)``
-#     组合决定波次实现类与是否走 owner/同步；详见 ``docs/zh/design/分布式任务调度器DTS设计说明书.md``。
+#     组合决定波次实现类与是否走 owner/同步。
 #
 # 共享队列（多进程 spawn 场景）
 #   父进程在 ``mp.spawn`` 前创建 ``multiprocessing.Queue``，经 ``DPLayerWiseRunner`` 在子进程内调用
@@ -79,6 +79,18 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 
 # 共享队列 ``queue.get`` 超时（秒），避免进程间异常时无限阻塞。
 DISTRIBUTED_TASK_QUEUE_GET_TIMEOUT_S = 300
+
+# ---------------------------------------------------------------------------
+# 多卡并行 wave 末尾「性能指引」日志的稳定前缀（便于运维 grep / 文档引用）。
+#
+# ``test_dts_performance.TestDtsPerformanceGuidanceLogContract`` 依赖这些前缀与对应
+# ``_log.debug`` / ``_log.info`` 调用存在；请勿随意删除或弱化，以免开发者失去
+# 「何种 workload 适合 DTS」的运行时提示。
+# ---------------------------------------------------------------------------
+DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX = "DTS run time summary:"
+DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX = "DTS not suitable for parallel"
+DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX = "DTS speedup ratio (T_run / sum(task_exec))"
+DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX = "DTS speedup ratio skipped"
 
 # 由 runner 在 spawn 前创建后注入子进程，供 scheduler 共享任务抢占使用。
 _DISTRIBUTED_TASK_WORK_QUEUE: Optional[Any] = None
@@ -333,6 +345,10 @@ class _DtsSingleWaveSchedulerBase(ABC):
         self._next_task_seq: int = 0
         self._next_submit_index: int = 0
         self._closed = False
+        # 本波次已提交任务的 ``dependencies`` 前缀索引（用于与 ``DistributedTaskScheduler`` 分波决策对齐）。
+        self._wave_dep_trie: pygtrie.StringTrie = pygtrie.StringTrie(separator=".")
+        # 与 ``DistributedTaskScheduler.submit(..., parallel=...)`` 对齐的波次并行类别（首任务入队时写入）。
+        self._wave_parallel_key: Optional[bool] = None
 
     def __enter__(self) -> "_DtsSingleWaveSchedulerBase":
         return self
@@ -350,6 +366,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
         dependencies: Optional[List[str]] = None,
         sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
         parallel: bool = True,
+        wave_parallel_key: Optional[bool] = None,
     ) -> None:
         """提交任务。"""
 
@@ -361,6 +378,49 @@ class _DtsSingleWaveSchedulerBase(ABC):
     def _has_conflict(self, parallel: bool) -> bool:
         """判断新任务是否与当前 wave 的并行语义冲突。"""
 
+    def registered_dependency_paths(self) -> set[str]:
+        """本波次已登记的非空依赖路径集合（供分波调度器与测试观测）。"""
+        return set(self._wave_dep_trie.keys())
+
+    def _has_prefix_conflict_in_wave(self, dep: str) -> bool:
+        """判断 ``dep`` 是否与本波次已登记路径冲突（同路径 / 前缀 / 子路径）。"""
+        d = (dep or "").strip().strip(".")
+        if not d:
+            return False
+        trie = self._wave_dep_trie
+        if trie.has_key(d):
+            return True
+        if trie.has_subtrie(d):
+            return True
+        for _ in trie.prefixes(d):
+            return True
+        return False
+
+    def dependencies_conflict_with_wave(self, deps: List[str]) -> bool:
+        """候选 ``deps`` 是否与本波次已累积依赖冲突（含前缀冲突）；不校验路径是否在模型上存在。"""
+        if not deps or len(self._wave_dep_trie) == 0:
+            return False
+        for d in deps:
+            if self._has_prefix_conflict_in_wave(d):
+                return True
+        return False
+
+    def submission_conflicts_with_wave(self, deps: List[str], wave_parallel_key: bool) -> bool:
+        """拟提交任务是否与当前波次冲突：依赖（含前缀）或并行类别（``wave_parallel_key``）不一致。
+
+        ``wave_parallel_key`` 与 ``DistributedTaskScheduler`` 中 ``bool(submit(..., parallel=...))`` 一致，
+        与单波次内 ``TaskSpec.parallel``（经 ``effective_local_only`` 归一化后的执行语义）区分。
+        """
+        if self._wave_parallel_key is not None and wave_parallel_key != self._wave_parallel_key:
+            return True
+        return self.dependencies_conflict_with_wave(deps)
+
+    def _register_wave_dependencies(self, deps: List[str]) -> None:
+        for dep in deps:
+            d = (dep or "").strip().strip(".")
+            if d:
+                self._wave_dep_trie[d] = True
+
     def _submit_common(
         self,
         fn: Callable[..., Any],
@@ -369,6 +429,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
         dependencies: Optional[List[str]] = None,
         sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
         parallel: bool = True,
+        wave_parallel_key: Optional[bool] = None,
     ) -> None:
         if self._closed:
             raise RuntimeError("scheduler is closed")
@@ -384,6 +445,15 @@ class _DtsSingleWaveSchedulerBase(ABC):
             )
         deps = list(dependencies or [])
         _validate_dependency_paths(self.model, deps)
+        if wave_parallel_key is not None:
+            if not self._tasks:
+                self._wave_parallel_key = wave_parallel_key
+            elif self._wave_parallel_key != wave_parallel_key:
+                raise SchemaValidateError(
+                    "DTS wave submit: wave_parallel_key mismatch within the same wave "
+                    f"(expected {self._wave_parallel_key!r}, got {wave_parallel_key!r}).",
+                    action="Submit via DistributedTaskScheduler so tasks split across waves automatically.",
+                )
         internal_id = f"{self._task_id_prefix}t{self._next_task_seq}"
         self._next_task_seq += 1
         submit_index = int(self._next_submit_index)
@@ -398,6 +468,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
             parallel=parallel,
         )
         self._tasks.append(Task(spec=spec, sync_fn=sync_fn))
+        self._register_wave_dependencies(deps)
         return None
 
     def _execute_local_task(self, task: Task, rank: int, world_size: int) -> Tuple[Any, float]:
@@ -583,6 +654,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         dependencies: Optional[List[str]] = None,
         sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
         parallel: bool = True,
+        wave_parallel_key: Optional[bool] = None,
     ) -> None:
         self._submit_common(
             fn,
@@ -591,6 +663,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
             dependencies=dependencies,
             sync_fn=sync_fn,
             parallel=parallel,
+            wave_parallel_key=wave_parallel_key,
         )
 
     def run(self) -> List[TaskExecutionRecord]:
@@ -671,7 +744,8 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         total_sync_s = sum(float(r.sync_time_s or 0.0) for r in records)
         ratio = (total_exec_s / total_sync_s) if total_sync_s > 0 else float("inf")
         _log.debug(
-            "DTS run time summary: rank=%s world_size=%s total_exec_s=%.6f total_sync_s=%.6f exec_over_sync=%.6f",
+            DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX
+            + " rank=%s world_size=%s total_exec_s=%.6f total_sync_s=%.6f exec_over_sync=%.6f",
             rank,
             world_size,
             total_exec_s,
@@ -680,7 +754,8 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         )
         if total_sync_s > 0 and ratio <= 1.0:
             _log.debug(
-                "DTS not suitable for parallel: exec_over_sync=%.6f (<=1). Sync cost dominates.",
+                DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX
+                + ": exec_over_sync=%.6f (<=1). Sync cost dominates.",
                 ratio,
             )
         if world_size > 1:
@@ -688,8 +763,8 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
             if total_exec_s > 0:
                 speedup_ratio = t_run_wall_s / float(total_exec_s)
                 _log.info(
-                    "DTS speedup ratio (T_run / sum(task_exec)): rank=%s world_size=%s "
-                    "T_run_s=%.6f sum_task_exec_s=%.6f ratio=%.6f",
+                    DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX
+                    + ": rank=%s world_size=%s T_run_s=%.6f sum_task_exec_s=%.6f ratio=%.6f",
                     rank,
                     world_size,
                     t_run_wall_s,
@@ -698,7 +773,8 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
                 )
             else:
                 _log.info(
-                    "DTS speedup ratio skipped: rank=%s sum_task_exec_s=0 (no measurable task exec time)",
+                    DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX
+                    + ": rank=%s sum_task_exec_s=0 (no measurable task exec time)",
                     rank,
                 )
         _log.info("DistributedTaskScheduler.run done: rank=%s record_count=%s", rank, len(records))
@@ -721,6 +797,7 @@ class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
         dependencies: Optional[List[str]] = None,
         sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
         parallel: bool = True,
+        wave_parallel_key: Optional[bool] = None,
     ) -> None:
         _ = parallel
         self._submit_common(
@@ -730,6 +807,7 @@ class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
             dependencies=dependencies,
             sync_fn=sync_fn,
             parallel=False,
+            wave_parallel_key=wave_parallel_key,
         )
 
     def run(self) -> List[TaskExecutionRecord]:
@@ -807,7 +885,8 @@ class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
         total_sync_s = sum(float(r.sync_time_s or 0.0) for r in records)
         ratio = (total_exec_s / total_sync_s) if total_sync_s > 0 else float("inf")
         _log.debug(
-            "DTS run time summary: rank=%s world_size=%s total_exec_s=%.6f total_sync_s=%.6f exec_over_sync=%.6f",
+            DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX
+            + " rank=%s world_size=%s total_exec_s=%.6f total_sync_s=%.6f exec_over_sync=%.6f",
             rank,
             world_size,
             total_exec_s,
@@ -816,7 +895,8 @@ class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
         )
         if total_sync_s > 0 and ratio <= 1.0:
             _log.debug(
-                "DTS not suitable for parallel: exec_over_sync=%.6f (<=1). Sync cost dominates.",
+                DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX
+                + ": exec_over_sync=%.6f (<=1). Sync cost dominates.",
                 ratio,
             )
         _ = t_run_wall_start
@@ -893,9 +973,6 @@ class DistributedTaskScheduler:
         self.model = model
         self.disable_parallel = disable_parallel
         self._waves: List[_DtsSingleWaveSchedulerBase] = []
-        self._current_wave_deps: set[str] = set()
-        self._current_wave_dep_trie: pygtrie.StringTrie = pygtrie.StringTrie(separator=".")
-        self._current_wave_parallel: Optional[bool] = None
         self._closed = False
         self._next_submit_index: int = 0
 
@@ -906,47 +983,11 @@ class DistributedTaskScheduler:
         _ = (exc_type, exc, tb)
         self._closed = True
 
-    def _has_prefix_conflict_in_current_wave(self, dep: str) -> bool:
-        """基于前缀树判断 dep 与当前 wave 是否冲突（同路径/前缀/子路径）。"""
-        d = (dep or "").strip().strip(".")
-        if not d:
-            return False
-        trie = self._current_wave_dep_trie
-        if trie.has_key(d):
-            return True
-        if trie.has_subtrie(d):
-            return True
-        # 任一已存在路径是 d 的前缀（例如 existing='a.b'，d='a.b.c'）即冲突。
-        for _ in trie.prefixes(d):
-            return True
-        return False
-
-    def _rebuild_current_wave_dep_trie(self, deps: List[str]) -> None:
-        """重建当前 wave 依赖前缀树。"""
-        self._current_wave_dep_trie = pygtrie.StringTrie(separator=".")
-        for dep in deps:
-            d = (dep or "").strip().strip(".")
-            if d:
-                self._current_wave_dep_trie[d] = True
-
-    def _dependencies_conflict_with_current_wave(self, deps: List[str]) -> bool:
-        """新任务 deps 是否与当前波次 deps 集合冲突（含前缀冲突）。"""
-        if not deps or not self._current_wave_deps:
-            return False
-        for d in deps:
-            if self._has_prefix_conflict_in_current_wave(d):
-                return True
-        return False
-
-    def _must_start_new_wave(self, deps: List[str], parallel: bool) -> bool:
-        """若需新建波次：无波次、与当前波次依赖冲突、或 parallel 与当前波次不一致。"""
+    def _must_start_new_wave(self, deps: List[str], wave_parallel_key: bool) -> bool:
+        """若需新建波次：无波次，或与当前最后一波在依赖/并行类别上冲突。"""
         if not self._waves:
             return True
-        if self._dependencies_conflict_with_current_wave(deps):
-            return True
-        if parallel != self._current_wave_parallel:
-            return True
-        return False
+        return self._waves[-1].submission_conflicts_with_wave(deps, wave_parallel_key)
 
     def submit(
         self,
@@ -958,9 +999,10 @@ class DistributedTaskScheduler:
         parallel: bool = True,
     ) -> None:
         """
-        提交任务，根据依赖冲突与 ``parallel`` 分配到现有波次或创建新波次。
+        提交任务，根据依赖与前缀冲突及 ``parallel`` 提交语义分配到现有波次或创建新波次。
 
-        新波次条件：当前无波次、与当前波次 ``dependencies`` 冲突、或 ``parallel`` 与当前波次不一致。
+        新波次条件：当前无波次，或与当前最后一波在 ``dependencies``（含前缀）或 ``parallel`` 上冲突；
+        判定由 ``_DtsSingleWaveSchedulerBase.submission_conflicts_with_wave`` 统一完成。
         波次内执行类：``effective_local_only = scheduler.disable_parallel or scheduler._global_disable_parallel or (not parallel)`` 为真时使用
         :class:`_DtsSequtentialWaveScheduler`，否则 :class:`_DtsMultiRankParallelWaveScheduler`。
         """
@@ -988,12 +1030,10 @@ class DistributedTaskScheduler:
                 dependencies=deps,
                 sync_fn=sync_fn,
                 parallel=inner_parallel,
+                wave_parallel_key=wave_parallel_key,
             )
             new_wave._tasks[-1].spec.submit_index = submit_index
             self._waves.append(new_wave)
-            self._current_wave_deps = set(deps)
-            self._rebuild_current_wave_dep_trie(deps)
-            self._current_wave_parallel = wave_parallel_key
         else:
             self._waves[-1].submit(
                 fn,
@@ -1002,13 +1042,9 @@ class DistributedTaskScheduler:
                 dependencies=deps,
                 sync_fn=sync_fn,
                 parallel=inner_parallel,
+                wave_parallel_key=wave_parallel_key,
             )
             self._waves[-1]._tasks[-1].spec.submit_index = submit_index
-            self._current_wave_deps.update(deps)
-            for dep in deps:
-                d = (dep or "").strip().strip(".")
-                if d:
-                    self._current_wave_dep_trie[d] = True
         return None
 
     def run(self) -> List[TaskExecutionRecord]:

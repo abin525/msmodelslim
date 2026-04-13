@@ -23,6 +23,8 @@ See the Mulan PSL v2 for more details.
 DTS 性能语义单测：
 
 - **单进程 + mock perf_counter**：仅单卡 ``world_size==1`` 语义（耗时汇总 / 日志字段），**不算并行测试**。
+- **契约（多卡并行 wave 日志）**：``TestDtsPerformanceGuidanceLogContract`` 用假 ``dist`` + 受控 ``perf_counter``
+  断言 ``DTS_PERF_LOG_*`` 指引日志仍存在，防止误删「适合/不适合 DTS」的运行时提示。
 - **多进程并行**：``dts_distributed_spawn.run_distributed_spawn``（``torch.multiprocessing.spawn``）
   +子进程 ``gloo``（``file://``），两 rank 走 ``world_size>1`` 的 ``run()``。
 """
@@ -36,10 +38,44 @@ os.environ.setdefault("TORCH_DEVICE_BACKEND_AUTOLOAD", "0")
 import torch.nn as nn
 
 from msmodelslim.core.runner import distributed_task_scheduler as dts_mod
-from msmodelslim.core.runner.distributed_task_scheduler import _DtsSingleWaveScheduler
+from msmodelslim.core.runner.distributed_task_scheduler import (
+    DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX,
+    DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX,
+    DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX,
+    DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX,
+    _DtsMultiRankParallelWaveScheduler,
+    _DtsSingleWaveScheduler,
+)
 
 from test.cases.core.runner.dts_distributed_spawn import run_distributed_spawn, spawn_queue
 from test.cases.core.runner.test_dts_scheduler_test_workers import _run_dts_multirank_perf_worker
+
+
+def _fake_all_gather_object_for_two_ranks(object_list, obj):
+    """单进程 UT 模拟 ``dist.all_gather_object``（world_size=2）：rank1 贡献空 dict。"""
+    n = len(object_list)
+    if isinstance(obj, int):
+        for i in range(n):
+            object_list[i] = obj
+    elif isinstance(obj, dict):
+        object_list[0] = dict(obj)
+        for i in range(1, n):
+            object_list[i] = {}
+    else:
+        raise AssertionError(f"unexpected all_gather_object payload type: {type(obj)!r}")
+
+
+def _format_logger_call(call_args) -> str:
+    args, kwargs = call_args
+    if not args:
+        return ""
+    fmt, *rest = args
+    if isinstance(fmt, str) and rest:
+        try:
+            return fmt % tuple(rest)
+        except (TypeError, ValueError):
+            return fmt + " " + repr(rest)
+    return str(fmt)
 
 
 def _perf_counter_sequence(exec_deltas, sync_deltas, *, extra_wall_s: float = 0.0):
@@ -215,6 +251,82 @@ def _launch_two_rank_perf_workers(
             raise AssertionError(f"DTS perf worker rank {r.get('rank')} failed:\n{r.get('error', r)}")
 
     return sorted(raw, key=lambda x: int(x["rank"]))
+
+
+class TestDtsPerformanceGuidanceLogContract(unittest.TestCase):
+    """契约测试：多卡并行 wave 末尾的性能指引日志（exec/sync、墙钟加速比）。
+
+    防止误删或更名导致开发者失去「何种 workload 适合 DTS」的运行时提示。
+    """
+
+    def _run_parallel_wave_under_fake_dist(self, perf_vals, sync_fn):
+        mock_log = MagicMock()
+        with patch.object(dts_mod.time, "perf_counter", side_effect=list(perf_vals)):
+            with patch.object(dts_mod, "get_logger", return_value=mock_log):
+                with patch.multiple(
+                    dts_mod.dist,
+                    is_initialized=MagicMock(return_value=True),
+                    get_world_size=MagicMock(return_value=2),
+                    get_rank=MagicMock(return_value=0),
+                    all_gather_object=MagicMock(side_effect=_fake_all_gather_object_for_two_ranks),
+                ):
+                    model = nn.Linear(2, 2)
+                    sch = _DtsMultiRankParallelWaveScheduler(model, task_id_prefix="ut_")
+                    with sch:
+                        sch.submit(lambda: None, dependencies=[], sync_fn=sync_fn, parallel=True)
+                        records = sch.run()
+        return records, mock_log
+
+    def _joined_messages(self, mock_log, method_name: str) -> str:
+        m = getattr(mock_log, method_name)
+        return "\n".join(_format_logger_call(c) for c in m.call_args_list)
+
+    def test_multirank_parallel_wave_logs_time_summary_and_speedup_when_exec_dominates(self):
+        """同步轻于执行：不打「不适合并行」，但打墙钟/加速比 INFO。"""
+        # wall0, exec0, exec1, sync0, sync1, wall1
+        perf_vals = [0.0, 0.0, 10.0, 10.0, 11.0, 11.0]
+
+        def _light_sync(_r, _c) -> None:
+            return None
+
+        records, mock_log = self._run_parallel_wave_under_fake_dist(perf_vals, _light_sync)
+        self.assertEqual(len(records), 1)
+        debug_text = self._joined_messages(mock_log, "debug")
+        info_text = self._joined_messages(mock_log, "info")
+        self.assertIn(DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX, debug_text)
+        self.assertNotIn(DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX, debug_text)
+        self.assertIn(DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX, info_text)
+        self.assertNotIn(DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX, info_text)
+
+    def test_multirank_parallel_wave_warns_when_sync_dominates(self):
+        """同步不轻于执行：DEBUG 提示不适合并行，且仍输出加速比 INFO。"""
+        perf_vals = [0.0, 0.0, 2.0, 2.0, 12.0, 12.0]
+
+        def _heavy_sync(_r, _c) -> None:
+            return None
+
+        records, mock_log = self._run_parallel_wave_under_fake_dist(perf_vals, _heavy_sync)
+        self.assertEqual(len(records), 1)
+        debug_text = self._joined_messages(mock_log, "debug")
+        info_text = self._joined_messages(mock_log, "info")
+        self.assertIn(DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX, debug_text)
+        self.assertIn(DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX, debug_text)
+        self.assertIn(DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX, info_text)
+
+    def test_multirank_parallel_wave_skips_speedup_when_zero_exec(self):
+        """无可统计执行耗时：INFO 走 skipped 分支，且不因 ratio 触发「不适合并行」。"""
+        perf_vals = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+        def _noop_sync(_r, _c) -> None:
+            return None
+
+        records, mock_log = self._run_parallel_wave_under_fake_dist(perf_vals, _noop_sync)
+        self.assertEqual(len(records), 1)
+        debug_text = self._joined_messages(mock_log, "debug")
+        info_text = self._joined_messages(mock_log, "info")
+        self.assertIn(DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX, debug_text)
+        self.assertNotIn(DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX, debug_text)
+        self.assertIn(DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX, info_text)
 
 
 class TestDtsPerformanceMultiprocessParallelPath(unittest.TestCase):
