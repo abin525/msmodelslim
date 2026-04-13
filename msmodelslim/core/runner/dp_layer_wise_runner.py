@@ -115,7 +115,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
             work_queue: ``multiprocessing.Queue`` created in parent before ``spawn``，用于任务并行调度器在各 rank 抢任务。
         """
         try:
-            def _run_worker() -> None:
+            with ContextManager(ctx=shared_ctx):
                 set_logger_level(msmodelslim_config.env_vars.log_level)
 
                 # Get the actual device index for this rank
@@ -141,7 +141,6 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 # Initialize model in distributed environment
                 _ = get_input_datas(self.adapter, calib_data, DeviceType.CPU)
 
-                nonlocal model
                 if model is None:
                     get_logger().info('Start to init model in distributed environment')
                     model = self.adapter.init_model(device=DeviceType.CPU)
@@ -149,7 +148,9 @@ class DPLayerWiseRunner(LayerWiseRunner):
 
                 # Check if all processors support distributed execution (only rank 0 performs check)
                 unsupported_processors = self._check_distributed_support(self.process_config_list, model)
+
                 if unsupported_processors:
+                    # Found unsupported processors, raise error
                     unsupported_names = [str(p) for p in unsupported_processors]
                     error_msg = (
                         f"The following processors do not support distributed quantization: {unsupported_names}. "
@@ -173,12 +174,6 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 )
 
                 self.generated_schedule(process_unit, data_recorder)
-
-            if shared_ctx is None:
-                _run_worker()
-            else:
-                with ContextManager(ctx=shared_ctx):
-                    _run_worker()
             
         except Exception as e:
             get_logger().error(f"Error in rank {rank}: {e}")
@@ -212,7 +207,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
             f"Starting distributed execution with {world_size} devices: {device_indices}. "
         )
 
-        # 主进程提前检查：避免 spawn 后在子进程才报错（同时也避免对 Context 的额外要求）
+        # 主进程提前检查：在 spawn 前失败，避免子进程才报错
         if model is not None:
             unsupported_processors = self._check_distributed_support(self.process_config_list, model)
             if unsupported_processors:
@@ -223,7 +218,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 )
                 get_logger().error(error_msg)
                 raise UnsupportedError(error_msg)
-        
+
         try:
             # Set multiprocessing start method
             mp.set_start_method('spawn', force=True)
