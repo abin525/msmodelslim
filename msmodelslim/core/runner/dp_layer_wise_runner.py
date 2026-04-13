@@ -207,18 +207,6 @@ class DPLayerWiseRunner(LayerWiseRunner):
             f"Starting distributed execution with {world_size} devices: {device_indices}. "
         )
 
-        # 主进程提前检查：在 spawn 前失败，避免子进程才报错
-        if model is not None:
-            unsupported_processors = self._check_distributed_support(self.process_config_list, model)
-            if unsupported_processors:
-                unsupported_names = [str(p) for p in unsupported_processors]
-                error_msg = (
-                    f"The following processors do not support distributed quantization: {unsupported_names}. "
-                    f"Please check the processor configuration."
-                )
-                get_logger().error(error_msg)
-                raise UnsupportedError(error_msg)
-
         try:
             # Set multiprocessing start method
             mp.set_start_method('spawn', force=True)
