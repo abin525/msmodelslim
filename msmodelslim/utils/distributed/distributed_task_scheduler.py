@@ -517,7 +517,29 @@ class _DtsSingleWaveSchedulerBase(ABC):
                 continue
             _default_module_state_sync(record, sync_ctx, module)
 
-    def _finalize_local_wave_skip_cross_rank_sync(
+    def _build_records_without_sync(
+        self,
+        owner_map: Dict[str, int],
+        local_results: Dict[str, Any],
+        exec_time_map: Dict[str, float],
+    ) -> List[TaskExecutionRecord]:
+        records: List[TaskExecutionRecord] = []
+        for task in self._tasks:
+            spec = task.spec
+            if spec.task_id not in owner_map:
+                raise RuntimeError(f"Task {spec.task_id} has no executor record after run.")
+            records.append(
+                TaskExecutionRecord(
+                    task_id=spec.task_id,
+                    executor_rank=owner_map[spec.task_id],
+                    result=local_results.get(spec.task_id),
+                    dependencies=list(spec.dependencies or []),
+                    exec_time_s=float(exec_time_map.get(spec.task_id, 0.0) or 0.0),
+                )
+            )
+        return records
+
+    def _finalize_local_wave_no_sync(
             self,
             owner_map: Dict[str, int],
             local_results: Dict[str, Any],
@@ -531,14 +553,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
             "run stage(sync): synchronize task results skip_sync_count=%s",
             len(self._tasks),
         )
-        records = self._sync_all_task(
-            owner_map,
-            local_results,
-            exec_time_map,
-            rank,
-            world_size,
-            sync_enabled=False,
-        )
+        records = self._build_records_without_sync(owner_map, local_results, exec_time_map)
         total_exec_s = sum(float(r.exec_time_s or 0.0) for r in records)
         total_sync_s = sum(float(r.sync_time_s or 0.0) for r in records)
         ratio = (total_exec_s / total_sync_s) if total_sync_s > 0 else float("inf")
@@ -771,7 +786,7 @@ class _DtsSequentialWaveScheduler(_DtsSingleWaveSchedulerBase):
             owner_map = self._merge_owner_map_multirank(local_exec_rank, world_size)
             exec_time_map = self._merge_exec_time_map_multirank(local_exec_time_s, world_size)
 
-        return self._finalize_local_wave_skip_cross_rank_sync(
+        return self._finalize_local_wave_no_sync(
             owner_map,
             local_results,
             exec_time_map,
