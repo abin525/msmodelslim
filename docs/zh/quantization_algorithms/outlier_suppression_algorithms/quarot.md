@@ -29,7 +29,9 @@
 
 ### 实现
 
-算法在 [msmodelslim/processor/quarot/offline_quarot/quarot.py](../../../../msmodelslim/processor/quarot/offline_quarot/quarot.py) 中实现。
+#### 代码实现
+
+算法在 [msmodelslim/processor/quarot/offline_quarot/quarot.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/processor/quarot/offline_quarot/quarot.py) 中实现。
 
 #### 处理流程时序图
 
@@ -390,32 +392,32 @@ class LAOSOnlineRotationInterface:
 
 ### 旋转矩阵创建失败
 
-- **现象**：输入模型的维度暂未被支持，导致旋转矩阵创建失败。
-- **解决方案**：请先确定指定维度的 Hadamard 矩阵存在，参考 [msmodelslim/processor/quarot/common/hadamard_txt](../../../../msmodelslim/processor/quarot/common/hadamard_txt) 添加特定维度的矩阵，并在 [msmodelslim/processor/quarot/common/hadamard.py](../../../../msmodelslim/processor/quarot/common/hadamard.py) 进行补充。
+**现象**：输入模型的维度暂未被支持，导致旋转矩阵创建失败。
+**解决方案**：请先确定指定维度的 Hadamard 矩阵存在，参考 [msmodelslim/processor/quarot/common/hadamard_txt](https://gitcode.com/Ascend/msmodelslim/tree/master/msmodelslim/processor/quarot/common/hadamard_txt) 添加特定维度的矩阵，并在 [msmodelslim/processor/quarot/common/hadamard.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/processor/quarot/common/hadamard.py) 进行补充。
 
 ### 张量并行配置错误
 
-- **现象**：在使用推理引擎以TP并行的方式进行部署时出现精度异常。
-- **原因**：`tp_size`不是2的幂，或者`tp_size`大于QuaRot配置的`max_tp_size`。
-- **解决方案**：
+**现象**：在使用推理引擎以TP并行的方式进行部署时出现精度异常。
+**原因**：`tp_size`不是2的幂，或者`tp_size`大于QuaRot配置的`max_tp_size`。
+**解决方案**：
     - 确保`tp_size`为2的幂（如1、2、4、8等）。
     - 确保`tp_size` ≤ `max_tp_size`。
     - 检查推理引擎是否支持在线旋转算子。
 
 ### 在线旋转性能问题
 
-- **现象**：启用在线旋转后推理性能下降明显。
-- **原因**：在线旋转需要插入额外的算子，会增加计算开销。
-- **解决方案**：
-    - 根据精度要求权衡是否启用在线旋转。
-    - 考虑仅使用离线旋转（`online: False`）来平衡精度和性能。
-    - 确保推理框架对在线旋转算子有良好支持。
+**现象**：启用在线旋转后推理性能下降明显。
+**原因**：在线旋转需要插入额外的算子，会增加计算开销。
+**解决方案**：
+- 根据精度要求权衡是否启用在线旋转。
+- 考虑仅使用离线旋转（`online: False`）来平衡精度和性能。
+- 确保推理框架对在线旋转算子有良好支持。
 
 ### 模型适配失败
 
-- **现象**：模型适配器无法正确识别模型结构，导致旋转操作插入失败。
-- **原因**：模型结构不兼容或适配器实现不完整。
-- **解决方案**：
-    - 确保模型基于Transformer decoder架构。
-    - 检查适配器是否正确实现了所有`QuaRotInterface`接口方法（如果启用在线旋转，还需实现`LAOSOnlineRotationInterface`）。
-    - 参考 [msmodelslim/model/qwen3/model_adapter.py](../../../../msmodelslim/model/qwen3/model_adapter.py) 或 [msmodelslim/model/deepseek_v3/model_adapter.py](../../../../msmodelslim/model/deepseek_v3/model_adapter.py) 的实现示例。
+**现象**：模型适配器无法正确识别模型结构，导致旋转操作插入失败。
+**原因**：模型结构不兼容或适配器实现不完整。
+**解决方案**：
+- 确保模型基于Transformer decoder架构。
+- 检查适配器是否正确实现了所有`QuaRotInterface`接口方法（如果启用在线旋转，还需实现`LAOSOnlineRotationInterface`）。
+- 参考 [msmodelslim/model/qwen3/model_adapter.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/model/qwen3/model_adapter.py) 或 [msmodelslim/model/deepseek_v3/model_adapter.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/model/deepseek_v3/model_adapter.py) 的实现示例。

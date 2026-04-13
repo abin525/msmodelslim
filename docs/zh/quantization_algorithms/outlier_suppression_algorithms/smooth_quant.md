@@ -43,6 +43,8 @@ scales = (A_scale**α / W_scale**(1-α)).clamp(min=1e-5)
 
 ### 支持的子图类型
 
+#### 支持子图说明
+
 SmoothQuant 仅支持 NormLinearSubgraph（归一化-线性子图）类型。
 
 #### NormLinearSubgraph
@@ -63,9 +65,17 @@ y = torch.cat([linear(x) for linear in linears], dim=-1)
 
 ### 实现
 
-算法在 `msmodelslim/processor/anti_outlier/smooth_quant/` 中实现，处理流程分两阶段：
+#### 代码实现
 
-#### 1) 预处理阶段（preprocess）
+**平滑算法核心：**
+
+- 使用 `smooth_quant` 算法对子图进行平滑处理。
+- 支持可配置的平滑参数：`alpha`（平滑强度）、`symmetric`（对称量化）。
+- 缩放因子下界固定为 `1e-5`。
+
+算法在 [msmodelslim/processor/anti_outlier/smooth_quant/](https://gitcode.com/Ascend/msmodelslim/tree/master/msmodelslim/processor/anti_outlier/smooth_quant) 中实现，处理流程分两阶段：
+
+#### 预处理阶段
 
 **子图发现与构建：**
 
@@ -84,7 +94,7 @@ y = torch.cat([linear(x) for linear in linears], dim=-1)
   - 每通道的绝对最大值（用于平滑缩放计算）
   - 通道偏移量（用于非对称量化）
 
-#### 2) 后处理阶段（postprocess）
+#### 后处理阶段
 
 **子图平滑处理：**
 
