@@ -33,60 +33,12 @@ from torch import nn
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import logger_setter, get_logger
 
-# ---------------------------------------------------------------------------
-# 分布式任务并行调度器（DistributedTaskScheduler）
-# ---------------------------------------------------------------------------
-#
-# 用途
-#   在多卡 ``torch.distributed`` 环境下，将「任务提交 → 执行 → 同步」拆成可复用流程：
-#   - 对外采用接近进程池的提交接口：``submit(fn, args=(), kwargs=None, dependencies=..., sync_fn=..., parallel=True)``；
-#   - 调度器内部生成 ``task_id``，并用 ``submit_index`` 记录提交顺序；
-#   - 执行阶段直接调用 ``fn(*args, **kwargs)``（参数由 ``args/kwargs`` 显式提供；如需 model/rank/world_size 等上下文，建议通过闭包或 partial 捕获）；
-#   - 单卡与多卡共用同一套 ``with / submit / run`` 调用方式，便于算法侧平滑升级。
-#
-# 基本用法（单卡或多卡代码一致）
-#
-#   from functools import partial
-#
-#   scheduler = DistributedTaskScheduler(model=model)
-#   with scheduler:
-#       fn = partial(my_fn, model)  # 或用闭包捕获上下文
-#       scheduler.submit(fn, arg1, arg2, dependencies=["m1"], sync_fn=my_sync)  # sync_fn optional
-#       records = scheduler.run()
-#
-#   ``run()`` 返回 ``List[TaskExecutionRecord]``，并按 ``submit_index`` 升序稳定排序。
-#   调用方可用 ``submit_index`` 将 records 与提交顺序一一对齐。
-#
-# 多卡执行（DP-only）
-#   - 本波次内任务均为同一类「可多 rank 分摊」工作项：默认由单一 owner rank 执行具体任务函数
-#     （注入共享队列时各 rank 抢跑；无队列时按任务下标 ``idx % world_size`` 指派 owner），
-#     同步阶段再按提交顺序在各 rank 对齐。
-#   - ``disable_parallel=True`` 时：选用无并行语义波次（单卡顺序执行；多卡则各 rank 本地顺序执行全部任务，无跨 rank 同步，由调用方保证语义）。
-#   - 三级并行控制：全局 ``set_global_disable_parallel``、调度器 ``disable_parallel``、任务 ``submit(..., parallel=...)``
-#     组合决定波次实现类与是否走 owner/同步。
-#
-# 共享队列（多进程 spawn 场景）
-#   父进程在 ``mp.spawn`` 前创建 ``multiprocessing.Queue``，经 ``DPLayerWiseRunner`` 在子进程内调用
-#   ``set_distributed_task_work_queue(queue)`` 注入；各 rank 从队列取任务下标，rank0 入队下标与 ``None`` 哨兵。
-#   未注入队列时按 ``idx % world_size`` 静态指派 owner（``idx`` 为任务在 ``_tasks`` 中的下标）。
-#
-# 同步阶段
-#   - 若 ``sync_fn`` 非空：由其在各 rank 上按任务顺序调用（需自行保证集合通信顺序一致）。
-#   - 否则：按 ``dependencies`` 定位模块；若模块混入 ``DTSMixin`` 则调用其 ``distributed_sync``；
-#     否则回退到默认同步函数（本文件提供的 ``_default_module_state_sync``）。
-#
-# ---------------------------------------------------------------------------
+# DTS：进程池风格 submit/run；多卡 owner/队列与同步见 docs/zh/developer_guide/multi_card_quantization.md。
 
 # 共享队列 ``queue.get`` 超时（秒），避免进程间异常时无限阻塞。
 DISTRIBUTED_TASK_QUEUE_GET_TIMEOUT_S = 300
 
-# ---------------------------------------------------------------------------
-# 多卡并行 wave 末尾「性能指引」日志的稳定前缀（便于运维 grep / 文档引用）。
-#
-# ``test_dts_performance.TestDtsPerformanceGuidanceLogContract`` 依赖这些前缀与对应
-# ``_log.debug`` / ``_log.info`` 调用存在；请勿随意删除或弱化，以免开发者失去
-# 「何种 workload 适合 DTS」的运行时提示。
-# ---------------------------------------------------------------------------
+# 性能指引日志前缀（勿改文案；``test_dts_performance.TestDtsPerformanceGuidanceLogContract`` 依赖）。
 DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX = "DTS run time summary:"
 DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX = "DTS not suitable for parallel"
 DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX = "DTS speedup ratio (T_run / sum(task_exec))"
@@ -173,54 +125,24 @@ def _broadcast_tensor_process_group_safe(tensor: torch.Tensor, src: int) -> None
 
 @dataclass
 class _TaskSpec:
-    """DTS 内部任务规格：包含调度与同步所需的最小信息。"""
-
     submit_index: int
     task_id: str
     dependencies: List[str] = field(default_factory=list)
     fn: Optional[Callable[..., Any]] = None
     args: Tuple[Any, ...] = ()
     kwargs: Dict[str, Any] = field(default_factory=dict)
-    # 任务级：是否参与跨 rank 并行（owner/队列）语义；与全局/调度器级组合见文档「三级并行控制」。
     parallel: bool = True
 
 
 @dataclass
 class Task:
-    """DTS 内部管理的任务对象：描述符 + 执行函数 + 同步函数（均为本地对象，不跨进程传递）。"""
-
     spec: _TaskSpec
     sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None
 
 
 @dataclass
 class TaskExecutionRecord:
-    """单次 ``run()`` 内每个任务在各 rank 侧可见的执行结果摘要（外部消费主入口）。
-
-    字段说明（按外部使用优先级）：
-
-    - ``submit_index``：
-      DTS 内部生成的全局提交序号。``DistributedTaskScheduler.run()`` 返回列表会按该字段升序稳定排序；
-      业务侧应优先使用它将 records 与提交顺序一一对齐。
-    - ``task_id``：
-      DTS 内部调试标识（如 ``w0_t3``）。用于日志排障和同一次 ``run`` 内快速定位，不建议作为持久业务主键。
-    - ``executor_rank``：
-      该任务实际执行 ``fn`` 的 rank（owner）。在 ``parallel=False`` 的本地波次下通常为 ``0``（约定值）；
-      在并行波次下为真实 owner rank（队列抢占或 ``idx % world_size`` 指派）。
-    - ``result``：
-      执行函数 ``fn(*args, **kwargs)`` 的返回值。仅执行该任务的 owner rank 会产生本地值，其他 rank 侧通常为 ``None``；
-      若业务需要全 rank 可见结果，请在 ``sync_fn`` 中自行广播/聚合并写回可共享状态。
-    - ``dependencies``：
-      任务提交时的依赖路径快照（字符串列表），用于回溯该任务影响的模块范围与分波决策依据。
-    - ``exception``：
-      预留字段。当前 DTS 主路径在异常时直接抛出，不依赖该字段承载错误；保留用于后续扩展“错误收集而不中断”模式。
-    - ``exec_time_s``：
-      任务执行耗时（秒）。由 owner rank 统计，并在多 rank 下通过 gather 合并后写入各 rank 记录，便于统一观测。
-    - ``sync_time_s``：
-      本 rank 上该任务同步阶段耗时（秒）。若该任务跳过同步（例如本地波次 ``parallel=False``）则为 ``0``。
-    - ``sync_meta``：
-      同步阶段附加元信息字典，供自定义 ``sync_fn`` 或未来扩展填充诊断数据（默认空字典）。
-    """
+    """单任务执行摘要。业务对齐提交顺序用 ``submit_index``；``run()`` 返回列表按该字段升序排序。"""
 
     submit_index: int
     task_id: str
@@ -228,32 +150,24 @@ class TaskExecutionRecord:
     result: Any = None
     dependencies: List[str] = field(default_factory=list)
     exception: Optional[str] = None
-    # 任务真实执行耗时（由 executor rank 统计并在 multi-rank 下合并广播）
     exec_time_s: float = 0.0
-    # 本 rank 上该任务同步耗时（跳过同步则为 0）
     sync_time_s: float = 0.0
     sync_meta: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class TaskSyncContext:
-    """同步阶段传入 ``sync_fn`` / 模块同步函数的上下文。"""
-
     model: nn.Module
     rank: int
     world_size: int
 
 
 class DTSMixin(ABC):
-    """可选的模块同步协议。
-
-    若某个依赖模块需要自定义分布式同步逻辑，可混入该抽象类并实现 ``distributed_sync``。
-    DTS 在同步阶段会对 ``dependencies`` 中解析到的模块按优先级调用该方法。
-    """
+    """依赖模块自定义分布式同步：实现 ``distributed_sync``。"""
 
     @abstractmethod
     def distributed_sync(self, record: "TaskExecutionRecord", sync_ctx: TaskSyncContext) -> None:
-        """在所有 rank 上执行的同步逻辑（需保证集合通信顺序一致）。"""
+        """各 rank 调用；集合通信顺序须一致。"""
 
     @staticmethod
     def default_state_sync(
@@ -274,7 +188,6 @@ def _default_module_state_sync(
     sync_ctx: TaskSyncContext,
     module: Optional[nn.Module] = None,
 ) -> None:
-    """默认模块状态同步：按 owner rank 同步当前模块的直接参数与缓冲区（recurse=False）。"""
     if module is None or not dist.is_initialized() or sync_ctx.world_size <= 1:
         return
 
@@ -332,11 +245,7 @@ def _default_module_state_sync(
 
 @logger_setter("msmodelslim.core.runner.distributed_task_scheduler")
 class _DtsSingleWaveSchedulerBase(ABC):
-    """单波次 DTS 调度基类（**内部使用**）。
-
-    子类区分「跨 rank 并行波次」与「各 rank 本地全量执行波次」。
-    基类只提供公共工具函数；语义分支由子类显式实现 ``submit``/``run``。
-    """
+    """单波次调度基类（内部）；子类实现并行或本地全量语义。"""
 
     def __init__(self, model: nn.Module, task_id_prefix: str = "") -> None:
         self.model = model
@@ -345,9 +254,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
         self._next_task_seq: int = 0
         self._next_submit_index: int = 0
         self._closed = False
-        # 本波次已提交任务的 ``dependencies`` 前缀索引（用于与 ``DistributedTaskScheduler`` 分波决策对齐）。
         self._wave_dep_trie: pygtrie.StringTrie = pygtrie.StringTrie(separator=".")
-        # 与 ``DistributedTaskScheduler.submit(..., parallel=...)`` 对齐的波次并行类别（首任务入队时写入）。
         self._wave_parallel_key: Optional[bool] = None
 
     def __enter__(self) -> "_DtsSingleWaveSchedulerBase":
@@ -406,11 +313,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
         return False
 
     def submission_conflicts_with_wave(self, deps: List[str], wave_parallel_key: bool) -> bool:
-        """拟提交任务是否与当前波次冲突：依赖（含前缀）或并行类别（``wave_parallel_key``）不一致。
-
-        ``wave_parallel_key`` 与 ``DistributedTaskScheduler`` 中 ``bool(submit(..., parallel=...))`` 一致，
-        与单波次内 ``TaskSpec.parallel``（经 ``effective_local_only`` 归一化后的执行语义）区分。
-        """
+        """依赖前缀冲突或 ``wave_parallel_key`` 与当前波次不一致则冲突。"""
         if self._wave_parallel_key is not None and wave_parallel_key != self._wave_parallel_key:
             return True
         return self.dependencies_conflict_with_wave(deps)
@@ -479,13 +382,11 @@ class _DtsSingleWaveSchedulerBase(ABC):
         return out, (time.perf_counter() - t0)
 
     def _run_single_rank(self, rank: int, world_size: int) -> Tuple[Dict[str, Any], Dict[str, int], Dict[str, float]]:
-        _log = get_logger()
         local_results: Dict[str, Any] = {}
         owner_map: Dict[str, int] = {}
         exec_time_map: Dict[str, float] = {}
         for task in self._tasks:
             spec = task.spec
-            _log.debug("run single-rank execute: task_id=%s", spec.task_id)
             out, dur = self._execute_local_task(task, rank=rank, world_size=world_size)
             local_results[spec.task_id] = out
             exec_time_map[spec.task_id] = dur
@@ -514,13 +415,6 @@ class _DtsSingleWaveSchedulerBase(ABC):
                 local_exec_time_s[spec.task_id] = dur
                 local_exec_rank[spec.task_id] = 0
             return
-        _log = get_logger()
-        _log.debug(
-            "run multi-rank execution: rank=%s queue=%s task_count=%s",
-            rank,
-            queue is not None,
-            len(task_indices),
-        )
         if queue is not None:
             if rank == 0:
                 for i in task_indices:
@@ -581,7 +475,6 @@ class _DtsSingleWaveSchedulerBase(ABC):
         world_size: int,
         skip_sync_task_ids: Optional[set[str]] = None,
     ) -> List[TaskExecutionRecord]:
-        _log = get_logger()
         sync_ctx = TaskSyncContext(
             model=self.model,
             rank=rank,
@@ -637,7 +530,6 @@ class _DtsSingleWaveSchedulerBase(ABC):
         world_size: int,
         t_run_wall_start: float,
     ) -> List[TaskExecutionRecord]:
-        """本地串行语义收尾：跳过全部跨 rank 同步钩子，仅组装 records 并输出性能汇总 DEBUG。"""
         _log = get_logger()
         skip_sync_task_ids: set[str] = {t.spec.task_id for t in self._tasks}
         _log.info(
@@ -676,8 +568,6 @@ class _DtsSingleWaveSchedulerBase(ABC):
 
 
 class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
-    """多 rank 并行语义的单波次调度（owner/队列）。"""
-
     def __init__(self, model: nn.Module, task_id_prefix: str = "") -> None:
         super().__init__(model, task_id_prefix)
         world_size = dist.get_world_size() if dist.is_initialized() else 1
@@ -741,17 +631,10 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         local_exec_rank: Dict[str, int] = {}
         local_exec_time_s: Dict[str, float] = {}
         queue = get_distributed_task_work_queue()
-        if queue is not None:
-            _log.info(
-                "DTS owner policy: shared work queue injected -> ranks steal task indices via "
-                "queue.get (dynamic owner per task); rank0 enqueues indices and None sentinels."
-            )
-        else:
-            _log.info(
-                "DTS owner policy: no shared work queue -> static round-robin within this wave: "
-                "task at local index i is assigned to owner rank (i %% world_size). "
-                "Inject set_distributed_task_work_queue(q) (e.g. from DPLayerWiseRunner) for steal scheduling."
-            )
+        _log.info(
+            "DTS owner policy: queue=%s (None -> i%%ws owner; set via set_distributed_task_work_queue)",
+            "shared" if queue is not None else "static_rr",
+        )
         executed_here = _dp_tasks_executed_on_this_rank(n_tasks, rank, world_size, False)
         _log.info(
             "run stage(multi-rank): task_count=%s executed_on_this_rank(estimate)=%s queue=%s disable_parallel=%s",
@@ -828,13 +711,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
 
 
 class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
-    """无并行语义波次：不做跨 rank 任务分片与结果对齐。
-
-    单进程下顺序执行；多进程下各 rank 各自顺序执行本波全部任务（由 :class:`DistributedTaskScheduler` 在需要时选用本类）。
-    """
-
     def _has_conflict(self, parallel: bool) -> bool:
-        # 本地 wave 始终规范化为 parallel=False，不与调用侧默认值耦合。
         _ = parallel
         return False
 
@@ -912,33 +789,8 @@ class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
 
 @logger_setter("msmodelslim.core.runner.distributed_task_scheduler")
 class DistributedTaskScheduler:
-    """
-    分波分布式任务调度器 - 任务依赖冲突自动分波执行。
+    """分波调度：依赖/前缀与 parallel 语义冲突则新开波次；详见 multi_card_quantization 文档。"""
 
-    设计要点：
-        - 内部维护多个单波调度器实例（称为「波次」）
-        - 新任务只与【最后一个（当前）波次】的 dependencies 合集比较
-        - 有交集则创建新波次持有该任务；无交集则加入当前波次
-        - 各波次按顺序执行，波次内任务通过 DTS 并行执行
-        - 单卡/多卡统一调用方式
-
-    用法：
-        scheduler = DistributedTaskScheduler(model)
-        with scheduler:
-            # Wave 0: 这些任务无冲突，在同一波次
-            scheduler.submit(worker_fn, dependencies=["m1"])
-            scheduler.submit(worker_fn, dependencies=["m2"])
-
-            # task3 与 Wave 0 冲突（m1已在合集中），创建 Wave 1
-            scheduler.submit(worker_fn, dependencies=["m1", "m3"])
-
-            # task4 与 Wave 1 无冲突（deps=["m2"] 不在 Wave 1 合集中），加入 Wave 1
-            scheduler.submit(worker_fn, dependencies=["m2", "m4"])
-
-            records = scheduler.run()  # 顺序执行 Wave 0 → Wave 1
-    """
-
-    # 全局 disable_parallel 开关，默认 False
     _global_disable_parallel: bool = False
 
     @classmethod
@@ -956,11 +808,6 @@ class DistributedTaskScheduler:
         model: nn.Module,
         disable_parallel: bool = False,
     ) -> None:
-        """
-        Args:
-            model: 当前 rank 上的模型根模块。
-            disable_parallel: 透传给内部单波调度器，禁用跨 rank 并行调度与同步对齐。
-        """
         self.model = model
         self.disable_parallel = disable_parallel
         self._waves: List[_DtsSingleWaveSchedulerBase] = []
@@ -989,14 +836,6 @@ class DistributedTaskScheduler:
         sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
         parallel: bool = True,
     ) -> None:
-        """
-        提交任务，根据依赖与前缀冲突及 ``parallel`` 提交语义分配到现有波次或创建新波次。
-
-        新波次条件：当前无波次，或与当前最后一波在 ``dependencies``（含前缀）或 ``parallel`` 上冲突；
-        判定由 ``_DtsSingleWaveSchedulerBase.submission_conflicts_with_wave`` 统一完成。
-        波次内执行类：``effective_local_only`` 为真时用 :class:`_DtsSequtentialWaveScheduler`，否则用 :class:`_DtsMultiRankParallelWaveScheduler`
-        （由 :class:`DistributedTaskScheduler` 根据并行开关与 rank 数选用，单波次类本身只实现一种语义）。
-        """
         if self._closed:
             raise RuntimeError("DistributedTaskScheduler is closed")
 
@@ -1039,28 +878,13 @@ class DistributedTaskScheduler:
         return None
 
     def run(self) -> List[TaskExecutionRecord]:
-        """
-        顺序执行所有波次，返回所有任务的执行记录。
-
-        执行顺序：
-            - 各波次按创建顺序串行执行（Wave 0 → Wave 1 → Wave 2 ...）
-            - 每个波次内部通过 DistributedTaskScheduler 并行执行
-        """
         if not self._waves:
             return []
 
-        _log = get_logger()
-        _log.debug("DistributedTaskScheduler.run: wave_count=%s", len(self._waves))
-
         all_records: List[TaskExecutionRecord] = []
-        for i, wave in enumerate(self._waves):
-            _log.debug("Running wave %s/%s", i + 1, len(self._waves))
-            # 每个波次在其 own with 上下文中执行
+        for wave in self._waves:
             with wave:
-                records = wave.run()
-            all_records.extend(records)
-            _log.debug("Wave %s completed: %s records", i + 1, len(records))
+                all_records.extend(wave.run())
 
         all_records.sort(key=lambda r: int(r.submit_index))
-        _log.debug("All waves completed: total_records=%s", len(all_records))
         return all_records
