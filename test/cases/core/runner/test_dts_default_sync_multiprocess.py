@@ -73,7 +73,7 @@ class TestSyncFunctions(unittest.TestCase):
             _default_module_state_sync,
         )
 
-        record = TaskExecutionRecord(submit_index=0, task_id="task1", executor_rank=0)
+        record = TaskExecutionRecord(task_id="task1", executor_rank=0)
         sync_ctx = TaskSyncContext(
             model=self.mock_model,
             rank=0,

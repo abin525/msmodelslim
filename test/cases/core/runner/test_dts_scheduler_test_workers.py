@@ -95,8 +95,8 @@ def _run_sync_worker_fn(
             pre_sync_values[f"buffer_{name}"] = buffer.clone()
 
         # 创建 task spec 和 record
-        task = _TaskSpec(submit_index=0, task_id="task1")
-        record = TaskExecutionRecord(submit_index=0, task_id=task.task_id, executor_rank=owner_rank)
+        task = _TaskSpec(task_id="task1")
+        record = TaskExecutionRecord(task_id=task.task_id, executor_rank=owner_rank)
         sync_ctx = TaskSyncContext(
             model=module,
             rank=rank,

@@ -267,7 +267,6 @@ scheduler.submit(run_local_stage, layer_name, dependencies=[layer_dep], parallel
 | `sync_fn` | `Optional[Callable]` | 可选同步函数，签名 `sync_fn(record, sync_ctx)`；用于覆盖默认模块同步策略。 |
 | `parallel` | `bool`，默认 `True` | 任务级并行意图：与 `DistributedTaskScheduler.disable_parallel`、全局 `set_global_disable_parallel` 组合后决定是否使用跨 rank owner/队列语义；与当前 wave 的 `parallel` 提交语义不一致时会**单独成波**。 |
 | `task_id` | 内部生成 | DTS 内部生成的调试标识（例如 `w0_t0`），便于日志定位。 |
-| `submit_index` | 内部生成 | **对外对齐键**：按提交顺序单调递增；`run()` 返回的 records 按 `submit_index` 升序稳定排序。 |
 
 ### 自定义模块同步：`DTSMixin`
 
@@ -307,7 +306,7 @@ class MyLayer(nn.Module, DTSMixin):
 
 为兼顾“对外进程池风格”与“内部调度/同步所需的最小信息”，DTS 内部使用 `Task` 作为真正的调度单元：
 
-* **内部 task spec**：只承载调度/同步需要的字段（`submit_index/task_id/dependencies/fn/args/kwargs/parallel` 等）。
+* **内部 task spec**：只承载调度/同步需要的字段（`task_id/dependencies/fn/args/kwargs/parallel` 等）。
 * **`sync_fn`**：本地函数对象；在 `submit(...)` 时与内部 spec 组合成内部 `Task`。
 
 因此在业务侧调用上体现为：
@@ -327,8 +326,8 @@ with DistributedTaskScheduler(model=model) as scheduler:
     records = scheduler.run()
 ```
 
-* `submit`：按依赖冲突规则将任务放入某一 **wave** 的队列，同时为该任务分配 `submit_index`。
-* `run()`：依次执行各 wave；wave 内并行执行该 wave 的任务，执行时直接调用 `fn(*args, **kwargs)`；之后进入同步阶段，将 owner 上的状态对齐到其他 rank（默认调用依赖模块的 `DTSMixin.distributed_sync()`；若未实现则回退到默认同步函数，或使用 `sync_fn` 覆盖）。`run()` 返回 `List[TaskExecutionRecord]`，并保证 **按 `submit_index` 升序稳定排序**，业务侧用 index 对齐每次提交。
+* `submit`：按依赖冲突规则将任务放入某一 **wave** 的队列。
+* `run()`：依次执行各 wave；wave 内并行执行该 wave 的任务，执行时直接调用 `fn(*args, **kwargs)`；之后进入同步阶段，将 owner 上的状态对齐到其他 rank（默认调用依赖模块的 `DTSMixin.distributed_sync()`；若未实现则回退到默认同步函数，或使用 `sync_fn` 覆盖）。`run()` 返回 `List[TaskExecutionRecord]`，顺序与 `submit` 提交顺序一致。
 
 ### 基本用法示例（摘自现有 Processor）
 
@@ -348,7 +347,7 @@ with DistributedTaskScheduler(model=model) as scheduler:
                     dependencies=[f"{name}.weight_quantizer"],
                 )
             records = scheduler.run()
-            # records 按 submit_index 升序返回，可按 index 对齐 candidates
+            # records 顺序与 submit 一致，可按 index 对齐 candidates
 ```
 
 开发者可参考同一文件中的 `_materialize_shared_data_free_weights` 与任务拆分逻辑，将自己的「可并行子任务」改造为 `submit(fn, args=..., kwargs=..., dependencies=...)`。

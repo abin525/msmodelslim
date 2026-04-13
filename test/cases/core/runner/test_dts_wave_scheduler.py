@@ -214,7 +214,6 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         self.assertEqual(len(records), 3)
         # task_id 由 DTS 内部生成（单波次 w0_ 前缀 + 顺序号）
         self.assertEqual([r.task_id for r in records], ["w0_t0", "w0_t1", "w0_t2"])
-        self.assertEqual([r.submit_index for r in records], [0, 1, 2])
 
         # 验证所有任务都被执行
         self.assertEqual(sorted(self.executed_payloads), ["task1", "task2", "task3"])

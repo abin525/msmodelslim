@@ -125,7 +125,6 @@ def _broadcast_tensor_process_group_safe(tensor: torch.Tensor, src: int) -> None
 
 @dataclass
 class _TaskSpec:
-    submit_index: int
     task_id: str
     dependencies: List[str] = field(default_factory=list)
     fn: Optional[Callable[..., Any]] = None
@@ -142,9 +141,7 @@ class Task:
 
 @dataclass
 class TaskExecutionRecord:
-    """单任务执行摘要。业务对齐提交顺序用 ``submit_index``；``run()`` 返回列表按该字段升序排序。"""
-
-    submit_index: int
+    """单任务执行摘要。"""
     task_id: str
     executor_rank: int
     result: Any = None
@@ -256,7 +253,6 @@ class _DtsSingleWaveSchedulerBase(ABC):
         self._tasks: List[Task] = []
         self._task_id_prefix = str(task_id_prefix or "")
         self._next_task_seq: int = 0
-        self._next_submit_index: int = 0
         self._closed = False
         self._wave_dep_trie: pygtrie.StringTrie = pygtrie.StringTrie(separator=".")
         self._wave_parallel_key: Optional[bool] = None
@@ -363,10 +359,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
                 )
         internal_id = f"{self._task_id_prefix}t{self._next_task_seq}"
         self._next_task_seq += 1
-        submit_index = int(self._next_submit_index)
-        self._next_submit_index += 1
         spec = _TaskSpec(
-            submit_index=submit_index,
             task_id=internal_id,
             dependencies=deps,
             fn=fn,
@@ -471,13 +464,13 @@ class _DtsSingleWaveSchedulerBase(ABC):
         return merged
 
     def _sync_all_task(
-            self,
-            owner_map: Dict[str, int],
-            local_results: Dict[str, Any],
-            exec_time_map: Dict[str, float],
-            rank: int,
-            world_size: int,
-            skip_sync_task_ids: Optional[set[str]] = None,
+        self,
+        owner_map: Dict[str, int],
+        local_results: Dict[str, Any],
+        exec_time_map: Dict[str, float],
+        rank: int,
+        world_size: int,
+        sync_enabled: bool = True,
     ) -> List[TaskExecutionRecord]:
         sync_ctx = TaskSyncContext(
             model=self.model,
@@ -490,14 +483,13 @@ class _DtsSingleWaveSchedulerBase(ABC):
             if spec.task_id not in owner_map:
                 raise RuntimeError(f"Task {spec.task_id} has no executor record after run.")
             record = TaskExecutionRecord(
-                submit_index=int(spec.submit_index),
                 task_id=spec.task_id,
                 executor_rank=owner_map[spec.task_id],
                 result=local_results.get(spec.task_id),
                 dependencies=list(spec.dependencies or []),
                 exec_time_s=float(exec_time_map.get(spec.task_id, 0.0) or 0.0),
             )
-            if skip_sync_task_ids is not None and spec.task_id in skip_sync_task_ids:
+            if not sync_enabled:
                 records.append(record)
                 continue
             t0 = time.perf_counter()
@@ -535,10 +527,9 @@ class _DtsSingleWaveSchedulerBase(ABC):
             t_run_wall_start: float,
     ) -> List[TaskExecutionRecord]:
         _log = get_logger()
-        skip_sync_task_ids: set[str] = {t.spec.task_id for t in self._tasks}
         _log.info(
             "run stage(sync): synchronize task results skip_sync_count=%s",
-            len(skip_sync_task_ids),
+            len(self._tasks),
         )
         records = self._sync_all_task(
             owner_map,
@@ -546,7 +537,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
             exec_time_map,
             rank,
             world_size,
-            skip_sync_task_ids=skip_sync_task_ids,
+            sync_enabled=False,
         )
         total_exec_s = sum(float(r.exec_time_s or 0.0) for r in records)
         total_sync_s = sum(float(r.sync_time_s or 0.0) for r in records)
@@ -660,7 +651,6 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         owner_map = self._merge_owner_map_multirank(local_exec_rank, world_size)
         exec_time_map = self._merge_exec_time_map_multirank(local_exec_time_s, world_size)
 
-        skip_sync_task_ids: set[str] = set()
         _log.info(
             "run stage(sync): synchronize task results skip_sync_count=%s",
             0,
@@ -671,7 +661,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
             exec_time_map,
             rank,
             world_size,
-            skip_sync_task_ids=skip_sync_task_ids,
+            sync_enabled=True,
         )
         total_exec_s = sum(float(r.exec_time_s or 0.0) for r in records)
         total_sync_s = sum(float(r.sync_time_s or 0.0) for r in records)
@@ -816,7 +806,6 @@ class DistributedTaskScheduler:
         self.disable_parallel = disable_parallel
         self._waves: List[_DtsSingleWaveSchedulerBase] = []
         self._closed = False
-        self._next_submit_index: int = 0
 
     def __enter__(self) -> "DistributedTaskScheduler":
         return self
@@ -844,8 +833,6 @@ class DistributedTaskScheduler:
             raise RuntimeError("DistributedTaskScheduler is closed")
 
         deps = list(dependencies or [])
-        submit_index = int(self._next_submit_index)
-        self._next_submit_index += 1
         world_size = dist.get_world_size() if dist.is_initialized() else 1
         single_rank = world_size <= 1
         effective_local_only = single_rank or self.disable_parallel or self._global_disable_parallel or (not parallel)
@@ -866,7 +853,6 @@ class DistributedTaskScheduler:
                 parallel=inner_parallel,
                 wave_parallel_key=wave_parallel_key,
             )
-            new_wave._tasks[-1].spec.submit_index = submit_index
             self._waves.append(new_wave)
         else:
             _ = self._waves[-1].submit(
@@ -878,7 +864,6 @@ class DistributedTaskScheduler:
                 parallel=inner_parallel,
                 wave_parallel_key=wave_parallel_key,
             )
-            self._waves[-1]._tasks[-1].spec.submit_index = submit_index
         return None
 
     def run(self) -> List[TaskExecutionRecord]:
@@ -890,5 +875,4 @@ class DistributedTaskScheduler:
             with wave:
                 all_records.extend(wave.run())
 
-        all_records.sort(key=lambda r: int(r.submit_index))
         return all_records

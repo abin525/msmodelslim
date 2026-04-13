@@ -90,9 +90,7 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
 
         # 验证结果正确（task_id 由 DTS 内部生成）
         self.assertEqual(len(records), 2)
-        for r in records:
-            # submit_index 与提交顺序一致
-            self.assertEqual(r.result, f"processed_{'task1' if r.submit_index == 0 else 'task2'}")
+        self.assertEqual([r.result for r in records], ["processed_task1", "processed_task2"])
 
     def test_run_records_executor_rank_when_single_rank(self):
         """测试：TaskExecutionRecord 中记录了正确的执行 rank"""
