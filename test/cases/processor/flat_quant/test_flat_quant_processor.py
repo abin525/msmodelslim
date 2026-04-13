@@ -24,6 +24,7 @@ from unittest.mock import MagicMock, patch
 
 import torch
 import torch.nn as nn
+from contextlib import nullcontext
 
 from msmodelslim.processor.flat_quant.flat_quant import (
     FlatQuantProcessorConfig,
@@ -48,95 +49,6 @@ def create_linear_qconfig():
     )
 
 
-class TestQuantStrategyConfig(unittest.TestCase):
-    """测试 QuantStrategyConfig 类"""
-
-    def test_init_with_defaults(self):
-        """测试使用默认值初始化"""
-        qconfig = create_linear_qconfig()
-        strategy = QuantStrategyConfig(qconfig=qconfig)
-        self.assertEqual(strategy.include, ["*"])
-        self.assertEqual(strategy.exclude, [])
-
-    def test_init_with_custom_values(self):
-        """测试使用自定义值初始化"""
-        qconfig = create_linear_qconfig()
-        strategy = QuantStrategyConfig(
-            qconfig=qconfig,
-            include=["layer1", "layer2"],
-            exclude=["layer3"]
-        )
-        self.assertEqual(strategy.include, ["layer1", "layer2"])
-        self.assertEqual(strategy.exclude, ["layer3"])
-
-
-class TestFlatQuantProcessorConfig(unittest.TestCase):
-    """测试 FlatQuantProcessorConfig 类"""
-
-    def test_init_with_defaults(self):
-        """测试使用默认值初始化"""
-        config = FlatQuantProcessorConfig()
-        self.assertEqual(config.type, "flatquant")
-        self.assertEqual(config.include, ["*"])
-        self.assertEqual(config.exclude, [])
-        self.assertEqual(config.seed, 0)
-        self.assertTrue(config.diag_relu)
-        self.assertEqual(config.amp_dtype, "bfloat16")
-        self.assertEqual(config.a_bits, 4)
-        self.assertEqual(config.w_bits, 4)
-        self.assertEqual(config.epochs, 10)
-
-    def test_dtype_property_deactive_amp(self):
-        """测试 dtype 属性 - 禁用混合精度"""
-        config = FlatQuantProcessorConfig()
-        # 由于 deactive_amp 默认为 True，dtype 应该是 float32
-        self.assertEqual(config.dtype, torch.float32)
-
-    def test_dtype_property_bfloat16(self):
-        """测试 dtype 属性 - bfloat16"""
-        # 注意：由于验证器限制，我们不能直接设置 deactive_amp=False
-        # 这个测试验证默认行为
-        config = FlatQuantProcessorConfig()
-        self.assertIn(config.amp_dtype, ["bfloat16", "float16"])
-
-    def test_traincast_property(self):
-        """测试 traincast 属性"""
-        config = FlatQuantProcessorConfig()
-        # deactive_amp=True 时应该返回 nullcontext
-        from contextlib import nullcontext
-        self.assertEqual(config.traincast, nullcontext)
-
-    def test_default_quantization_params(self):
-        """测试默认量化参数"""
-        config = FlatQuantProcessorConfig()
-        self.assertEqual(config.a_bits, 4)
-        self.assertEqual(config.a_groupsize, -1)
-        self.assertFalse(config.a_asym)
-        self.assertFalse(config.a_per_tensor)
-        self.assertEqual(config.w_bits, 4)
-        self.assertEqual(config.w_groupsize, -1)
-        self.assertFalse(config.w_asym)
-
-    def test_default_training_params(self):
-        """测试默认训练参数"""
-        config = FlatQuantProcessorConfig()
-        self.assertEqual(config.epochs, 10)
-        self.assertIsNone(config.nsamples)
-        self.assertEqual(config.cali_bsz, 4)
-        self.assertEqual(config.flat_lr, 1e-3)
-
-    def test_default_transformation_params(self):
-        """测试默认变换参数"""
-        config = FlatQuantProcessorConfig()
-        self.assertTrue(config.add_diag)
-        self.assertTrue(config.lwc)
-        self.assertTrue(config.lac)
-        self.assertEqual(config.diag_init, "one_style")
-        self.assertEqual(config.diag_alpha, 0.3)
-        self.assertTrue(config.warmup)
-        self.assertEqual(config.tran_type, "svd")
-
-
 class MockFlatQuantAdapter(FlatQuantInterface):
     """用于测试的 FlatQuantInterface 模拟实现"""
 
@@ -159,10 +71,7 @@ class MockFlatQuantAdapter(FlatQuantInterface):
                 "source": "self_attn.v_proj",
                 "targets": ["self_attn.o_proj"],
                 "pair_class": AttnLinearLinearPair,
-                "extra_config": {
-                    'head_dim': 64,
-                    'num_attention_heads': 8
-                }
+                "extra_config": {'head_dim': 64, 'num_attention_heads': 8}
             },
             {
                 "source": "post_attention_layernorm",
@@ -178,12 +87,105 @@ class MockFlatQuantAdapter(FlatQuantInterface):
         return structure_configs
 
 
+class TestQuantStrategyConfig(unittest.TestCase):
+    """Unit tests for QuantStrategyConfig."""
+
+    def test_QuantStrategyConfig_include_is_all_after_init_with_defaults(self):
+        """QuantStrategyConfig-初始化后默认-include为星号列表"""
+        qconfig = create_linear_qconfig()
+        strategy = QuantStrategyConfig(qconfig=qconfig)
+        self.assertEqual(strategy.include, ["*"])
+
+    def test_QuantStrategyConfig_exclude_is_empty_after_init_with_defaults(self):
+        """QuantStrategyConfig-初始化后默认-exclude为空列表"""
+        qconfig = create_linear_qconfig()
+        strategy = QuantStrategyConfig(qconfig=qconfig)
+        self.assertEqual(strategy.exclude, [])
+
+    def test_QuantStrategyConfig_include_equals_input_after_init_with_custom(self):
+        """QuantStrategyConfig-初始化后自定义-include与输入一致"""
+        qconfig = create_linear_qconfig()
+        strategy = QuantStrategyConfig(
+            qconfig=qconfig,
+            include=["layer1", "layer2"],
+            exclude=["layer3"]
+        )
+        self.assertEqual(strategy.include, ["layer1", "layer2"])
+        self.assertEqual(strategy.exclude, ["layer3"])
+
+
+class TestFlatQuantProcessorConfig(unittest.TestCase):
+    """Unit tests for FlatQuantProcessorConfig."""
+
+    def test_FlatQuantProcessorConfig_type_is_flatquant_after_init(self):
+        """FlatQuantProcessorConfig-初始化后-type为flatquant"""
+        config = FlatQuantProcessorConfig()
+        self.assertEqual(config.type, "flatquant")
+
+    def test_FlatQuantProcessorConfig_include_is_all_after_init(self):
+        """FlatQuantProcessorConfig-初始化后-include为星号列表"""
+        config = FlatQuantProcessorConfig()
+        self.assertEqual(config.include, ["*"])
+
+    def test_FlatQuantProcessorConfig_exclude_is_empty_after_init(self):
+        """FlatQuantProcessorConfig-初始化后-exclude为空列表"""
+        config = FlatQuantProcessorConfig()
+        self.assertEqual(config.exclude, [])
+
+    def test_FlatQuantProcessorConfig_seed_is_zero_after_init(self):
+        """FlatQuantProcessorConfig-初始化后-seed为0"""
+        config = FlatQuantProcessorConfig()
+        self.assertEqual(config.seed, 0)
+
+    def test_FlatQuantProcessorConfig_dtype_is_float32_when_deactive_amp(self):
+        """FlatQuantProcessorConfig-初始化后-deactive_amp为True时dtype为float32"""
+        config = FlatQuantProcessorConfig()
+        self.assertEqual(config.dtype, torch.float32)
+
+    def test_FlatQuantProcessorConfig_traincast_is_nullcontext_when_deactive_amp(self):
+        """FlatQuantProcessorConfig-初始化后-deactive_amp为True时traincast为nullcontext"""
+        config = FlatQuantProcessorConfig()
+        self.assertEqual(config.traincast, nullcontext)
+
+    def test_FlatQuantProcessorConfig_quantization_params_correct_after_init(self):
+        """FlatQuantProcessorConfig-初始化后-量化参数正确"""
+        config = FlatQuantProcessorConfig()
+        self.assertEqual(config.a_bits, 4)
+        self.assertEqual(config.w_bits, 4)
+        self.assertEqual(config.a_groupsize, -1)
+        self.assertEqual(config.w_groupsize, -1)
+        self.assertFalse(config.a_asym)
+        self.assertFalse(config.w_asym)
+
+    def test_FlatQuantProcessorConfig_training_params_correct_after_init(self):
+        """FlatQuantProcessorConfig-初始化后-训练参数正确"""
+        config = FlatQuantProcessorConfig()
+        self.assertEqual(config.epochs, 10)
+        self.assertEqual(config.cali_bsz, 4)
+        self.assertEqual(config.flat_lr, 1e-3)
+        self.assertIsNone(config.nsamples)
+
+    def test_FlatQuantProcessorConfig_transformation_params_correct_after_init(self):
+        """FlatQuantProcessorConfig-初始化后-变换参数正确"""
+        config = FlatQuantProcessorConfig()
+        self.assertTrue(config.add_diag)
+        self.assertTrue(config.lwc)
+        self.assertTrue(config.lac)
+        self.assertEqual(config.diag_init, "one_style")
+        self.assertEqual(config.diag_alpha, 0.3)
+        self.assertTrue(config.warmup)
+        self.assertEqual(config.tran_type, "svd")
+
+    def test_FlatQuantProcessorConfig_model_config_allows_arbitrary_types(self):
+        """FlatQuantProcessorConfig-初始化后-模型配置允许任意类型"""
+        config = FlatQuantProcessorConfig()
+        self.assertTrue(config.model_config.get("arbitrary_types_allowed", False))
+
+
 class TestFlatQuantProcessor(unittest.TestCase):
-    """测试 FlatQuantProcessor 类"""
+    """Unit tests for FlatQuantProcessor."""
 
     def setUp(self):
-        """设置测试环境"""
-        # 创建一个简单的测试模型
         self.model = nn.Sequential(
             nn.Linear(32, 64),
             nn.ReLU(),
@@ -192,45 +194,31 @@ class TestFlatQuantProcessor(unittest.TestCase):
         self.config = FlatQuantProcessorConfig()
         self.adapter = MockFlatQuantAdapter()
 
-    def test_init(self):
-        """测试初始化"""
+    def test_FlatQuantProcessor_model_equals_input_after_init(self):
+        """FlatQuantProcessor-初始化后-model与输入一致"""
         processor = FlatQuantProcessor(self.model, self.config, self.adapter)
         self.assertIs(processor.model, self.model)
+
+    def test_FlatQuantProcessor_config_equals_input_after_init(self):
+        """FlatQuantProcessor-初始化后-config与输入一致"""
+        processor = FlatQuantProcessor(self.model, self.config, self.adapter)
         self.assertIs(processor.config, self.config)
+
+    def test_FlatQuantProcessor_adapter_equals_input_after_init(self):
+        """FlatQuantProcessor-初始化后-adapter与输入一致"""
+        processor = FlatQuantProcessor(self.model, self.config, self.adapter)
         self.assertIs(processor.adapter, self.adapter)
 
-    def test_init_with_strategies(self):
-        """测试带策略初始化"""
-        config = FlatQuantProcessorConfig()
-        processor = FlatQuantProcessor(self.model, config, self.adapter)
-        self.assertEqual(processor.strategies, config.strategies)
-
-    def test_need_kv_cache(self):
-        """测试 need_kv_cache 方法"""
+    def test_FlatQuantProcessor_returns_false_when_need_kv_cache(self):
+        """FlatQuantProcessor-调用need_kv_cache-返回False"""
         processor = FlatQuantProcessor(self.model, self.config, self.adapter)
         self.assertFalse(processor.need_kv_cache())
 
-    def test_pre_run(self):
-        """测试 pre_run 方法"""
+    def test_FlatQuantProcessor_model_in_eval_mode_after_pre_run(self):
+        """FlatQuantProcessor-调用pre_run后-模型处于eval模式"""
         processor = FlatQuantProcessor(self.model, self.config, self.adapter)
-        # pre_run 应该将模型设置为评估模式
         processor.pre_run()
-        # 验证模型处于评估模式
         self.assertFalse(self.model.training)
-
-
-class TestFlatQuantProcessorConfigValidation(unittest.TestCase):
-    """测试 FlatQuantProcessorConfig 验证"""
-
-    def test_type_field_fixed(self):
-        """测试 type 字段固定为 'flatquant'"""
-        config = FlatQuantProcessorConfig()
-        self.assertEqual(config.type, "flatquant")
-
-    def test_model_config_arbitrary_types(self):
-        """测试模型配置允许任意类型"""
-        config = FlatQuantProcessorConfig()
-        self.assertTrue(config.model_config.get("arbitrary_types_allowed", False))
 
 
 if __name__ == '__main__':

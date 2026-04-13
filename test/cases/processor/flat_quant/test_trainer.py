@@ -32,15 +32,15 @@ from msmodelslim.processor.flat_quant.flat_quant import FlatQuantProcessorConfig
 class TestLayerTrainerInit(unittest.TestCase):
     """测试 LayerTrainer 初始化"""
 
-    def test_init_with_config(self):
-        """测试使用配置初始化"""
+    def test_LayerTrainer_config_equals_input_after_init_with_config(self):
+        """LayerTrainer-初始化后-config与输入一致"""
         config = FlatQuantProcessorConfig()
         trainer = LayerTrainer(config)
         self.assertIs(trainer.config, config)
         self.assertIsInstance(trainer.loss_fn, nn.MSELoss)
 
-    def test_loss_fn_is_mse(self):
-        """测试损失函数是 MSELoss"""
+    def test_LayerTrainer_loss_fn_returns_scalar_when_call(self):
+        """LayerTrainer-调用loss_fn时-返回标量张量"""
         config = FlatQuantProcessorConfig()
         trainer = LayerTrainer(config)
 
@@ -60,8 +60,8 @@ class TestLayerTrainerSetupOptimizer(unittest.TestCase):
         self.config = FlatQuantProcessorConfig()
         self.trainer = LayerTrainer(self.config)
 
-    def test_setup_optimizer_returns_tuple(self):
-        """测试 setup_optimizer 返回元组"""
+    def test_LayerTrainer_returns_tuple_when_setup_optimizer(self):
+        """LayerTrainer-调用setup_optimizer时-返回元组"""
         params = [torch.randn(4, 4, requires_grad=True)]
         nsamples = 16
 
@@ -70,8 +70,8 @@ class TestLayerTrainerSetupOptimizer(unittest.TestCase):
         self.assertIsInstance(optimizer, torch.optim.AdamW)
         self.assertIsNotNone(scheduler)
 
-    def test_setup_optimizer_creates_adamw(self):
-        """测试 setup_optimizer 创建 AdamW 优化器"""
+    def test_LayerTrainer_creates_adamw_when_setup_optimizer(self):
+        """LayerTrainer-调用setup_optimizer时-创建AdamW优化器"""
         params = [torch.randn(4, 4, requires_grad=True)]
         nsamples = 16
 
@@ -81,8 +81,8 @@ class TestLayerTrainerSetupOptimizer(unittest.TestCase):
         # 验证参数组
         self.assertEqual(len(optimizer.param_groups), 1)
 
-    def test_setup_optimizer_with_warmup(self):
-        """测试 setup_optimizer 启用 warmup"""
+    def test_LayerTrainer_creates_chained_scheduler_when_setup_optimizer_with_warmup(self):
+        """LayerTrainer-调用setup_optimizer启用warmup时-创建ChainedScheduler"""
         self.config.warmup = True
         self.config.epochs = 10
         self.config.flat_lr = 1e-3
@@ -95,8 +95,8 @@ class TestLayerTrainerSetupOptimizer(unittest.TestCase):
         # warmup 启用时，scheduler 应该是 ChainedScheduler
         self.assertIsInstance(scheduler, torch.optim.lr_scheduler.ChainedScheduler)
 
-    def test_setup_optimizer_without_warmup(self):
-        """测试 setup_optimizer 禁用 warmup"""
+    def test_LayerTrainer_creates_scheduler_when_setup_optimizer_without_warmup(self):
+        """LayerTrainer-调用setup_optimizer禁用warmup时-创建scheduler"""
         # 创建一个禁用 warmup 的配置
         config = FlatQuantProcessorConfig()
         # 由于 warmup 默认是 True，且 init=False，我们无法直接设置
@@ -111,8 +111,8 @@ class TestLayerTrainerSetupOptimizer(unittest.TestCase):
         # 验证 scheduler 被创建
         self.assertIsNotNone(scheduler)
 
-    def test_setup_optimizer_scheduler_steps(self):
-        """测试 scheduler 可以正常 step"""
+    def test_LayerTrainer_scheduler_can_step_when_setup_optimizer(self):
+        """LayerTrainer-调用setup_optimizer后-scheduler可以正常step"""
         params = [torch.randn(4, 4, requires_grad=True)]
         nsamples = 16
 
@@ -136,8 +136,8 @@ class TestLayerTrainerTrainLayer(unittest.TestCase):
         self.config = FlatQuantProcessorConfig()
         self.trainer = LayerTrainer(self.config)
 
-    def test_train_layer_no_trainable_params(self):
-        """测试 train_layer 没有可训练参数时直接返回"""
+    def test_LayerTrainer_returns_directly_when_train_layer_no_trainable_params(self):
+        """LayerTrainer-调用train_layer无可训练参数时-直接返回"""
         # 创建一个简单的模块
         module = nn.Linear(32, 32)
 
@@ -160,8 +160,8 @@ class TestLayerTrainerTrainLayer(unittest.TestCase):
                 # 验证 convert_outputs_to_inputs 被调用
                 mock_convert.assert_called_once_with(float_output)
 
-    def test_train_layer_with_trainable_params(self):
-        """测试 train_layer 有可训练参数时的基本流程"""
+    def test_LayerTrainer_trains_when_train_layer_with_trainable_params(self):
+        """LayerTrainer-调用train_layer有可训练参数时-执行训练"""
         module = nn.Linear(32, 32)
 
         # 创建 mock request
@@ -199,23 +199,23 @@ class TestLayerTrainerTrainLayer(unittest.TestCase):
 class TestLayerTrainerConfigIntegration(unittest.TestCase):
     """测试 LayerTrainer 与配置的集成"""
 
-    def test_trainer_uses_config_epochs(self):
-        """测试 trainer 使用配置中的 epochs"""
+    def test_LayerTrainer_uses_config_epochs_after_init(self):
+        """LayerTrainer-初始化后-使用配置中的epochs"""
         config = FlatQuantProcessorConfig()
         trainer = LayerTrainer(config)
 
         # 验证配置被正确引用
         self.assertEqual(trainer.config.epochs, config.epochs)
 
-    def test_trainer_uses_config_flat_lr(self):
-        """测试 trainer 使用配置中的 flat_lr"""
+    def test_LayerTrainer_uses_config_flat_lr_after_init(self):
+        """LayerTrainer-初始化后-使用配置中的flat_lr"""
         config = FlatQuantProcessorConfig()
         trainer = LayerTrainer(config)
 
         self.assertEqual(trainer.config.flat_lr, config.flat_lr)
 
-    def test_trainer_uses_config_cali_bsz(self):
-        """测试 trainer 使用配置中的 cali_bsz"""
+    def test_LayerTrainer_uses_config_cali_bsz_after_init(self):
+        """LayerTrainer-初始化后-使用配置中的cali_bsz"""
         config = FlatQuantProcessorConfig()
         trainer = LayerTrainer(config)
 

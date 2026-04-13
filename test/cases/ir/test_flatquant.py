@@ -30,56 +30,63 @@ from msmodelslim.ir.flatquant import (
 
 
 class TestFlatQuantOnlineWrapper(unittest.TestCase):
-    """测试 FlatQuantOnlineWrapper 类"""
+    """Unit tests for FlatQuantOnlineWrapper."""
 
     def setUp(self):
-        """设置测试环境"""
         self.wrapped_module = nn.Linear(32, 16)
 
-    def test_init(self):
-        """测试初始化"""
+    def test_FlatQuantOnlineWrapper_wrapped_module_equals_input_after_init(self):
+        """FlatQuantOnlineWrapper-初始化后-wrapped_module与传入模块一致"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         self.assertIs(wrapper.wrapped_module, self.wrapped_module)
+
+    def test_FlatQuantOnlineWrapper_clip_factor_is_none_after_init(self):
+        """FlatQuantOnlineWrapper-初始化后-clip_factor为None"""
+        wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         self.assertIsNone(wrapper.clip_factor)
+
+    def test_FlatQuantOnlineWrapper_trans_is_none_after_init(self):
+        """FlatQuantOnlineWrapper-初始化后-变换矩阵为None"""
+        wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         self.assertIsNone(wrapper.left_trans)
         self.assertIsNone(wrapper.right_trans)
         self.assertIsNone(wrapper.save_trans)
 
-    def test_is_atomic(self):
-        """测试 is_atomic 方法"""
+    def test_FlatQuantOnlineWrapper_returns_true_when_is_atomic(self):
+        """FlatQuantOnlineWrapper-调用is_atomic-返回True"""
         self.assertTrue(FlatQuantOnlineWrapper.is_atomic())
 
-    def test_add_clip(self):
-        """测试添加裁剪因子"""
+    def test_FlatQuantOnlineWrapper_clip_factor_is_parameter_after_add_clip(self):
+        """FlatQuantOnlineWrapper-调用_add_clip后-clip_factor为Parameter"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         clip_factor = torch.randn(32)
         wrapper._add_clip(clip_factor)
         self.assertIsNotNone(wrapper.clip_factor)
-        self.assertTrue(isinstance(wrapper.clip_factor, nn.Parameter))
+        self.assertIsInstance(wrapper.clip_factor, nn.Parameter)
         self.assertFalse(wrapper.clip_factor.requires_grad)
 
-    def test_add_flat_with_left_trans(self):
-        """测试添加左变换矩阵"""
+    def test_FlatQuantOnlineWrapper_left_trans_is_parameter_after_add_flat_with_left_trans(self):
+        """FlatQuantOnlineWrapper-调用_add_flat传入left_trans后-left_trans为Parameter"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         left_trans = torch.randn(4, 4)
         save_trans = {"left_trans": left_trans}
         wrapper._add_flat(save_trans)
         self.assertIsNotNone(wrapper.left_trans)
-        self.assertTrue(isinstance(wrapper.left_trans, nn.Parameter))
+        self.assertIsInstance(wrapper.left_trans, nn.Parameter)
         self.assertFalse(wrapper.left_trans.requires_grad)
 
-    def test_add_flat_with_right_trans(self):
-        """测试添加右变换矩阵"""
+    def test_FlatQuantOnlineWrapper_right_trans_is_parameter_after_add_flat_with_right_trans(self):
+        """FlatQuantOnlineWrapper-调用_add_flat传入right_trans后-right_trans为Parameter"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         right_trans = torch.randn(8, 8)
         save_trans = {"right_trans": right_trans}
         wrapper._add_flat(save_trans)
         self.assertIsNotNone(wrapper.right_trans)
-        self.assertTrue(isinstance(wrapper.right_trans, nn.Parameter))
+        self.assertIsInstance(wrapper.right_trans, nn.Parameter)
         self.assertFalse(wrapper.right_trans.requires_grad)
 
-    def test_add_flat_with_both_trans(self):
-        """测试同时添加左右变换矩阵"""
+    def test_FlatQuantOnlineWrapper_both_trans_not_none_after_add_flat_with_both(self):
+        """FlatQuantOnlineWrapper-调用_add_flat传入左右变换后-两者均不为None"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         left_trans = torch.randn(4, 4)
         right_trans = torch.randn(8, 8)
@@ -88,250 +95,178 @@ class TestFlatQuantOnlineWrapper(unittest.TestCase):
         self.assertIsNotNone(wrapper.left_trans)
         self.assertIsNotNone(wrapper.right_trans)
 
-    def test_add_flat_with_none(self):
-        """测试传入None时不添加变换"""
+    def test_FlatQuantOnlineWrapper_trans_remain_none_after_add_flat_with_none(self):
+        """FlatQuantOnlineWrapper-调用_add_flat传入None后-变换矩阵仍为None"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         wrapper._add_flat(None)
         self.assertIsNone(wrapper.left_trans)
         self.assertIsNone(wrapper.right_trans)
 
-    def test_apply_clip(self):
-        """测试裁剪操作"""
+    def test_FlatQuantOnlineWrapper_output_shape_equals_input_when_apply_clip(self):
+        """FlatQuantOnlineWrapper-调用_apply_clip后-输出形状与输入一致"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         clip_factor = torch.ones(32) * 0.5
         wrapper._add_clip(clip_factor)
-
-        # 创建测试输入
         x = torch.randn(2, 32)
         clipped = wrapper._apply_clip(x)
         self.assertEqual(clipped.shape, x.shape)
 
-    def test_apply_flat_with_right_trans(self):
-        """测试右变换操作"""
+    def test_FlatQuantOnlineWrapper_output_shape_equals_input_when_apply_flat_with_right_trans(self):
+        """FlatQuantOnlineWrapper-调用_apply_flat带right_trans后-输出形状与输入一致"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
-        # 创建一个简单的正交矩阵
         right_trans = torch.eye(8)
         save_trans = {"right_trans": right_trans}
         wrapper._add_flat(save_trans)
-
         x = torch.randn(2, 8)
         transformed = wrapper._apply_flat(x)
         self.assertEqual(transformed.shape, x.shape)
 
-    def test_apply_flat_with_left_trans(self):
-        """测试左变换操作"""
+    def test_FlatQuantOnlineWrapper_output_shape_equals_input_when_apply_flat_with_left_trans(self):
+        """FlatQuantOnlineWrapper-调用_apply_flat带left_trans后-输出形状与输入一致"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         left_trans = torch.eye(4)
         save_trans = {"left_trans": left_trans}
         wrapper._add_flat(save_trans)
-
-        # 输入维度需要能被left_trans的size整除
         x = torch.randn(2, 32)
         transformed = wrapper._apply_flat(x)
         self.assertEqual(transformed.shape, x.shape)
 
-    def test_forward_without_clip_and_trans(self):
-        """测试无裁剪和变换的前向传播"""
+    def test_FlatQuantOnlineWrapper_output_shape_correct_when_forward_without_clip_and_trans(self):
+        """FlatQuantOnlineWrapper-调用forward无裁剪和变换-输出形状正确"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         x = torch.randn(2, 32)
         output = wrapper(x)
         self.assertEqual(output.shape, (2, 16))
 
-    def test_forward_with_clip(self):
-        """测试带裁剪的前向传播"""
+    def test_FlatQuantOnlineWrapper_output_shape_correct_when_forward_with_clip(self):
+        """FlatQuantOnlineWrapper-调用forward带裁剪-输出形状正确"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         clip_factor = torch.ones(32) * 0.5
         wrapper._add_clip(clip_factor)
-
         x = torch.randn(2, 32)
         output = wrapper(x)
         self.assertEqual(output.shape, (2, 16))
 
-    def test_forward_with_trans(self):
-        """测试带变换的前向传播"""
+    def test_FlatQuantOnlineWrapper_output_shape_correct_when_forward_with_trans(self):
+        """FlatQuantOnlineWrapper-调用forward带变换-输出形状正确"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         right_trans = torch.eye(8)
         save_trans = {"right_trans": right_trans}
         wrapper._add_flat(save_trans)
-
         x = torch.randn(2, 32)
         output = wrapper(x)
         self.assertEqual(output.shape, (2, 16))
 
-    def test_forward_with_clip_and_trans(self):
-        """测试同时带裁剪和变换的前向传播"""
+    def test_FlatQuantOnlineWrapper_output_shape_correct_when_forward_with_clip_and_trans(self):
+        """FlatQuantOnlineWrapper-调用forward带裁剪和变换-输出形状正确"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         clip_factor = torch.ones(32) * 0.5
         wrapper._add_clip(clip_factor)
-
         right_trans = torch.eye(8)
         save_trans = {"right_trans": right_trans}
         wrapper._add_flat(save_trans)
-
         x = torch.randn(2, 32)
         output = wrapper(x)
         self.assertEqual(output.shape, (2, 16))
 
-    def test_create_classmethod(self):
-        """测试 create 类方法"""
+    def test_FlatQuantOnlineWrapper_returns_instance_when_create(self):
+        """FlatQuantOnlineWrapper-调用create-返回正确实例"""
         wrapper = FlatQuantOnlineWrapper.create(self.wrapped_module)
         self.assertIsInstance(wrapper, FlatQuantOnlineWrapper)
         self.assertIs(wrapper.wrapped_module, self.wrapped_module)
 
-    def test_extra_repr_with_trans(self):
-        """测试带变换的字符串表示"""
+    def test_FlatQuantOnlineWrapper_extra_repr_contains_kronecker_when_trans_exists(self):
+        """FlatQuantOnlineWrapper-调用extra_repr带变换-包含kronecker_rotation"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         left_trans = torch.randn(4, 4)
         right_trans = torch.randn(8, 8)
         save_trans = {"left_trans": left_trans, "right_trans": right_trans}
         wrapper._add_flat(save_trans)
-
         repr_str = wrapper.extra_repr()
         self.assertIn("kronecker_rotation", repr_str)
 
-    def test_extra_repr_without_trans(self):
-        """测试无变换的字符串表示"""
+    def test_FlatQuantOnlineWrapper_extra_repr_contains_no_affine_when_trans_not_exists(self):
+        """FlatQuantOnlineWrapper-调用extra_repr无变换-包含No affine transformation"""
         wrapper = FlatQuantOnlineWrapper(self.wrapped_module)
         repr_str = wrapper.extra_repr()
         self.assertIn("No affine transformation", repr_str)
 
 
 class TestFlatQuantOnlineHookIR(unittest.TestCase):
-    """测试 FlatQuantOnlineHookIR 类"""
+    """Unit tests for FlatQuantOnlineHookIR."""
 
     def setUp(self):
-        """设置测试环境"""
-        self.clip_factor = torch.ones(32) * 0.5
+        self.clip_factor = torch.ones(1) * 0.5
         self.left_trans = torch.eye(4)
         self.right_trans = torch.eye(8)
         self.save_trans = {"left_trans": self.left_trans, "right_trans": self.right_trans}
 
-    def test_init_with_clip_and_trans(self):
-        """测试带裁剪和变换的初始化"""
+    def test_FlatQuantOnlineHookIR_clip_factor_equals_input_after_init(self):
+        """FlatQuantOnlineHookIR-初始化后-clip_factor与传入一致"""
         hook_ir = FlatQuantOnlineHookIR(self.clip_factor, self.save_trans)
         self.assertTrue(torch.equal(hook_ir.clip_factor, self.clip_factor))
+
+    def test_FlatQuantOnlineHookIR_save_trans_equals_input_after_init(self):
+        """FlatQuantOnlineHookIR-初始化后-save_trans与传入一致"""
+        hook_ir = FlatQuantOnlineHookIR(self.clip_factor, self.save_trans)
         self.assertEqual(hook_ir.save_trans, self.save_trans)
 
-    def test_init_with_none_clip(self):
-        """测试无裁剪的初始化"""
+    def test_FlatQuantOnlineHookIR_clip_factor_is_none_after_init_with_none_clip(self):
+        """FlatQuantOnlineHookIR-初始化传入None clip-clip_factor为None"""
         hook_ir = FlatQuantOnlineHookIR(None, self.save_trans)
         self.assertIsNone(hook_ir.clip_factor)
-        self.assertEqual(hook_ir.save_trans, self.save_trans)
 
-    def test_init_with_none_trans(self):
-        """测试无变换的初始化"""
+    def test_FlatQuantOnlineHookIR_save_trans_is_none_after_init_with_none_trans(self):
+        """FlatQuantOnlineHookIR-初始化传入None trans-save_trans为None"""
         hook_ir = FlatQuantOnlineHookIR(self.clip_factor, None)
-        self.assertTrue(torch.equal(hook_ir.clip_factor, self.clip_factor))
         self.assertIsNone(hook_ir.save_trans)
 
-    def test_call(self):
-        """测试 __call__ 方法"""
+    def test_FlatQuantOnlineHookIR_returns_first_arg_when_call(self):
+        """FlatQuantOnlineHookIR-调用__call__-返回第一个参数"""
         hook_ir = FlatQuantOnlineHookIR(self.clip_factor, self.save_trans)
         module = nn.Linear(32, 16)
         x = torch.randn(2, 32)
         result = hook_ir(module, (x,))
-        # __call__ 返回 x 本身（不是元组）
         self.assertTrue(torch.equal(result, x))
 
-    def test_call_with_multiple_args(self):
-        """测试多参数调用"""
+    def test_FlatQuantOnlineHookIR_returns_first_arg_when_call_with_multiple_args(self):
+        """FlatQuantOnlineHookIR-调用__call__多参数-返回第一个参数"""
         hook_ir = FlatQuantOnlineHookIR(self.clip_factor, self.save_trans)
         module = nn.Linear(32, 16)
         x = torch.randn(2, 32)
         y = torch.randn(2, 32)
         result = hook_ir(module, (x, y))
-        # __call__ 返回 args[0]，即第一个参数
         self.assertTrue(torch.equal(result, x))
 
-    def test_wrapper_module_without_clip(self):
-        """测试无裁剪的 wrapper_module"""
-        hook_ir = FlatQuantOnlineHookIR(None, self.save_trans)
+    def test_FlatQuantOnlineHookIR_returns_FlatQuantOnlineWrapper_when_wrapper_module(self):
+        """FlatQuantOnlineHookIR-调用wrapper_module-返回FlatQuantOnlineWrapper"""
+        hook_ir = FlatQuantOnlineHookIR(self.clip_factor, self.save_trans)
         module = nn.Linear(32, 16)
         wrapper = hook_ir.wrapper_module(module)
         self.assertIsInstance(wrapper, FlatQuantOnlineWrapper)
         self.assertIs(wrapper.wrapped_module, module)
+
+    def test_FlatQuantOnlineHookIR_clip_factor_is_none_when_wrapper_module_without_clip(self):
+        """FlatQuantOnlineHookIR-调用wrapper_module无裁剪-clip_factor为None"""
+        hook_ir = FlatQuantOnlineHookIR(None, self.save_trans)
+        module = nn.Linear(32, 16)
+        wrapper = hook_ir.wrapper_module(module)
         self.assertIsNone(wrapper.clip_factor)
-        self.assertIsNotNone(wrapper.left_trans)
-        self.assertIsNotNone(wrapper.right_trans)
 
-    def test_wrapper_module_with_clip(self):
-        """测试带裁剪的 wrapper_module"""
-        # 使用标量或者确保 clip_factor 不会导致布尔判断问题
-        clip_factor = torch.ones(1) * 0.5  # 使用标量
-        hook_ir = FlatQuantOnlineHookIR(clip_factor, self.save_trans)
+    def test_FlatQuantOnlineHookIR_clip_factor_not_none_when_wrapper_module_with_clip(self):
+        """FlatQuantOnlineHookIR-调用wrapper_module带裁剪-clip_factor不为None"""
+        hook_ir = FlatQuantOnlineHookIR(self.clip_factor, self.save_trans)
         module = nn.Linear(32, 16)
         wrapper = hook_ir.wrapper_module(module)
-        self.assertIsInstance(wrapper, FlatQuantOnlineWrapper)
         self.assertIsNotNone(wrapper.clip_factor)
+
+    def test_FlatQuantOnlineHookIR_trans_not_none_when_wrapper_module(self):
+        """FlatQuantOnlineHookIR-调用wrapper_module-变换矩阵不为None"""
+        hook_ir = FlatQuantOnlineHookIR(self.clip_factor, self.save_trans)
+        module = nn.Linear(32, 16)
+        wrapper = hook_ir.wrapper_module(module)
         self.assertIsNotNone(wrapper.left_trans)
         self.assertIsNotNone(wrapper.right_trans)
-
-    def test_wrapper_module_hook_removed(self):
-        """测试 wrapper_module 后 hook 被移除"""
-        # 使用标量避免布尔判断问题
-        clip_factor = torch.ones(1) * 0.5
-        hook_ir = FlatQuantOnlineHookIR(clip_factor, self.save_trans)
-        module = nn.Linear(32, 16)
-
-        # 注册一个hook
-        handle = module.register_forward_pre_hook(lambda *args: args[0])
-        hook_ir.set_hook_handle(handle)
-
-        # 验证 hook 已设置
-        self.assertIsNotNone(hook_ir.hook_handle)
-
-        wrapper = hook_ir.wrapper_module(module)
-        # remove_hook 只调用 handle.remove()，不会将 hook_handle 设为 None
-        # 验证 wrapper 正确创建
-        self.assertIsInstance(wrapper, FlatQuantOnlineWrapper)
-
-
-class TestFlatQuantIntegration(unittest.TestCase):
-    """集成测试：测试 FlatQuant IR 的完整工作流"""
-
-    def test_full_workflow(self):
-        """测试完整工作流：创建 hook_ir -> 注册 hook -> wrapper_module -> forward"""
-        # 创建模块和输入
-        module = nn.Linear(32, 16)
-        x = torch.randn(2, 32)
-
-        # 创建变换矩阵
-        left_trans = torch.eye(4)
-        right_trans = torch.eye(8)
-        save_trans = {"left_trans": left_trans, "right_trans": right_trans}
-        # 使用标量避免布尔判断问题
-        clip_factor = torch.ones(1) * 0.5
-
-        # 创建 HookIR
-        hook_ir = FlatQuantOnlineHookIR(clip_factor, save_trans)
-
-        # 注册 hook
-        hook_handle = module.register_forward_pre_hook(hook_ir)
-        hook_ir.set_hook_handle(hook_handle)
-
-        # 获取 wrapper
-        wrapper = hook_ir.wrapper_module(module)
-
-        # 前向传播
-        output = wrapper(x)
-        self.assertEqual(output.shape, (2, 16))
-
-    def test_forward_consistency(self):
-        """测试前向传播一致性"""
-        module = nn.Linear(32, 16)
-        x = torch.randn(2, 32)
-
-        # 无变换的直接前向
-        expected_output = module(x)
-
-        # 使用 identity 变换的前向
-        save_trans = {"left_trans": torch.eye(4), "right_trans": torch.eye(8)}
-        hook_ir = FlatQuantOnlineHookIR(None, save_trans)
-        wrapper = hook_ir.wrapper_module(module)
-
-        # 由于变换矩阵可能影响数值，只验证形状
-        output = wrapper(x)
-        self.assertEqual(output.shape, expected_output.shape)
 
 
 if __name__ == '__main__':

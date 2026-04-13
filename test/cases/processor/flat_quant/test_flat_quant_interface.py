@@ -20,22 +20,8 @@ See the Mulan PSL v2 for more details.
 """
 
 import unittest
-from abc import ABC
 
 from msmodelslim.processor.flat_quant.flat_quant_interface import FlatQuantInterface
-
-
-class TestFlatQuantInterface(unittest.TestCase):
-    """测试 FlatQuantInterface 接口类"""
-
-    def test_has_abstract_method(self):
-        """测试包含抽象方法 get_flatquant_subgraph"""
-        self.assertTrue(hasattr(FlatQuantInterface, 'get_flatquant_subgraph'))
-
-    def test_is_interface_class(self):
-        """测试 FlatQuantInterface 是接口类"""
-        # FlatQuantInterface 是一个接口类，可以被继承
-        self.assertTrue(callable(FlatQuantInterface.get_flatquant_subgraph))
 
 
 class MockFlatQuantAdapter(FlatQuantInterface):
@@ -60,10 +46,7 @@ class MockFlatQuantAdapter(FlatQuantInterface):
                 "source": "self_attn.v_proj",
                 "targets": ["self_attn.o_proj"],
                 "pair_class": AttnLinearLinearPair,
-                "extra_config": {
-                    'head_dim': 64,
-                    'num_attention_heads': 8
-                }
+                "extra_config": {'head_dim': 64, 'num_attention_heads': 8}
             },
             {
                 "source": "post_attention_layernorm",
@@ -79,23 +62,33 @@ class MockFlatQuantAdapter(FlatQuantInterface):
         return structure_configs
 
 
+class TestFlatQuantInterface(unittest.TestCase):
+    """Unit tests for FlatQuantInterface."""
+
+    def test_FlatQuantInterface_has_method_get_flatquant_subgraph(self):
+        """FlatQuantInterface-检查-包含get_flatquant_subgraph方法"""
+        self.assertTrue(hasattr(FlatQuantInterface, 'get_flatquant_subgraph'))
+
+    def test_FlatQuantInterface_get_flatquant_subgraph_is_callable(self):
+        """FlatQuantInterface-检查-get_flatquant_subgraph可调用"""
+        self.assertTrue(callable(FlatQuantInterface.get_flatquant_subgraph))
+
+
 class TestMockFlatQuantAdapter(unittest.TestCase):
-    """测试模拟适配器实现"""
+    """Unit tests for MockFlatQuantAdapter."""
 
     def setUp(self):
-        """设置测试环境"""
         self.adapter = MockFlatQuantAdapter()
 
-    def test_get_flatquant_subgraph(self):
-        """测试 get_flatquant_subgraph 方法"""
+    def test_MockFlatQuantAdapter_returns_list_when_get_flatquant_subgraph(self):
+        """MockFlatQuantAdapter-调用get_flatquant_subgraph-返回列表"""
         structure_configs = self.adapter.get_flatquant_subgraph()
         self.assertIsInstance(structure_configs, list)
         self.assertEqual(len(structure_configs), 4)
 
-    def test_structure_config_format(self):
-        """测试结构配置格式"""
+    def test_MockFlatQuantAdapter_config_has_required_keys_when_get_flatquant_subgraph(self):
+        """MockFlatQuantAdapter-调用get_flatquant_subgraph-配置包含必需键"""
         structure_configs = self.adapter.get_flatquant_subgraph()
-
         for config in structure_configs:
             self.assertIn("source", config)
             self.assertIn("targets", config)
