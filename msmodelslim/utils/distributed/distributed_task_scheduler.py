@@ -592,7 +592,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         parallel: bool = True,
         wave_parallel_key: Optional[bool] = None,
     ) -> None:
-        self._submit_common(
+        _ = self._submit_common(
             fn,
             args=args,
             kwargs=kwargs,
@@ -726,7 +726,7 @@ class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
         wave_parallel_key: Optional[bool] = None,
     ) -> None:
         _ = parallel
-        self._submit_common(
+        _ = self._submit_common(
             fn,
             args=args,
             kwargs=kwargs,
@@ -853,7 +853,7 @@ class DistributedTaskScheduler:
                 new_wave = _DtsSequtentialWaveScheduler(self.model, task_id_prefix=f"w{wave_idx}_")
             else:
                 new_wave = _DtsMultiRankParallelWaveScheduler(self.model, task_id_prefix=f"w{wave_idx}_")
-            new_wave.submit(
+            _ = new_wave.submit(
                 fn,
                 args=args,
                 kwargs=kwargs,
@@ -865,7 +865,7 @@ class DistributedTaskScheduler:
             new_wave._tasks[-1].spec.submit_index = submit_index
             self._waves.append(new_wave)
         else:
-            self._waves[-1].submit(
+            _ = self._waves[-1].submit(
                 fn,
                 args=args,
                 kwargs=kwargs,
