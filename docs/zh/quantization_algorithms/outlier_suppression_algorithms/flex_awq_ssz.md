@@ -46,8 +46,6 @@ scales = (Act_Mean_Abs**alpha / Weight_Max_Abs**beta).clamp(min=1e-5)
 
 ### 支持的子图类型
 
-Flex AWQ SSZ算法支持与Flex Smooth Quant相同的四种标准子图类型：
-
 #### NormLinearSubgraph（归一化-线性子图）
 
 适用于包含归一化层和多个线性层的结构，如：
@@ -111,15 +109,17 @@ y = down_proj(ReLU(gate_proj(x)) * up_proj(x))
 
 ### 实现
 
+#### 代码架构
+
 Flex AWQ SSZ算法核心：
 
 - 使用激活值的均值（mean）计算激活缩放因子：`Act_Mean_Abs = mean(abs(act))`。
 - 使用实际量化器（LinearQuantizer）评估不同alpha参数下的量化误差。
 - 自动搜索或使用配置的alpha参数，beta固定为0。
 
-算法在 [msmodelslim/processor/anti_outlier/flex_smooth/processor.py](../../../../msmodelslim/processor/anti_outlier/flex_smooth/processor.py) 中实现，处理流程分两阶段：
+算法在 [msmodelslim/processor/anti_outlier/flex_smooth/processor.py](../../../../msmodelslim/processor/anti_outlier/flex_smooth/processor.py) 中实现，处理流程分两阶段。
 
-#### 预处理阶段（preprocess）
+#### 预处理阶段
 
 **子图发现与构建：**
 
@@ -133,7 +133,7 @@ Flex AWQ SSZ算法核心：
   - **激活张量数据**：收集完整的激活张量，用于后续平滑计算。
   - **使用第一个linear的激活统计信息**：Flex AWQ SSZ使用子图targets中第一个线性层的激活统计信息。
 
-#### 后处理阶段（postprocess）
+#### 后处理阶段
 
 **按优先级处理子图：**
 

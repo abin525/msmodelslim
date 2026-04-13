@@ -11,7 +11,9 @@
 
 ## 原理和实现
 
-### 缩放因子计算公式
+### 原理
+
+AWQ 算法使用以下公式计算平滑缩放因子：
 
 ```python
 scales = act_mean.pow(ratio).clamp(min=1e-4)
@@ -24,14 +26,14 @@ scales = scales / sqrt(scales.max() * scales.min())
 - `ratio`：缩放比例系数，在 `[0, 1)` 范围内以 `1 / n_grid` 为步长进行网格搜索。
 - `n_grid`：网格搜索步数，默认值为 `20`，用于控制搜索精度。
 
-### 关键特性
+**关键特性：**
 
 1. **基于激活均值的重要性评估**：使用激活值绝对值的逐通道均值衡量权重通道的重要性，均值越大的通道在量化时会获得更多保护。
 2. **网格搜索最优缩放**：在 `[0, 1)` 范围内遍历不同的 `ratio` 值，评估各候选缩放因子的量化效果。
 3. **实际量化器评估**：使用真实的权重量化器对缩放后的权重进行量化，并基于量化结果与浮点基准结果的均方误差选择最优参数。
 4. **块级误差评估**：通过自动发现目标模块的最低公共祖先（lowest common ancestor，LCA）并缓存其输入参数，在块级别评估量化误差，而不是只比较单个线性层的权重误差。
 
-### 缩放因子搜索流程
+**缩放因子搜索流程：**
 
 1. **初始化**：收集激活值均值和祖先模块输入参数缓存。
 2. **基准推理**：使用原始浮点权重在祖先模块上执行推理，得到浮点基准输出。
@@ -105,7 +107,9 @@ y = down_proj(ReLU(gate_proj(x)) * up_proj(x))
 - 通过自动发现的最低公共祖先模块进行块级误差评估。
 - 对 `down_proj` 应用正向缩放，对 `up_proj` 应用反向缩放。
 
-### 代码架构
+### 实现
+
+#### 代码架构
 
 AWQ 算法的代码组织在 [msmodelslim/processor/anti_outlier/awq/](../../../../msmodelslim/processor/anti_outlier/awq/__init__.py) 目录下：
 
@@ -118,7 +122,6 @@ AWQ 算法的代码组织在 [msmodelslim/processor/anti_outlier/awq/](../../../
 | [common.py](../../../../msmodelslim/processor/anti_outlier/awq/common.py)                           | `AWQConfig`, `AWQContext`, `offload()`, `onload()` | 算法配置、运行时上下文和张量迁移工具   |
 | [interface.py](../../../../msmodelslim/processor/anti_outlier/awq/interface.py)                     | `AWQInterface`                                     | 模型适配器需要实现的抽象接口           |
 
-### 处理流程
 
 #### 预处理阶段
 

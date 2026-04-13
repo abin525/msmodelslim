@@ -66,6 +66,7 @@ SSZ算法基于以下核心思想：
 ## 功能介绍
 
 ### YAML配置示例
+作为Processor使用，YAML配置示例如下：
 
 ```yaml
 spec:
@@ -81,6 +82,8 @@ spec:
 
 ### YAML配置字段详解
 
+#### qconfig.weight (权重量化配置)
+
 | 参数名 | 作用 | 可选值 | 说明 | 默认值 |
 |--------|------|--------|------|--------|
 | scope | 量化范围 | `"per_channel"` | per_channel: 每个通道独立参数 | `"per_channel"` |
@@ -88,7 +91,7 @@ spec:
 | symmetric | 是否对称量化 | `true`, `false` | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整 | `true` |
 | method | 量化方法 | `"ssz"` | ssz: ssz权重量化 | `"ssz"` |
 
-## 算法参数
+### 算法参数
 
 SSZ算法内部使用以下参数（可通过修改源码调整，[msmodelslim/core/quantizer/impl/ssz.py](../../../../msmodelslim/core/quantizer/impl/ssz.py)）：
 

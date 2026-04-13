@@ -62,9 +62,9 @@ spec:
 
 ### YAML配置字段详解
 
-以下字段均属于 `linear_quant` 处理器配置，完整的 `linear_quant` 字段说明请参考[线性量化配置字段详解](linear_quant.md#yaml配置字段详解)。
+#### qconfig.act（激活值量化配置）
 
-**qconfig.act（Histogram 相关约束）**
+以下字段均属于 `linear_quant` 处理器配置，完整的 `linear_quant` 字段说明请参考[线性量化配置字段详解](linear_quant.md#yaml配置字段详解)。
 
 | 参数名 | 作用 | 可选值 | 说明 |
 |--------|-------|--------|------|
@@ -245,7 +245,7 @@ class SearchMethod(str, Enum):
 
 ### 配置错误
 
-**问题描述**：日志提示中，出现ValidationError。
+**现象**：日志提示中，出现ValidationError。
 
 **可能原因**：
 

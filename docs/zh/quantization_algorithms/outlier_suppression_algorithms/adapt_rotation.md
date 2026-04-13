@@ -6,6 +6,41 @@
 - **核心思想**：在固定 Hadamard 矩阵的基础上，通过 Newton-Schulz 迭代求解正交极因子，学习了一个可优化的正交矩阵，使得在给定激活数据上，经过量化-反量化后的重构误差最小。
 - **与 QuaRot 的关系**：使用 Adapt Rotation 的前提是模型适配 `AdaptRotationInterface`（它继承 `QuaRotInterface`，并额外提供 `get_hidden_dim()`）。Stage1 负责基于校准数据优化旋转矩阵；Stage2 将优化后的矩阵应用到 QuaRot 中，替代默认的 Hadamard 矩阵。
 
+## 使用前准备
+
+安装 msModelSlim 工具，详情请参见 [msModelSlim 工具安装指南](../../getting_started/install_guide.md)。
+
+## 原理和实现
+
+### 原理
+
+1. **核心概念**：
+   - 给定初始 Hadamard 矩阵 H 和校准激活数据，通过迭代优化学习正交旋转 R。
+   - 变换后的旋转矩阵为 `H_adapted = H @ R`，满足正交性，保持计算等价。
+   - 优化目标：最小化变换后激活值经 per-token 对称量化-反量化后的重构损失。
+
+2. **迭代 Hadamard 优化**：
+   - 使用 Newton-Schulz 迭代求解 `A.T @ B` 的正交极因子，得到正交矩阵 R_step。
+   - 累积旋转：`R_acc = R_acc @ R_step`。
+   - 每步对激活做旋转变换，对变换结果做 per-token 量化-反量化，计算归一化重构误差。
+
+3. **两阶段流程**：
+   - **Stage1**：收集指定层（如 `up_proj`）的激活，运行 Hadamard 优化，得到优化后的旋转矩阵，存入上下文机制中。
+   - **Stage2**：从上下文机制读取优化后的旋转矩阵，覆盖 QuaRot 中对应维度的旋转矩阵，执行与 QuaRot 相同的层融合、插入旋转等流程。
+
+### 实现
+
+#### 代码架构
+
+算法在 [msmodelslim/processor/adapt_rotation/](../../../../msmodelslim/processor/adapt_rotation) 中实现，核心类包括：
+
+- `AdaptRotationProcessor`：顶层处理器，根据 `stage` 分发到 Stage1 或 Stage2。
+- `AdaptRotationStage1Processor`：Stage1，收集激活并优化旋转矩阵。
+- `AdaptRotationStage2Processor`：Stage2，继承 `QuaRotProcessor`，使用 Stage1 优化后的旋转矩阵覆盖原始旋转。
+- `HadamardOptimizer`：用于迭代优化 Hadamard 旋转以获得正交极因子。
+
+#### 处理流程时序图
+
 ```mermaid
 sequenceDiagram
     participant User
@@ -62,38 +97,7 @@ sequenceDiagram
     MultiStageQuantServer-->>User: 多阶段量化服务完成
 ```
 
-## 使用前准备
-
-安装 msModelSlim 工具，详情请参见 [msModelSlim 工具安装指南](../../getting_started/install_guide.md)。
-
-## 原理和实现
-
-### 原理
-
-1. **核心概念**：
-   - 给定初始 Hadamard 矩阵 H 和校准激活数据，通过迭代优化学习正交旋转 R。
-   - 变换后的旋转矩阵为 `H_adapted = H @ R`，满足正交性，保持计算等价。
-   - 优化目标：最小化变换后激活值经 per-token 对称量化-反量化后的重构损失。
-
-2. **迭代 Hadamard 优化**：
-   - 使用 Newton-Schulz 迭代求解 `A.T @ B` 的正交极因子，得到正交矩阵 R_step。
-   - 累积旋转：`R_acc = R_acc @ R_step`。
-   - 每步对激活做旋转变换，对变换结果做 per-token 量化-反量化，计算归一化重构误差。
-
-3. **两阶段流程**：
-   - **Stage1**：收集指定层（如 `up_proj`）的激活，运行 Hadamard 优化，得到优化后的旋转矩阵，存入上下文机制中。
-   - **Stage2**：从上下文机制读取优化后的旋转矩阵，覆盖 QuaRot 中对应维度的旋转矩阵，执行与 QuaRot 相同的层融合、插入旋转等流程。
-
-### 实现
-
-算法在 [msmodelslim/processor/adapt_rotation/](../../../../msmodelslim/processor/adapt_rotation) 中实现，核心类包括：
-
-- `AdaptRotationProcessor`：顶层处理器，根据 `stage` 分发到 Stage1 或 Stage2。
-- `AdaptRotationStage1Processor`：Stage1，收集激活并优化旋转矩阵。
-- `AdaptRotationStage2Processor`：Stage2，继承 `QuaRotProcessor`，使用 Stage1 优化后的旋转矩阵覆盖原始旋转。
-- `HadamardOptimizer`：用于迭代优化 Hadamard 旋转以获得正交极因子。
-
-**1. Stage1 处理流程**
+#### Stage1 处理流程
 
 Stage1 在 prior 阶段运行，整体流程为：
 
@@ -101,7 +105,7 @@ Stage1 在 prior 阶段运行，整体流程为：
 - **激活收集**：为匹配 `layer_type` 的 Linear 层注册前向钩子，在 Runner 调度前向传播时收集校准数据上的激活。
 - **优化与传递**：汇总各层激活并按 `max_samples` 采样，运行 Hadamard 优化得到优化后的旋转矩阵，将结果写入 Context，供 Stage2 使用。
 
-**2. Stage2 处理流程**
+#### Stage2 处理流程
 
 Stage2 在主阶段运行，与 QuaRot 共用同一套层融合、旋转流程：
 
