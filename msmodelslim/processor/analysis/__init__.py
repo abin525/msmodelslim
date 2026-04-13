@@ -24,6 +24,8 @@ __all__ = [
     "UnaryAnalysisProcessor",
     "BinaryAnalysisProcessorConfig",
     "BinaryAnalysisProcessor",
+    "BinaryOperatorLayerWiseProcessorConfig",
+    "BinaryOperatorLayerWiseProcessor",
     "AttentionMSEAnalysisInterface",
     "BinaryOperatorModelWiseProcessorConfig",
     "BinaryOperatorModelWiseProcessor",
@@ -37,6 +39,10 @@ from .unary_operator.processor import (
 from .binary_operator.processor import (
     BinaryAnalysisProcessorConfig,
     BinaryAnalysisProcessor,
+)
+from .binary_operator_layer_wise.processor import (
+    BinaryOperatorLayerWiseProcessorConfig,
+    BinaryOperatorLayerWiseProcessor,
 )
 from .binary_operator_model_wise.processor import (
     BinaryOperatorModelWiseProcessorConfig,
