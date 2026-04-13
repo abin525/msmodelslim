@@ -99,7 +99,7 @@ python ms_to_vllm.py --model ./quant_model_weight_w4a16.safetensors --json ./qua
 ### 量化使用说明
 
 AutoAWQ量化, 需要注意的是，Version使用GEMM，如果没有传入数据集可能会报错，需要传入数据集val.jsonl文件, 参考网址：https://github.com/casper-hansen/AutoAWQ/issues/506
-，数据集获取地址：https://huggingface.co/datasets/mit-han-lab/pile-val-backup/blob/main/val.jsonl.zst 。请注意`trust_remote_code`为`True`时可能执行浮点模型权重的代码文件，请确保浮点模型来源安全可靠。     
+，数据集获取地址：https://huggingface.co/datasets/mit-han-lab/pile-val-backup/blob/main/val.jsonl.zst 。请注意`trust_remote_code`为`True`时可能执行浮点模型权重中的代码文件，请确保浮点模型来源安全可靠。     
 AutoAWQ量化脚本示例如下：
 
 ```python
@@ -139,7 +139,7 @@ print(f'Model is quantized and saved at "{quant_path}"')
 
 ### 推理使用说明
 
-首先，修改AutoAWQ量化后权重路径的model.safetensors.index.json文件，请将文件中的weight_map中的权重文件名称修改为第1.2节中的转换脚本所生成的权重文件名，然后将权重文件替换为第1.2节中转换脚本所生成的权重文件，最后运行推理脚本。请注意`trust_remote_code`为`True`时可能执行浮点模型权重的代码文件，请确保浮点模型来源安全可靠。
+首先，修改AutoAWQ量化后权重路径的model.safetensors.index.json文件，请将文件中的weight_map中的权重文件名称修改为第1.2节中的转换脚本所生成的权重文件名，然后将权重文件替换为第1.2节中转换脚本所生成的权重文件，最后运行推理脚本。请注意`trust_remote_code`为`True`时可能执行浮点模型权重中的代码文件，请确保浮点模型来源安全可靠。
 
 AutoAWQ推理脚本测试对话示例如下：
 
