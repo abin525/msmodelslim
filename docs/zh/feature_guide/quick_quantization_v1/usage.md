@@ -64,9 +64,6 @@ msmodelslim quant [ARGS]
    | 环境变量                  | 解释        | 是否可选 | 范围             |
    |-----------------------|-----------|------|----------------|
    | MSMODELSLIM_LOG_LEVEL | 打印同级及以上日志 | 可选   | INFO(默认),DEBUG |
-   | MSMODELSLIM_NUM_HIDDEN_LAYERS | **实验特性**：加载模型前临时覆盖 `PretrainedConfig.num_hidden_layers`，用于减层量化/快速调试 | 可选 | 正整数，且需满足 \(1 \le value \le config.num_hidden_layers\) |
-
-> 说明：`MSMODELSLIM_NUM_HIDDEN_LAYERS` 属于**实验特性**，主要用于开发调试/缩小问题规模，不保证适用于所有模型结构；后续行为与接口可能调整。
 
 ### 参数说明
 

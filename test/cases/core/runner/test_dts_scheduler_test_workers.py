@@ -45,7 +45,6 @@ import torch.nn as nn
 
 from msmodelslim.core.runner.distributed_task_scheduler import (
     DistributedTaskScheduler,
-    _DtsSingleWaveScheduler,
     TaskExecutionRecord,
     TaskSyncContext,
     _TaskSpec,
@@ -148,8 +147,9 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
 
     from msmodelslim.core.runner.distributed_task_scheduler import (
         DistributedTaskScheduler,
-        _DtsSingleWaveScheduler,
         TaskExecutionRecord,
+        _DtsMultiRankParallelWaveScheduler,
+        _DtsSequtentialWaveScheduler,
         clear_distributed_task_work_queue,
     )
 
@@ -207,13 +207,10 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
     results: Dict[str, Any] = {"rank": rank}
 
     # ---------------------------
-    # _DtsSingleWaveScheduler: default
+    # 单波并行（多 rank）：_DtsMultiRankParallelWaveScheduler
     # ---------------------------
     model = _Root()
-    scheduler = _DtsSingleWaveScheduler(
-        model=model,
-        disable_parallel=False,
-    )
+    scheduler = _DtsMultiRankParallelWaveScheduler(model=model)
     with scheduler:
         scheduler.submit(_fn, args=({"slot": 1},), dependencies=[],
             sync_fn=_make_shared_sync_default(1),
@@ -228,13 +225,10 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
     }
 
     # ---------------------------
-    # _DtsSingleWaveScheduler: disable_parallel
+    # 单波无并行（多 rank）：_DtsSequtentialWaveScheduler
     # ---------------------------
     model = _Root()
-    scheduler = _DtsSingleWaveScheduler(
-        model=model,
-        disable_parallel=True,
-    )
+    scheduler = _DtsSequtentialWaveScheduler(model=model)
     with scheduler:
         scheduler.submit(_fn, args=({"slot": 1},), dependencies=[],
             sync_fn=_shared_sync_should_not_run,
@@ -317,7 +311,7 @@ def _run_dts_multirank_perf_worker(
     from msmodelslim.core.runner.distributed_task_scheduler import (
         TaskExecutionRecord,
         TaskSyncContext,
-        _DtsSingleWaveScheduler,
+        _DtsMultiRankParallelWaveScheduler,
         clear_distributed_task_work_queue,
         set_distributed_task_work_queue,
     )
@@ -337,7 +331,7 @@ def _run_dts_multirank_perf_worker(
 
         from functools import partial
 
-        sch = _DtsSingleWaveScheduler(model=model)
+        sch = _DtsMultiRankParallelWaveScheduler(model=model)
         with sch:
             for _ in range(int(num_tasks)):
                 sch.submit(

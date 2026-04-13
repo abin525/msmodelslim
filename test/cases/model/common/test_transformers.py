@@ -18,7 +18,6 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-import os
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -27,7 +26,6 @@ import torch
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.model.common.transformers import TransformersModel
-from msmodelslim.utils.config import ENV_VAR_NUM_HIDDEN_LAYERS
 from msmodelslim.utils.exception import SchemaValidateError
 
 
@@ -172,38 +170,6 @@ class TestTransformersModelLoadModel(unittest.TestCase):
             # 验证device_map为"cpu"
             call_kwargs = mock_get_model.call_args[1]
             self.assertEqual(call_kwargs['device_map'], 'cpu')
-
-    @patch('msmodelslim.model.common.transformers.SafeGenerator.get_model_from_pretrained')
-    def test_load_model_with_num_hidden_layers_env_when_set_then_override_config(self, mock_get_model):
-        """MSMODELSLIM_NUM_HIDDEN_LAYERS 合法时应减小 config.num_hidden_layers 再加载模型。"""
-        mock_get_model.return_value = MagicMock()
-        with patch.dict(os.environ, {ENV_VAR_NUM_HIDDEN_LAYERS: "2"}):
-            with patch('msmodelslim.model.common.transformers.TransformersModel.__init__', return_value=None):
-                adapter = TransformersModel.__new__(TransformersModel)
-                adapter.model_path = self.model_path
-                adapter.config = DummyConfig()
-                self.assertEqual(adapter.config.num_hidden_layers, 3)
-                adapter.trust_remote_code = False
-
-                adapter._load_model(device=DeviceType.CPU)
-
-                self.assertEqual(adapter.config.num_hidden_layers, 2)
-                mock_get_model.assert_called_once()
-
-    @patch('msmodelslim.model.common.transformers.SafeGenerator.get_model_from_pretrained')
-    def test_load_model_with_num_hidden_layers_env_invalid_then_raise(self, mock_get_model):
-        """MSMODELSLIM_NUM_HIDDEN_LAYERS 非整数时应抛出 SchemaValidateError。"""
-        with patch.dict(os.environ, {ENV_VAR_NUM_HIDDEN_LAYERS: "not-an-int"}):
-            with patch('msmodelslim.model.common.transformers.TransformersModel.__init__', return_value=None):
-                adapter = TransformersModel.__new__(TransformersModel)
-                adapter.model_path = self.model_path
-                adapter.config = DummyConfig()
-                adapter.trust_remote_code = False
-
-                with self.assertRaises(SchemaValidateError):
-                    adapter._load_model(device=DeviceType.CPU)
-
-        mock_get_model.assert_not_called()
 
 
 class TestTransformersModelGetModelType(unittest.TestCase):

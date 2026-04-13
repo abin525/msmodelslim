@@ -18,7 +18,6 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-import os
 import re
 from pathlib import Path
 
@@ -30,8 +29,6 @@ from transformers import PreTrainedTokenizerBase, PreTrainedModel, PretrainedCon
 from msmodelslim.core.const import DeviceType
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.model.interface_hub import AscendV1GlobalModelDtypeInterface
-from msmodelslim.utils.config import ENV_VAR_NUM_HIDDEN_LAYERS
-from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.security.model import SafeGenerator
 from ..base import BaseModelAdapter
 
@@ -83,55 +80,17 @@ class TransformersModel(BaseModelAdapter, AscendV1GlobalModelDtypeInterface):
             legacy=False,
             trust_remote_code=trust_remote_code)
 
-    def _apply_num_hidden_layers_env_override(self) -> None:
-        """
-        若设置环境变量 MSMODELSLIM_NUM_HIDDEN_LAYERS，覆盖 config.num_hidden_layers。
-        """
-        raw = os.environ.get(ENV_VAR_NUM_HIDDEN_LAYERS)
-        if not raw or not str(raw).strip():
-            return
-        try:
-            n = int(str(raw).strip())
-        except ValueError as e:
-            raise SchemaValidateError(
-                f"{ENV_VAR_NUM_HIDDEN_LAYERS} must be a positive integer, got {raw!r}.",
-                action=f"Unset {ENV_VAR_NUM_HIDDEN_LAYERS} or set a valid integer.",
-            ) from e
-        if not hasattr(self.config, "num_hidden_layers"):
-            raise SchemaValidateError(
-                f"Config has no num_hidden_layers; cannot apply {ENV_VAR_NUM_HIDDEN_LAYERS}.",
-                action="This override only applies to configs with top-level num_hidden_layers.",
-            )
-        orig = int(self.config.num_hidden_layers)
-        if n < 1 or n > orig:
-            raise SchemaValidateError(
-                f"{ENV_VAR_NUM_HIDDEN_LAYERS}={n} must be in [1, {orig}] (config num_hidden_layers).",
-                action=f"Set a value between 1 and the model's original layer count ({orig}).",
-            )
-        if n == orig:
-            return
-        self.config.num_hidden_layers = n
-        get_logger().info(
-            "%s: num_hidden_layers %s -> %s",
-            ENV_VAR_NUM_HIDDEN_LAYERS,
-            orig,
-            n,
-        )
-
     def _load_model(self, device: DeviceType) -> PreTrainedModel:
         device_map = "auto" if device == DeviceType.NPU else "cpu"
-        self._apply_num_hidden_layers_env_override()
+        self.config.num_hidden_layers = self.config.num_hidden_layers
 
-        kwargs = dict(
+        return SafeGenerator.get_model_from_pretrained(
             model_path=str(self.model_path),
             device_map=device_map,
             torch_dtype="auto",
             low_cpu_mem_usage=True,
             config=self.config,
-            trust_remote_code=self.trust_remote_code,
-        )
-
-        return SafeGenerator.get_model_from_pretrained(**kwargs)
+            trust_remote_code=self.trust_remote_code)
 
     def _get_model_type(self, model_type: str) -> str:
         if model_type is None:

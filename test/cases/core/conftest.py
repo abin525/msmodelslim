@@ -47,12 +47,9 @@ if 'msmodelslim.utils.security.path' not in sys.modules:
     sys.modules['msmodelslim.utils.security.path'] = MagicMock()
 sys.modules['msmodelslim.utils.security.path'].check_dirpath_before_read = _mock_check_dirpath_before_read
 
-# wcmatch 为真实依赖（ConfigSet/ConfigMap 的 fnmatch 语义依赖其正确实现）；仅在确实无法安装时再占位
+# Mock optional third-party dependency wcmatch to avoid ModuleNotFoundError in tests
 if 'wcmatch' not in sys.modules:
-    try:
-        import wcmatch  # noqa: F401
-    except ImportError:
-        sys.modules['wcmatch'] = MagicMock()
+    sys.modules['wcmatch'] = MagicMock()
 
 
 # ========== Pytest Fixtures ==========

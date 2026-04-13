@@ -38,10 +38,7 @@ from unittest.mock import MagicMock
 import torch
 import torch.nn as nn
 
-from msmodelslim.core.runner.distributed_task_scheduler import (
-    DistributedTaskScheduler,
-    _DtsSingleWaveScheduler,
-)
+from msmodelslim.core.runner.distributed_task_scheduler import DistributedTaskScheduler
 
 from test.cases.core.runner.dts_distributed_spawn import run_distributed_spawn, spawn_queue
 from test.cases.core.runner.test_dts_scheduler_test_workers import (

@@ -37,7 +37,7 @@ import torch.nn as nn
 
 from msmodelslim.core.runner.distributed_task_scheduler import (
     DistributedTaskScheduler,
-    _DtsSingleWaveScheduler,
+    _DtsSequtentialWaveScheduler,
 )
 
 from test.cases.core.runner.dts_test_utils import build_dts_dependency_mock_model
@@ -275,7 +275,7 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
             return str(payload)
 
         # 直接使用内部单波调度器（对比）
-        with _DtsSingleWaveScheduler(mock_model) as impl:
+        with _DtsSequtentialWaveScheduler(mock_model) as impl:
             impl.submit(fn, args=("task1",), dependencies=[])
             impl.submit(fn, args=("task2",), dependencies=[])
             impl_records = impl.run()

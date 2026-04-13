@@ -61,7 +61,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 #   - 本波次内任务均为同一类「可多 rank 分摊」工作项：默认由单一 owner rank 执行具体任务函数
 #     （注入共享队列时各 rank 抢跑；无队列时按任务下标 ``idx % world_size`` 指派 owner），
 #     同步阶段再按提交顺序在各 rank 对齐。
-#   - ``disable_parallel=True`` 时：每个 rank 本地执行全部任务，并跳过跨 rank 同步对齐（由调用方保证语义）。
+#   - ``disable_parallel=True`` 时：选用无并行语义波次（单卡顺序执行；多卡则各 rank 本地顺序执行全部任务，无跨 rank 同步，由调用方保证语义）。
 #   - 三级并行控制：全局 ``set_global_disable_parallel``、调度器 ``disable_parallel``、任务 ``submit(..., parallel=...)``
 #     组合决定波次实现类与是否走 owner/同步。
 #
@@ -628,6 +628,52 @@ class _DtsSingleWaveSchedulerBase(ABC):
                 continue
             _default_module_state_sync(record, sync_ctx, module)
 
+    def _finalize_local_wave_skip_cross_rank_sync(
+        self,
+        owner_map: Dict[str, int],
+        local_results: Dict[str, Any],
+        exec_time_map: Dict[str, float],
+        rank: int,
+        world_size: int,
+        t_run_wall_start: float,
+    ) -> List[TaskExecutionRecord]:
+        """本地串行语义收尾：跳过全部跨 rank 同步钩子，仅组装 records 并输出性能汇总 DEBUG。"""
+        _log = get_logger()
+        skip_sync_task_ids: set[str] = {t.spec.task_id for t in self._tasks}
+        _log.info(
+            "run stage(sync): synchronize task results skip_sync_count=%s",
+            len(skip_sync_task_ids),
+        )
+        records = self._sync_all_task(
+            owner_map,
+            local_results,
+            exec_time_map,
+            rank,
+            world_size,
+            skip_sync_task_ids=skip_sync_task_ids,
+        )
+        total_exec_s = sum(float(r.exec_time_s or 0.0) for r in records)
+        total_sync_s = sum(float(r.sync_time_s or 0.0) for r in records)
+        ratio = (total_exec_s / total_sync_s) if total_sync_s > 0 else float("inf")
+        _log.debug(
+            DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX
+            + " rank=%s world_size=%s total_exec_s=%.6f total_sync_s=%.6f exec_over_sync=%.6f",
+            rank,
+            world_size,
+            total_exec_s,
+            total_sync_s,
+            ratio,
+        )
+        if total_sync_s > 0 and ratio <= 1.0:
+            _log.debug(
+                DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX
+                + ": exec_over_sync=%.6f (<=1). Sync cost dominates.",
+                ratio,
+            )
+        _ = t_run_wall_start
+        _log.info("DistributedTaskScheduler.run done: rank=%s record_count=%s", rank, len(records))
+        return records
+
 
 class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
     """多 rank 并行语义的单波次调度（owner/队列）。"""
@@ -638,7 +684,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         if world_size <= 1:
             raise SchemaValidateError(
                 "DTS parallel wave requires multi-rank environment (world_size > 1).",
-                action="Use _DtsSequtentialWaveScheduler for single-rank/local execution.",
+                action="Use _DtsSequtentialWaveScheduler for single-rank or no-parallel semantics.",
             )
 
     def _has_conflict(self, parallel: bool) -> bool:
@@ -782,7 +828,10 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
 
 
 class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
-    """串行语义波次：各 rank 本地执行全部任务并跳过跨 rank 同步对齐。"""
+    """无并行语义波次：不做跨 rank 任务分片与结果对齐。
+
+    单进程下顺序执行；多进程下各 rank 各自顺序执行本波全部任务（由 :class:`DistributedTaskScheduler` 在需要时选用本类）。
+    """
 
     def _has_conflict(self, parallel: bool) -> bool:
         # 本地 wave 始终规范化为 parallel=False，不与调用侧默认值耦合。
@@ -829,34 +878,18 @@ class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
             _log.info("run stage(single-rank): execute local tasks")
             local_results, owner_map, exec_time_map = self._run_single_rank(0, 1)
         else:
+            _log.info(
+                "run stage(no-parallel wave): each rank executes all %s tasks locally; cross-rank sync skipped",
+                len(self._tasks),
+            )
             n_tasks = len(self._tasks)
             task_indices = list(range(n_tasks))
-            local_results = {}
+            local_results: Dict[str, Any] = {}
             local_exec_rank: Dict[str, int] = {}
             local_exec_time_s: Dict[str, float] = {}
-            queue = get_distributed_task_work_queue()
-            if queue is not None:
-                _log.info(
-                    "DTS owner policy: shared work queue injected -> ranks steal task indices via "
-                    "queue.get (dynamic owner per task); rank0 enqueues indices and None sentinels."
-                )
-            else:
-                _log.info(
-                    "DTS owner policy: no shared work queue -> static round-robin within this wave: "
-                    "task at local index i is assigned to owner rank (i %% world_size). "
-                    "Inject set_distributed_task_work_queue(q) (e.g. from DPLayerWiseRunner) for steal scheduling."
-                )
-            executed_here = _dp_tasks_executed_on_this_rank(n_tasks, rank, world_size, True)
-            _log.info(
-                "run stage(multi-rank): task_count=%s executed_on_this_rank(estimate)=%s queue=%s disable_parallel=%s",
-                n_tasks,
-                executed_here,
-                queue is not None,
-                True,
-            )
             self._execute_all_rank_tasks(
                 task_indices,
-                queue,
+                None,
                 rank,
                 world_size,
                 local_results,
@@ -867,56 +900,14 @@ class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
             owner_map = self._merge_owner_map_multirank(local_exec_rank, world_size)
             exec_time_map = self._merge_exec_time_map_multirank(local_exec_time_s, world_size)
 
-        # 串行波次语义：不执行同步钩子（含单卡），仅返回执行记录。
-        skip_sync_task_ids: set[str] = {t.spec.task_id for t in self._tasks}
-        _log.info(
-            "run stage(sync): synchronize task results skip_sync_count=%s",
-            len(skip_sync_task_ids),
-        )
-        records = self._sync_all_task(
+        return self._finalize_local_wave_skip_cross_rank_sync(
             owner_map,
             local_results,
             exec_time_map,
             rank,
             world_size,
-            skip_sync_task_ids=skip_sync_task_ids,
+            t_run_wall_start,
         )
-        total_exec_s = sum(float(r.exec_time_s or 0.0) for r in records)
-        total_sync_s = sum(float(r.sync_time_s or 0.0) for r in records)
-        ratio = (total_exec_s / total_sync_s) if total_sync_s > 0 else float("inf")
-        _log.debug(
-            DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX
-            + " rank=%s world_size=%s total_exec_s=%.6f total_sync_s=%.6f exec_over_sync=%.6f",
-            rank,
-            world_size,
-            total_exec_s,
-            total_sync_s,
-            ratio,
-        )
-        if total_sync_s > 0 and ratio <= 1.0:
-            _log.debug(
-                DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX
-                + ": exec_over_sync=%.6f (<=1). Sync cost dominates.",
-                ratio,
-            )
-        _ = t_run_wall_start
-        _log.info("DistributedTaskScheduler.run done: rank=%s record_count=%s", rank, len(records))
-        return records
-
-
-class _DtsSingleWaveScheduler:
-    """向后兼容构造：``disable_parallel=True`` → 本地全 rank 波次；``False`` → 跨 rank 并行波次。"""
-
-    def __new__(
-        cls,
-        model: nn.Module,
-        disable_parallel: bool = False,
-        task_id_prefix: str = "",
-    ) -> _DtsSingleWaveSchedulerBase:
-        world_size = dist.get_world_size() if dist.is_initialized() else 1
-        if disable_parallel or world_size <= 1:
-            return _DtsSequtentialWaveScheduler(model, task_id_prefix)
-        return _DtsMultiRankParallelWaveScheduler(model, task_id_prefix)
 
 
 @logger_setter("msmodelslim.core.runner.distributed_task_scheduler")
@@ -1003,8 +994,8 @@ class DistributedTaskScheduler:
 
         新波次条件：当前无波次，或与当前最后一波在 ``dependencies``（含前缀）或 ``parallel`` 上冲突；
         判定由 ``_DtsSingleWaveSchedulerBase.submission_conflicts_with_wave`` 统一完成。
-        波次内执行类：``effective_local_only = scheduler.disable_parallel or scheduler._global_disable_parallel or (not parallel)`` 为真时使用
-        :class:`_DtsSequtentialWaveScheduler`，否则 :class:`_DtsMultiRankParallelWaveScheduler`。
+        波次内执行类：``effective_local_only`` 为真时用 :class:`_DtsSequtentialWaveScheduler`，否则用 :class:`_DtsMultiRankParallelWaveScheduler`
+        （由 :class:`DistributedTaskScheduler` 根据并行开关与 rank 数选用，单波次类本身只实现一种语义）。
         """
         if self._closed:
             raise RuntimeError("DistributedTaskScheduler is closed")

@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 
 from collections import OrderedDict
 from collections.abc import Mapping
-from typing import Any, Generic, Set, TypeVar, List
+from typing import Any, Generic, TypeVar, Set, List
 
 from wcmatch import fnmatch
 
@@ -56,7 +56,7 @@ class ConfigMap(Generic[T], Mapping):
         return len(self.cfg_map)
 
 
-class ConfigSet(Generic[T]):
+class ConfigSet(Generic[T], Set):
     def __init__(self, cfg_list: List[T]):
         self.cfg_set = OrderedDict().fromkeys(cfg_list)
         self.matched_patterns = set()
