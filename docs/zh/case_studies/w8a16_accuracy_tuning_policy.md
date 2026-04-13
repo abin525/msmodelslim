@@ -69,7 +69,7 @@ def build_prompt(title, text, passage):
     prompt = f"{title} -- {passage}\nQuestion:{text}?\nAnswer:"
     return prompt
 
-def get_calib_dataset(tokenizer, calib_list, device=f"npu: {device_id}"):
+def get_calib_dataset(tokenizer, calib_list, device=f"npu:{device_id}"):
     calib_dataset = []
     for calib_data in calib_list:
         title = calib_data["title"]
@@ -206,7 +206,7 @@ GPTQ是一种针对大规模预训练模型的高效后量化算法。
 在下述示例中，get_calib_dataset的作用是调整校准集格式，以boolq数据集作为校准集为例，boolq数据集格式为 dict={"question":str, "title":str, "answer":bool, "passage":str}，而tokenizer中需要传入的数据格式为："str"（单个提示词）、"List[str]"（批量或单个提示词）或 "List[List[str]]"（批量提示词）。
 
 ```python
-def get_calib_dataset(tokenizer, calib_list, device=f"npu: {device_id}"):
+def get_calib_dataset(tokenizer, calib_list, device=f"npu:{device_id}"):
     calib_dataset = []
     for calib_data in calib_list:
         title = calib_data["title"]
