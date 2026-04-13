@@ -518,41 +518,6 @@ model.layers.0.self_attn.q_proj.linear.weight
 
 ---
 
-#### QuaRot（旋转量化）
-
-QuaRot 是一种基于旋转的量化方法，用于保持量化后模型的功能等价性。
-
-**量化参数**（在 safetensors 中的存储）：
-
-| 参数名 | 数据类型 | 说明 |
-|--------|----------|------|
-| `heads_rotation` | float32 | 多头注意力旋转矩阵 |
-| `kronecker_rotation_m` | float32 | Kronecker 旋转矩阵 M |
-| `kronecker_rotation_n` | float32 | Kronecker 旋转矩阵 N |
-| `global_rotation` | float32 | 全局旋转矩阵（保存在 optional 目录） |
-
-**说明**：
-
-- `heads_rotation` 用于多头注意力的旋转
-- `kronecker_rotation_m` 和 `kronecker_rotation_n` 用于 MLP 层的旋转
-- `global_rotation` 保存在 `optional/quarot.safetensors` 文件中
-
-**quant_model_description.json 标识**：启用 `export_extra_info` 后，`quant_model_description.json` 中新增 `optional.quarot` 域：
-
-```jsonc
-{
-  "optional": { // 可选导出件总入口
-    "quarot": { // QuaRot 额外导出域
-      "rotation_map": { // 旋转信息映射表
-        "global_rotation": "optional/quarot.safetensors" // 全局旋转矩阵文件（相对路径）
-      }
-    }
-  }
-}
-```
-
----
-
 #### FAQuant（Flash Attention 量化）
 
 FAQuant 是 Flash Attention 量化模式。
@@ -579,20 +544,42 @@ model.layers.0.self_attn.q_proj.offset
 > 2. NonFusionSmoothQuant 的参数由内部 Linear 层的量化类型决定，额外包含 `div.mul_scale` 参数
 > 3. QuaRot 的旋转矩阵参数根据具体实现可能包含部分或全部旋转矩阵
 
-## QuaRot 导出结果
+## QuaRot （旋转量化）
+
+### 参数详解
+
+QuaRot 是一种基于旋转的量化方法，用于保持量化后模型的功能等价性。
+
+**量化参数**（在 safetensors 中的存储）：
+
+| 参数名 | 数据类型 | 说明 |
+|--------|----------|------|
+| `heads_rotation` | float32 | 多头注意力旋转矩阵 |
+| `kronecker_rotation_m` | float32 | Kronecker 旋转矩阵 M |
+| `kronecker_rotation_n` | float32 | Kronecker 旋转矩阵 N |
+| `global_rotation` | float32 | 全局旋转矩阵（保存在 optional 目录） |
+
+**说明**：
+
+- `heads_rotation` 用于多头注意力的旋转
+- `kronecker_rotation_m` 和 `kronecker_rotation_n` 用于 MLP 层的旋转
+- `global_rotation` 保存在 `optional/quarot.safetensors` 文件中
+
+
+### 导出结果
+
+#### 目录结构
 
 当使用 QuaRot 算法且配置 `export_extra_info: True` 时，量化工具会在 `save_path` 目录下额外生成 `optional/` 子目录。
-
-### 目录结构
 
 ```bash
 optional/
 └── quarot.safetensors       # QuaRot 全局旋转矩阵文件
 ```
 
-### 文件说明
+#### 文件说明
 
-#### optional/quarot.safetensors
+##### optional/quarot.safetensors
 
 以 SafeTensors 格式存储 QuaRot 使用的全局旋转矩阵 `Q`：
 
@@ -600,16 +587,39 @@ optional/
 |------|----------|------|
 | `global_rotation` | float32 | QuaRot 全局旋转矩阵 `Q` |
 
-#### quant_model_description.json 中的描述字段
+##### quant_model_description.json 中的描述字段
 
-启用导出后，`quant_model_description.json` 中会新增 `optional.quarot` 域，推理侧可据此按描述加载对应文件：
+**启用online**：`quant_model_description.json` 中新增 `metadata.quarot` 域：
+```jsonc
+{
+  "metadata": {                                 // 其他元数据信息
+    "quarot": {                                 // QuaRot 额外导出域
+      "max_tp_size": 4,                         // 最大 TP 大小
+      "head_rotation": {                        // 多头注意力旋转矩阵
+        "layers": [                             // 使用在线旋转的层
+          "model.layers.0.self_attn.o_proj.",
+          "model.layers.1.self_attn.o_proj.",
+          "model.layers.2.self_attn.o_proj."
+        ]
+      },
+      "kronecker_rotation": {                   // Kronecker 旋转矩阵
+        "layers": [                             // 使用在线旋转的层(由safetensors文件中相应层的kronecker_rotation_m和kronecker_rotation_n描述)
+          "model.layers.2.mlp.down_proj."
+        ]
+      }
+    }
+  }
+}
+```
+
+**启用export_extra_info**：`quant_model_description.json` 中新增 `optional.quarot` 域：
 
 ```jsonc
 {
-  "optional": {                                              // 可选导出件总入口
-    "quarot": {                                              // QuaRot 额外导出域
-      "rotation_map": {                                      // 旋转信息映射表
-        "global_rotation": "optional/quarot.safetensors"    // 全局旋转矩阵文件（相对路径）
+  "optional": {                                           // 可选导出件总入口
+    "quarot": {                                           // QuaRot 额外导出域
+      "rotation_map": {                                   // 旋转信息映射表
+        "global_rotation": "optional/quarot.safetensors"  // 全局旋转矩阵文件（相对路径）
       }
     }
   }

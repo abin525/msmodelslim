@@ -42,33 +42,40 @@ AutoRound 在此基础之上引入了可学习的舍入偏移 V 和可选的缩�
 
 ### 实现
 
-- 算法在 [msmodelslim/processor/quant/autoround.py](../../../../msmodelslim/processor/quant/autoround.py) 中实现，核心类为 `AutoroundQuantProcessor`：
-  1. **初始化阶段**：
+#### 代码实现
+- 算法在 [msmodelslim/processor/quant/autoround.py](../../../../msmodelslim/processor/quant/autoround.py) 中实现，核心类为 `AutoroundQuantProcessor`。
 
-     * 层配置初始化：读取量化配置，并为每个网络层分配对应的量化配置方案
-     * 参数预分配：初始化浮点输出、量化输出和最佳参数
-  2. **pre_run阶段**：
+#### 初始化阶段
 
-     - 梯度冻结：关闭所有网络层的自动梯度计算，防止在训练过程中直接优化权重
-  3. **preprocess阶段**：（逐层循环执行）
+  * 层配置初始化：读取量化配置，并为每个网络层分配对应的量化配置方案
+  * 参数预分配：初始化浮点输出、量化输出和最佳参数
 
-     * 基准输出采集：执行当前层浮点前向传播，并记录浮点输出结果作为优化基准
-     * 线性层封装：对每个线性层进行包装处理，注入可训练的缩放因子和舍入偏移参数
-     * 计算图构建：建立包含量化和反量化操作的可微计算图，支持梯度反向传播
-  4. **process阶段**：（逐层循环执行）
+#### pre_run阶段
 
-     * 训练器初始化：设置学习率、迭代次数等参数，配置SignSGD优化器
-     * 输入输出配置：使用上一层量化输出作为当前层输入，以浮点输出和量化输出的差距作为优化目标
-     * 参数优化：通过多次迭代更新缩放因子和舍入偏移，最小化重构误差
-     * 收敛监测：实时监测损失变化，达到收敛阈值或最大迭代次数时停止优化，得到最优参数
-  5. **postprocess阶段**：（逐层循环执行）
+  * 梯度冻结：关闭所有网络层的自动梯度计算，防止在训练过程中直接优化权重
 
-     * 参数应用：将优化后的量化参数应用于对应层的权重量化
-     * 解除封装：移除线性层的包装，恢复原始网络结构
-     * 前向传播：执行当前层量化后的前向传播，作为下一层的输入
-  6. **post_run阶段**：
+#### preprocess阶段（逐层循环执行）
 
-     * 清理工作：移除所有模块的临时属性，完成量化流程的最终清理工作
+  * 基准输出采集：执行当前层浮点前向传播，并记录浮点输出结果作为优化基准
+  * 线性层封装：对每个线性层进行包装处理，注入可训练的缩放因子和舍入偏移参数
+  * 计算图构建：建立包含量化和反量化操作的可微计算图，支持梯度反向传播
+
+#### process阶段（逐层循环执行）
+
+  * 训练器初始化：设置学习率、迭代次数等参数，配置SignSGD优化器
+  * 输入输出配置：使用上一层量化输出作为当前层输入，以浮点输出和量化输出的差距作为优化目标
+  * 参数优化：通过多次迭代更新缩放因子和舍入偏移，最小化重构误差
+  * 收敛监测：实时监测损失变化，达到收敛阈值或最大迭代次数时停止优化，得到最优参数
+
+#### postprocess阶段（逐层循环执行）
+
+  * 参数应用：将优化后的量化参数应用于对应层的权重量化
+  * 解除封装：移除线性层的包装，恢复原始网络结构
+  * 前向传播：执行当前层量化后的前向传播，作为下一层的输入
+
+#### post_run阶段
+
+  * 清理工作：移除所有模块的临时属性，完成量化流程的最终清理工作
 
 ## 适用要求
 
@@ -209,76 +216,28 @@ spec:
 
 层过滤机制用于指定哪些层需要量化，支持include和exclude模式匹配。详细的过滤规则、匹配模式、示例说明和常见层名模式请参考 [线性量化层过滤机制详解](linear_quant.md#层过滤机制详解)。
 
-## 模型适配
-
-### 接口与数据结构
-
-```python
-# 量化策略配置类
-class QuantStrategyConfig(BaseModel):
-    qconfig: LinearQConfig = Field(description="量化配置")
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=list, description="排除的模块名称")
-
-# AutoroundProcess处理器配置
-class AutoroundProcessorConfig(AutoProcessorConfig):
-    type: Literal["autoround_quant"] = Field(default="autoround_quant", description="处理器类型标识")
-    iters: int = Field(default=10, gt=0, description="迭代次数，必须大于0")
-    enable_minmax_tuning: bool = Field(default=True, description="是否启用最小最大值调优")
-    enable_round_tuning: bool = Field(default=True, description="是否启用舍入调优")
-    strategies: List[QuantStrategyConfig] = Field(default_factory=list, description="量化策略配置列表")
-
-# Autoround处理器
-class AutoroundQuantProcessor(AutoSessionProcessor):
-    def __init__(self, model, config, adapter): ...
-
-    def pre_run(self): ...
-  
-    def preprocess(self, request): ...
-
-    def process(self, request): ...
-  
-    def postprocess(self, request): ...
-
-    def post_run(self): ...
-
-```
-
-### 适配步骤
-
-- **前置要求**：
-
-  - 模型结构：支持线性层（2D权重张量）。
-  - 量化配置：需明确指定数据类型、量化范围、对称性、量化粒度等参数。
-  - 硬件环境：优化过程需要额外的内存来存储中间变量和梯度信息，具体支持的硬件产品系列请参考 [昇腾AI处理器支持情况](#昇腾ai处理器支持情况)。
-
-- **步骤**：
-
-  1. 在配置文件中定义量化策略，支持针对不同的层使用不同的量化策略。
-  2. 在配置文件中使用`"autoround_quant"`指定autoround处理器，并且配置相关参数。
-  3. 如需使用自定义校准集，可参考 [msmodelslim/lab_calib](../../../../lab_calib/)添加数据集，并在配置文件中指定数据集名称。
-
 ## FAQ
 
 ### 优化不收敛
 
-- **现象**：在优化过程中，浮点结果与量化结果之间的差距波动较大或不收敛。
-- **解决方案**：调整学习率或增加迭代次数。
+**现象**：在优化过程中，浮点结果与量化结果之间的差距波动较大或不收敛。
+**解决方案**：调整学习率或增加迭代次数。
 
 ### 精度下降明显
 
-- **现象**：量化后模型精度下降超过预期。
-- **解决方案**：增加优化步数，调整量化配置，减少使用`w4a4`量化的层数，或使用更多更优质的校准数据。
+**现象**：量化后模型精度下降超过预期。
+**解决方案**：增加优化步数，调整量化配置，减少使用`w4a4`量化的层数，或使用更多更优质的校准数据。
 
 ### group_size配置错误
 
-- **现象**：在量化过程中抛出了shape相关的异常如： shape '[-1, 257]' is invalid for input of size 512。
-- **原因**：`group_size`参数必须能够被待量化`nn.Linear`层的`input_features`维度整除，否则会导致分组量化失败。
-- **解决方案**：
+**现象**：在量化过程中抛出了shape相关的异常如： shape '[-1, 257]' is invalid for input of size 512。
+**原因**：`group_size`参数必须能够被待量化`nn.Linear`层的`input_features`维度整除，否则会导致分组量化失败。
+**解决方案**：
   - 检查模型各层的`input_features`维度，确保`group_size`能够被其整除
   - 常见的`input_features`维度包括：4096、8192、11008等
   - 推荐的`group_size`值：128、256、512等，这些值通常能够被大多数层的`input_features`整除
 
 ### 层匹配告警
 
-层匹配告警的处理机制与LinearQuantProcess相同。当`include/exclude`模式未匹配到任何层时，工具会进行告警。详细的常见匹配失败原因和排查步骤请参考 [LinearQuantProcess层匹配告警](linear_quant.md#层匹配告警)。
+**现象**：在量化过程中，工具抛出了层匹配告警。
+**解决方案**：检查模型定义，确保include/exclude模式匹配到正确的层。如果`include/exclude`未匹配到任何层时，工具会进行告警。详细的常见匹配失败原因和排查步骤请参考 [LinearQuantProcess层匹配告警](linear_quant.md#层匹配告警)。
