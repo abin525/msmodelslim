@@ -201,7 +201,7 @@ class ModelArgs:
         1
     )
     # yarn
-    compress_rope_theta: float = 40000.0
+    compress_rope_theta: float = 160000.0
     original_seq_len: int = 65536 # 0
     rope_theta: float = 10000.0
     rope_factor: float = 4 # 40
@@ -943,7 +943,7 @@ class Transformer(nn.Module):
         self.hc_head_base = nn.Parameter(torch.empty(hc_mult))
         self.hc_head_scale = nn.Parameter(torch.empty(1))
         torch.set_default_dtype(origin_dtype)
-        # self.head = nn.Linear(args.dim, args.vocab_size, bias=False, dtype=torch.float32)
+        self.head = nn.Linear(args.dim, args.vocab_size, bias=False, dtype=torch.float32)
 
 
     def hc_head(self, x: torch.Tensor, hc_fn: torch.Tensor, hc_scale: torch.Tensor, hc_base: torch.Tensor):
@@ -975,15 +975,15 @@ class Transformer(nn.Module):
         h = self.norm(h)
 
         # logging.info(f"h : {h}")
-        # logits = self.head(h[:, -1].float())
+        logits = self.head(h[:, -1].float())
 
 
-        # if world_size > 1:
-        #     all_logits = [torch.empty_like(logits) for _ in range(world_size)]
-        #     dist.all_gather(all_logits, logits)
-        #     logits = torch.cat(all_logits, dim=-1)
-        # return logits
-        return h
+        if world_size > 1:
+            all_logits = [torch.empty_like(logits) for _ in range(world_size)]
+            dist.all_gather(all_logits, logits)
+            logits = torch.cat(all_logits, dim=-1)
+        return logits
+        # return h
 
 
 class DeepSeekModel(nn.Module):
