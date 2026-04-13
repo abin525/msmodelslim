@@ -44,7 +44,7 @@ from msmodelslim.utils.distributed.distributed_task_scheduler import (
     DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX,
     DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX,
     _DtsMultiRankParallelWaveScheduler,
-    _DtsSequtentialWaveScheduler,
+    _DtsSequentialWaveScheduler,
 )
 
 from test.cases.core.runner.dts_distributed_spawn import run_distributed_spawn, spawn_queue
@@ -111,7 +111,7 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
         mock_log = MagicMock()
         with patch.object(dts_mod.time, "perf_counter", side_effect=seq):
             with patch.object(dts_mod, "get_logger", return_value=mock_log):
-                with _DtsSequtentialWaveScheduler(model) as sch:
+                with _DtsSequentialWaveScheduler(model) as sch:
                     sch.submit(lambda: None, dependencies=[])
                     records = sch.run()
 
@@ -133,7 +133,7 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
         mock_log = MagicMock()
         with patch.object(dts_mod.time, "perf_counter", side_effect=seq):
             with patch.object(dts_mod, "get_logger", return_value=mock_log):
-                with _DtsSequtentialWaveScheduler(model) as sch:
+                with _DtsSequentialWaveScheduler(model) as sch:
                     sch.submit(lambda: None, dependencies=[])
                     records = sch.run()
 
@@ -162,7 +162,7 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
         mock_log = MagicMock()
         with patch.object(dts_mod.time, "perf_counter", side_effect=seq):
             with patch.object(dts_mod, "get_logger", return_value=mock_log):
-                with _DtsSequtentialWaveScheduler(model) as sch:
+                with _DtsSequentialWaveScheduler(model) as sch:
                     sch.submit(lambda: None, dependencies=[])
                     sch.submit(lambda: None, dependencies=[])
                     records = sch.run()
@@ -182,7 +182,7 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
         mock_log = MagicMock()
         with patch.object(dts_mod.time, "perf_counter", side_effect=seq):
             with patch.object(dts_mod, "get_logger", return_value=mock_log):
-                with _DtsSequtentialWaveScheduler(model) as sch:
+                with _DtsSequentialWaveScheduler(model) as sch:
                     sch.submit(lambda: None, dependencies=[])
                     sch.submit(lambda: None, dependencies=[])
                     records = sch.run()
@@ -203,7 +203,7 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
         mock_log = MagicMock()
         with patch.object(dts_mod.time, "perf_counter", side_effect=seq):
             with patch.object(dts_mod, "get_logger", return_value=mock_log):
-                with _DtsSequtentialWaveScheduler(model) as sch:
+                with _DtsSequentialWaveScheduler(model) as sch:
                     sch.submit(lambda: None, dependencies=[])
                     sch.submit(lambda: None, dependencies=[])
                     _ = sch.run()

@@ -19,10 +19,10 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from dataclasses import dataclass, field
 import queue as py_queue
 import time
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pygtrie
@@ -171,9 +171,9 @@ class DTSMixin(ABC):
 
     @staticmethod
     def default_state_sync(
-        record: "TaskExecutionRecord",
-        sync_ctx: TaskSyncContext,
-        module: Optional[nn.Module],
+            record: "TaskExecutionRecord",
+            sync_ctx: TaskSyncContext,
+            module: Optional[nn.Module],
     ) -> None:
         """调用 DTS 默认的模块参数/缓冲区同步实现。"""
         _default_module_state_sync(record, sync_ctx, module)
@@ -183,10 +183,11 @@ class DTSMixin(ABC):
         """跨 rank broadcast 张量（对 CPU 张量做后端兼容处理）。"""
         _broadcast_tensor_process_group_safe(tensor, src)
 
+
 def _default_module_state_sync(
-    record: TaskExecutionRecord,
-    sync_ctx: TaskSyncContext,
-    module: Optional[nn.Module] = None,
+        record: TaskExecutionRecord,
+        sync_ctx: TaskSyncContext,
+        module: Optional[nn.Module] = None,
 ) -> None:
     if module is None or not dist.is_initialized() or sync_ctx.world_size <= 1:
         return
@@ -200,7 +201,8 @@ def _default_module_state_sync(
             return b.device
         return torch.device("cpu")
 
-    def _sync_named_tensor(is_param: bool, name: str, tensor_like: Optional[torch.Tensor], requires_grad: bool = False) -> None:
+    def _sync_named_tensor(is_param: bool, name: str, tensor_like: Optional[torch.Tensor],
+                           requires_grad: bool = False) -> None:
         meta = [None]
         if sync_ctx.rank == owner_rank:
             if tensor_like is None:
@@ -217,7 +219,8 @@ def _default_module_state_sync(
 
         current = tensor_like
         if current is None or tuple(current.shape) != owner_meta["shape"] or current.dtype != owner_meta["dtype"]:
-            new_tensor = torch.empty(owner_meta["shape"], dtype=owner_meta["dtype"], device=_infer_module_device(module))
+            new_tensor = torch.empty(owner_meta["shape"], dtype=owner_meta["dtype"],
+                                     device=_infer_module_device(module))
             if is_param:
                 new_param = nn.Parameter(new_tensor, requires_grad=owner_meta["requires_grad"])
                 setattr(module, name, new_param)
@@ -237,7 +240,8 @@ def _default_module_state_sync(
 
     for pname in owner_param_names[0] or []:
         p = module._parameters.get(pname)
-        _sync_named_tensor(is_param=True, name=pname, tensor_like=p, requires_grad=p.requires_grad if p is not None else False)
+        _sync_named_tensor(is_param=True, name=pname, tensor_like=p,
+                           requires_grad=p.requires_grad if p is not None else False)
     for bname in owner_buffer_names[0] or []:
         b = module._buffers.get(bname)
         _sync_named_tensor(is_param=False, name=bname, tensor_like=b)
@@ -266,14 +270,14 @@ class _DtsSingleWaveSchedulerBase(ABC):
 
     @abstractmethod
     def submit(
-        self,
-        fn: Callable[..., Any],
-        args: Tuple[Any, ...] = (),
-        kwargs: Optional[Dict[str, Any]] = None,
-        dependencies: Optional[List[str]] = None,
-        sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
-        parallel: bool = True,
-        wave_parallel_key: Optional[bool] = None,
+            self,
+            fn: Callable[..., Any],
+            args: Tuple[Any, ...] = (),
+            kwargs: Optional[Dict[str, Any]] = None,
+            dependencies: Optional[List[str]] = None,
+            sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+            parallel: bool = True,
+            wave_parallel_key: Optional[bool] = None,
     ) -> None:
         """提交任务。"""
 
@@ -325,14 +329,14 @@ class _DtsSingleWaveSchedulerBase(ABC):
                 self._wave_dep_trie[d] = True
 
     def _submit_common(
-        self,
-        fn: Callable[..., Any],
-        args: Tuple[Any, ...] = (),
-        kwargs: Optional[Dict[str, Any]] = None,
-        dependencies: Optional[List[str]] = None,
-        sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
-        parallel: bool = True,
-        wave_parallel_key: Optional[bool] = None,
+            self,
+            fn: Callable[..., Any],
+            args: Tuple[Any, ...] = (),
+            kwargs: Optional[Dict[str, Any]] = None,
+            dependencies: Optional[List[str]] = None,
+            sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+            parallel: bool = True,
+            wave_parallel_key: Optional[bool] = None,
     ) -> None:
         if self._closed:
             raise RuntimeError("scheduler is closed")
@@ -394,15 +398,15 @@ class _DtsSingleWaveSchedulerBase(ABC):
         return local_results, owner_map, exec_time_map
 
     def _execute_all_rank_tasks(
-        self,
-        task_indices: List[int],
-        queue: Optional[Any],
-        rank: int,
-        world_size: int,
-        local_results: Dict[str, Any],
-        local_exec_rank: Dict[str, int],
-        local_exec_time_s: Dict[str, float],
-        all_ranks_execute_tasks: bool = False,
+            self,
+            task_indices: List[int],
+            queue: Optional[Any],
+            rank: int,
+            world_size: int,
+            local_results: Dict[str, Any],
+            local_exec_rank: Dict[str, int],
+            local_exec_time_s: Dict[str, float],
+            all_ranks_execute_tasks: bool = False,
     ) -> None:
         if not task_indices:
             return
@@ -467,13 +471,13 @@ class _DtsSingleWaveSchedulerBase(ABC):
         return merged
 
     def _sync_all_task(
-        self,
-        owner_map: Dict[str, int],
-        local_results: Dict[str, Any],
-        exec_time_map: Dict[str, float],
-        rank: int,
-        world_size: int,
-        skip_sync_task_ids: Optional[set[str]] = None,
+            self,
+            owner_map: Dict[str, int],
+            local_results: Dict[str, Any],
+            exec_time_map: Dict[str, float],
+            rank: int,
+            world_size: int,
+            skip_sync_task_ids: Optional[set[str]] = None,
     ) -> List[TaskExecutionRecord]:
         sync_ctx = TaskSyncContext(
             model=self.model,
@@ -522,13 +526,13 @@ class _DtsSingleWaveSchedulerBase(ABC):
             _default_module_state_sync(record, sync_ctx, module)
 
     def _finalize_local_wave_skip_cross_rank_sync(
-        self,
-        owner_map: Dict[str, int],
-        local_results: Dict[str, Any],
-        exec_time_map: Dict[str, float],
-        rank: int,
-        world_size: int,
-        t_run_wall_start: float,
+            self,
+            owner_map: Dict[str, int],
+            local_results: Dict[str, Any],
+            exec_time_map: Dict[str, float],
+            rank: int,
+            world_size: int,
+            t_run_wall_start: float,
     ) -> List[TaskExecutionRecord]:
         _log = get_logger()
         skip_sync_task_ids: set[str] = {t.spec.task_id for t in self._tasks}
@@ -574,7 +578,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         if world_size <= 1:
             raise SchemaValidateError(
                 "DTS parallel wave requires multi-rank environment (world_size > 1).",
-                action="Use _DtsSequtentialWaveScheduler for single-rank or no-parallel semantics.",
+                action="Use _DtsSequentialWaveScheduler for single-rank or no-parallel semantics.",
             )
 
     def _has_conflict(self, parallel: bool) -> bool:
@@ -583,16 +587,16 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         return self._tasks[0].spec.parallel != parallel
 
     def submit(
-        self,
-        fn: Callable[..., Any],
-        args: Tuple[Any, ...] = (),
-        kwargs: Optional[Dict[str, Any]] = None,
-        dependencies: Optional[List[str]] = None,
-        sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
-        parallel: bool = True,
-        wave_parallel_key: Optional[bool] = None,
+            self,
+            fn: Callable[..., Any],
+            args: Tuple[Any, ...] = (),
+            kwargs: Optional[Dict[str, Any]] = None,
+            dependencies: Optional[List[str]] = None,
+            sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+            parallel: bool = True,
+            wave_parallel_key: Optional[bool] = None,
     ) -> None:
-        _ = self._submit_common(
+        return self._submit_common(
             fn,
             args=args,
             kwargs=kwargs,
@@ -710,23 +714,23 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         return records
 
 
-class _DtsSequtentialWaveScheduler(_DtsSingleWaveSchedulerBase):
+class _DtsSequentialWaveScheduler(_DtsSingleWaveSchedulerBase):
     def _has_conflict(self, parallel: bool) -> bool:
         _ = parallel
         return False
 
     def submit(
-        self,
-        fn: Callable[..., Any],
-        args: Tuple[Any, ...] = (),
-        kwargs: Optional[Dict[str, Any]] = None,
-        dependencies: Optional[List[str]] = None,
-        sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
-        parallel: bool = True,
-        wave_parallel_key: Optional[bool] = None,
+            self,
+            fn: Callable[..., Any],
+            args: Tuple[Any, ...] = (),
+            kwargs: Optional[Dict[str, Any]] = None,
+            dependencies: Optional[List[str]] = None,
+            sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+            parallel: bool = True,
+            wave_parallel_key: Optional[bool] = None,
     ) -> None:
         _ = parallel
-        _ = self._submit_common(
+        return self._submit_common(
             fn,
             args=args,
             kwargs=kwargs,
@@ -804,9 +808,9 @@ class DistributedTaskScheduler:
         return cls._global_disable_parallel
 
     def __init__(
-        self,
-        model: nn.Module,
-        disable_parallel: bool = False,
+            self,
+            model: nn.Module,
+            disable_parallel: bool = False,
     ) -> None:
         self.model = model
         self.disable_parallel = disable_parallel
@@ -828,13 +832,13 @@ class DistributedTaskScheduler:
         return self._waves[-1].submission_conflicts_with_wave(deps, wave_parallel_key)
 
     def submit(
-        self,
-        fn: Callable[..., Any],
-        args: Tuple[Any, ...] = (),
-        kwargs: Optional[Dict[str, Any]] = None,
-        dependencies: Optional[List[str]] = None,
-        sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
-        parallel: bool = True,
+            self,
+            fn: Callable[..., Any],
+            args: Tuple[Any, ...] = (),
+            kwargs: Optional[Dict[str, Any]] = None,
+            dependencies: Optional[List[str]] = None,
+            sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+            parallel: bool = True,
     ) -> None:
         if self._closed:
             raise RuntimeError("DistributedTaskScheduler is closed")
@@ -850,10 +854,10 @@ class DistributedTaskScheduler:
         if self._must_start_new_wave(deps, wave_parallel_key):
             wave_idx = len(self._waves)
             if effective_local_only:
-                new_wave = _DtsSequtentialWaveScheduler(self.model, task_id_prefix=f"w{wave_idx}_")
+                new_wave = _DtsSequentialWaveScheduler(self.model, task_id_prefix=f"w{wave_idx}_")
             else:
                 new_wave = _DtsMultiRankParallelWaveScheduler(self.model, task_id_prefix=f"w{wave_idx}_")
-            _ = new_wave.submit(
+            new_wave.submit(
                 fn,
                 args=args,
                 kwargs=kwargs,

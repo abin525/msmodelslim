@@ -38,7 +38,7 @@ import torch.nn as nn
 from msmodelslim.utils.distributed.distributed_task_scheduler import (
     DistributedTaskScheduler,
     _DtsMultiRankParallelWaveScheduler,
-    _DtsSequtentialWaveScheduler,
+    _DtsSequentialWaveScheduler,
 )
 from msmodelslim.utils.exception import SchemaValidateError
 
@@ -132,8 +132,8 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             scheduler.submit(self.mock_worker_fn, args=("b",), dependencies=["m2"], parallel=False)
         self.assertEqual(len(scheduler._waves), 2)
         # 单卡/未初始化 dist 下并行 wave 不可构造，分流应落到串行 wave
-        self.assertIsInstance(scheduler._waves[0], _DtsSequtentialWaveScheduler)
-        self.assertIsInstance(scheduler._waves[1], _DtsSequtentialWaveScheduler)
+        self.assertIsInstance(scheduler._waves[0], _DtsSequentialWaveScheduler)
+        self.assertIsInstance(scheduler._waves[1], _DtsSequentialWaveScheduler)
 
     def test_scheduler_disable_parallel_coerces_to_local_wave(self):
         """调度器级 disable_parallel=True 时默认 submit 仍落本地波次且 spec 中 parallel 为 False"""
@@ -141,7 +141,7 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         with scheduler:
             scheduler.submit(self.mock_worker_fn, args=("a",), dependencies=["m1"])
         self.assertEqual(len(scheduler._waves), 1)
-        self.assertIsInstance(scheduler._waves[0], _DtsSequtentialWaveScheduler)
+        self.assertIsInstance(scheduler._waves[0], _DtsSequentialWaveScheduler)
         self.assertFalse(scheduler._waves[0]._tasks[0].spec.parallel)
 
     def test_submit_creates_expected_waves_when_dependencies_conflict_across_tasks(self):

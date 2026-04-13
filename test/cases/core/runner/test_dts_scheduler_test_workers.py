@@ -149,7 +149,7 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
         DistributedTaskScheduler,
         TaskExecutionRecord,
         _DtsMultiRankParallelWaveScheduler,
-        _DtsSequtentialWaveScheduler,
+        _DtsSequentialWaveScheduler,
         clear_distributed_task_work_queue,
     )
 
@@ -228,7 +228,7 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
     # 单波无并行（多 rank）：_DtsSequtentialWaveScheduler
     # ---------------------------
     model = _Root()
-    scheduler = _DtsSequtentialWaveScheduler(model=model)
+    scheduler = _DtsSequentialWaveScheduler(model=model)
     with scheduler:
         scheduler.submit(_fn, args=({"slot": 1},), dependencies=[],
             sync_fn=_shared_sync_should_not_run,
