@@ -32,9 +32,11 @@
 
 ### 实现
 
+#### 代码实现
+
 - 算法在 [msmodelslim/processor/sparse/float_sparse.py](../../../../msmodelslim/processor/sparse/float_sparse.py) 和 [admm.py](../../../../msmodelslim/processor/sparse/admm.py) 中实现：
 
-#### ADMM稀疏器核心类
+**ADMM稀疏器核心类**
 
 ```python
 class AdmmPruner:
@@ -51,7 +53,7 @@ class AdmmPruner:
         ...
 ```
 
-#### 浮点稀疏处理器
+**浮点稀疏处理器**
 
 ```python
 class FloatSparseProcessor(AutoSessionProcessor):
@@ -65,7 +67,7 @@ class FloatSparseProcessor(AutoSessionProcessor):
         ...
 ```
 
-### 核心算法步骤
+#### 核心算法步骤
 
 1. **统计信息收集**：
    - 安装前向hook收集输入激活数据。
@@ -124,9 +126,9 @@ spec:
 | include | 包含的层 | array[string] | ["*"] | 支持通配符匹配，指定要执行浮点稀疏量化的层。 |
 | exclude | 排除的层 | array[string] | [] | 支持通配符匹配，优先级高于include。 |
 
-## 算法参数
+### 算法参数
 
-浮点稀疏算法内部使用以下参数（可通过修改源码调整，[admm.py](../../../../msmodelslim/processor/sparse/admm.py)）：
+浮点稀疏算法内部使用以下参数（可通过修改源码调整，[msmodelslim/processor/sparse/admm.py](../../../../msmodelslim/processor/sparse/admm.py)）：
 
 ```python
 # ADMM参数
@@ -135,16 +137,6 @@ KEEP_PROPORTION = 0.02          # 保持精度的比例：2%
 PERCDAMP = 0.1                  # 阻尼系数
 ITERATIVE_PRUNE = 15            # 迭代稀疏次数
 ITERS = 20                      # ADMM最大迭代次数
-```
-
-## 稀疏配置参数
-
-```python
-FloatSparseProcessorConfig(
-    sparse_ratio=0.3,           # 稀疏比例：取值范围为 0.0~1.0，默认0.3。
-    include=["*"],              # 包含的模块名称模式
-    exclude=[]                  # 排除的模块名称模式
-)
 ```
 
 ## 性能特点
