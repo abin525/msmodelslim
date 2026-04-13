@@ -61,7 +61,7 @@ flowchart TD
 
 ### 新建模型适配器目录和文件
 
-建议在 [`msmodelslim/model/`](../../../msmodelslim/model/__init__.py) 下创建独立目录，如 `qwen3_vl_moe/`，包含以下文件：
+建议在 [`msmodelslim/model/`](../../../msmodelslim/model) 下创建独立目录，如 `qwen3_vl_moe/`，包含以下文件：
 
 - [`model_adapter.py`](../../../msmodelslim/model/qwen3_vl_moe/model_adapter.py)：模型适配器主文件
 - [`__init__.py`](../../../msmodelslim/model/qwen3_vl_moe/__init__.py)：导出适配器类
