@@ -14,6 +14,8 @@
 
 ### 原理
 
+**算法核心：**
+
 SmoothQuant 算法基于以下数学等价变换：
 
 ```text
@@ -28,7 +30,7 @@ Y = XW = (X · diag(s)^(-1)) · (diag(s) · W) = X̂ · Ŵ
 - `X̂ = X · diag(s)^(-1)`：平滑后的激活值
 - `Ŵ = diag(s) · W`：平滑后的权重
 
-平滑缩放因子的计算公式：
+**算法公式：**
 
 ```text
 scales = (A_scale**α / W_scale**(1-α)).clamp(min=1e-5)
@@ -71,7 +73,7 @@ y = torch.cat([linear(x) for linear in linears], dim=-1)
 - 支持可配置的平滑参数：`alpha`（平滑强度）、`symmetric`（对称量化）。
 - 缩放因子下界固定为 `1e-5`。
 
-算法在 [msmodelslim/processor/anti_outlier/smooth_quant/](https://gitcode.com/Ascend/msmodelslim/tree/master/msmodelslim/processor/anti_outlier/smooth_quant) 中实现，处理流程分两阶段：
+算法在 [msmodelslim/processor/anti_outlier/smooth_quant/](https://gitcode.com/Ascend/msmodelslim/tree/master/msmodelslim/processor/anti_outlier/smooth_quant) 中实现，处理流程分两阶段。
 
 #### 预处理阶段
 

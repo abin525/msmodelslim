@@ -13,13 +13,13 @@
 
 ### 原理
 
-Flex AWQ SSZ算法核心：
+**算法核心：**
 
 - 使用激活值的均值（mean）计算激活缩放因子：`Act_Mean_Abs = mean(abs(act))`。
 - 使用实际量化器（LinearQuantizer）评估不同alpha参数下的量化误差。
 - 自动搜索或使用配置的alpha参数，beta固定为0。
 
-Flex AWQ SSZ算法使用以下公式计算平滑缩放因子：
+**算法公式：**
 
 ```text
 scales = (Act_Mean_Abs**alpha / Weight_Max_Abs**beta).clamp(min=1e-5)
@@ -175,7 +175,7 @@ spec:
       alpha: 0.8                          # 激活缩放的系数，取值范围为0-1之间，默认值为None（自动搜索），也支持用户自行配置。
       qconfig:                            # 量化配置，为必填参数。
         act:                              # 激活值量化配置。
-          scope: "per_token"              # 量化范围：per-token 或 per-tensor。
+          scope: "per_token"              # 量化范围：per_token 或 per_tensor。
           dtype: "int8"                   # 量化数据类型：int8。
           symmetric: True                 # 是否对称量化：True 或 False。
           method: "minmax"                # 量化方法：minmax 或其他方法。

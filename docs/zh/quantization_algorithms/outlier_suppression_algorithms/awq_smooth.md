@@ -13,7 +13,7 @@
 
 ### 原理
 
-AWQ 算法使用以下公式计算平滑缩放因子：
+**算法公式：**
 
 ```python
 scales = act_mean.pow(ratio).clamp(min=1e-4)
