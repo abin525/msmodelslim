@@ -73,7 +73,7 @@ y = torch.cat([linear(x) for linear in linears], dim=-1)
 
 #### 代码实现
 
-算法在 [msmodelslim/processor/anti_outlier/smooth_quant/](https://gitcode.com/Ascend/msmodelslim/tree/master/msmodelslim/processor/anti_outlier/smooth_quant) 中实现，处理流程分两阶段。
+算法在 [msmodelslim/processor/anti_outlier/smooth_quant/](../../../../msmodelslim/processor/anti_outlier/smooth_quant) 中实现，处理流程分两阶段。
 
 #### 预处理阶段
 
