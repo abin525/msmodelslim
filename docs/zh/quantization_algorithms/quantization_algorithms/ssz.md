@@ -35,21 +35,21 @@
 
 #### 初始化阶段
 
-    - 使用MinMax观察器计算权重的统计信息（min/max值）。
-    - 基于统计信息计算初始的量化参数（scale和offset）。
+- 使用MinMax观察器计算权重的统计信息（min/max值）。
+- 基于统计信息计算初始的量化参数（scale和offset）。
 
 #### 迭代优化阶段
 
-    - 对称量化：offset固定为0，只优化scale。
-    - 非对称量化：同时优化scale和offset。
-    - 使用最小二乘法计算最优参数。
-    - 贪心更新策略：只保留能改善量化误差的参数。
+- 对称量化：offset固定为0，只优化scale。
+- 非对称量化：同时优化scale和offset。
+- 使用最小二乘法计算最优参数。
+- 贪心更新策略：只保留能改善量化误差的参数。
 
 #### 收敛判断
 
-    - 相对误差变化：`(best_mse - current_mse) / best_mse < threshold`。
-    - 绝对误差变化：`|best_mse - current_mse| < threshold`。
-    - 所有通道都满足收敛条件时提前退出。
+- 相对误差变化：`(best_mse - current_mse) / best_mse < threshold`。
+- 绝对误差变化：`|best_mse - current_mse| < threshold`。
+- 所有通道都满足收敛条件时提前退出。
 
 ## 适用要求
 
