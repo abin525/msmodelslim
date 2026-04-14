@@ -47,7 +47,11 @@ from msmodelslim.utils.distributed.distributed_task_scheduler import (
     _DtsSequentialWaveScheduler,
 )
 
-from test.cases.core.runner.dts_distributed_spawn import run_distributed_spawn, spawn_queue
+from test.cases.core.runner.dts_distributed_spawn import (
+    run_distributed_spawn,
+    start_queue_result_collector,
+    spawn_queue,
+)
 from test.cases.core.runner.test_dts_scheduler_test_workers import _run_dts_multirank_perf_worker
 
 
@@ -231,6 +235,7 @@ def _launch_two_rank_perf_workers(
     """``torch.multiprocessing.spawn`` 启动 2 进程跑 DTS，返回两 rank 的结果 dict（已按 rank 排序）。"""
     work_queue = spawn_queue() if use_work_queue else None
     results_queue = spawn_queue()
+    results_future = start_queue_result_collector(results_queue, expected_results=2)
     run_distributed_spawn(
         2,
         _run_dts_multirank_perf_worker,
@@ -244,8 +249,7 @@ def _launch_two_rank_perf_workers(
         ),
         init_dir_prefix="dts_perf_gloo_",
     )
-
-    raw = [results_queue.get(timeout=timeout_s) for _ in range(2)]
+    raw = results_future.result(timeout_s=timeout_s)
     for r in raw:
         if not r.get("ok", True):
             raise AssertionError(f"DTS perf worker rank {r.get('rank')} failed:\n{r.get('error', r)}")

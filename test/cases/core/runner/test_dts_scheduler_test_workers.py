@@ -58,7 +58,7 @@ def _run_sync_worker_fn(
     module_cls,
     module_kwargs: dict,
     owner_rank: int,
-    results_queue,
+    results_queue=None,
 ):
     """分布式同步测试：由 ``run_distributed_spawn`` 在子进程内 init gloo 后调用。"""
     import traceback
@@ -87,13 +87,6 @@ def _run_sync_worker_fn(
                 else:
                     buffer.fill_(0.0)  # 其他 rank 设置为 0.0
 
-        # 记录同步前的值
-        pre_sync_values = {}
-        for name, param in module.named_parameters(recurse=False):
-            pre_sync_values[f"param_{name}"] = param.data.clone()
-        for name, buffer in module.named_buffers(recurse=False):
-            pre_sync_values[f"buffer_{name}"] = buffer.clone()
-
         # 创建 task spec 和 record
         task = _TaskSpec(task_id="task1")
         record = TaskExecutionRecord(task_id=task.task_id, executor_rank=owner_rank)
@@ -106,7 +99,7 @@ def _run_sync_worker_fn(
         # 执行同步
         _default_module_state_sync(record, sync_ctx, module)
 
-        # 记录同步后的值
+        # 回传完整 post_sync 副本，用于验证大对象传输场景。
         post_sync_values = {}
         for name, param in module.named_parameters(recurse=False):
             post_sync_values[f"param_{name}"] = param.data.clone()
@@ -116,24 +109,23 @@ def _run_sync_worker_fn(
         def _tensor_dict_to_numpy_copy(td: Dict[str, Any]) -> Dict[str, Any]:
             return {k: v.detach().cpu().numpy().copy() for k, v in td.items()}
 
-        results_queue.put(
-            {
-                "ok": True,
-                "rank": rank,
-                "pre_sync": _tensor_dict_to_numpy_copy(pre_sync_values),
-                "post_sync": _tensor_dict_to_numpy_copy(post_sync_values),
-                "module_type": module_cls.__name__,
-            }
-        )
+        result = {
+            "ok": True,
+            "rank": rank,
+            "post_sync": _tensor_dict_to_numpy_copy(post_sync_values),
+            "module_type": module_cls.__name__,
+        }
+        if results_queue is not None:
+            results_queue.put(result)
     except Exception:
+        err = {
+            "ok": False,
+            "rank": rank,
+            "error": traceback.format_exc(),
+        }
         try:
-            results_queue.put(
-                {
-                    "ok": False,
-                    "rank": rank,
-                    "error": traceback.format_exc(),
-                }
-            )
+            if results_queue is not None:
+                results_queue.put(err)
         except Exception:
             pass
 

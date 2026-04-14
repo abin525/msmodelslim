@@ -40,7 +40,11 @@ import torch.nn as nn
 
 from msmodelslim.utils.distributed.distributed_task_scheduler import DistributedTaskScheduler
 
-from test.cases.core.runner.dts_distributed_spawn import run_distributed_spawn, spawn_queue
+from test.cases.core.runner.dts_distributed_spawn import (
+    run_distributed_spawn,
+    start_queue_result_collector,
+    spawn_queue,
+)
 from test.cases.core.runner.test_dts_scheduler_test_workers import (
     _run_disable_parallel_worker,
     _run_dts_dp_serial_oracle_equivalence_worker,
@@ -115,14 +119,14 @@ class TestSharedTaskParallelControl(unittest.TestCase):
     def test_disable_parallel_skips_sync_when_disable_parallel_true(self):
         world_size = 2
         results_queue = spawn_queue()
+        results_future = start_queue_result_collector(results_queue, expected_results=world_size)
         run_distributed_spawn(
             world_size,
             _run_disable_parallel_worker,
             (results_queue,),
             init_dir_prefix="dts_disable_parallel_gloo_",
         )
-
-        results = [results_queue.get() for _ in range(world_size)]
+        results = results_future.result(timeout_s=120.0)
 
         results_by_rank = {r["rank"]: r for r in results}
 
@@ -162,13 +166,14 @@ class TestDtsDpSerialOracleEquivalence(unittest.TestCase):
         for task_seed, init_seed in self._SEED_PAIRS:
             with self.subTest(task_seed=task_seed, init_seed=init_seed):
                 results_queue = spawn_queue()
+                results_future = start_queue_result_collector(results_queue, expected_results=world_size)
                 run_distributed_spawn(
                     world_size,
                     _run_dts_dp_serial_oracle_equivalence_worker,
                     (results_queue, task_seed, init_seed),
                     init_dir_prefix=f"dts_dp_oracle_equiv_gloo_{task_seed}_{init_seed}_",
                 )
-                results = [results_queue.get() for _ in range(world_size)]
+                results = results_future.result(timeout_s=120.0)
                 by_rank = {int(r["rank"]): r for r in results}
                 for r in range(world_size):
                     self.assertIn(r, by_rank, msg=f"missing rank {r} in results")

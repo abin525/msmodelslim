@@ -46,12 +46,15 @@ from msmodelslim.utils.distributed.distributed_task_scheduler import (
     TaskSyncContext,
 )
 
-from test.cases.core.runner.dts_distributed_spawn import run_distributed_spawn, spawn_queue
+from test.cases.core.runner.dts_distributed_spawn import (
+    run_distributed_spawn,
+    start_queue_result_collector,
+    spawn_queue,
+)
 from test.cases.core.runner.test_dts_scheduler_test_workers import _run_sync_worker_fn
 
 
 def _sync_np_to_tensor(x):
-    """子进程经 Queue 传回的是 numpy 数组（避免 spawn 下 Tensor fd 反序列化失败）。"""
     return torch.as_tensor(x)
 
 
@@ -99,17 +102,15 @@ class TestSyncFunctions(unittest.TestCase):
             list: 各 rank 的同步结果
         """
         results_queue = spawn_queue()
+        results_future = start_queue_result_collector(results_queue, expected_results=world_size)
         run_distributed_spawn(
             world_size,
             _run_sync_worker_fn,
             (module_cls, module_kwargs, owner_rank, results_queue),
             init_dir_prefix="dts_gloo_sync_",
         )
-
-        results = []
-        for _ in range(world_size):
-            results.append(results_queue.get(timeout=120))
-
+        results = results_future.result(timeout_s=120.0)
+            
         for r in results:
             if not r.get("ok", True):
                 self.fail(

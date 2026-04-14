@@ -9,10 +9,12 @@
 from __future__ import annotations
 
 import os
+import queue as py_queue
 import shutil
 import tempfile
+import threading
 from functools import wraps
-from typing import Any, Callable, Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple
 
 import torch.multiprocessing as mp
 
@@ -86,6 +88,53 @@ def run_distributed_spawn(
         )
     finally:
         shutil.rmtree(init_dir, ignore_errors=True)
+
+
+class QueueResultFuture:
+    """父进程侧 queue 结果收集 future。"""
+
+    def __init__(self, results_queue, expected_results: int, poll_interval_s: float = 0.2):
+        self._queue = results_queue
+        self._expected = int(expected_results)
+        self._poll_s = float(poll_interval_s)
+        self._results: List[Any] = []
+        self._lock = threading.Lock()
+        self._done = threading.Event()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._consume, name="dts-results-consumer", daemon=True)
+        self._thread.start()
+
+    def _consume(self) -> None:
+        while not self._stop.is_set():
+            try:
+                item = self._queue.get(timeout=self._poll_s)
+            except py_queue.Empty:
+                continue
+            with self._lock:
+                self._results.append(item)
+                if len(self._results) >= self._expected:
+                    self._done.set()
+                    self._stop.set()
+                    return
+
+    def result(self, timeout_s: float = 120.0) -> List[Any]:
+        if self._expected <= 0:
+            return []
+        ok = self._done.wait(timeout=max(float(timeout_s), 1.0))
+        self._stop.set()
+        self._thread.join(timeout=max(1.0, self._poll_s * 5))
+        if not ok:
+            raise TimeoutError(
+                f"QueueResultFuture timeout after {timeout_s}s "
+                f"(collected={len(self._results)}/{self._expected})."
+            )
+        with self._lock:
+            return list(self._results[: self._expected])
+
+
+def start_queue_result_collector(results_queue, expected_results: int, *, poll_interval_s: float = 0.2) -> QueueResultFuture:
+    """启动父进程消费线程并返回结果 future。"""
+    return QueueResultFuture(results_queue, expected_results=expected_results, poll_interval_s=poll_interval_s)
 
 
 def distributed_test(world_size: int = 2, backend: str = "gloo"):
