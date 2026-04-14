@@ -144,8 +144,6 @@ class TestLayerAnalysisProcessor(unittest.TestCase):
         self, mock_create_method, mock_from_config, mock_super_process
     ):
         fake_method = self._build_fake_method()
-        # 假定 get_target_decoder_layers 只返回 layers.0
-        fake_method.get_target_decoder_layers.return_value = ["layers.0"]
         fake_method.filter_layers_by_patterns.return_value = ["layers.0"]
         # get_linear_layers_for_decoder 返回两个 Linear 子模块
         fake_method.get_linear_layers_for_decoder.return_value = [
@@ -161,7 +159,6 @@ class TestLayerAnalysisProcessor(unittest.TestCase):
 
         processor.preprocess(request)
 
-        fake_method.get_target_decoder_layers.assert_called_once_with(self.model, "layers.0")
         fake_method.filter_layers_by_patterns.assert_called_once_with(
             ["layers.0"],
             self.config.patterns,
@@ -198,8 +195,6 @@ class TestLayerAnalysisProcessor(unittest.TestCase):
         fake_method.compute_decoder_layer_scores.return_value = [
             {"name": "layers.0", "score": 0.5},
         ]
-        # 简化：get_target_decoder_layers 仅用于记录 _target_decoder_layers
-        fake_method.get_target_decoder_layers.return_value = ["layers.0"]
         fake_method.filter_layers_by_patterns.return_value = ["layers.0"]
         fake_method.get_linear_layers_for_decoder.return_value = [
             "layers.0.linear1",
