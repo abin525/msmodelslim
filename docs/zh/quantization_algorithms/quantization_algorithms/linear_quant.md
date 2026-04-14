@@ -158,7 +158,7 @@ $$Q = \text{clamp}(\text{round}(\frac{V}{S}) + Z, Q_{min}, Q_{max})$$
 | 参数名 | 作用 | 可选值                                       | 说明                                                                                                               | 默认值 |
 |--------|------|-------------------------------------------|------------------------------------------------------------------------------------------------------------------|--------|
 | scope | 量化范围 | `"per_tensor"`, `"per_token"`, `"pd_mix"` | per_tensor: 整个张量使用相同参数<br/>per_token: 每个token独立参数（动态量化）<br/>pd_mix: prefilling时per_token，decoding时per_tensor | `"per_tensor"` |
-| dtype | 量化数据类型 | `"int8"`, `"int4"`                        | 8位/4位整数量化                                                                                                        | `"int8"` |
+| dtype | 量化数据类型 | `"int8"`, `"int4"`, `"float"` | int8: 8位整数量化<br/>int4: 4位整数量化<br/>float: 16位浮点激活（仅per_tensor支持） | `"int8"` |
 | symmetric | 是否对称量化 | `true`, `false`                           | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整                                                                           | `false` |
 | method | 量化方法 | `"minmax"`, `"histogram"`                 | minmax: 最小最大值量化<br/>histogram: 直方图量化                                                                             | `"minmax"` |
 
@@ -266,6 +266,7 @@ exclude: [ "model.layers.*.self_attn.down_proj" ]
 ### 量化组合有效性
 
 **现象**：并非所有配置组合都是有效的量化组合，当检测到无效的量化配置组合时，无效组合会抛出`UnsupportedError`异常。
+
 **解决方案**：异常信息会详细说明具体的配置冲突原因，请根据异常信息调整配置参数。
 
 ### 层匹配告警
