@@ -36,6 +36,8 @@ Y = XW = (X · diag(s)^(-1)) · (diag(s) · W) = X̂ · Ŵ
 - `X̂ = X · diag(s)^(-1)`：平滑后的激活值
 - `Ŵ = diag(s) · W`：平滑后的权重
 
+平滑缩放因子的计算公式：
+
 ```text
 scales = (A_scale**α / W_scale**(1-α)).clamp(min=1e-5)
 ```
@@ -235,25 +237,25 @@ def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
 
 ## FAQ
 
-### 1. 模块名称不匹配
+### 模块名称不匹配
 
 **现象**: `include/exclude` 未命中时，日志提示未匹配模式。
 
 **解决方案**: 核对完整模块名称是否与 `named_modules()` 返回的路径一致。
 
-### 2. 子图配置错误
+### 子图配置错误
 
 **现象**: `get_adapter_config_for_subgraph()` 返回的配置不正确。
 
 **解决方案**: 检查配置中的 `source` 和 `targets` 字段是否正确。
 
-### 3. 模块不存在
+### 模块不存在
 
 **现象**: 配置中指定的模块名称在模型中不存在。
 
 **解决方案**: 通过 `model.named_modules()` 验证模块是否确实存在。
 
-### 5. 映射关系错误
+### 映射关系错误
 
 **现象**: `MappingConfig` 中的 `source` 和 `targets` 指向错误的模块。
 
