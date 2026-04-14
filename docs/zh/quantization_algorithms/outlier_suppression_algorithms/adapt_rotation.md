@@ -30,7 +30,7 @@
 
 ### 实现
 
-#### 代码架构
+#### 代码实现
 
 算法在 [msmodelslim/processor/adapt_rotation/](../../../../msmodelslim/processor/adapt_rotation) 中实现，核心类包括：
 
@@ -121,33 +121,10 @@ Stage2 在主阶段运行，与 QuaRot 共用同一套层融合、旋转流程�
 
 ## 功能介绍
 
-### 使用说明
-
-作为 Processor 使用，需配置 `type: "adapt_rotation"` 和 `stage: 1` 或 `stage: 2`，不同阶段的配置参数有所差异。Stage1 置于 `spec.prior` 的 process 列表中并配置该阶段的 dataset；Stage2 置于 `spec.process` 主流程列表中。
-
-```yaml
-spec:
-  prior:
-    - process:
-        - type: "adapt_rotation"
-          stage: 1
-          steps: 20
-          quant_dtype: "int4"
-          layer_type: ["up_proj"]  # 根据模型需要进行选择，需考虑旋转影响的线性层
-          block_size: -1
-          max_samples: 2048
-      dataset: mix_calib.jsonl  # 可以指定单独的数据集用于旋转矩阵优化，如果不指定则默认使用主阶段数据集
-
-  process:
-    - type: "adapt_rotation"
-      stage: 2
-      online: False
-      block_size: -1
-      down_proj_online_layers: []
-      max_tp_size: 4
-```
-
 ### YAML 配置示例
+
+作为 Processor 使用，需配置 `type: "adapt_rotation"` 和 `stage: 1` 或 `stage: 2`，不同阶段的配置参数有所差异。Stage1 置于 `spec.prior` 的 process 列表中并配置该阶段的 dataset；Stage2 置于 `spec.process` 主流程列表中。YAML配置示例如下：
+
 
 **多阶段示例（prior + 主阶段）**：
 

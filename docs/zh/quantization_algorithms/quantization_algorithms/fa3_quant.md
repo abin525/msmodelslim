@@ -13,15 +13,17 @@
 
 ### 原理
 
-- **量化目标**：对注意力机制中的 Q、K、V 激活值进行 per-head 粒度的 INT8 量化。
-- **量化粒度**：per-head（每个注意力头独立量化参数），适应不同 head 的激活分布差异。
-- **量化时机**：在 Multi-head Latent Attention (MLA) 计算的关键位置插入量化节点
-- **量化策略**：
+**量化目标**：对注意力机制中的 Q、K、V 激活值进行 per-head 粒度的 INT8 量化。
+
+**量化粒度**：per-head（每个注意力头独立量化参数），适应不同 head 的激活分布差异。
+
+**量化时机**：在 Multi-head Latent Attention (MLA) 计算的关键位置插入量化节点
+
+**量化策略**：
   - **per-head**：对每个注意力头独立计算量化参数。
 
-算法流程：
+**算法流程：**
 
-```text
 1. 收集每个 head 的激活统计数据：
    - 输入：激活张量 x，shape 为 (B, H, S, D)
      其中 B=batch_size, H=num_heads, S=seq_len, D=head_dim
@@ -50,7 +52,6 @@
      * abs_max[h] = max(abs(min_values[h]), abs(max_values[h]))
      * scale[h] = abs_max[h] / 127
    - 输出：量化参数 q_param
-```
 
 ### 实现
 

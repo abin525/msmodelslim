@@ -50,7 +50,7 @@ flowchart TD
 
 ## 多模态模型接入
 
-以下内容将以 [Qwen3-VL-MoE](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/model/qwen3_vl_moe/model_adapter.py)（MoE: Mixture of Experts，混合专家架构的多模态模型）W8A8混合量化场景（简称"场景示例"）的模型接入为例。
+以下内容将以 [Qwen3-VL-MoE](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/model/qwen3_vl_moe/model_adapter.py)（MoE: Mixture of Experts，混合专家架构）W8A8混合量化场景（简称"场景示例"）的模型接入为例。
 
 **Qwen3-VL-MoE的加载策略**：
 

@@ -13,12 +13,6 @@
 
 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../getting_started/install_guide.md)。
 
-## 适用要求
-
-- 当前仅支持MindIE推理部署
-- 当静态量化精度损失大，需要回退的层较多时，可尝试替换为 PDMIX 量化
-- 该算法为线性层量化算法中的激活值量化算法，线性层由 torch.nn.Linear 实现即满足算法需求
-
 ## 原理与实现
 
 ### 原理
@@ -29,21 +23,23 @@
 
 ### 实现
 
-具体实践位置如下：
+具体实现位置如下：
 
 - 量化校准：[`msmodelslim/core/quantizer/impl/minmax.py`](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/core/quantizer/impl/minmax.py) 中的 `ActPDMixMinmax`
 - 量化模式 IR：[`msmodelslim/ir/w8a8_pdmix.py`](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/ir/w8a8_pdmix.py) 中的 `W8A8PDMixFakeQuantLinear`
 - 相关常量：[`msmodelslim/ir/const.py`](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/ir/const.py) 定义 `int8_pd_mix_asym`
+
+## 适用要求
+
+- 当前仅支持MindIE推理部署
+- 当静态量化精度损失大，需要回退的层较多时，可尝试替换为 PDMIX 量化
+- 该算法为线性层量化算法中的激活值量化算法，线性层由 torch.nn.Linear 实现即满足算法需求
 
 ## 功能介绍
 
 ### 昇腾AI处理器支持情况
 
 - 当前仅支持Atlas A2训练、推理、Atlas A3训练、推理系列产品推理部署
-
-### 使用说明
-
-PDMIX 量化算法通过 ModelSlimV1 的 YAML 配置文件使用。
 
 ### YAML配置示例
 
@@ -60,7 +56,7 @@ spec:
           symmetric: false     # PDMIX 量化总体为非对称
           method: "minmax"     # 暂时仅支持 MinMax 算法
         weight: # 权重量化配置   
-          scope: "per_channel" # 暂时仅支持搭配权重 per_channel 量化
+          scope: "per_channel" # 暂时仅支持搭配权重 per-channel 量化
           dtype: "int8"        # 暂时仅支持搭配权重 INT8 量化
           symmetric: true      # 仅支持搭配权重对称量化
           method: "minmax"     # 权重量化算法
