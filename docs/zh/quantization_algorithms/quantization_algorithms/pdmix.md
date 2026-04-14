@@ -56,7 +56,7 @@ spec:
           symmetric: false     # PDMIX 量化总体为非对称
           method: "minmax"     # 暂时仅支持 MinMax 算法
         weight: # 权重量化配置   
-          scope: "per_channel" # 暂时仅支持搭配权重 per-channel 量化
+          scope: "per_channel" # 暂时仅支持搭配权重 per_channel 量化
           dtype: "int8"        # 暂时仅支持搭配权重 INT8 量化
           symmetric: true      # 仅支持搭配权重对称量化
           method: "minmax"     # 权重量化算法
@@ -70,7 +70,7 @@ spec:
 
 | 参数名       | 作用     | 可选值                            | 说明                                            | 默认值                         |
 |-----------|--------|--------------------------------|-----------------------------------------------|-----------------------------|
-| scope     | 量化范围   | `"per_channel"` | per_channel: 每个通道独立参数，仅支持搭配权重 per-channel 量化 | `"per_channel"`             |
+| scope     | 量化范围   | `"per_channel"` | per_channel: 每个通道独立参数，仅支持搭配权重 per_channel 量化 | `"per_channel"` |
 | dtype     | 量化数据类型 | `"int8"` | 8位整数量化，仅支持搭配权重 INT8 量化 | `"int8"` |
 | symmetric | 是否对称量化 | `true` | true: 对称量化，零点为0，仅支持搭配权重对称量化 | `true` |
 | method    | 量化方法   | `"minmax"` | minmax: minmax量化 | `"minmax"` |
