@@ -36,6 +36,8 @@ Y = XW = (X · diag(s)^(-1)) · (diag(s) · W) = X̂ · Ŵ
 - `X̂ = X · diag(s)^(-1)`：平滑后的激活值
 - `Ŵ = diag(s) · W`：平滑后的权重
 
+平滑缩放因子的计算公式：
+
 ```text
 scales = (A_scale**α / W_scale**(1-α)).clamp(min=1e-5)
 ```
