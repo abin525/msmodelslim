@@ -14,11 +14,12 @@
 
 ### 原理
 
-- **量化目标**：对注意力机制中写入 KVCache 的 `key_states` 和 `value_states` 进行 INT8 量化。
-- **量化时机**：在 `DynamicCache.update()` 调用时，拦截 Key/Value 状态应用量化校准。
-- **量化策略**：
-  - **per_channel**：按隐藏层维度计算量化参数，平衡精度和效率。
-- **内存优化**：量化后的缓存状态理论上可减少约 50% 的cache内存占用（FP16→INT8）。
+**核心思想：**
+
+1. **量化目标**：对注意力机制中写入 KVCache 的 `key_states` 和 `value_states` 进行 INT8 量化。
+3. **量化时机**：在 `DynamicCache.update()` 调用时，拦截 Key/Value 状态应用量化校准。
+3. **量化策略**：per_channel：按隐藏层维度计算量化参数，平衡精度和效率。
+4. **内存优化**：量化后的缓存状态理论上可减少约 50% 的cache内存占用（FP16→INT8）。
 
 ### 实现
 
@@ -116,6 +117,11 @@ class FakeQuantDynamicCache(AutoFakeQuantDynamicCache):
   
 ## 功能介绍
 
+### 模型支持
+
+- Qwen2.5系列
+- Qwen3系列
+
 ### YAML配置示例
 
 作为Processor使用，YAML配置示例如下：
@@ -146,10 +152,6 @@ class FakeQuantDynamicCache(AutoFakeQuantDynamicCache):
 | include | 包含的注意力层 | array[string] | ["*"] | 支持通配符匹配，指定要执行KVCache量化的注意力层。 |
 | exclude | 排除的注意力层 | array[string] | [] | 支持通配符匹配，优先级高于include。 |
 
-## 已验证模型列表
-
-- Qwen2.5系列
-- Qwen3系列
 
 ## FAQ
 

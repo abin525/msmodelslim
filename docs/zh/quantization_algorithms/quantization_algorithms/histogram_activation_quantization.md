@@ -220,7 +220,7 @@ spec:
 | method | 量化方法 | `"histogram"` | 固定值，启用直方图激活值量化 |
 
 
-### 配置参数
+### 算法参数
 
 **HistogramObserverConfig**
 

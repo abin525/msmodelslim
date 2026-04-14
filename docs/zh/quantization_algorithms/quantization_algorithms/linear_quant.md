@@ -50,7 +50,7 @@ $$Q = \text{clamp}(\text{round}(\frac{V}{S}) + Z, Q_{min}, Q_{max})$$
 
 ### 支持的量化算法
 
-在 `linear_quant` 处理器中，你可以通过 `method` 参数选择不同的量化算法：
+在 `linear_quant` 处理器中，可以通过 `method` 参数选择不同的量化算法：
 
 | 算法名称 | 适用对象 | 简介 | 详细说明 |
 | :--- | :--- | :--- | :--- |
@@ -158,9 +158,9 @@ $$Q = \text{clamp}(\text{round}(\frac{V}{S}) + Z, Q_{min}, Q_{max})$$
 | 参数名 | 作用 | 可选值                                       | 说明                                                                                                               | 默认值 |
 |--------|------|-------------------------------------------|------------------------------------------------------------------------------------------------------------------|--------|
 | scope | 量化范围 | `"per_tensor"`, `"per_token"`, `"pd_mix"` | per_tensor: 整个张量使用相同参数<br/>per_token: 每个token独立参数（动态量化）<br/>pd_mix: prefilling时per_token，decoding时per_tensor | `"per_tensor"` |
-| dtype | 量化数据类型 | `"int8"`, `"int4"`, `"float"` | int8: 8位整数量化<br/>int4: 4位整数量化<br/>float: 16位浮点激活（仅per_tensor支持） | `"int8"` |
-| symmetric | 是否对称量化 | `true`, `false`                           | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整                                                                           | `false` |
-| method | 量化方法 | `"minmax"`, `"histogram"`                 | minmax: 最小最大值量化<br/>histogram: 直方图量化                                                                             | `"minmax"` |
+| dtype | 量化数据类型 | `"int8"`, `"int4"`, `"float"` | int8: 8位整数量化<br/>int4: 4位整数量化<br/>float: 16位浮点激活（此时需设置scope为"per_tensor"，symmetric为"true"，method为"none"） | `"int8"` |
+| symmetric | 是否对称量化 | `true`, `false` | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整 | `false` |
+| method | 量化方法 | `"minmax"`, `"histogram"` | minmax: 最小最大值量化<br/>histogram: 直方图量化 | `"minmax"` |
 
 #### qconfig.weight (权重量化配置)
 

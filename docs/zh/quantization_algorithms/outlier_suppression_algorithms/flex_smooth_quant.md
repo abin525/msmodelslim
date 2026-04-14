@@ -13,13 +13,13 @@
 
 ### 原理
 
-Flex Smooth Quant算法核心：
+**算法核心：**
 
 - 基于收集的激活统计信息计算每通道的缩放因子。
 - 使用 `flex_smooth_quant` 算法对子图进行灵活平滑量化优化。
 - 支持可配置的平滑参数：`alpha`（激活缩放系数）、`beta`（权重缩放系数），若用户不配置的话，采用二阶段网格搜索方法搜索最佳alpha和beta参数。
 
-Flex Smooth Quant算法使用以下公式计算平滑缩放因子：
+**算法公式：** 
 
 ```text
 scales = (A_scale**alpha / W_scale**beta).clamp(min=1e-5)
