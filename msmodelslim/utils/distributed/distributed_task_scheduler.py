@@ -23,7 +23,7 @@ import queue as py_queue
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import pygtrie
 import torch
@@ -285,7 +285,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
     def _has_conflict(self, parallel: bool) -> bool:
         """判断新任务是否与当前 wave 的并行语义冲突。"""
 
-    def registered_dependency_paths(self) -> set[str]:
+    def registered_dependency_paths(self) -> Set[str]:
         """本波次已登记的非空依赖路径集合（供分波调度器与测试观测）。"""
         return set(self._wave_dep_trie.keys())
 
