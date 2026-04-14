@@ -31,7 +31,7 @@
 
 #### 代码实现
 
-算法在 [msmodelslim/processor/quarot/offline_quarot/quarot.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/processor/quarot/offline_quarot/quarot.py) 中实现。
+算法在 [msmodelslim/processor/quarot/offline_quarot/quarot.py](../../../../msmodelslim/processor/quarot/offline_quarot/quarot.py) 中实现。
 
 #### 处理流程时序图
 
@@ -383,7 +383,7 @@ class LAOSOnlineRotationInterface:
 
 **现象**：输入模型的维度暂未被支持，导致旋转矩阵创建失败。
 
-**解决方案**：请先确定指定维度的 Hadamard 矩阵存在，参考 [msmodelslim/processor/quarot/common/hadamard_txt](https://gitcode.com/Ascend/msmodelslim/tree/master/msmodelslim/processor/quarot/common/hadamard_txt) 添加特定维度的矩阵，并在 [msmodelslim/processor/quarot/common/hadamard.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/processor/quarot/common/hadamard.py) 进行补充。
+**解决方案**：请先确定指定维度的 Hadamard 矩阵存在，参考 [msmodelslim/processor/quarot/common/hadamard_txt](../../../../msmodelslim/processor/quarot/common/hadamard_txt) 添加特定维度的矩阵，并在 [msmodelslim/processor/quarot/common/hadamard.py](../../../../msmodelslim/processor/quarot/common/hadamard.py) 进行补充。
 
 ### 张量并行配置错误
 
@@ -416,4 +416,4 @@ class LAOSOnlineRotationInterface:
 **解决方案**：
 - 确保模型基于Transformer decoder架构。
 - 检查适配器是否正确实现了所有`QuaRotInterface`接口方法（如果启用在线旋转，还需实现`LAOSOnlineRotationInterface`）。
-- 参考 [msmodelslim/model/qwen3/model_adapter.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/model/qwen3/model_adapter.py) 或 [msmodelslim/model/deepseek_v3/model_adapter.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/model/deepseek_v3/model_adapter.py) 的实现示例。
+- 参考 [msmodelslim/model/qwen3/model_adapter.py](../../../../msmodelslim/model/qwen3/model_adapter.py) 或 [msmodelslim/model/deepseek_v3/model_adapter.py](../../../../msmodelslim/model/deepseek_v3/model_adapter.py) 的实现示例。
