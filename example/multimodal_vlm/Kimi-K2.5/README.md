@@ -50,6 +50,7 @@ Kimi K2.5模型采用混合专家（MoE）架构，参数量较大且存在需�
 ![img_1.png](img_1.png)
 
 2、原始权重文件`modeling_kimi_k25.py`中存在代码错误，需检查修改，修改参考如下：
+
 ```python
 self.blocks = nn.ModuleList([
     MoonViTEncoderLayer(
