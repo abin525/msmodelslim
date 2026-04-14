@@ -573,7 +573,7 @@ QuaRot 是一种基于旋转的量化方法，用于保持量化后模型的功�
 
 #### optional/quarot.safetensors
 
-当使用 QuaRot 算法且配置 `export_extra_info: True` 时，量化工具会在 `save_path` 目录下额外生成 `optional/` 子目录，以 SafeTensors 格式存储 QuaRot 使用的全局旋转矩阵 `Q`：
+当使用 QuaRot 算法且配置 `export_extra_info: True` 时，量化工具会在 `save_path` 目录下额外生成 `optional/` 子目录，以 SafeTensors 格式存储 QuaRot 使用的全局旋转矩阵 `Q`。其目录结构如下：
 
 ```bash
 optional/
