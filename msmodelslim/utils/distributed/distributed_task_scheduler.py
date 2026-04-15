@@ -505,27 +505,13 @@ class _DtsSingleWaveSchedulerBase(ABC):
             task.sync_fn(record, sync_ctx)
             return
 
-        modules: List[Optional[nn.Module]] = []
-        if task.spec.dependencies:
-            for dep in task.spec.dependencies:
-                module = self.model.get_submodule(dep)
-                modules.append(module)
-        else:
-            modules = [None]
+        if not task.spec.dependencies:
+            return
 
-        for module in modules:
-            if module is None:
-                _default_module_state_sync(record, sync_ctx, None)
-                continue
-            if isinstance(module, DTSMixin):
-                module.distributed_sync(record, sync_ctx)
-                continue
-            # 依赖路径可能指向父模块：在子模块树内逐节点同步。
-            # ``module.modules()`` 包含自身；当存在子模块时，仅同步子树节点，避免父节点重复同步。
-            submodules = [sub for sub in module.modules() if sub is not module]
-            if not submodules:
-                submodules = [module]
-            for sub in submodules:
+        for dep in task.spec.dependencies:
+            module = self.model.get_submodule(dep)
+            # 依赖路径可能指向父模块，统一按子树节点逐个同步（包含模块自身）。
+            for sub in module.modules():
                 if isinstance(sub, DTSMixin):
                     sub.distributed_sync(record, sync_ctx)
                 else:

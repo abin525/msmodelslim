@@ -53,6 +53,8 @@
 | `<<-- Sync_MinMax (all_reduce min/max) -->>` | 对 min/max 等统计进行跨 rank 聚合，使激活量化参数（scale/offset/clip 等）在各 rank 上保持一致。 |
 | `scale/offset; weight DF` | 根据聚合后的统计写回**激活**量化参数（scale/offset 等）；权重侧为 Data-Free 等**确定性**权重量化，`weight DF` 表示该路径。 |
 
+说明：动态量化路径通常不依赖校准统计跨 rank 同步，因此本文示例聚焦「需要同步统计量」的静态量化主路径；动态量化本身并非不支持。
+
 从流程可见，初始模型加载（Load）后，每个 rank 都拥有完整且相同的模型副本。经过 IterSmooth 和 LinearQuant 两个阶段的处理后，各 rank 仍保持一致：
 
 * **相同的量化权重**：IterSmooth 阶段，每个 rank 计算出相同的 Smooth 参数并应用；LinearQuant 阶段的 Data-Free 权重量化算法具有确定性，因此最终量化权重在各 rank 上一致。
@@ -241,10 +243,10 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 
 ```python
 # 跨 rank 并行任务
-scheduler.submit(run_quant, layer_name, dependencies=[layer_dep], parallel=True)
+scheduler.submit(run_quant, args=(layer_name,), dependencies=[layer_dep], parallel=True)
 
 # 本地全 rank 任务（常用于不需要跨 rank owner/同步的阶段）
-scheduler.submit(run_local_stage, layer_name, dependencies=[layer_dep], parallel=False)
+scheduler.submit(run_local_stage, args=(layer_name,), dependencies=[layer_dep], parallel=False)
 ```
 
 调度器按 **波次（wave）** 切分：依赖无冲突且 **`parallel` 规范化后一致**的任务可在同一波次内由不同 rank 并行执行；每波结束后进入同步，将 owner rank 上的状态对齐到全体。因此 `dependencies`（模块路径列表）既用于**波次冲突检测**，也用于同步阶段按路径解析 `nn.Module`（或在提供 `sync_fn` 时走自定义同步）。波次按提交顺序依次执行，波次内由调度器分配 shared 任务的 executor（owner），并在同步阶段对齐模块状态。
@@ -333,7 +335,7 @@ with DistributedTaskScheduler(model=model) as scheduler:
 
 ### 基本用法示例（摘自现有 Processor）
 
-`LinearQuantProcessor` 在共享层上对 data-free 的 `weight_quantizer` 进行**预先物化**时，将候选层收集后提交给 DTS，避免在 Processor 内手写多 rank 调度：
+`LinearQuantProcessor` 在共享层上对 data-free 的 `weight_quantizer` 进行**提前生成（materialize）**时，将候选层收集后提交给 DTS，避免在 Processor 内手写多 rank 调度：
 
 ```python
         with DistributedTaskScheduler(
@@ -353,6 +355,13 @@ with DistributedTaskScheduler(model=model) as scheduler:
 ```
 
 开发者可参考同一文件中的 `_materialize_shared_data_free_weights` 与任务拆分逻辑，将自己的「可并行子任务」改造为 `submit(fn, args=..., kwargs=..., dependencies=...)`。
+
+### 可跳转参考链接
+
+- DTS 实现：[msmodelslim/utils/distributed/distributed_task_scheduler.py](../../../msmodelslim/utils/distributed/distributed_task_scheduler.py)
+- 任务拆分参考（shared data-free 权重）：[msmodelslim/processor/quant/linear.py](../../../msmodelslim/processor/quant/linear.py)
+- 多进程默认同步用例：[test/cases/utils/distributed/test_dts_default_sync_multiprocess.py](../../../test/cases/utils/distributed/test_dts_default_sync_multiprocess.py)
+- 性能日志契约用例：[test/cases/utils/distributed/test_dts_performance.py](../../../test/cases/utils/distributed/test_dts_performance.py)
 
 ### 语义等价
 

@@ -130,8 +130,8 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertIsInstance(records[0].sync_meta, dict)
 
-    def test_sync_task_parent_dependency_syncs_children_without_resync_parent(self):
-        """测试：dependencies 指向父模块时，仅同步子模块（不重复同步父模块自身）"""
+    def test_sync_task_parent_dependency_syncs_parent_and_children(self):
+        """测试：dependencies 指向父模块时，按 modules() 语义同步父模块及子模块"""
         dts_sync_calls = 0
 
         class SyncLeaf(nn.Module, DTSMixin):
@@ -177,8 +177,9 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
                 wave._sync_task(task, record, sync_ctx)
 
         self.assertEqual(dts_sync_calls, 1)
-        self.assertEqual(len(synced_modules), 1)
-        self.assertIs(synced_modules[0], model.parent.plain_leaf)
+        self.assertEqual(len(synced_modules), 2)
+        self.assertIs(synced_modules[0], model.parent)
+        self.assertIs(synced_modules[1], model.parent.plain_leaf)
 
     def test_sync_task_leaf_dependency_default_syncs_once(self):
         """测试：dependencies 直接指向叶子模块时，默认同步仍执行且仅一次"""
