@@ -31,14 +31,17 @@ from torch import distributed as dist
 from torch import nn
 
 from msmodelslim.utils.exception import SchemaValidateError
-from msmodelslim.utils.logging import logger_setter, get_logger
+from msmodelslim.utils.logging import get_logger
 
 # DTS：进程池风格 submit/run；多卡 owner/队列与同步见 docs/zh/developer_guide/multi_card_quantization.md。
 
 # 共享队列 ``queue.get`` 超时（秒），避免进程间异常时无限阻塞。
 DISTRIBUTED_TASK_QUEUE_GET_TIMEOUT_S = 300
 
-# 性能指引日志前缀（勿改文案；``test_dts_performance.TestDtsPerformanceGuidanceLogContract`` 依赖）。
+# 用户可见调度日志统一前缀（便于过滤）；性能指引常量勿改文案。
+DTS_USER_LOG_PREFIX = "【DTS】 "
+
+# 性能指引日志前缀（勿改文案；``test.cases.utils.distributed.test_dts_performance.TestDtsPerformanceGuidanceLogContract`` 依赖）。
 DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX = "DTS run time summary:"
 DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX = "DTS not suitable for parallel"
 DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX = "DTS speedup ratio (T_run / sum(task_exec))"
@@ -244,7 +247,6 @@ def _default_module_state_sync(
         _sync_named_tensor(is_param=False, name=bname, tensor_like=b)
 
 
-@logger_setter("msmodelslim.utils.distributed.distributed_task_scheduler")
 class _DtsSingleWaveSchedulerBase(ABC):
     """单波次调度基类（内部）；子类实现并行或本地全量语义。"""
 
@@ -512,10 +514,22 @@ class _DtsSingleWaveSchedulerBase(ABC):
             modules = [None]
 
         for module in modules:
-            if module is not None and isinstance(module, DTSMixin):
+            if module is None:
+                _default_module_state_sync(record, sync_ctx, None)
+                continue
+            if isinstance(module, DTSMixin):
                 module.distributed_sync(record, sync_ctx)
                 continue
-            _default_module_state_sync(record, sync_ctx, module)
+            # 依赖路径可能指向父模块：在子模块树内逐节点同步。
+            # ``module.modules()`` 包含自身；当存在子模块时，仅同步子树节点，避免父节点重复同步。
+            submodules = [sub for sub in module.modules() if sub is not module]
+            if not submodules:
+                submodules = [module]
+            for sub in submodules:
+                if isinstance(sub, DTSMixin):
+                    sub.distributed_sync(record, sync_ctx)
+                else:
+                    _default_module_state_sync(record, sync_ctx, sub)
 
     def _build_records_without_sync(
         self,
@@ -550,7 +564,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
     ) -> List[TaskExecutionRecord]:
         _log = get_logger()
         _log.info(
-            "run stage(sync): synchronize task results skip_sync_count=%s",
+            DTS_USER_LOG_PREFIX + "run stage(sync): synchronize task results skip_sync_count=%s",
             len(self._tasks),
         )
         records = self._build_records_without_sync(owner_map, local_results, exec_time_map)
@@ -558,7 +572,8 @@ class _DtsSingleWaveSchedulerBase(ABC):
         total_sync_s = sum(float(r.sync_time_s or 0.0) for r in records)
         ratio = (total_exec_s / total_sync_s) if total_sync_s > 0 else float("inf")
         _log.debug(
-            DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX
+            DTS_USER_LOG_PREFIX
+            + DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX
             + " rank=%s world_size=%s total_exec_s=%.6f total_sync_s=%.6f exec_over_sync=%.6f",
             rank,
             world_size,
@@ -568,12 +583,17 @@ class _DtsSingleWaveSchedulerBase(ABC):
         )
         if total_sync_s > 0 and ratio <= 1.0:
             _log.debug(
-                DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX
+                DTS_USER_LOG_PREFIX
+                + DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX
                 + ": exec_over_sync=%.6f (<=1). Sync cost dominates.",
                 ratio,
             )
         _ = t_run_wall_start
-        _log.info("DistributedTaskScheduler.run done: rank=%s record_count=%s", rank, len(records))
+        _log.info(
+            DTS_USER_LOG_PREFIX + "DistributedTaskScheduler.run done: rank=%s record_count=%s",
+            rank,
+            len(records),
+        )
         return records
 
 
@@ -621,7 +641,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         rank = dist.get_rank() if dist.is_initialized() else 0
         _log = get_logger()
         _log.info(
-            "DistributedTaskScheduler.run start: rank=%s world_size=%s task_count=%s",
+            DTS_USER_LOG_PREFIX + "DistributedTaskScheduler.run start: rank=%s world_size=%s task_count=%s",
             rank,
             world_size,
             len(self._tasks),
@@ -642,12 +662,12 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         local_exec_time_s: Dict[str, float] = {}
         queue = get_distributed_task_work_queue()
         _log.info(
-            "DTS owner policy: queue=%s (None -> i%%ws owner; set via set_distributed_task_work_queue)",
+            DTS_USER_LOG_PREFIX + "DTS owner policy: queue=%s (None -> i%%ws owner; set via set_distributed_task_work_queue)",
             "shared" if queue is not None else "static_rr",
         )
         executed_here = _dp_tasks_executed_on_this_rank(n_tasks, rank, world_size, False)
         _log.info(
-            "run stage(multi-rank): task_count=%s executed_on_this_rank(estimate)=%s queue=%s disable_parallel=%s",
+            DTS_USER_LOG_PREFIX + "run stage(multi-rank): task_count=%s executed_on_this_rank(estimate)=%s queue=%s disable_parallel=%s",
             n_tasks,
             executed_here,
             queue is not None,
@@ -667,7 +687,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         exec_time_map = self._merge_exec_time_map_multirank(local_exec_time_s, world_size)
 
         _log.info(
-            "run stage(sync): synchronize task results skip_sync_count=%s",
+            DTS_USER_LOG_PREFIX + "run stage(sync): synchronize task results skip_sync_count=%s",
             0,
         )
         records = self._sync_all_task(
@@ -682,7 +702,8 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         total_sync_s = sum(float(r.sync_time_s or 0.0) for r in records)
         ratio = (total_exec_s / total_sync_s) if total_sync_s > 0 else float("inf")
         _log.debug(
-            DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX
+            DTS_USER_LOG_PREFIX
+            + DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX
             + " rank=%s world_size=%s total_exec_s=%.6f total_sync_s=%.6f exec_over_sync=%.6f",
             rank,
             world_size,
@@ -692,7 +713,8 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         )
         if total_sync_s > 0 and ratio <= 1.0:
             _log.debug(
-                DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX
+                DTS_USER_LOG_PREFIX
+                + DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX
                 + ": exec_over_sync=%.6f (<=1). Sync cost dominates.",
                 ratio,
             )
@@ -701,7 +723,8 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
             if total_exec_s > 0:
                 speedup_ratio = t_run_wall_s / float(total_exec_s)
                 _log.info(
-                    DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX
+                    DTS_USER_LOG_PREFIX
+                    + DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX
                     + ": rank=%s world_size=%s T_run_s=%.6f sum_task_exec_s=%.6f ratio=%.6f",
                     rank,
                     world_size,
@@ -711,11 +734,16 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
                 )
             else:
                 _log.info(
-                    DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX
+                    DTS_USER_LOG_PREFIX
+                    + DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX
                     + ": rank=%s sum_task_exec_s=0 (no measurable task exec time)",
                     rank,
                 )
-        _log.info("DistributedTaskScheduler.run done: rank=%s record_count=%s", rank, len(records))
+        _log.info(
+            DTS_USER_LOG_PREFIX + "DistributedTaskScheduler.run done: rank=%s record_count=%s",
+            rank,
+            len(records),
+        )
         return records
 
 
@@ -754,18 +782,18 @@ class _DtsSequentialWaveScheduler(_DtsSingleWaveSchedulerBase):
         rank = dist.get_rank() if dist.is_initialized() else 0
         _log = get_logger()
         _log.info(
-            "DistributedTaskScheduler.run start: rank=%s world_size=%s task_count=%s",
+            DTS_USER_LOG_PREFIX + "DistributedTaskScheduler.run start: rank=%s world_size=%s task_count=%s",
             rank,
             world_size,
             len(self._tasks),
         )
 
         if world_size == 1:
-            _log.info("run stage(single-rank): execute local tasks")
+            _log.info(DTS_USER_LOG_PREFIX + "run stage(single-rank): execute local tasks")
             local_results, owner_map, exec_time_map = self._run_single_rank(0, 1)
         else:
             _log.info(
-                "run stage(no-parallel wave): each rank executes all %s tasks locally; cross-rank sync skipped",
+                DTS_USER_LOG_PREFIX + "run stage(no-parallel wave): each rank executes all %s tasks locally; cross-rank sync skipped",
                 len(self._tasks),
             )
             n_tasks = len(self._tasks)
@@ -796,7 +824,6 @@ class _DtsSequentialWaveScheduler(_DtsSingleWaveSchedulerBase):
         )
 
 
-@logger_setter("msmodelslim.utils.distributed.distributed_task_scheduler")
 class DistributedTaskScheduler:
     """分波调度：依赖/前缀与 parallel 语义冲突则新开波次；详见 multi_card_quantization 文档。"""
 

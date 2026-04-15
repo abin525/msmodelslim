@@ -1,16 +1,16 @@
 # 多卡量化指南
 
-在逐层量化方案中，量化任务通常在单卡上执行。这种方式虽然保证了资源受限场景下的可用性，却限制了量化效率。实际应用中，许多用户拥有多张GPU卡，但现有量化流程并非计算密集型任务，受显存容量、Python单进程机制等因素制约，无法充分利用多卡并行能力。为此，我们引入多卡量化机制，通过多卡、多进程并行执行，充分释放硬件资源，提升量化效率。
+在逐层量化方案中，量化任务通常在单卡上执行。这种方式虽然保证了资源受限场景下的可用性，却限制了量化效率。实际应用中，许多用户拥有多张昇腾 NPU 卡，但现有量化流程并非计算密集型任务，受设备内存容量、Python 单进程机制等因素制约，无法充分利用多卡并行能力。为此，我们引入多卡量化机制，通过多卡、多进程并行执行，充分释放硬件资源，提升量化效率。
 
-本文档面向**后续算法开发者**，说明如何将自定义 **Processor**（算法载体）接入多卡量化框架。开发者需掌握 **DP 多卡量化的工作原理与核心原则**。若接入后仍存在「单进程串行、大循环」等性能瓶颈，可进一步了解 **DTS（DistributedTaskScheduler，任务级并行调度）**，通过任务划分与提交，将执行与同步托管给调度器，在保持语义一致的前提下提升算法执行效率。
+本文档面向**后续算法开发者**，说明如何将自定义 **Processor**（算法载体）接入多卡量化框架。开发者需掌握 **DP 多卡量化的工作原理与核心原则**。若接入后仍存在「单进程串行、大循环」等性能瓶颈，可进一步了解 **DTS（DistributedTaskScheduler，任务级并行调度）**，通过任务划分与提交，将执行与同步托管给调度器，在保持语义一致的前提下提升算法执行效率。本文涉及的 DTS 实现与示例代码语法上兼容 **Python 3.8–3.12**（具体环境与依赖组合以仓库发布说明及 CI 为准）。
 
 ## DP多卡量化全流水示意图
 
-目前 `msmodelslim` 主要支持基于 DP（数据并行）的多卡量化。下图展示了一条典型的 DP 多卡量化流水线，由异常值抑制（IterSmooth）和线性层静态量化（LinearQuant）构成：
+目前 **msModelSlim** 主要支持基于 DP（数据并行）的多卡量化（集合通信后端常见为 **HCCL** 等）。下图展示了一条典型的 DP 多卡量化流水线，由**离群值抑制（Iterative Smooth，实现与文档中常写作 `IterSmooth`）**和线性层静态量化（LinearQuant）构成：
 
 ```text
 +--------------------------------------------------------------------------------+
-|              DP multi-GPU pipeline (IterSmooth + LinearQuant, sketch)          |
+|              DP multi-NPU pipeline (IterSmooth + LinearQuant, sketch)          |
 |                                                                                |
 |  +-----------------------------+      +-----------------------------+          |
 |  | Rank 0                      |      | Rank 1                      |          |
@@ -35,21 +35,21 @@
 | --- | --- |
 | `Load (full model replica)` | 每个 rank **加载完整模型副本**（权重拓扑与参数量与单卡一致）；DP 下各 rank 初始权重完全相同。 |
 
-### IterSmooth（Smooth 异常值抑制）
+### IterSmooth（离群值抑制 / Iterative Smooth）
 
 | 步骤 | 说明 |
 | --- | --- |
-| `IterSmooth` | 异常值抑制阶段；本段内顺序为本地采集激活统计 → 跨 rank 聚合 → 应用 smooth scale。 |
-| `collect activation (shard)` | 各 rank 在本地校准分片（calib shard）上前向，**收集激活**统计（仅本地可见的聚合前统计）。 |
-| `<<-- Sync_Activation_Stats (all_reduce / all_gather) -->>` | 本地统计完成后、写入 smooth 之前，跨 rank 聚合激活侧统计（例如 max/min 用 `all_reduce`，列表/直方图用 `all_gather` 再合并），使各 rank 基于**同一套全局统计**计算 smooth。 |
-| `apply smooth scale` | 在聚合后的统计上计算并应用 smooth scale，写回模型或处理器状态。 |
+| `IterSmooth` | 离群值抑制（Iterative Smooth）阶段；本段内顺序为**本 rank**采集激活统计 → 跨 rank 聚合 → 应用 smooth scale。 |
+| `collect activation (shard)` | 各 rank 在本地校准分片（calib shard）上前向，**收集激活**统计（聚合前仅本 rank 可见的统计）。 |
+| `<<-- Sync_Activation_Stats (all_reduce / all_gather) -->>` | **本 rank**统计完成后、写入 smooth 之前，跨 rank 聚合激活侧统计。IterSmooth 路径上常见为由 Observer 对齐的 min/max 等；其他静态量化路径若需要列表、直方图等更细粒度统计，通常使用 `all_gather`（或等价合并策略）再汇总，使各 rank 基于**同一套全局统计**计算 smooth。 |
+| `apply smooth scale` | 在聚合后的统计上计算并应用 smooth scale，写回模型权重及相关 buffer。 |
 
 ### LinearQuant（nn.Linear 量化）
 
 | 步骤 | 说明 |
 | --- | --- |
-| `LinearQuant` | 线性层静态量化；本段内顺序为本地激活 minmax → 跨 rank 聚合 → 写回激活量化参数并完成权重量化。 |
-| `activation minmax (shard)` | 在本地分片上对**激活**进行 min/max（或其他静态量化所需统计）观测。 |
+| `LinearQuant` | 线性层静态量化；本段内顺序为**本 rank**激活 minmax → 跨 rank 聚合 → 写回激活量化参数并完成权重量化。 |
+| `activation minmax (shard)` | 在本 rank 的校准分片上对**激活**进行 min/max（或其他静态量化所需统计）观测。 |
 | `<<-- Sync_MinMax (all_reduce min/max) -->>` | 对 min/max 等统计进行跨 rank 聚合，使激活量化参数（scale/offset/clip 等）在各 rank 上保持一致。 |
 | `scale/offset; weight DF` | 根据聚合后的统计写回**激活**量化参数（scale/offset 等）；权重侧为 Data-Free 等**确定性**权重量化，`weight DF` 表示该路径。 |
 
@@ -62,18 +62,18 @@
 
 ## Processor支持DP多卡量化
 
-在 `msModelSlim` v1 架构中，**算法的载体是 Processor**。算法多基于 PyTorch 编写，通常采用单进程思维，较少考虑多进程场景。要接入多卡，需明确「本地统计 → 必要时的跨 rank 聚合 → 基于全局一致统计更新状态」这条链路，并在实现中显式体现。
+在 **msModelSlim** v1 架构中，**算法的载体是 Processor**。算法多基于 PyTorch 编写，通常采用单进程思维，较少考虑多进程场景。要接入多卡，需明确「**本 rank 统计** → 必要时的跨 rank 聚合 → 基于全局一致统计更新状态」这条链路，并在实现中显式体现。
 
 ### 基本原则
 
-1. **核心原则（与上文流水线一致）**：在 DP 下，每个 rank 持有**完整模型副本**。任一 Processor 执行结束后，各 rank 上的**模型权重与量化相关状态**（observer 累积量、scale、hook 状态等）必须**一致**，否则后续层或导出会出现不可预期的分歧。
-2. **本地分片 + 全局聚合**：校准数据通常按 rank 分片（calib shard）。若仅使用本地 shard 得到的统计，必须在算法内通过 `all_reduce` / `all_gather` + 合并，或经由 **Observer / Quantizer 的 `sync` 路径**（见下节案例），得到**各 rank 相同的聚合结果**后再写回。
+1. **核心原则（与上文流水线一致）**：在 DP 下，每个 rank 持有**完整模型副本**。任一 Processor 执行结束后，各 rank 上的**模型权重与量化相关状态**（observer 累积量、scale、hook 状态等）必须**一致**，否则在**后续层前向计算**以及**导出阶段**可能出现 rank 间不可预期的数值或行为分歧。
+2. **本地分片 + 全局聚合**：校准数据通常按 rank 分片（calib shard）。若某阶段只产生**本 rank 统计**（来自本地 calib shard），在将其作为全局一致状态写回前，必须在算法内通过 `all_reduce` / `all_gather` + 合并，或经由 **Observer / Quantizer 的 `sync` 路径**（见下节案例），得到**各 rank 相同的聚合结果**后再写回。
 3. **共享模块**：若同一参数在多个「逻辑位置」复用（`DistHelper.is_shared(name)` 为真），统计或权重量化更新必须在各 rank 间对齐，避免某一 rank 更新了共享权重而其他 rank 未同步。
 4. **职责边界**：**Processor 内的算法实现按「标准 DP」建模**（全副本、分片校准、同步后一致）。**专家并行（EP）** 等与「按 rank 切分不同专家权重」相关的裁剪、调度与全局开关，由 **model adapter** 与框架侧机制处理，详见本文「DP vs EP」一节。**不要在 Processor 内自行假设 EP 拓扑**。
 
 ### 编写案例
 
-下面用仓库内已有实现说明两类典型接入方式：**异常值抑制（统计 + hook）** 与**激活 per-tensor MinMax（observer + sync）**。
+下面用仓库内已有实现说明两类典型接入方式：**离群值抑制（Iterative Smooth，统计 + hook）** 与**激活 per-tensor MinMax（observer + sync）**。
 
 #### IterSmoothProcessor
 
@@ -181,7 +181,7 @@ IterSmooth 的路径是「hook 采集 → Observer 带 sync 聚合 → 再 `iter
 |  | Cost ~ T1+T2+T3+T4          |      | Cost ~ T1+T2+T3+T4          |          |
 |  +-----------------------------+      +-----------------------------+          |
 |                                                                                |
-|  Wall-clock ~ (T1+T2+T3+T4) per rank; 2 GPUs do not halve this unless split    |
+|  Wall-clock ~ (T1+T2+T3+T4) per rank; 2 NPUs do not halve this unless split    |
 +--------------------------------------------------------------------------------+
 ```
 
@@ -277,6 +277,8 @@ scheduler.submit(run_local_stage, layer_name, dependencies=[layer_dep], parallel
 - `sync_fn`（任务级覆盖）
 - `DTSMixin.distributed_sync()`（模块级自定义；**必须**混入 `DTSMixin`，否则不会走该分支）
 - 默认同步函数（参数/缓冲区同步）
+
+`dependencies` 指向**父模块**时，默认同步会遍历该子树内的各个 `nn.Module` 节点：对每个节点仅同步其**直系** `Parameter` / `buffer`（与 `_default_module_state_sync` 的 `recurse=False` 语义一致）；若某子节点混入了 `DTSMixin`，则对该节点调用 `distributed_sync`，而不再对其套用默认参数/buffer 广播（由自定义逻辑负责一致性）。
 
 **类级扩展示例**（在子模块上混入并实现；`submit` 的 `dependencies` 须能解析到该实例）：
 

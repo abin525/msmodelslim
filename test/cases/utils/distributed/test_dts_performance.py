@@ -47,12 +47,12 @@ from msmodelslim.utils.distributed.distributed_task_scheduler import (
     _DtsSequentialWaveScheduler,
 )
 
-from test.cases.core.runner.dts_distributed_spawn import (
+from test.cases.utils.distributed.dts_distributed_spawn import (
     run_distributed_spawn,
     start_queue_result_collector,
     spawn_queue,
 )
-from test.cases.core.runner.test_dts_scheduler_test_workers import _run_dts_multirank_perf_worker
+from test.cases.utils.distributed.test_dts_scheduler_test_workers import _run_dts_multirank_perf_worker
 
 
 def _fake_all_gather_object_for_two_ranks(object_list, obj):

@@ -387,7 +387,7 @@ def _run_dts_dp_serial_oracle_equivalence_worker(
         clear_distributed_task_work_queue,
     )
 
-    from test.cases.core.runner.dts_test_utils import build_dts_dependency_mock_model
+    from test.cases.utils.distributed.dts_test_utils import build_dts_dependency_mock_model
 
     clear_distributed_task_work_queue()
     try:

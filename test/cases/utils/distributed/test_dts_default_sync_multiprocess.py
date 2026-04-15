@@ -46,12 +46,12 @@ from msmodelslim.utils.distributed.distributed_task_scheduler import (
     TaskSyncContext,
 )
 
-from test.cases.core.runner.dts_distributed_spawn import (
+from test.cases.utils.distributed.dts_distributed_spawn import (
     run_distributed_spawn,
     start_queue_result_collector,
     spawn_queue,
 )
-from test.cases.core.runner.test_dts_scheduler_test_workers import _run_sync_worker_fn
+from test.cases.utils.distributed.test_dts_scheduler_test_workers import _run_sync_worker_fn
 
 
 def _sync_np_to_tensor(x):

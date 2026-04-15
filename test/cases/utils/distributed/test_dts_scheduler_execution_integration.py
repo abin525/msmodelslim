@@ -40,7 +40,7 @@ from msmodelslim.utils.distributed.distributed_task_scheduler import (
     _DtsSequentialWaveScheduler,
 )
 
-from test.cases.core.runner.dts_test_utils import build_dts_dependency_mock_model
+from test.cases.utils.distributed.dts_test_utils import build_dts_dependency_mock_model
 
 
 class TestDistributedTaskSchedulerExecution(unittest.TestCase):

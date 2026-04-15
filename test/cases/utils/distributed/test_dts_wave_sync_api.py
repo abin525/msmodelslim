@@ -30,7 +30,7 @@ DistributedTaskScheduler（分波调度器）的单元测试
 
 import unittest
 from typing import Any, Dict, List, Tuple
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import torch
 import torch.nn as nn
@@ -38,6 +38,8 @@ import torch.nn as nn
 from msmodelslim.utils.distributed.distributed_task_scheduler import (
     DistributedTaskScheduler,
     DTSMixin,
+    TaskExecutionRecord,
+    TaskSyncContext,
 )
 
 
@@ -127,5 +129,88 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
 
         self.assertEqual(len(records), 1)
         self.assertIsInstance(records[0].sync_meta, dict)
+
+    def test_sync_task_parent_dependency_syncs_children_without_resync_parent(self):
+        """测试：dependencies 指向父模块时，仅同步子模块（不重复同步父模块自身）"""
+        dts_sync_calls = 0
+
+        class SyncLeaf(nn.Module, DTSMixin):
+            def __init__(self):
+                super().__init__()
+                self.weight = nn.Parameter(torch.ones(1))
+
+            def distributed_sync(self, record, sync_ctx):
+                _ = (record, sync_ctx)
+                nonlocal dts_sync_calls
+                dts_sync_calls += 1
+
+        class Parent(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.sync_leaf = SyncLeaf()
+                self.plain_leaf = nn.Linear(2, 2)
+
+        class Root(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.parent = Parent()
+
+        model = Root()
+        scheduler = DistributedTaskScheduler(model)
+        with scheduler:
+            scheduler.submit(lambda: "ok", dependencies=["parent"])
+            wave = scheduler._waves[0]
+            task = wave._tasks[0]
+            record = TaskExecutionRecord(task_id=task.spec.task_id, executor_rank=0)
+            sync_ctx = TaskSyncContext(model=model, rank=0, world_size=2)
+
+            synced_modules = []
+
+            def _fake_default_sync(rec, ctx, module):
+                _ = (rec, ctx)
+                synced_modules.append(module)
+
+            with patch(
+                "msmodelslim.utils.distributed.distributed_task_scheduler._default_module_state_sync",
+                side_effect=_fake_default_sync,
+            ):
+                wave._sync_task(task, record, sync_ctx)
+
+        self.assertEqual(dts_sync_calls, 1)
+        self.assertEqual(len(synced_modules), 1)
+        self.assertIs(synced_modules[0], model.parent.plain_leaf)
+
+    def test_sync_task_leaf_dependency_default_syncs_once(self):
+        """测试：dependencies 直接指向叶子模块时，默认同步仍执行且仅一次"""
+
+        class Root(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.fc = nn.Linear(3, 3)
+
+        model = Root()
+        leaf = model.fc
+        scheduler = DistributedTaskScheduler(model)
+        with scheduler:
+            scheduler.submit(lambda: "ok", dependencies=["fc"])
+            wave = scheduler._waves[0]
+            task = wave._tasks[0]
+            record = TaskExecutionRecord(task_id=task.spec.task_id, executor_rank=0)
+            sync_ctx = TaskSyncContext(model=model, rank=0, world_size=2)
+
+            synced_modules = []
+
+            def _fake_default_sync(rec, ctx, module):
+                _ = (rec, ctx)
+                synced_modules.append(module)
+
+            with patch(
+                "msmodelslim.utils.distributed.distributed_task_scheduler._default_module_state_sync",
+                side_effect=_fake_default_sync,
+            ):
+                wave._sync_task(task, record, sync_ctx)
+
+        self.assertEqual(len(synced_modules), 1)
+        self.assertIs(synced_modules[0], leaf)
 
 

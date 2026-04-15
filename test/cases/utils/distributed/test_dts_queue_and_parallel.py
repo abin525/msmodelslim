@@ -40,12 +40,12 @@ import torch.nn as nn
 
 from msmodelslim.utils.distributed.distributed_task_scheduler import DistributedTaskScheduler
 
-from test.cases.core.runner.dts_distributed_spawn import (
+from test.cases.utils.distributed.dts_distributed_spawn import (
     run_distributed_spawn,
     start_queue_result_collector,
     spawn_queue,
 )
-from test.cases.core.runner.test_dts_scheduler_test_workers import (
+from test.cases.utils.distributed.test_dts_scheduler_test_workers import (
     _run_disable_parallel_worker,
     _run_dts_dp_serial_oracle_equivalence_worker,
 )
