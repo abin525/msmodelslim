@@ -34,7 +34,6 @@ from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
-from msmodelslim.core.graph import AdapterConfig, MappingConfig
 from msmodelslim.model.common.layer_wise_forward import (
     generated_decoder_layer_visit_func,
 )
@@ -42,6 +41,7 @@ from msmodelslim.model.interface_hub import (
     IterSmoothInterface,
     FlexSmoothQuantInterface,
     ModelSlimPipelineInterfaceV1,
+    LayerWiseOffloadOptionalInterface,
     AscendV1SaveInterface,
 )
 from msmodelslim.processor.quarot import QuaRotInterface
@@ -85,7 +85,7 @@ class KimiK25ModelAdapter(
     ModelSlimPipelineInterfaceV1,
     IterSmoothInterface,
     FlexSmoothQuantInterface,
-    QuaRotInterface,
+    LayerWiseOffloadOptionalInterface,
     AscendV1SaveInterface,
 ):
 
@@ -105,7 +105,7 @@ class KimiK25ModelAdapter(
         """Return model type"""
         return self.model_type
 
-    def get_preferred_offload_device(self) -> str:
+    def get_layer_wise_offload_device(self):
         """Return preferred offload device for layer-wise runner."""
         return "meta"
 
@@ -135,11 +135,7 @@ class KimiK25ModelAdapter(
                 local_files_only=True,
             )
         except Exception as e:
-            get_logger().warning(
-                "AutoProcessor load failed from %s, try tokenizer fallback: %s",
-                self.model_path,
-                str(e),
-            )
+            get_logger().warning(f"AutoProcessor load failed from {self.model_path}, try tokenizer fallback: {str(e)}")
             try:
                 self._tokenizer = AutoTokenizer.from_pretrained(
                     self.model_path,
@@ -325,8 +321,9 @@ class KimiK25ModelAdapter(
         Uses the common layer-wise visit function for consistent behavior.
 
         Processing order:
-            1. Vision encoder (model.visual) - processed as a whole
-            2. Text decoder layers (model.language_model.layers[0..N]) - loaded on-demand
+            1. Vision encoder (model.vision_tower) - processed as a whole
+            2. Multimodal projector (model.mm_projector) - processed as a whole (if present)
+            3. Text decoder layers (model.language_model.layers[0..N]) - loaded on-demand
 
         Yields:
             ProcessRequest(name, module, args, kwargs)
@@ -337,12 +334,13 @@ class KimiK25ModelAdapter(
             name="vision_tower", module=model.vision_tower, args=(), kwargs={}
         )
 
+        # 2. Process multimodal projector (if present)
         get_logger().info("Processing mm_projector encoder...")
         yield ProcessRequest(
             name="mm_projector", module=model.mm_projector, args=(), kwargs={}
         )
 
-        # 2. Process text decoder layers one by one using standard visit function
+        # 3. Process text decoder layers one by one using standard visit function
         get_logger().info("Processing text decoder layers...")
         yield from generated_decoder_layer_visit_func(
             model, transformer_blocks=self.generate_decoder_layer(model)
@@ -469,10 +467,10 @@ class KimiK25ModelAdapter(
         self, model: nn.Module
     ) -> Generator[Tuple[str, nn.Module], None, None]:
         """
-        Generate decoder layers, loading them on-demand.
+        Generate Kimi2.5 text decoder layers, loading them on-demand.
 
-        Similar to DeepSeekV3's approach but for Qwen3-VL.
-        Each layer is loaded from safetensors file.
+        This follows the layer-wise loading strategy used in this adapter:
+        each `language_model.model.layers.{idx}` block is materialized only when visited.
 
         Yields:
             (layer_name, layer_module) tuples
@@ -552,74 +550,6 @@ class KimiK25ModelAdapter(
             ])
 
         return adapter_config
-
-    def get_ln_fuse_map(self):
-        """
-        Get LayerNorm-Linear fusion mapping for QuaRot.
-
-        For Qwen3-VL, LayerNorm (RMSNorm) fusion is applied to text decoder layers:
-        - input_layernorm → QKV projections
-        - post_attention_layernorm → MLP gate_proj, up_proj, and router
-        - Final norm → lm_head
-
-        Visual components (merger, deepstack_merger) do NOT have LayerNorm fusion
-        because they use LayerNorm within the vision encoder (before the output projection).
-        The visual output projections are directly rotated (left rotation with R^T).
-
-        Returns:
-            Tuple of (pre_run_fused_ln, fused_map)
-            - pre_run_fused_ln: Empty dict (no pre-run fusion)
-            - fused_map: Dict mapping RMSNorm names to Linear layer names
-        """
-        return {}, {}
-
-    def get_bake_names(self):
-        """
-        Get bake mean names for QuaRot.
-
-        Qwen3-VL uses RMSNorm, so no bake mean is needed.
-
-        Returns:
-            Tuple of (pre_run_bake_names, bake_names)
-        """
-        return [], []
-
-    def get_rotate_map(self, block_size):
-        """
-        Get rotation mapping for QuaRot on Qwen3-VL.
-
-        Strategy:
-        ---------
-        We rotate the entire residual stream (text + fused visual features) using a global
-        rotation matrix R. This requires careful handling of:
-
-        1. Text embeddings: Right rotation (W_new = W_old @ R)
-           - Output will be in rotated space
-
-        2. Visual outputs: Left rotation (W_new = R^T @ W_old)
-           - Ensures visual features enter the same rotated space as text
-           - Includes: merger.linear_fc2 and deepstack_merger_list[*].linear_fc2
-
-        3. Text decoder layers: Mixed rotations
-           - Attention: QKV inputs rotated, O output rotated
-           - MLP: Inputs rotated, outputs rotated
-           - Maintains mathematical equivalence despite rotation
-
-        Note on Visual Rotation:
-        ------------------------
-        Visual features are fused into the residual stream via masked_scatter.
-        To maintain equivalence after fusion, visual outputs MUST be pre-rotated
-        using left rotation (R^T @ W) before entering the stream.
-
-        Args:
-            block_size: Block size for Hadamard rotation
-
-        Returns:
-            Tuple of (pre_run_pairs, rotate_pairs):
-            - pre_run_pairs: List containing embedding + visual rotations
-            - rotate_pairs: List of RotatePairs for decoder layers
-        """
-        return [], []
 
     def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
         """
