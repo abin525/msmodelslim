@@ -1,22 +1,19 @@
 # -*- coding: UTF-8 -*-
 
-"""
--------------------------------------------------------------------------
-This file is part of the MindStudio project.
-Copyright (c) 2026 Huawei Technologies Co.,Ltd.
-
-MindStudio is licensed under Mulan PSL v2.
-You can use this software according to the terms and conditions of the Mulan PSL v2.
-You may obtain a copy of Mulan PSL v2 at:
-
-         http://license.coscl.org.cn/MulanPSL2
-
-THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-See the Mulan PSL v2 for more details.
--------------------------------------------------------------------------
-"""
+# Copyright (c) 2021 - present / Neuralmagic, Inc. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 import os
 import gc
@@ -35,6 +32,7 @@ except ImportError:
     np = None
 
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.security import get_valid_read_path, MAX_READ_FILE_SIZE_32G, json_safe_load
 
 
@@ -66,9 +64,9 @@ else:
 def _unpack_from_int32_torch(value: torch.Tensor, num_bits: int, shape: torch.Size,
                              packed_dim: Union[Literal[0], Literal[1]] = 1) -> torch.Tensor:
     if value.dtype is not torch.int32:
-        raise ValueError(f"Expected {torch.int32} but got {value.dtype}, Aborting unpack.")
+        raise SchemaValidateError(f"Expected {torch.int32} but got {value.dtype}, Aborting unpack.")
     if num_bits > 8:
-        raise ValueError("Unpacking is only supported for less than 8 bits")
+        raise SchemaValidateError("Unpacking is only supported for less than 8 bits")
 
     pack_factor = 32 // num_bits
     mask = (1 << num_bits) - 1
@@ -93,9 +91,9 @@ def _unpack_from_int32_numpy(value: torch.Tensor, num_bits: int, shape: torch.Si
         return _unpack_from_int32_torch(value, num_bits, shape, packed_dim)
 
     if value.dtype is not torch.int32:
-        raise ValueError(f"Expected {torch.int32} but got {value.dtype}, Aborting unpack.")
+        raise SchemaValidateError(f"Expected {torch.int32} but got {value.dtype}, Aborting unpack.")
     if num_bits > 8:
-        raise ValueError("Unpacking is only supported for less than 8 bits")
+        raise SchemaValidateError("Unpacking is only supported for less than 8 bits")
 
     pack_factor = 32 // num_bits
     mask = (1 << num_bits) - 1
@@ -122,9 +120,9 @@ def weight_dequant(weight: torch.Tensor, scale: torch.Tensor) -> torch.Tensor:
     m, n = weight.shape
     scale_m, scale_n = scale.shape
     if n % scale_n != 0:
-        raise ValueError(f"N ({n}) is not divisible by K ({scale_n})")
+        raise SchemaValidateError(f"N ({n}) is not divisible by K ({scale_n})")
     if scale_m != m:
-        raise ValueError(f"Mismatch in scale rows ({scale_m}) and weight rows ({m}).")
+        raise SchemaValidateError(f"Mismatch in scale rows ({scale_m}) and weight rows ({m}).")
 
     group_size = n // scale_n
     weight_f32 = weight.to(torch.float32)
@@ -155,15 +153,6 @@ def auto_convert_module_int4_to_bf16(name: str, module: nn.Module, model_path: s
     except KeyError:
         get_logger().warning("Safetensors files not match index.json, please check whether model is of bf16.")
         get_logger().warning("Skip int4 to bf16.")
-
-
-def _set_submodule(root_module: nn.Module, full_name: str, new_module: nn.Module, root_name: str = ""):
-    relative_name = full_name[len(root_name) + 1:] if root_name else full_name
-    if not relative_name:
-        raise ValueError("Cannot replace root module directly.")
-    parts = relative_name.split(".")
-    parent = root_module.get_submodule(".".join(parts[:-1])) if len(parts) > 1 else root_module
-    setattr(parent, parts[-1], new_module)
 
 
 def replace_compressed_linear_with_bf16(root_module: nn.Module, root_prefix: str, model_path: str) -> nn.Module:
@@ -220,7 +209,7 @@ def replace_compressed_linear_with_bf16(root_module: nn.Module, root_prefix: str
         new_linear = _to_linear(full_name, mod)
         if new_linear is None:
             continue
-        _set_submodule(root_module, name, new_linear)
+        root_module.set_submodule(name, new_linear)
 
     return root_module
 
@@ -261,7 +250,8 @@ def convert_module_int4_to_bf16(name: str, module: nn.Module, model_path: str, w
                     if bias_data is not None:
                         new_linear.bias.data.copy_(bias_data)
                     new_linear.eval()
-                    _set_submodule(module, sub_name, new_linear, name)
+                    relative_name = sub_name[len(name) + 1:] if name else sub_name
+                    module.set_submodule(relative_name, new_linear)
                 else:
                     target_weight = sub_module.weight
                     sub_module.weight[:] = dequant_weight.to(target_weight.device, dtype=target_weight.dtype)
