@@ -3,6 +3,7 @@ import torch
 from torch import nn
 
 from msmodelslim.model.kimi_k2_5 import convert_int4_to_bf16 as target
+from msmodelslim.utils.exception import SchemaValidateError
 
 
 @pytest.fixture(autouse=True)
@@ -32,12 +33,12 @@ def test_load_tensor_by_full_name_given_name_when_exists_then_return_tensor(monk
 
 
 def test_unpack_from_int32_torch_given_dtype_when_not_int32_then_raise_value_error():
-    with pytest.raises(ValueError):
+    with pytest.raises(SchemaValidateError):
         target._unpack_from_int32_torch(torch.tensor([[1]], dtype=torch.int64), 4, torch.Size([1, 8]), 1)
 
 
 def test_unpack_from_int32_torch_given_num_bits_when_gt8_then_raise_value_error():
-    with pytest.raises(ValueError):
+    with pytest.raises(SchemaValidateError):
         target._unpack_from_int32_torch(torch.tensor([[1]], dtype=torch.int32), 16, torch.Size([1, 8]), 1)
 
 
@@ -72,12 +73,12 @@ def test_unpack_from_int32_given_input_when_called_then_delegate_numpy(monkeypat
 
 
 def test_weight_dequant_given_n_when_not_divisible_then_raise_value_error():
-    with pytest.raises(ValueError):
+    with pytest.raises(SchemaValidateError):
         target.weight_dequant(torch.ones((2, 5), dtype=torch.int8), torch.ones((2, 2), dtype=torch.float32))
 
 
 def test_weight_dequant_given_rows_when_mismatch_then_raise_value_error():
-    with pytest.raises(ValueError):
+    with pytest.raises(SchemaValidateError):
         target.weight_dequant(torch.ones((2, 4), dtype=torch.int8), torch.ones((3, 2), dtype=torch.float32))
 
 
@@ -96,23 +97,6 @@ def test_load_int4_file_state_dict_given_model_path_when_called_then_return_stat
     monkeypatch.setattr(target, "load_file", lambda p, device="cpu": {"ok": torch.tensor(1)})
     out = target._load_int4_file_state_dict("/tmp/model", "x.safetensors")
     assert "ok" in out
-
-
-def test_set_submodule_given_root_name_when_empty_relative_then_raise_value_error():
-    with pytest.raises(ValueError):
-        target._set_submodule(nn.Linear(2, 2), "root", nn.Linear(2, 2), root_name="root")
-
-
-def test_set_submodule_given_child_when_called_then_replaced():
-    class M(nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.child = nn.Linear(2, 2)
-
-    m = M()
-    new_layer = nn.Linear(2, 2)
-    target._set_submodule(m, "child", new_layer)
-    assert m.child is new_layer
 
 
 def test_replace_compressed_linear_with_bf16_given_root_compressed_when_loaded_then_return_linear(monkeypatch):
@@ -152,6 +136,27 @@ def test_auto_convert_module_int4_to_bf16_given_key_error_when_convert_then_log(
     monkeypatch.setattr(target, "get_logger", lambda: logger)
     target.auto_convert_module_int4_to_bf16("m", nn.Sequential(nn.Linear(2, 2)), "/tmp/model")
     assert len(logger.w) == 2
+
+
+def test_auto_convert_module_int4_to_bf16_given_partial_map_when_convert_then_only_pass_existing_submodules(monkeypatch):
+    captured = {}
+
+    def fake_convert(name, module, model_path, weight_map):
+        captured["name"] = name
+        captured["module"] = module
+        captured["model_path"] = model_path
+        captured["weight_map"] = weight_map
+
+    model = nn.Sequential(nn.Linear(2, 2), nn.Linear(2, 2))
+    monkeypatch.setattr(target, "get_int4_weight_map", lambda _: {"m.0": "f0", "m.9": "f9"})
+    monkeypatch.setattr(target, "convert_module_int4_to_bf16", fake_convert)
+
+    target.auto_convert_module_int4_to_bf16("m", model, "/tmp/model")
+
+    assert captured["name"] == "m"
+    assert captured["module"] is model
+    assert captured["model_path"] == "/tmp/model"
+    assert captured["weight_map"] == {"m.0": "f0"}
 
 
 def test_convert_module_int4_to_bf16_given_compressed_linear_when_called_then_replace(monkeypatch):
@@ -241,14 +246,14 @@ def test_convert_module_int4_to_bf16_given_loader_has_cache_clear_when_done_then
 def test_unpack_from_int32_numpy_given_bad_dtype_when_called_then_raise_value_error():
     if target.np is None:
         pytest.skip("numpy unavailable")
-    with pytest.raises(ValueError):
+    with pytest.raises(SchemaValidateError):
         target._unpack_from_int32_numpy(torch.tensor([[1]], dtype=torch.int64), 4, torch.Size([1, 8]), 1)
 
 
 def test_unpack_from_int32_numpy_given_bits_gt8_when_called_then_raise_value_error():
     if target.np is None:
         pytest.skip("numpy unavailable")
-    with pytest.raises(ValueError):
+    with pytest.raises(SchemaValidateError):
         target._unpack_from_int32_numpy(torch.tensor([[1]], dtype=torch.int32), 16, torch.Size([1, 8]), 1)
 
 
@@ -313,3 +318,107 @@ def test_replace_compressed_linear_with_bf16_given_child_not_convertible_when_ca
     before = root.sub
     out = target.replace_compressed_linear_with_bf16(root, "root", "/tmp/model")
     assert out.sub is before
+
+
+def test_replace_compressed_linear_with_bf16_given_loaded_weight_bias_when_forward_then_matches_reference(monkeypatch):
+    class CompressedLinear(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.in_features = 3
+            self.out_features = 2
+            self.bias = torch.zeros(2, dtype=torch.float32)
+
+    class Root(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.sub = CompressedLinear()
+
+    weight = torch.tensor([[1.0, 2.0, 3.0], [0.5, -1.0, 4.0]], dtype=torch.float32)
+    bias = torch.tensor([0.25, -0.5], dtype=torch.float32)
+
+    def fake_load(_model_path, full_name):
+        if full_name.endswith(".weight"):
+            return weight
+        if full_name.endswith(".bias"):
+            return bias
+        return None
+
+    monkeypatch.setattr(target, "load_tensor_by_full_name", fake_load)
+
+    root = Root()
+    out = target.replace_compressed_linear_with_bf16(root, "root", "/tmp/model")
+
+    assert isinstance(out.sub, nn.Linear)
+    x = torch.tensor([[0.1, -0.2, 0.3], [1.0, 0.0, -1.0]], dtype=torch.float32)
+    y = out.sub(x.to(torch.bfloat16)).to(torch.float32)
+    expected = x @ weight.t() + bias
+    assert torch.allclose(y, expected, rtol=2e-2, atol=2e-2)
+
+
+def test_convert_module_int4_to_bf16_given_two_submodules_same_file_when_called_then_outputs_match_expected(monkeypatch):
+    class CompressedLinear(nn.Module):
+        def __init__(self, in_features, out_features, with_bias):
+            super().__init__()
+            self.in_features = in_features
+            self.out_features = out_features
+            self.bias = torch.tensor([0.25, -0.75], dtype=torch.float32) if with_bias else None
+
+    class Plain(nn.Module):
+        def __init__(self, in_features, out_features):
+            super().__init__()
+            self.weight = nn.Parameter(torch.zeros((out_features, in_features), dtype=torch.float32))
+
+    class Root(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.a = CompressedLinear(4, 2, with_bias=True)
+            self.b = Plain(4, 2)
+
+    root = Root()
+    state = {
+        "root.a.weight_packed": torch.tensor([[7], [7]], dtype=torch.int16),
+        "root.a.weight_scale": torch.ones((2, 1), dtype=torch.float32),
+        "root.a.weight_shape": torch.tensor([2, 4]),
+        "root.b.weight_packed": torch.tensor([[1], [1]], dtype=torch.int32),
+        "root.b.weight_scale": torch.ones((2, 1), dtype=torch.float32),
+        "root.b.weight_shape": torch.tensor([2, 4]),
+    }
+
+    call_count = {"loader": 0, "unpack": 0}
+
+    def fake_loader(*_args, **_kwargs):
+        call_count["loader"] += 1
+        return state
+
+    def fake_unpack(packed, num_bits, shape, packed_dim):
+        call_count["unpack"] += 1
+        assert num_bits == 4
+        assert packed_dim == 1
+        assert packed.dtype is torch.int32
+        rows, cols = int(shape[0]), int(shape[1])
+        if rows == 2 and cols == 4 and packed[0, 0].item() == 7:
+            return torch.tensor([[1, 2, 3, 4], [4, 3, 2, 1]], dtype=torch.int8)
+        return torch.tensor([[2, 0, -2, 1], [1, -1, 0, 2]], dtype=torch.int8)
+
+    def fake_dequant(weight_int8, scale):
+        return weight_int8.to(torch.float32) * scale.repeat_interleave(weight_int8.shape[1], dim=1)
+
+    monkeypatch.setattr(target, "_load_int4_file_state_dict", fake_loader)
+    monkeypatch.setattr(target, "unpack_from_int32", fake_unpack)
+    monkeypatch.setattr(target, "weight_dequant", fake_dequant)
+
+    target.convert_module_int4_to_bf16("root", root, "/tmp/model", {"root.a": "f0", "root.b": "f0"})
+
+    assert call_count["loader"] == 1
+    assert call_count["unpack"] == 2
+    assert isinstance(root.a, nn.Linear)
+
+    x = torch.tensor([[1.0, -1.0, 0.5, 2.0]], dtype=torch.float32)
+    a_weight = torch.tensor([[1.0, 2.0, 3.0, 4.0], [4.0, 3.0, 2.0, 1.0]], dtype=torch.float32)
+    a_bias = torch.tensor([0.25, -0.75], dtype=torch.float32)
+    y_a = root.a(x).to(torch.float32)
+    expected_a = x @ a_weight.t() + a_bias
+    assert torch.allclose(y_a, expected_a, rtol=1e-4, atol=1e-4)
+
+    expected_b = torch.tensor([[2.0, 0.0, -2.0, 1.0], [1.0, -1.0, 0.0, 2.0]], dtype=torch.float32)
+    assert torch.allclose(root.b.weight.detach(), expected_b, rtol=1e-6, atol=1e-6)

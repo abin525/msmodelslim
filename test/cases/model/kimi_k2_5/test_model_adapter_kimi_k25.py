@@ -29,9 +29,9 @@ def test_get_model_type_given_model_type_when_called_then_return_model_type():
     assert adapter.get_model_type() == "kimi"
 
 
-def test_get_preferred_offload_device_given_adapter_when_called_then_return_meta():
+def test_get_layer_wise_offload_device_given_adapter_when_called_then_return_meta():
     adapter = KimiK25ModelAdapter.__new__(KimiK25ModelAdapter)
-    assert adapter.get_preferred_offload_device() == "meta"
+    assert adapter.get_layer_wise_offload_device() == "meta"
 
 
 def test_handle_dataset_given_item_when_missing_image_then_raise_unsupported_error(monkeypatch):
@@ -126,21 +126,6 @@ def test_get_adapter_config_for_subgraph_given_layers_when_called_then_return_co
     ))
     out = adapter.get_adapter_config_for_subgraph()
     assert len(out) == 6
-
-
-def test_get_ln_fuse_map_given_called_when_return_then_empty():
-    adapter = KimiK25ModelAdapter.__new__(KimiK25ModelAdapter)
-    assert adapter.get_ln_fuse_map() == ({}, {})
-
-
-def test_get_bake_names_given_called_when_return_then_empty():
-    adapter = KimiK25ModelAdapter.__new__(KimiK25ModelAdapter)
-    assert adapter.get_bake_names() == ([], [])
-
-
-def test_get_rotate_map_given_block_size_when_called_then_empty():
-    adapter = KimiK25ModelAdapter.__new__(KimiK25ModelAdapter)
-    assert adapter.get_rotate_map(64) == ([], [])
 
 
 def test_ascendv1_save_postprocess_given_tiktoken_exists_when_called_then_copy_and_chmod(monkeypatch, tmp_path):
