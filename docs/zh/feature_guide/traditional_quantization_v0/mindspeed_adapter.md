@@ -21,7 +21,7 @@ pip3 install accelerate==0.21.0  #若需要使用NPU多卡并行方式对模型�
 pip3 install tqdm==4.66.1
 ```
 
-- 安装MindSpeed-LLM库，[安装指导](https://gitcode.com/Ascend/MindSpeed-LLM/blob/master/docs/zh/mindspore/install_guide.md)
+- 安装MindSpeed-LLM库，详情请参见[《安装指导》](https://gitcode.com/Ascend/MindSpeed-LLM/blob/master/docs/zh/mindspore/install_guide.md)。
 
 ## 功能介绍
 
