@@ -675,8 +675,8 @@ class Qwen3_5ModelAdapter(
                                 gate_up_weight = tensor[expert_idx]
                                 gate_weight, up_weight = gate_up_weight.chunk(2, dim=0)
                                 
-                                gate_key = f"{base_key}.experts.{expert_idx}.gate_proj{suffix}"
-                                up_key = f"{base_key}.experts.{expert_idx}.up_proj{suffix}"
+                                gate_key = f"{base_key}.experts.{expert_idx}.gate_proj{suffix}.weight"
+                                up_key = f"{base_key}.experts.{expert_idx}.up_proj{suffix}.weight"
                                 
                                 if gate_key in params_dict:
                                     params_dict[gate_key].data.copy_(gate_weight)
@@ -691,7 +691,7 @@ class Qwen3_5ModelAdapter(
                             num_experts = tensor.shape[0]
                             for expert_idx in range(num_experts):
                                 down_weight = tensor[expert_idx]
-                                down_key = f"{base_key}.experts.{expert_idx}.down_proj{suffix}"
+                                down_key = f"{base_key}.experts.{expert_idx}.down_proj{suffix}.weight"
                                 
                                 if down_key in params_dict:
                                     params_dict[down_key].data.copy_(down_weight)
