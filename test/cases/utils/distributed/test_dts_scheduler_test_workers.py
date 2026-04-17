@@ -23,9 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave 冲突与 parallel 判定
-    - submit 分波逻辑
-    - 单卡场景下的基本执行流程
+    - 多进程 worker 侧 DTS 行为与同步
 
 多 rank worker（``_run_*_worker``）由 ``dts_distributed_spawn.run_distributed_spawn`` 以
 ``torch.multiprocessing.spawn`` 拉起；子进程内统一 ``gloo`` + ``file://`` 初始化与销毁。
@@ -48,7 +46,7 @@ from msmodelslim.utils.distributed import (
     TaskExecutionRecord,
     TaskSyncContext,
 )
-from msmodelslim.utils.distributed.task_scheduler.internals import _TaskSpec
+from test.cases.utils.distributed.dts_test_internals import _TaskSpec
 
 
 
@@ -65,9 +63,7 @@ def _run_sync_worker_fn(
 
     import torch
 
-    from msmodelslim.utils.distributed.task_scheduler.internals import (
-        default_module_state_sync,
-    )
+    from test.cases.utils.distributed.dts_test_internals import default_module_state_sync
 
     try:
         # 创建模块并设置不同的初始值
@@ -142,7 +138,7 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
         TaskExecutionRecord,
         clear_distributed_task_work_queue,
     )
-    from msmodelslim.utils.distributed.task_scheduler.internals import (
+    from test.cases.utils.distributed.dts_test_internals import (
         _DtsMultiRankParallelWaveScheduler,
         _DtsSequentialWaveScheduler,
     )
@@ -308,7 +304,7 @@ def _run_dts_multirank_perf_worker(
         clear_distributed_task_work_queue,
         set_distributed_task_work_queue,
     )
-    from msmodelslim.utils.distributed.task_scheduler.internals import _DtsMultiRankParallelWaveScheduler
+    from test.cases.utils.distributed.dts_test_internals import _DtsMultiRankParallelWaveScheduler
 
     clear_distributed_task_work_queue()
     if use_work_queue and work_queue is not None:
@@ -561,6 +557,7 @@ def _run_dts_heterogeneous_submit_supported_worker(rank: int, world_size: int, r
     import traceback
     from torch import nn
     from msmodelslim.utils.distributed import DistributedTaskScheduler
+    from test.cases.utils.distributed.dts_test_internals import dts_waves
 
     try:
         model = nn.Module()
@@ -577,13 +574,14 @@ def _run_dts_heterogeneous_submit_supported_worker(rank: int, world_size: int, r
                 scheduler.submit(lambda _i=idx: _i, dependencies=[], parallel=parallel)
             records = scheduler.run()
 
+        waves = dts_waves(scheduler)
         results_queue.put(
             {
                 "ok": True,
                 "rank": rank,
                 "record_count": len(records),
-                "wave_count": len(scheduler._waves),
-                "wave_task_counts": [len(w._tasks) for w in scheduler._waves],
+                "wave_count": len(waves),
+                "wave_task_counts": [len(w._tasks) for w in waves],
                 "executor_ranks": [int(r.executor_rank) for r in records],
             }
         )

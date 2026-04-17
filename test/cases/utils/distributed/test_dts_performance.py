@@ -44,7 +44,7 @@ from msmodelslim.utils.distributed import (
     DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX,
 )
 from msmodelslim.utils.distributed.task_scheduler.backend import wave as dts_wave_mod
-from msmodelslim.utils.distributed.task_scheduler.internals import (
+from test.cases.utils.distributed.dts_test_internals import (
     _DtsMultiRankParallelWaveScheduler,
     _DtsSequentialWaveScheduler,
 )

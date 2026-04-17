@@ -23,9 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave 冲突与 parallel 判定
-    - submit 分波逻辑
-    - 单卡场景下的基本执行流程
+    - DTS 同步 API 与默认/自定义同步路径
 """
 
 import unittest
@@ -41,6 +39,7 @@ from msmodelslim.utils.distributed import (
     TaskExecutionRecord,
     TaskSyncContext,
 )
+from test.cases.utils.distributed.dts_test_internals import dts_waves
 
 
 
@@ -159,7 +158,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
         scheduler = DistributedTaskScheduler(model)
         with scheduler:
             scheduler.submit(lambda: "ok", dependencies=["parent"])
-            wave = scheduler._waves[0]
+            wave = dts_waves(scheduler)[0]
             task = wave._tasks[0]
             record = TaskExecutionRecord(task_id=task.spec.task_id, executor_rank=0)
             sync_ctx = TaskSyncContext(model=model, rank=0, world_size=2)
@@ -194,7 +193,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
         scheduler = DistributedTaskScheduler(model)
         with scheduler:
             scheduler.submit(lambda: "ok", dependencies=["fc"])
-            wave = scheduler._waves[0]
+            wave = dts_waves(scheduler)[0]
             task = wave._tasks[0]
             record = TaskExecutionRecord(task_id=task.spec.task_id, executor_rank=0)
             sync_ctx = TaskSyncContext(model=model, rank=0, world_size=2)

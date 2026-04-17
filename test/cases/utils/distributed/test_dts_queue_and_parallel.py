@@ -23,9 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave 冲突与 parallel 判定
-    - submit 分波逻辑
-    - 单卡场景下的基本执行流程
+    - 分布式任务队列与并行相关语义
 
 多 rank「并行」相关用例：``dts_distributed_spawn.run_distributed_spawn``（内部 ``torch.multiprocessing.spawn``）
 +子进程 ``gloo`` + ``file://``。

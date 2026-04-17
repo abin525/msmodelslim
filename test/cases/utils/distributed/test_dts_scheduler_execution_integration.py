@@ -23,8 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave 冲突与 parallel 判定
-    - submit 分波逻辑
+    - submit 分波与执行语义
     - 单卡场景下的基本执行流程
 """
 
@@ -36,7 +35,10 @@ import torch
 import torch.nn as nn
 
 from msmodelslim.utils.distributed import DistributedTaskScheduler
-from msmodelslim.utils.distributed.task_scheduler.internals import _DtsSequentialWaveScheduler
+from test.cases.utils.distributed.dts_test_internals import (
+    _DtsSequentialWaveScheduler,
+    dts_waves,
+)
 
 from test.cases.utils.distributed.dts_test_utils import build_dts_dependency_mock_model
 
@@ -71,7 +73,7 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
         # 验证所有任务都被执行
         self.assertEqual(len(records), 4)
         # 验证都在同一个波次
-        self.assertEqual(len(scheduler._waves), 1)
+        self.assertEqual(len(dts_waves(scheduler)), 1)
 
     def test_run_records_task_result_when_worker_returns_value(self):
         """测试：任务结果正确记录在 TaskExecutionRecord 中"""
@@ -127,10 +129,10 @@ class TestDistributedTaskSchedulerExecution(unittest.TestCase):
         # Wave 0: 2 个任务 (task1, task2)
         # Wave 1: 2 个任务 (task3, task4)
         # Wave 2: 1 个任务 (task5)
-        self.assertEqual(len(scheduler._waves), 3)
-        self.assertEqual(len(scheduler._waves[0]._tasks), 2)  # task1, task2
-        self.assertEqual(len(scheduler._waves[1]._tasks), 2)  # task3, task4
-        self.assertEqual(len(scheduler._waves[2]._tasks), 1)  # task5
+        self.assertEqual(len(dts_waves(scheduler)), 3)
+        self.assertEqual(len(dts_waves(scheduler)[0]._tasks), 2)  # task1, task2
+        self.assertEqual(len(dts_waves(scheduler)[1]._tasks), 2)  # task3, task4
+        self.assertEqual(len(dts_waves(scheduler)[2]._tasks), 1)  # task5
 
 
 class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
@@ -151,9 +153,9 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
             scheduler.submit(fn, args=("task3",), dependencies=["shared"])
 
         # 每个任务都应该创建新波次（因为都与前一个冲突）
-        self.assertEqual(len(scheduler._waves), 3)
+        self.assertEqual(len(dts_waves(scheduler)), 3)
         for i in range(3):
-            self.assertEqual(len(scheduler._waves[i]._tasks), 1)
+            self.assertEqual(len(dts_waves(scheduler)[i]._tasks), 1)
 
     def test_submit_keeps_single_wave_when_all_dependencies_unique(self):
         """测试：大量任务在同一个波次"""
@@ -169,8 +171,8 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
                 )
 
         # 所有任务都在同一个波次
-        self.assertEqual(len(scheduler._waves), 1)
-        self.assertEqual(len(scheduler._waves[0]._tasks), num_tasks)
+        self.assertEqual(len(dts_waves(scheduler)), 1)
+        self.assertEqual(len(dts_waves(scheduler)[0]._tasks), num_tasks)
 
     def test_submit_creates_many_waves_when_dependencies_always_conflict(self):
         """测试：大量波次"""
@@ -186,7 +188,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
                 )
 
         # 每个任务创建一个新波次
-        self.assertEqual(len(scheduler._waves), num_waves)
+        self.assertEqual(len(dts_waves(scheduler)), num_waves)
 
     def test_run_executes_payload_driven_worker_when_dependencies_empty(self):
         """测试：空依赖但有 payload 的任务"""
@@ -221,7 +223,7 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
             # 新任务多个依赖，其中一个与 Wave 0 冲突即可
             scheduler.submit(fn, args=("task2",), dependencies=["m3", "m4", "m5"])
 
-        self.assertEqual(len(scheduler._waves), 2)
+        self.assertEqual(len(dts_waves(scheduler)), 2)
 
     def test_submit_keeps_same_wave_when_no_dependencies_conflict(self):
         """测试：部分依赖但无冲突"""
@@ -237,8 +239,8 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
             scheduler.submit(fn, args=("task3",), dependencies=["m3", "m4"])
 
         # 无冲突，加入 Wave 0
-        self.assertEqual(len(scheduler._waves), 1)
-        self.assertEqual(len(scheduler._waves[0]._tasks), 3)
+        self.assertEqual(len(dts_waves(scheduler)), 1)
+        self.assertEqual(len(dts_waves(scheduler)[0]._tasks), 3)
 
     def test_run_does_not_remove_waves_when_completed(self):
         """测试：run 后波次状态保持不变"""
@@ -252,8 +254,8 @@ class TestDistributedTaskSchedulerEdgeCases(unittest.TestCase):
             records = scheduler.run()
 
         # 验证波次仍然存在
-        self.assertEqual(len(scheduler._waves), 1)
-        self.assertEqual(len(scheduler._waves[0]._tasks), 2)
+        self.assertEqual(len(dts_waves(scheduler)), 1)
+        self.assertEqual(len(dts_waves(scheduler)[0]._tasks), 2)
 
     # task_type 字段已移除，不再做相关保留性测试
 
@@ -328,21 +330,21 @@ class TestDistributedTaskSchedulerIntegration(unittest.TestCase):
         # Phase 3: 3 个 rotate 任务，每个都与 Wave 1 的任务冲突
 
         # 验证总共有 3 个波次
-        self.assertEqual(len(scheduler._waves), 3)
+        self.assertEqual(len(dts_waves(scheduler)), 3)
 
         # Wave 0: 12 个 weight quant 任务
-        self.assertEqual(len(scheduler._waves[0]._tasks), 12)
+        self.assertEqual(len(dts_waves(scheduler)[0]._tasks), 12)
 
         # Wave 1: 3 个 smooth 任务（每个都与 Wave 0 冲突）
-        self.assertEqual(len(scheduler._waves[1]._tasks), 3)
+        self.assertEqual(len(dts_waves(scheduler)[1]._tasks), 3)
 
         # Wave 2: 3 个 rotate 任务（每个都与 Wave 1 冲突）
-        self.assertEqual(len(scheduler._waves[2]._tasks), 3)
+        self.assertEqual(len(dts_waves(scheduler)[2]._tasks), 3)
 
         # 验证任务分布（task_id 内部生成，phase 由 args[0] 传入）
-        wave0_phases = {t.spec.args[0].get("phase") for t in scheduler._waves[0]._tasks}
-        wave1_phases = {t.spec.args[0].get("phase") for t in scheduler._waves[1]._tasks}
-        wave2_phases = {t.spec.args[0].get("phase") for t in scheduler._waves[2]._tasks}
+        wave0_phases = {t.spec.args[0].get("phase") for t in dts_waves(scheduler)[0]._tasks}
+        wave1_phases = {t.spec.args[0].get("phase") for t in dts_waves(scheduler)[1]._tasks}
+        wave2_phases = {t.spec.args[0].get("phase") for t in dts_waves(scheduler)[2]._tasks}
 
         self.assertEqual(wave0_phases, {"weight_quant"})
         self.assertEqual(wave1_phases, {"smooth"})

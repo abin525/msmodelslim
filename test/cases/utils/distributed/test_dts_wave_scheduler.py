@@ -23,8 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave：最后一波 submission_conflicts_with_wave（依赖 + 并行类别）
-    - submit 分波逻辑
+    - submit 分波与依赖/前缀/parallel 冲突语义（通过默认 wave backend 检视）
     - 单卡场景下的基本执行流程
 """
 
@@ -36,9 +35,10 @@ import torch
 import torch.nn as nn
 
 from msmodelslim.utils.distributed import DistributedTaskScheduler
-from msmodelslim.utils.distributed.task_scheduler.internals import (
+from test.cases.utils.distributed.dts_test_internals import (
     _DtsMultiRankParallelWaveScheduler,
     _DtsSequentialWaveScheduler,
+    dts_waves,
 )
 from msmodelslim.utils.exception import SchemaValidateError
 
@@ -60,38 +60,45 @@ class TestDistributedTaskScheduler(unittest.TestCase):
 
         self.mock_worker_fn = mock_worker_fn
 
-    def test_must_start_new_wave_true_when_first_task(self):
-        """测试：第一个任务应开启新波次"""
+    def test_first_submit_creates_one_wave(self):
+        """首个 submit 应落在第一波。"""
         scheduler = DistributedTaskScheduler(self.mock_model)
-        self.assertTrue(scheduler._must_start_new_wave(["module1"], True))
+        scheduler.submit(self.mock_worker_fn, args=("task0",), dependencies=["module1"])
+        self.assertEqual(len(dts_waves(scheduler)), 1)
 
-    def test_must_start_new_wave_false_when_no_dependency_overlap(self):
-        """测试：无依赖冲突且 parallel 一致时可并入当前波次"""
-        scheduler = DistributedTaskScheduler(self.mock_model)
-        scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["module1", "module2"])
-        self.assertFalse(scheduler._must_start_new_wave(["module3"], True))
-
-    def test_must_start_new_wave_true_when_dependency_overlap_exists(self):
-        """测试：依赖冲突时开启新波次"""
+    def test_disjoint_deps_merge_into_same_wave_when_parallel_unchanged(self):
+        """无依赖冲突且 parallel 一致时并入当前波次。"""
         scheduler = DistributedTaskScheduler(self.mock_model)
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["module1", "module2"])
-        self.assertTrue(scheduler._must_start_new_wave(["module1", "module3"], True))
+        scheduler.submit(self.mock_worker_fn, args=("task2",), dependencies=["module3"])
+        waves = dts_waves(scheduler)
+        self.assertEqual(len(waves), 1)
+        self.assertEqual(len(waves[0]._tasks), 2)
 
-    def test_must_start_new_wave_true_when_dependency_has_prefix_conflict(self):
-        """测试：前缀依赖也视为冲突"""
+    def test_overlapping_deps_start_new_wave(self):
+        """依赖与当前波次冲突时新开波次。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["module1", "module2"])
+        scheduler.submit(self.mock_worker_fn, args=("task2",), dependencies=["module1", "module3"])
+        self.assertEqual(len(dts_waves(scheduler)), 2)
+
+    def test_prefix_dependency_conflict_splits_waves_both_directions(self):
+        """前缀依赖在两个方向上均视为冲突并分波。"""
         scheduler = DistributedTaskScheduler(self.mock_model)
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["model.layers.0.self_attn"])
-        self.assertTrue(scheduler._must_start_new_wave(["model.layers.0.self_attn.q_proj"], True))
+        scheduler.submit(self.mock_worker_fn, args=("task2",), dependencies=["model.layers.0.self_attn.q_proj"])
+        self.assertEqual(len(dts_waves(scheduler)), 2)
 
         scheduler2 = DistributedTaskScheduler(self.mock_model)
         scheduler2.submit(self.mock_worker_fn, args=("task_deep",), dependencies=["model.layers.0.self_attn.q_proj"])
-        self.assertTrue(scheduler2._must_start_new_wave(["model.layers.0.self_attn"], True))
+        scheduler2.submit(self.mock_worker_fn, args=("task_parent",), dependencies=["model.layers.0.self_attn"])
+        self.assertEqual(len(dts_waves(scheduler2)), 2)
 
     def test_dependencies_conflict_detects_subtree_prefix_with_trie(self):
         """测试：前缀树可识别“新路径是当前wave父路径”场景。"""
         scheduler = DistributedTaskScheduler(self.mock_model)
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["model.layers.0.self_attn.q_proj"])
-        self.assertTrue(scheduler._waves[-1].dependencies_conflict_with_wave(["model.layers.0.self_attn"]))
+        self.assertTrue(dts_waves(scheduler)[-1].dependencies_conflict_with_wave(["model.layers.0.self_attn"]))
 
     def test_dependencies_conflict_with_wave_multi_dependency_input(self):
         """测试：输入 deps 列表中任一元素冲突即返回 True。"""
@@ -99,27 +106,28 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["model.layers.0.self_attn"])
         # 前两个无冲突，第三个冲突（前缀关系）
         self.assertTrue(
-            scheduler._waves[-1].dependencies_conflict_with_wave(
+            dts_waves(scheduler)[-1].dependencies_conflict_with_wave(
                 ["model.layers.1.mlp", "model.norm", "model.layers.0.self_attn.q_proj"]
             )
         )
         self.assertFalse(
-            scheduler._waves[-1].dependencies_conflict_with_wave(
+            dts_waves(scheduler)[-1].dependencies_conflict_with_wave(
                 ["model.layers.1.mlp", "model.layers.2.mlp", "model.embed_tokens"]
             )
         )
 
-    def test_must_start_new_wave_true_when_parallel_changes(self):
-        """测试：依赖无交集但 parallel 与当前波次不一致时也应分波"""
+    def test_parallel_category_change_splits_wave_even_when_deps_disjoint(self):
+        """依赖无交集但 parallel 与当前波次不一致时也应分波。"""
         scheduler = DistributedTaskScheduler(self.mock_model)
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["m1"], parallel=True)
-        self.assertTrue(scheduler._must_start_new_wave(["m2"], False))
+        scheduler.submit(self.mock_worker_fn, args=("task2",), dependencies=["m2"], parallel=False)
+        self.assertEqual(len(dts_waves(scheduler)), 2)
 
     def test_submission_conflicts_with_wave_includes_parallel_key(self):
         """最后一波统一冲突接口：并行类别不一致即冲突（与依赖是否相交无关）。"""
         scheduler = DistributedTaskScheduler(self.mock_model)
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["m1"], parallel=True)
-        wave = scheduler._waves[-1]
+        wave = dts_waves(scheduler)[-1]
         self.assertTrue(wave.submission_conflicts_with_wave(["m2"], False))
         self.assertFalse(wave.submission_conflicts_with_wave(["m2"], True))
         self.assertTrue(wave.submission_conflicts_with_wave(["m1", "m3"], True))
@@ -130,19 +138,19 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         with scheduler:
             scheduler.submit(self.mock_worker_fn, args=("a",), dependencies=["m1"], parallel=True)
             scheduler.submit(self.mock_worker_fn, args=("b",), dependencies=["m2"], parallel=False)
-        self.assertEqual(len(scheduler._waves), 2)
+        self.assertEqual(len(dts_waves(scheduler)), 2)
         # 单卡/未初始化 dist 下并行 wave 不可构造，分流应落到串行 wave
-        self.assertIsInstance(scheduler._waves[0], _DtsSequentialWaveScheduler)
-        self.assertIsInstance(scheduler._waves[1], _DtsSequentialWaveScheduler)
+        self.assertIsInstance(dts_waves(scheduler)[0], _DtsSequentialWaveScheduler)
+        self.assertIsInstance(dts_waves(scheduler)[1], _DtsSequentialWaveScheduler)
 
     def test_scheduler_disable_parallel_coerces_to_local_wave(self):
         """调度器级 disable_parallel=True 时默认 submit 仍落本地波次且 spec 中 parallel 为 False"""
         scheduler = DistributedTaskScheduler(self.mock_model, disable_parallel=True)
         with scheduler:
             scheduler.submit(self.mock_worker_fn, args=("a",), dependencies=["m1"])
-        self.assertEqual(len(scheduler._waves), 1)
-        self.assertIsInstance(scheduler._waves[0], _DtsSequentialWaveScheduler)
-        self.assertFalse(scheduler._waves[0]._tasks[0].spec.parallel)
+        self.assertEqual(len(dts_waves(scheduler)), 1)
+        self.assertIsInstance(dts_waves(scheduler)[0], _DtsSequentialWaveScheduler)
+        self.assertFalse(dts_waves(scheduler)[0]._tasks[0].spec.parallel)
 
     def test_submit_creates_expected_waves_when_dependencies_conflict_across_tasks(self):
         """测试：submit 方法正确创建波次"""
@@ -163,18 +171,18 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             scheduler.submit(self.mock_worker_fn, args=("task5",), dependencies=["m3", "m5"])
 
         # 验证波次数量
-        self.assertEqual(len(scheduler._waves), 3)
+        self.assertEqual(len(dts_waves(scheduler)), 3)
 
         # 验证每个波次的任务数量
-        self.assertEqual(len(scheduler._waves[0]._tasks), 2)  # Wave 0: task1, task2
-        self.assertEqual(len(scheduler._waves[1]._tasks), 2)  # Wave 1: task3, task4
-        self.assertEqual(len(scheduler._waves[2]._tasks), 1)  # Wave 2: task5
+        self.assertEqual(len(dts_waves(scheduler)[0]._tasks), 2)  # Wave 0: task1, task2
+        self.assertEqual(len(dts_waves(scheduler)[1]._tasks), 2)  # Wave 1: task3, task4
+        self.assertEqual(len(dts_waves(scheduler)[2]._tasks), 1)  # Wave 2: task5
 
         # 验证每个波次的 deps 合集
-        self.assertEqual(scheduler._waves[0]._tasks[0].spec.dependencies, ["m1"])
-        self.assertEqual(scheduler._waves[0]._tasks[1].spec.dependencies, ["m2"])
-        self.assertEqual(scheduler._waves[1]._tasks[0].spec.dependencies, ["m1", "m3"])
-        self.assertEqual(scheduler._waves[1]._tasks[1].spec.dependencies, ["m2", "m4"])
+        self.assertEqual(dts_waves(scheduler)[0]._tasks[0].spec.dependencies, ["m1"])
+        self.assertEqual(dts_waves(scheduler)[0]._tasks[1].spec.dependencies, ["m2"])
+        self.assertEqual(dts_waves(scheduler)[1]._tasks[0].spec.dependencies, ["m1", "m3"])
+        self.assertEqual(dts_waves(scheduler)[1]._tasks[1].spec.dependencies, ["m2", "m4"])
 
     def test_submit_raises_when_scheduler_closed(self):
         """测试：向已关闭的 scheduler 提交任务应报错"""
@@ -206,8 +214,8 @@ class TestDistributedTaskScheduler(unittest.TestCase):
         with scheduler:
             scheduler.submit(self.mock_worker_fn, args=(t1,), dependencies=["m1"])
             scheduler.submit(self.mock_worker_fn, args=(t2,), dependencies=["m2"])
-        h1 = scheduler._waves[0]._tasks[0].spec.semantic_hash
-        h2 = scheduler._waves[0]._tasks[1].spec.semantic_hash
+        h1 = dts_waves(scheduler)[0]._tasks[0].spec.semantic_hash
+        h2 = dts_waves(scheduler)[0]._tasks[1].spec.semantic_hash
         self.assertNotEqual(h1, "")
         self.assertNotEqual(h2, "")
         # 仅 args tensor value 不应影响 hash；这里差异由 dependencies 决定，验证基础能力：同 deps 时应一致
@@ -216,8 +224,8 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             scheduler2.submit(self.mock_worker_fn, args=(t1,), dependencies=[])
             scheduler2.submit(self.mock_worker_fn, args=(t2,), dependencies=[])
         self.assertEqual(
-            scheduler2._waves[0]._tasks[0].spec.semantic_hash,
-            scheduler2._waves[0]._tasks[1].spec.semantic_hash,
+            dts_waves(scheduler2)[0]._tasks[0].spec.semantic_hash,
+            dts_waves(scheduler2)[0]._tasks[1].spec.semantic_hash,
         )
 
     def test_submit_raises_for_unstable_arg_type_in_hash(self):
@@ -256,29 +264,29 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             records = scheduler.run()
 
         self.assertEqual(len(records), 0)
-        self.assertEqual(len(scheduler._waves), 0)
+        self.assertEqual(len(dts_waves(scheduler)), 0)
 
     def test_current_wave_deps_accumulates_when_tasks_submitted_to_same_wave(self):
         """测试：当前波次 deps 合集正确累积（由最后一个 wave 的前缀树登记）"""
         scheduler = DistributedTaskScheduler(self.mock_model)
 
         # 初始状态
-        self.assertEqual(len(scheduler._waves), 0)
+        self.assertEqual(len(dts_waves(scheduler)), 0)
 
         # 提交第一个任务
         scheduler.submit(self.mock_worker_fn, args=("task1",), dependencies=["m1", "m2"])
-        self.assertEqual(len(scheduler._waves), 1)
-        self.assertEqual(scheduler._waves[-1].registered_dependency_paths(), {"m1", "m2"})
+        self.assertEqual(len(dts_waves(scheduler)), 1)
+        self.assertEqual(dts_waves(scheduler)[-1].registered_dependency_paths(), {"m1", "m2"})
 
         # 提交无冲突任务，加入同一波次
         scheduler.submit(self.mock_worker_fn, args=("task2",), dependencies=["m3"])
-        self.assertEqual(len(scheduler._waves), 1)
-        self.assertEqual(scheduler._waves[-1].registered_dependency_paths(), {"m1", "m2", "m3"})
+        self.assertEqual(len(dts_waves(scheduler)), 1)
+        self.assertEqual(dts_waves(scheduler)[-1].registered_dependency_paths(), {"m1", "m2", "m3"})
 
         # 提交有冲突任务，创建新波次
         scheduler.submit(self.mock_worker_fn, args=("task3",), dependencies=["m1"])
-        self.assertEqual(len(scheduler._waves), 2)
-        self.assertEqual(scheduler._waves[-1].registered_dependency_paths(), {"m1"})  # 新 wave 仅含本波已登记路径
+        self.assertEqual(len(dts_waves(scheduler)), 2)
+        self.assertEqual(dts_waves(scheduler)[-1].registered_dependency_paths(), {"m1"})  # 新 wave 仅含本波已登记路径
 
     def test_submit_puts_tasks_in_same_wave_when_dependencies_empty(self):
         """测试：空依赖列表的任务处理"""
@@ -291,8 +299,8 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             scheduler.submit(self.mock_worker_fn, args=("task2",), dependencies=[])
 
         # 两个空依赖任务应该在一个波次
-        self.assertEqual(len(scheduler._waves), 1)
-        self.assertEqual(len(scheduler._waves[0]._tasks), 2)
+        self.assertEqual(len(dts_waves(scheduler)), 1)
+        self.assertEqual(len(dts_waves(scheduler)[0]._tasks), 2)
 
     def test_submit_distributes_tasks_into_waves_when_complex_dependency_pattern(self):
         """测试：复杂的分波场景验证"""
@@ -320,10 +328,10 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             )
 
         # 验证波次分布
-        self.assertEqual(len(scheduler._waves), 3)
-        self.assertEqual(len(scheduler._waves[0]._tasks), 8)  # 8 个量化任务
-        self.assertEqual(len(scheduler._waves[1]._tasks), 2)  # 2 个平滑任务
-        self.assertEqual(len(scheduler._waves[2]._tasks), 1)  # 1 个旋转任务
+        self.assertEqual(len(dts_waves(scheduler)), 3)
+        self.assertEqual(len(dts_waves(scheduler)[0]._tasks), 8)  # 8 个量化任务
+        self.assertEqual(len(dts_waves(scheduler)[1]._tasks), 2)  # 2 个平滑任务
+        self.assertEqual(len(dts_waves(scheduler)[2]._tasks), 1)  # 1 个旋转任务
 
     def test_submit_splits_waves_in_mixed_prefix_and_parallel_scenario(self):
         """测试：复杂混合场景（依赖前缀冲突 + parallel 切换）的分波结果。"""
@@ -351,8 +359,8 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             # Wave4 (parallel=True): 与 Wave3 前缀冲突（layer.0.q_proj vs layer.0）
             scheduler.submit(self.mock_worker_fn, args=("t7",), dependencies=["layer.0.q_proj"], parallel=True)
 
-        self.assertEqual(len(scheduler._waves), 5)
-        self.assertEqual([len(w._tasks) for w in scheduler._waves], [2, 1, 2, 1, 1])
+        self.assertEqual(len(dts_waves(scheduler)), 5)
+        self.assertEqual([len(w._tasks) for w in dts_waves(scheduler)], [2, 1, 2, 1, 1])
 
     def test_submit_splits_waves_in_mixed_parent_child_and_disjoint_batches(self):
         """测试：父子冲突与批量无冲突任务混合提交时的分波稳定性。"""
@@ -375,6 +383,6 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             scheduler.submit(self.mock_worker_fn, args=("w3_1",), dependencies=["module1"], parallel=True)
             scheduler.submit(self.mock_worker_fn, args=("w3_2",), dependencies=["module2"], parallel=True)
 
-        self.assertEqual(len(scheduler._waves), 4)
-        self.assertEqual([len(w._tasks) for w in scheduler._waves], [3, 2, 2, 2])
+        self.assertEqual(len(dts_waves(scheduler)), 4)
+        self.assertEqual([len(w._tasks) for w in dts_waves(scheduler)], [3, 2, 2, 2])
 

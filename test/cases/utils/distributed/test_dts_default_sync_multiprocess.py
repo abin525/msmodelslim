@@ -23,9 +23,7 @@ See the Mulan PSL v2 for more details.
 DistributedTaskScheduler（分波调度器）的单元测试
 
 测试范围：
-    - _must_start_new_wave 冲突与 parallel 判定
-    - submit 分波逻辑
-    - 单卡场景下的基本执行流程
+    - 默认模块状态同步（单卡/多卡）
 
 多 rank 同步验证：``run_distributed_spawn``（``torch.multiprocessing.spawn``）+子进程 ``gloo`` + ``file://``。
 """
@@ -69,9 +67,7 @@ class TestSyncFunctions(unittest.TestCase):
 
     def test_default_module_state_sync_noops_when_single_rank(self):
         """测试：单卡场景不执行通信"""
-        from msmodelslim.utils.distributed.task_scheduler.internals import (
-            default_module_state_sync,
-        )
+        from test.cases.utils.distributed.dts_test_internals import default_module_state_sync
 
         record = TaskExecutionRecord(task_id="task1", executor_rank=0)
         sync_ctx = TaskSyncContext(

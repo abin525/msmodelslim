@@ -38,25 +38,6 @@ class DistributedTaskScheduler:
         self._backend: DTSBackend = backend if backend is not None else WaveDTSBackend(model)
         self._closed = False
 
-    @property
-    def _waves(self) -> List[Any]:
-        """供测试与内部检视；仅在使用 ``WaveDTSBackend`` 时可用。"""
-        waves = getattr(self._backend, "_waves", None)
-        if waves is None:
-            raise AttributeError(
-                "DistributedTaskScheduler._waves is only available when the backend exposes _waves "
-                "(e.g. WaveDTSBackend)."
-            )
-        return waves
-
-    def _must_start_new_wave(self, deps: List[str], wave_parallel_key: bool) -> bool:
-        """供测试与 wave 分波逻辑检视；仅 ``WaveDTSBackend`` 可用。"""
-        if not isinstance(self._backend, WaveDTSBackend):
-            raise AttributeError(
-                "DistributedTaskScheduler._must_start_new_wave requires WaveDTSBackend."
-            )
-        return self._backend._must_start_new_wave(deps, wave_parallel_key)
-
     def __enter__(self) -> "DistributedTaskScheduler":
         return self
 
