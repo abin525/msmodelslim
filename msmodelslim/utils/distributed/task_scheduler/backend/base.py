@@ -6,7 +6,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from torch import nn
 
-from msmodelslim.utils.distributed.task_scheduler.models import TaskExecutionRecord, TaskSyncContext
+from msmodelslim.utils.distributed.task_scheduler.types import TaskExecutionRecord, TaskSyncContext
 
 
 class DTSBackend(ABC):

@@ -13,7 +13,7 @@ from torch import nn
 
 from msmodelslim.utils.exception import SchemaValidateError
 
-from msmodelslim.utils.distributed.task_scheduler.models import TaskExecutionRecord, TaskSyncContext
+from msmodelslim.utils.distributed.task_scheduler.types import TaskExecutionRecord, TaskSyncContext
 
 
 def validate_dependency_paths(model: nn.Module, dependencies: Optional[List[str]]) -> None:
@@ -134,11 +134,3 @@ def wave_semantic_hash(task_hashes: List[str]) -> str:
     """对单 wave 的任务语义哈希序列再聚合一次，降低跨 rank 对比开销。"""
     raw = json.dumps(list(task_hashes), sort_keys=False, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-
-# 兼容旧内部名（测试/外部若曾依赖下划线前缀）
-_validate_dependency_paths = validate_dependency_paths
-_normalize_hash_value = normalize_hash_value
-_stable_callable_identifier = stable_callable_identifier
-_task_semantic_hash = task_semantic_hash
-_wave_semantic_hash = wave_semantic_hash

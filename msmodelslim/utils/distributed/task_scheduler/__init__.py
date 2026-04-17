@@ -9,7 +9,7 @@ from msmodelslim.utils.distributed.task_scheduler.constants import (
     get_distributed_task_work_queue,
     set_distributed_task_work_queue,
 )
-from msmodelslim.utils.distributed.task_scheduler.models import TaskExecutionRecord, TaskSyncContext
+from msmodelslim.utils.distributed.task_scheduler.types import TaskExecutionRecord, TaskSyncContext
 from msmodelslim.utils.distributed.task_scheduler.scheduler import DistributedTaskScheduler
 from msmodelslim.utils.distributed.task_scheduler.sync import DTSMixin
 

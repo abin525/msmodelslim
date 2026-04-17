@@ -10,7 +10,7 @@ import torch
 from torch import distributed as dist
 from torch import nn
 
-from msmodelslim.utils.distributed.task_scheduler.models import TaskExecutionRecord, TaskSyncContext
+from msmodelslim.utils.distributed.task_scheduler.types import TaskExecutionRecord, TaskSyncContext
 
 
 def broadcast_tensor_process_group_safe(tensor: torch.Tensor, src: int) -> None:
@@ -115,8 +115,3 @@ def default_module_state_sync(
     for bname in owner_buffer_names[0] or []:
         b = module._buffers.get(bname)
         _sync_named_tensor(is_param=False, name=bname, tensor_like=b)
-
-
-# 兼容旧内部名
-_broadcast_tensor_process_group_safe = broadcast_tensor_process_group_safe
-_default_module_state_sync = default_module_state_sync

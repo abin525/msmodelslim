@@ -66,7 +66,7 @@ def _run_sync_worker_fn(
     import torch
 
     from msmodelslim.utils.distributed.task_scheduler.internals import (
-        _default_module_state_sync,
+        default_module_state_sync,
     )
 
     try:
@@ -97,7 +97,7 @@ def _run_sync_worker_fn(
         )
 
         # 执行同步
-        _default_module_state_sync(record, sync_ctx, module)
+        default_module_state_sync(record, sync_ctx, module)
 
         # 回传完整 post_sync 副本，用于验证大对象传输场景。
         post_sync_values = {}

@@ -26,7 +26,7 @@ from msmodelslim.utils.distributed.task_scheduler.constants import (
     DTS_USER_LOG_PREFIX,
     get_distributed_task_work_queue,
 )
-from msmodelslim.utils.distributed.task_scheduler.models import (
+from msmodelslim.utils.distributed.task_scheduler.types import (
     Task,
     TaskExecutionRecord,
     TaskSyncContext,

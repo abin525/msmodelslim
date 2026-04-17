@@ -7,12 +7,12 @@ from msmodelslim.utils.distributed.task_scheduler.backend.wave import (
     _DtsMultiRankParallelWaveScheduler,
     _DtsSequentialWaveScheduler,
 )
-from msmodelslim.utils.distributed.task_scheduler.models import _TaskSpec
-from msmodelslim.utils.distributed.task_scheduler.sync import _default_module_state_sync
+from msmodelslim.utils.distributed.task_scheduler.sync import default_module_state_sync
+from msmodelslim.utils.distributed.task_scheduler.types import _TaskSpec
 
 __all__ = [
     "_TaskSpec",
-    "_default_module_state_sync",
+    "default_module_state_sync",
     "_DtsMultiRankParallelWaveScheduler",
     "_DtsSequentialWaveScheduler",
 ]

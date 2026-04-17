@@ -280,7 +280,7 @@ scheduler.submit(run_local_stage, args=(layer_name,), dependencies=[layer_dep], 
 - `DTSMixin.distributed_sync()`（模块级自定义；**必须**混入 `DTSMixin`，否则不会走该分支）
 - 默认同步函数（参数/缓冲区同步）
 
-`dependencies` 指向**父模块**时，默认同步会遍历该子树内的各个 `nn.Module` 节点：对每个节点仅同步其**直系** `Parameter` / `buffer`（与 `_default_module_state_sync` 的 `recurse=False` 语义一致）；若某子节点混入了 `DTSMixin`，则对该节点调用 `distributed_sync`，而不再对其套用默认参数/buffer 广播（由自定义逻辑负责一致性）。
+`dependencies` 指向**父模块**时，默认同步会遍历该子树内的各个 `nn.Module` 节点：对每个节点仅同步其**直系** `Parameter` / `buffer`（与 `default_module_state_sync` 的 `recurse=False` 语义一致）；若某子节点混入了 `DTSMixin`，则对该节点调用 `distributed_sync`，而不再对其套用默认参数/buffer 广播（由自定义逻辑负责一致性）。
 
 **类级扩展示例**（在子模块上混入并实现；`submit` 的 `dependencies` 须能解析到该实例）：
 

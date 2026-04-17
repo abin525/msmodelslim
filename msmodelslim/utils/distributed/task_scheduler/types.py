@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-"""DTS 任务与执行记录等公共类型（与调度 backend 无关）。"""
+"""DTS 任务与执行记录等类型定义（与调度 backend 无关）。"""
 
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple

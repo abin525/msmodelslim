@@ -59,7 +59,7 @@ class TestSyncFunctions(unittest.TestCase):
     """同步函数单元测试
 
     测试范围：
-        - _default_module_state_sync 单卡/多卡场景
+        - default_module_state_sync 单卡/多卡场景
         - Mock 分布式环境验证
     """
 
@@ -70,7 +70,7 @@ class TestSyncFunctions(unittest.TestCase):
     def test_default_module_state_sync_noops_when_single_rank(self):
         """测试：单卡场景不执行通信"""
         from msmodelslim.utils.distributed.task_scheduler.internals import (
-            _default_module_state_sync,
+            default_module_state_sync,
         )
 
         record = TaskExecutionRecord(task_id="task1", executor_rank=0)
@@ -81,7 +81,7 @@ class TestSyncFunctions(unittest.TestCase):
         )
 
         # 单卡场景不应抛出异常，也不应执行通信
-        result = _default_module_state_sync(record, sync_ctx, self.mock_model)
+        result = default_module_state_sync(record, sync_ctx, self.mock_model)
 
         # 无返回值，但不应抛出异常
         self.assertIsNone(result)

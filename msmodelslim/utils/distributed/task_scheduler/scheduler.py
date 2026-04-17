@@ -9,7 +9,7 @@ from torch import nn
 
 from msmodelslim.utils.distributed.task_scheduler.backend.base import DTSBackend
 from msmodelslim.utils.distributed.task_scheduler.backend.wave import WaveDTSBackend
-from msmodelslim.utils.distributed.task_scheduler.models import TaskExecutionRecord, TaskSyncContext
+from msmodelslim.utils.distributed.task_scheduler.types import TaskExecutionRecord, TaskSyncContext
 
 
 class DistributedTaskScheduler:
