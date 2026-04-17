@@ -115,6 +115,57 @@ class TestQuaRotProcessorConfigValidation:
         assert config.online == True
         assert config.down_proj_online_layers == [0, 1, 2]
 
+    def test_deterministic_h_profile_valid_config(self):
+        """Test deterministic-H export-path config fields."""
+        config = QuaRotProcessorConfig(
+            h_mode="deterministic_walsh",
+            deterministic_h_profile=True,
+            allow_runtime_shift_permutation=False,
+            export_rotation_tensors=False,
+            matrix_free_h_runtime=True,
+            quantize_attention=False,
+            quantize_qkv=False,
+            disable_4bit_patterns=["*.custom_proj"],
+        )
+
+        assert config.h_mode == "deterministic_walsh"
+        assert config.deterministic_h_profile is True
+        assert config.allow_runtime_shift_permutation is False
+        assert config.export_rotation_tensors is False
+        assert config.matrix_free_h_runtime is True
+        assert config.quantize_attention is False
+        assert config.quantize_qkv is False
+        assert config.disable_4bit_patterns == ["*.custom_proj"]
+
+    def test_deterministic_h_profile_requires_deterministic_walsh(self):
+        """Test deterministic profile rejects the legacy H mode."""
+        with pytest.raises(SchemaValidateError) as exc_info:
+            QuaRotProcessorConfig(
+                deterministic_h_profile=True,
+                h_mode="legacy",
+                allow_runtime_shift_permutation=False,
+            )
+
+        assert "deterministic_h_profile requires h_mode='deterministic_walsh'" in str(exc_info.value)
+
+    def test_deterministic_h_profile_rejects_runtime_shift_permutation(self):
+        """Test deterministic profile rejects runtime shift permutation."""
+        with pytest.raises(SchemaValidateError) as exc_info:
+            QuaRotProcessorConfig(
+                deterministic_h_profile=True,
+                h_mode="deterministic_walsh",
+                allow_runtime_shift_permutation=True,
+            )
+
+        assert "deterministic_h_profile requires allow_runtime_shift_permutation=False" in str(exc_info.value)
+
+    def test_invalid_fold_type_rejected(self):
+        """Test fold type validation for exported QuaRot metadata."""
+        with pytest.raises(SchemaValidateError) as exc_info:
+            QuaRotProcessorConfig(fold_types={"model.layers.0.self_attn.q_proj": "BAD"})
+
+        assert "fold_types value" in str(exc_info.value)
+
     def test_combined_invalid_config(self):
         """Test combined configuration with invalid values"""
         # Test with invalid block_size and valid max_tp_size

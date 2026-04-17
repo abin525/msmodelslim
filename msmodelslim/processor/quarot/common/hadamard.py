@@ -151,5 +151,11 @@ def random_hadamard_matrix(size: int, dtype: torch.dtype, device: torch.device) 
         return matmul_had_u(rot).to(device)
 
 
+def deterministic_walsh_matrix(size: int, dtype: torch.dtype, device: torch.device) -> torch.Tensor:
+    """Construct deterministic normalized Walsh-Hadamard matrix."""
+    eye = torch.eye(size, dtype=dtype, device=device)
+    return matmul_had_u(eye).to(device)
+
+
 def is_pow2(n: int) -> bool:
     return (n & (n - 1) == 0) and (n > 0)

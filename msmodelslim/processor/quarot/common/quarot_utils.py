@@ -27,7 +27,7 @@ import torch
 from torch import nn
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.seed import seed_all
-from .hadamard import random_hadamard_matrix
+from .hadamard import deterministic_walsh_matrix, random_hadamard_matrix
 
 
 GLOBAL_DTYPE = torch.float32
@@ -65,7 +65,8 @@ def create_rot(mode: QuaRotMode,
                rot_step: int = 1,
                eye_step: tuple = (-1,),
                seed: int = 1234,
-               dtype: torch.dtype = torch.float32) -> torch.Tensor:
+               dtype: torch.dtype = torch.float32,
+               deterministic_walsh: bool = False) -> torch.Tensor:
     """
     创建旋转矩阵。
     
@@ -85,12 +86,21 @@ def create_rot(mode: QuaRotMode,
     device = torch.device("cpu")
     shift = 16
 
+    if deterministic_walsh and mode != QuaRotMode.HADAMARD:
+        raise UnsupportedError(
+            "deterministic_walsh mode only supports HADAMARD",
+            action="Please use QuaRotMode.HADAMARD for deterministic H profile.",
+        )
+
     if mode == QuaRotMode.HADAMARD:
         if block_size == -1:
             transformation_dim = size
         else:
             transformation_dim = block_size
-        rot = random_hadamard_matrix(transformation_dim, dtype, device)
+        if deterministic_walsh:
+            rot = deterministic_walsh_matrix(transformation_dim, dtype, device)
+        else:
+            rot = random_hadamard_matrix(transformation_dim, dtype, device)
         if block_size != -1:
             rot = rot.repeat(size // block_size, 1, 1)
             rot = torch.block_diag(*rot)
@@ -190,6 +200,24 @@ def bake_mean_into_linear(linear: torch.nn.Linear) -> None:
 def is_power_of_two(n: int) -> bool:
     """检查一个数是否为2的幂"""
     return n > 0 and (n & (n - 1)) == 0
+
+
+def get_largest_power_of_two_factor(n: int) -> int:
+    """Return the largest power-of-two divisor of n."""
+    if n <= 0:
+        raise UnsupportedError(f"n must be positive, got {n}")
+    return n & -n
+
+
+def get_ffn_hadamard_dims(n: int, layout: str = "pow2_last_dim") -> Tuple[int, int]:
+    """Return the FFN runtime-H factorization for the active QuaRot contract."""
+    if layout != "pow2_last_dim":
+        raise UnsupportedError(
+            f"Unsupported FFN Hadamard layout: {layout}",
+            action="Please choose 'pow2_last_dim'.",
+        )
+    last_dim = get_largest_power_of_two_factor(n)
+    return n // last_dim, last_dim
 
 
 def get_decompose_dim(n: int) -> Tuple[int, int]:

@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details.
 from unittest.mock import MagicMock
 import sys
 import os
+import types
 
 import pytest
 import torch
@@ -30,7 +31,13 @@ from resources.fake.qwen3_dense import FakeQwen3Creator
 
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.core.base.protocol import BatchProcessRequest
-from msmodelslim.processor.quarot.common.hadamard import random_hadamard_matrix, walsh_matrix
+from msmodelslim.core.quant_service.modelslim_v1.quant_config import _normalize_modelslim_v1_spec
+from msmodelslim.processor.quarot.common.hadamard import (
+    deterministic_walsh_matrix,
+    random_hadamard_matrix,
+    walsh_matrix,
+)
+from msmodelslim.processor.quarot.common.quarot_utils import create_rot, get_ffn_hadamard_dims
 from msmodelslim.processor.quarot.offline_quarot.quarot import QuaRotProcessorConfig, QuaRotProcessor
 from msmodelslim.processor.quarot.offline_quarot.quarot_interface import QuaRotInterface, RotatePair
 
@@ -83,6 +90,28 @@ class TestRotMaker:
     def test_create_rot_with_walsh(self, size):
         rot = walsh_matrix(size, torch.float32, torch.device("cpu"))
         assert rot.shape == (size, size)
+
+    @pytest.mark.parametrize("size", [1, 4, 8, 16, 32, 64])
+    def test_create_rot_with_deterministic_walsh(self, size):
+        rot = create_rot(
+            mode=QuaRotInterface.QuaRotMode.HADAMARD,
+            size=size,
+            deterministic_walsh=True,
+        )
+        expected = deterministic_walsh_matrix(size, torch.float32, torch.device("cpu"))
+        assert torch.allclose(rot, expected)
+        assert torch.allclose(rot @ rot.T, torch.eye(size), atol=1e-5)
+
+    @pytest.mark.parametrize(
+        "intermediate_size, expected_dims",
+        [
+            (11008, (43, 256)),
+            (28672, (7, 4096)),
+            (29568, (231, 128)),
+        ],
+    )
+    def test_get_ffn_hadamard_dims_uses_largest_power_of_two_factor(self, intermediate_size, expected_dims):
+        assert get_ffn_hadamard_dims(intermediate_size) == expected_dims
 
 
 class MockQuaRotAdapter(QuaRotInterface):
@@ -253,3 +282,121 @@ class TestQuaRotProcessor:
         except Exception:
             # 可能出现一些与模型结构相关的异常，这是可以接受的
             pass
+
+
+class TestQwen3DeterministicHExportPath:
+    @staticmethod
+    def test_qwen3_rotate_map_skips_rot_uv_when_attention_quant_disabled(mock_model):
+        qwen3_get_rotate_map = _get_qwen3_get_rotate_map()
+        _, rot_pairs, _, _ = qwen3_get_rotate_map(
+            mock_model.config,
+            block_size=-1,
+            h_mode="deterministic_walsh",
+            quantize_attention=False,
+        )
+
+        assert rot_pairs["rot_uv"].left_rot == {}
+        assert rot_pairs["rot_uv"].right_rot == {}
+
+    @staticmethod
+    def test_qwen3_rotate_map_uses_deterministic_head_walsh(mock_model):
+        qwen3_get_rotate_map = _get_qwen3_get_rotate_map()
+        _, rot_pairs, _, rot_uv = qwen3_get_rotate_map(
+            mock_model.config,
+            block_size=-1,
+            h_mode="deterministic_walsh",
+            quantize_attention=True,
+        )
+
+        expected = deterministic_walsh_matrix(mock_model.config.head_dim, torch.float32, torch.device("cpu"))
+        assert torch.allclose(rot_uv, expected)
+        assert f"model.layers.0.self_attn.v_proj" in rot_pairs["rot_uv"].left_rot
+        assert f"model.layers.0.self_attn.o_proj" in rot_pairs["rot_uv"].right_rot
+
+    @staticmethod
+    def test_modelslim_v1_quarot_qkv_fp_excludes_qkv_from_linear_quant():
+        spec = {
+            "process": [
+                {
+                    "type": "quarot",
+                    "online": True,
+                    "quantize_qkv": False,
+                    "h_mode": "deterministic_walsh",
+                    "deterministic_h_profile": True,
+                    "allow_runtime_shift_permutation": False,
+                    "matrix_free_h_runtime": True,
+                },
+                {
+                    "type": "linear_quant",
+                    "qconfig": _make_w4a4_qconfig(),
+                    "include": ["*.q_proj", "*.k_proj", "*.v_proj", "*.o_proj"],
+                    "exclude": ["lm_head"],
+                },
+            ]
+        }
+
+        normalized = _normalize_modelslim_v1_spec(spec)
+        linear = next(process for process in normalized["process"] if process["type"] == "linear_quant")
+        assert linear["exclude"] == ["lm_head", "*.q_proj", "*.k_proj", "*.v_proj"]
+
+    @staticmethod
+    def test_modelslim_v1_quarot_no_attention_quant_excludes_attention_from_linear_quant():
+        spec = {
+            "process": [
+                {
+                    "type": "quarot",
+                    "online": True,
+                    "quantize_attention": False,
+                    "h_mode": "deterministic_walsh",
+                    "deterministic_h_profile": True,
+                    "allow_runtime_shift_permutation": False,
+                    "matrix_free_h_runtime": True,
+                },
+                {
+                    "type": "linear_quant",
+                    "qconfig": _make_w4a4_qconfig(),
+                    "include": ["*.q_proj", "*.k_proj", "*.v_proj", "*.o_proj"],
+                    "exclude": ["lm_head"],
+                },
+            ]
+        }
+
+        normalized = _normalize_modelslim_v1_spec(spec)
+        linear = next(process for process in normalized["process"] if process["type"] == "linear_quant")
+        assert linear["exclude"] == ["lm_head", "*.q_proj", "*.k_proj", "*.v_proj", "*.o_proj", "*.out_proj"]
+
+
+def _make_w4a4_qconfig():
+    return {
+        "weight": {
+            "scope": "per_channel",
+            "dtype": "int4",
+            "symmetric": True,
+            "method": "minmax",
+        },
+        "act": {
+            "scope": "per_token",
+            "dtype": "int4",
+            "symmetric": True,
+            "method": "minmax",
+        },
+    }
+
+
+def _get_qwen3_get_rotate_map():
+    """Import the Qwen3 helper without requiring optional AWQ test deps."""
+    awq_pkg_name = "msmodelslim.processor.anti_outlier.awq"
+    awq_interface_name = f"{awq_pkg_name}.interface"
+    if awq_interface_name not in sys.modules:
+        awq_pkg = types.ModuleType(awq_pkg_name)
+        awq_interface = types.ModuleType(awq_interface_name)
+
+        class AWQInterface:
+            pass
+
+        awq_interface.AWQInterface = AWQInterface
+        sys.modules[awq_pkg_name] = awq_pkg
+        sys.modules[awq_interface_name] = awq_interface
+
+    from msmodelslim.model.qwen3.model_adapter import qwen3_get_rotate_map
+    return qwen3_get_rotate_map

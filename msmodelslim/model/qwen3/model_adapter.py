@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 from typing import List, Any, Generator, Dict
 
+import torch
 from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -270,7 +271,17 @@ class Qwen3ModelAdapter(DefaultModelAdapter,
         return [], []
 
     def get_rotate_map(self, block_size):
-        pre_run, rot_pairs, _, _ = qwen3_get_rotate_map(self.config, block_size)
+        processor_config = getattr(self, "_quarot_processor_config", None)
+        q_mode = getattr(processor_config, "q_mode", "randomized_hadamard")
+        h_mode = getattr(processor_config, "h_mode", "legacy")
+        quantize_attention = getattr(processor_config, "quantize_attention", True)
+        pre_run, rot_pairs, _, _ = qwen3_get_rotate_map(
+            self.config,
+            block_size,
+            q_mode=q_mode,
+            h_mode=h_mode,
+            quantize_attention=quantize_attention,
+        )
         return [pre_run], [pair for pair in rot_pairs.values()]
 
 
@@ -293,16 +304,29 @@ def qwen3_get_ln_fuse_map(config):
     return ln_linear_map
 
 
-def qwen3_get_rotate_map(config, block_size):
-    rot = QuaRotInterface.get_rotate_command(
+def _get_hidden_rotation(config, block_size, q_mode: str):
+    if q_mode == "identity":
+        return torch.eye(config.hidden_size, dtype=torch.float32)
+    return QuaRotInterface.get_rotate_command(
         size=config.hidden_size,
         block_size=block_size,
         mode=QuaRotInterface.QuaRotMode.HADAMARD,
     )
+
+
+def qwen3_get_rotate_map(
+    config,
+    block_size,
+    q_mode: str = "randomized_hadamard",
+    h_mode: str = "legacy",
+    quantize_attention: bool = True,
+):
+    rot = _get_hidden_rotation(config, block_size, q_mode)
     rot_uv = QuaRotInterface.get_rotate_command(
         size=config.head_dim,
         block_size=block_size,
         mode=QuaRotInterface.QuaRotMode.HADAMARD,
+        deterministic_walsh=h_mode == "deterministic_walsh",
     )
     # pre run 
     left_rot = {}
@@ -329,9 +353,10 @@ def qwen3_get_rotate_map(config, block_size):
     # rot_uv
     left_rot_uv = {}
     right_rot_uv = {}
-    for layer_idx in range(config.num_hidden_layers):
-        left_rot_uv[f"model.layers.{layer_idx}.self_attn.v_proj"] = rot_uv
-        right_rot_uv[f"model.layers.{layer_idx}.self_attn.o_proj"] = rot_uv
+    if quantize_attention:
+        for layer_idx in range(config.num_hidden_layers):
+            left_rot_uv[f"model.layers.{layer_idx}.self_attn.v_proj"] = rot_uv
+            right_rot_uv[f"model.layers.{layer_idx}.self_attn.o_proj"] = rot_uv
     rot_pairs["rot_uv"] = QuaRotInterface.RotatePair(left_rot=left_rot_uv, right_rot=right_rot_uv)
 
     return pre_run, rot_pairs, rot, rot_uv

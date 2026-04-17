@@ -19,14 +19,20 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+from copy import deepcopy
+from typing import Any, List, Optional
+
 from pydantic import BaseModel, Field
-from typing import List, Optional
 from typing_extensions import Self
 
 from msmodelslim.core.const import RunnerType
 from msmodelslim.processor.base import AutoProcessorConfigList
 from .save.saver import AutoSaverConfigList
 from ..interface import BaseQuantConfig
+
+
+_QUAROT_QKV_4BIT_PATTERNS = ["*.q_proj", "*.k_proj", "*.v_proj"]
+_QUAROT_ATTENTION_4BIT_PATTERNS = ["*.o_proj", "*.out_proj"]
 
 
 class PriorStageConfig(BaseModel):
@@ -60,4 +66,46 @@ def load_specific_config(yaml_spec: object) -> ModelslimV1ServiceConfig:
         return yaml_spec
     if not isinstance(yaml_spec, dict):
         raise ValueError("task spec must be dict")
-    return ModelslimV1ServiceConfig.model_validate(yaml_spec)
+    normalized_spec = _normalize_modelslim_v1_spec(yaml_spec)
+    return ModelslimV1ServiceConfig.model_validate(normalized_spec)
+
+
+def _normalize_modelslim_v1_spec(yaml_spec: dict[str, Any]) -> dict[str, Any]:
+    normalized = deepcopy(yaml_spec)
+    _apply_quarot_4bit_excludes(normalized)
+    return normalized
+
+
+def _append_exclude_patterns(process_cfg: dict[str, Any], patterns: list[str]) -> None:
+    excludes = process_cfg.setdefault("exclude", [])
+    for pattern in patterns:
+        if pattern not in excludes:
+            excludes.append(pattern)
+
+
+def _collect_quarot_4bit_exclude_patterns(yaml_spec: dict[str, Any]) -> list[str]:
+    patterns: list[str] = []
+    for process_cfg in yaml_spec.get("process", []):
+        if process_cfg.get("type") != "quarot":
+            continue
+        if process_cfg.get("quantize_attention") is False:
+            patterns.extend(_QUAROT_QKV_4BIT_PATTERNS)
+            patterns.extend(_QUAROT_ATTENTION_4BIT_PATTERNS)
+        if process_cfg.get("quantize_qkv") is False:
+            patterns.extend(_QUAROT_QKV_4BIT_PATTERNS)
+        patterns.extend(process_cfg.get("disable_4bit_patterns", []))
+    return list(dict.fromkeys(patterns))
+
+
+def _apply_quarot_4bit_excludes(yaml_spec: dict[str, Any]) -> None:
+    patterns = _collect_quarot_4bit_exclude_patterns(yaml_spec)
+    if not patterns:
+        return
+
+    for process_cfg in yaml_spec.get("process", []):
+        process_type = process_cfg.get("type")
+        if process_type == "linear_quant":
+            _append_exclude_patterns(process_cfg, patterns)
+        elif process_type == "autoround_quant":
+            for strategy_cfg in process_cfg.get("strategies", []):
+                _append_exclude_patterns(strategy_cfg, patterns)

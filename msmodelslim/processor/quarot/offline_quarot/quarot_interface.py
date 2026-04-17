@@ -74,8 +74,16 @@ class QuaRotInterface:
                size: int,
                block_size: int = -1,
                rot_step: int = 1,
-               eye_step: tuple = (-1,)):
-        return create_rot(mode, size, block_size, rot_step, eye_step)
+               eye_step: tuple = (-1,),
+               deterministic_walsh: bool = False):
+        return create_rot(
+            mode,
+            size,
+            block_size,
+            rot_step,
+            eye_step,
+            deterministic_walsh=deterministic_walsh,
+        )
 
     @abstractmethod
     def get_ln_fuse_map(self) -> Tuple[Dict[str, List[str]], Dict[str, List[str]]]:
@@ -137,4 +145,3 @@ class LAOSOnlineRotationInterface:
     @abstractmethod
     def get_layer_wise_up_down_pair(self, decoder_module):
         pass
-
