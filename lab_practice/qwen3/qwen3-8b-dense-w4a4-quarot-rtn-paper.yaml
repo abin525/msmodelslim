@@ -1,0 +1,58 @@
+apiversion: modelslim_v1
+metadata:
+  config_id: qwen3-8b-dense-w4a4-quarot-rtn-paper
+  score: 0
+  verified_model_types:
+    - Qwen3-8B
+  label:
+    w_bit: 4
+    a_bit: 4
+    is_sparse: false
+    kv_cache: false
+
+default_w4a4_rtn: &default_w4a4_rtn
+  weight:
+    scope: "per_channel"
+    dtype: "int4"
+    symmetric: true
+    method: "minmax"
+  act:
+    scope: "per_token"
+    dtype: "int4"
+    symmetric: true
+    method: "minmax"
+
+spec:
+  process:
+    - type: "quarot"
+      online: true
+      block_size: -1
+      max_tp_size: 1
+      down_proj_online_layers: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]
+      q_mode: "randomized_hadamard"
+      h_mode: "deterministic_walsh"
+      alpha_source: "rmsnorm"
+      deterministic_h_profile: true
+      allow_runtime_shift_permutation: false
+      export_rotation_tensors: false
+      matrix_free_h_runtime: true
+      contract_version: "2.1.0"
+
+    - type: "linear_quant"
+      qconfig: *default_w4a4_rtn
+      include:
+        - "*.q_proj"
+        - "*.k_proj"
+        - "*.v_proj"
+        - "*.o_proj"
+        - "*.gate_proj"
+        - "*.up_proj"
+        - "*.down_proj"
+      exclude:
+        - "lm_head"
+
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
+
+  dataset: mix_calib.jsonl

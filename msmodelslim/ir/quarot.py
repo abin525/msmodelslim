@@ -44,6 +44,18 @@ class QuarotOnlineRotationInfo:
             rotation_down_proj_m: Optional[torch.Tensor],
             rotation_down_proj_n: Optional[torch.Tensor],
             max_tp_size: int,
+            export_rotation_tensors: bool = True,
+            contract_version: str = "2.1.0",
+            attention_contract: str = "lean_h_only",
+            q_mode: str = "randomized_hadamard",
+            h_mode: str = "legacy",
+            alpha_source: str = "rmsnorm",
+            deterministic_h_profile: bool = False,
+            matrix_free_h_runtime: bool = False,
+            runtime_h_partition: str = "tp_blocked",
+            fold_types: Optional[Dict[str, str]] = None,
+            ffn_hadamard_layout: str = "pow2_last_dim",
+            quantize_attention: bool = True,
     ):
         """
         初始化QuarotRotationInfo。
@@ -58,6 +70,18 @@ class QuarotOnlineRotationInfo:
         self.kronecker_rotation_m = rotation_down_proj_m
         self.kronecker_rotation_n = rotation_down_proj_n
         self.max_tp_size = max_tp_size
+        self.export_rotation_tensors = export_rotation_tensors
+        self.contract_version = contract_version
+        self.attention_contract = attention_contract
+        self.q_mode = q_mode
+        self.h_mode = h_mode
+        self.alpha_source = alpha_source
+        self.deterministic_h_profile = deterministic_h_profile
+        self.matrix_free_h_runtime = matrix_free_h_runtime
+        self.runtime_h_partition = runtime_h_partition
+        self.fold_types = fold_types.copy() if fold_types is not None else {}
+        self.ffn_hadamard_layout = ffn_hadamard_layout
+        self.quantize_attention = quantize_attention
 
         self.heads_rotation_layers: List[str] = []
         self.kronecker_rotation_layers: List[str] = []
@@ -77,8 +101,19 @@ class QuarotOnlineRotationInfo:
         Returns:
             包含旋转矩阵和层名称的字典
         """
-        return {
+        info = {
+            "contract_version": self.contract_version,
+            "attention_contract": self.attention_contract,
             "max_tp_size": self.max_tp_size,
+            "export_rotation_tensors": self.export_rotation_tensors,
+            "q_mode": self.q_mode,
+            "h_mode": self.h_mode,
+            "alpha_source": self.alpha_source,
+            "deterministic_h_profile": self.deterministic_h_profile,
+            "matrix_free_h_runtime": self.matrix_free_h_runtime,
+            "runtime_h_partition": self.runtime_h_partition,
+            "fold_types": self.fold_types.copy(),
+            "ffn_hadamard_layout": self.ffn_hadamard_layout,
             "heads_rotation": {
                 "layers": self.heads_rotation_layers.copy()
             },
@@ -86,6 +121,9 @@ class QuarotOnlineRotationInfo:
                 "layers": self.kronecker_rotation_layers.copy()
             }
         }
+        if not self.quantize_attention:
+            info["quantize_attention"] = False
+        return info
 
 
 class QuarotOfflineRotationInfo:

@@ -24,7 +24,7 @@ from typing import List, Literal, Dict
 
 import torch
 import torch.nn as nn
-from pydantic import field_validator
+from pydantic import Field, field_validator, model_validator
 
 import msmodelslim.ir as qir
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -46,6 +46,20 @@ class QuaRotProcessorConfig(AutoProcessorConfig):
     max_tp_size: int = 4
     """为 True 时在 pre_run 中向首个旋转目标模块注入 QuaRotExtraInfoHookIR，用于导出 optional.quarot.global_rotation。"""
     export_extra_info: bool = True
+    q_mode: Literal["randomized_hadamard", "identity"] = "randomized_hadamard"
+    h_mode: Literal["legacy", "deterministic_walsh"] = "legacy"
+    alpha_source: Literal["rmsnorm", "iter_smooth"] = "rmsnorm"
+    deterministic_h_profile: bool = False
+    allow_runtime_shift_permutation: bool = True
+    export_rotation_tensors: bool = True
+    matrix_free_h_runtime: bool = False
+    contract_version: str = "2.1.0"
+    attention_contract: Literal["lean_h_only"] = "lean_h_only"
+    fold_types: Dict[str, str] = Field(default_factory=dict)
+    ffn_hadamard_layout: Literal["pow2_last_dim"] = "pow2_last_dim"
+    quantize_attention: bool = True
+    quantize_qkv: bool = True
+    disable_4bit_patterns: List[str] = Field(default_factory=list)
 
     @field_validator('max_tp_size')
     @classmethod
@@ -64,6 +78,55 @@ class QuaRotProcessorConfig(AutoProcessorConfig):
         if v <= 0 or not is_power_of_two(v):
             raise SchemaValidateError(f"block_size must be -1 or a positive power of 2, got {v}")
         return v
+
+    @field_validator('contract_version')
+    @classmethod
+    def validate_contract_version(cls, v):
+        if not isinstance(v, str) or not v.strip():
+            raise SchemaValidateError("contract_version must be a non-empty string")
+        return v
+
+    @field_validator('attention_contract')
+    @classmethod
+    def validate_attention_contract(cls, v):
+        if v != "lean_h_only":
+            raise SchemaValidateError("attention_contract must be 'lean_h_only'")
+        return v
+
+    @field_validator('fold_types')
+    @classmethod
+    def validate_fold_types(cls, v):
+        allowed = {"WQ", "QT_ALPHA_W", "HWQ"}
+        for key, val in v.items():
+            if not isinstance(key, str) or not key:
+                raise SchemaValidateError("fold_types keys must be non-empty strings")
+            if val not in allowed:
+                raise SchemaValidateError(
+                    f"fold_types value for '{key}' must be one of {sorted(allowed)}, got {val}")
+        return v
+
+    @field_validator('disable_4bit_patterns')
+    @classmethod
+    def validate_disable_4bit_patterns(cls, v):
+        for pattern in v:
+            if not isinstance(pattern, str) or not pattern.strip():
+                raise SchemaValidateError("disable_4bit_patterns entries must be non-empty strings")
+        return v
+
+    @model_validator(mode='after')
+    def validate_policy_combo(self):
+        if not self.deterministic_h_profile:
+            return self
+        if self.h_mode != "deterministic_walsh":
+            raise SchemaValidateError(
+                "deterministic_h_profile requires h_mode='deterministic_walsh'")
+        if self.alpha_source != "rmsnorm":
+            raise SchemaValidateError(
+                "deterministic_h_profile requires alpha_source='rmsnorm'")
+        if self.allow_runtime_shift_permutation:
+            raise SchemaValidateError(
+                "deterministic_h_profile requires allow_runtime_shift_permutation=False")
+        return self
 
 
 @QABCRegistry.register(dispatch_key=QuaRotProcessorConfig, abc_class=AutoSessionProcessor)
@@ -90,7 +153,9 @@ class QuaRotProcessor(AutoSessionProcessor):
         return True
 
     def pre_run(self) -> None:
-
+        # Model adapters build QuaRot maps from model config only, so bind the
+        # processor policy here before requesting the rotation map.
+        setattr(self.adapter, "_quarot_processor_config", self.config)
         pre_run_fused_ln, self.fused_map = self.adapter.get_ln_fuse_map()
         pre_run_bake_names, self.bake_names = self.adapter.get_bake_names()
         pre_run_pairs, self.rotate_pairs = self.adapter.get_rotate_map(block_size=self.config.block_size)
@@ -111,7 +176,7 @@ class QuaRotProcessor(AutoSessionProcessor):
         """向首个旋转目标模块注入 QuaRotExtraInfoHookIR，用于导出 optional.quarot.global_rotation。
         note: 后续若会对全局旋转矩阵有所调整，如 RotationTune 算法，需要调整此处注入的内容。
         """
-        if self.config.export_extra_info and pre_run_commands:
+        if self.config.export_extra_info and self.config.export_rotation_tensors and pre_run_commands:
             first_cmd = pre_run_commands[0]
             global_rotation = first_cmd.rot.detach().clone()
             rotation_info = qir.QuarotOfflineRotationInfo(global_rotation=global_rotation)
@@ -120,7 +185,7 @@ class QuaRotProcessor(AutoSessionProcessor):
             hook_handle = sub_module.register_forward_pre_hook(hook_ir)
             hook_ir.set_hook_handle(hook_handle)
             get_logger().info("Injected QuaRotExtraInfoHookIR for optional.quarot.global_rotation export")
-        elif self.config.export_extra_info and not pre_run_commands:
+        elif self.config.export_extra_info and self.config.export_rotation_tensors and not pre_run_commands:
             get_logger().warning(
                 "export_extra_info is True but pre_run_commands is empty; "
                 "no global rotation matrix available for export (optional.quarot.global_rotation)."
