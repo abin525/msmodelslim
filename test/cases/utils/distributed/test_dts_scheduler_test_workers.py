@@ -43,12 +43,12 @@ os.environ.setdefault("TORCH_DEVICE_BACKEND_AUTOLOAD", "0")
 import torch
 import torch.nn as nn
 
-from msmodelslim.utils.distributed.distributed_task_scheduler import (
+from msmodelslim.utils.distributed import (
     DistributedTaskScheduler,
     TaskExecutionRecord,
     TaskSyncContext,
-    _TaskSpec,
 )
+from msmodelslim.utils.distributed.task_scheduler.internals import _TaskSpec
 
 
 
@@ -65,7 +65,7 @@ def _run_sync_worker_fn(
 
     import torch
 
-    from msmodelslim.utils.distributed.distributed_task_scheduler import (
+    from msmodelslim.utils.distributed.task_scheduler.internals import (
         _default_module_state_sync,
     )
 
@@ -137,12 +137,14 @@ def _run_disable_parallel_worker(rank: int, world_size: int, results_queue) -> N
     import torch.distributed as dist
     from torch import nn
 
-    from msmodelslim.utils.distributed.distributed_task_scheduler import (
+    from msmodelslim.utils.distributed import (
         DistributedTaskScheduler,
         TaskExecutionRecord,
+        clear_distributed_task_work_queue,
+    )
+    from msmodelslim.utils.distributed.task_scheduler.internals import (
         _DtsMultiRankParallelWaveScheduler,
         _DtsSequentialWaveScheduler,
-        clear_distributed_task_work_queue,
     )
 
     # 防止跨用例残留队列全局状态影响结果
@@ -300,13 +302,13 @@ def _run_dts_multirank_perf_worker(
 
     from torch import nn
 
-    from msmodelslim.utils.distributed.distributed_task_scheduler import (
+    from msmodelslim.utils.distributed import (
         TaskExecutionRecord,
         TaskSyncContext,
-        _DtsMultiRankParallelWaveScheduler,
         clear_distributed_task_work_queue,
         set_distributed_task_work_queue,
     )
+    from msmodelslim.utils.distributed.task_scheduler.internals import _DtsMultiRankParallelWaveScheduler
 
     clear_distributed_task_work_queue()
     if use_work_queue and work_queue is not None:
@@ -382,7 +384,7 @@ def _run_dts_dp_serial_oracle_equivalence_worker(
     import torch
     from torch import nn
 
-    from msmodelslim.utils.distributed.distributed_task_scheduler import (
+    from msmodelslim.utils.distributed import (
         DistributedTaskScheduler,
         clear_distributed_task_work_queue,
     )
@@ -511,5 +513,81 @@ def _run_dts_dp_serial_oracle_equivalence_worker(
     finally:
         DistributedTaskScheduler.set_global_disable_parallel(False)
         clear_distributed_task_work_queue()
+
+
+def _run_dts_submit_hash_mismatch_worker(rank: int, world_size: int, results_queue) -> None:
+    """多卡：rank 间 submit 语义不同（args）应在 run 前报错。"""
+    import traceback
+    from torch import nn
+    from msmodelslim.utils.distributed import DistributedTaskScheduler
+
+    try:
+        model = nn.Module()
+        model.m1 = nn.Linear(1, 1)
+        scheduler = DistributedTaskScheduler(model=model)
+        with scheduler:
+            payload = "rank0" if rank == 0 else "rank1"
+            scheduler.submit(lambda x=payload: x, args=(payload,), dependencies=["m1"], parallel=True)
+            scheduler.run()
+        results_queue.put({"ok": False, "rank": rank, "error": "expected mismatch error but run succeeded"})
+    except Exception as e:
+        results_queue.put({"ok": True, "rank": rank, "error": str(e)})
+    except BaseException:
+        results_queue.put({"ok": False, "rank": rank, "error": traceback.format_exc()})
+
+
+def _run_dts_submit_hash_tensor_meta_worker(rank: int, world_size: int, results_queue) -> None:
+    """多卡：tensor 值不同但元信息相同时，语义哈希应一致并可正常运行。"""
+    import traceback
+    import torch
+    from torch import nn
+    from msmodelslim.utils.distributed import DistributedTaskScheduler
+
+    try:
+        model = nn.Module()
+        model.m1 = nn.Linear(1, 1)
+        scheduler = DistributedTaskScheduler(model=model)
+        with scheduler:
+            t = torch.ones(2, 3, dtype=torch.float32) if rank == 0 else torch.zeros(2, 3, dtype=torch.float32)
+            scheduler.submit(lambda x=t: None, args=(t,), dependencies=["m1"], parallel=True)
+            records = scheduler.run()
+        results_queue.put({"ok": True, "rank": rank, "record_count": len(records)})
+    except Exception:
+        results_queue.put({"ok": False, "rank": rank, "error": traceback.format_exc()})
+
+
+def _run_dts_heterogeneous_submit_supported_worker(rank: int, world_size: int, results_queue) -> None:
+    """多卡：异构提交顺序（2 local + 8 shared vs 8 shared + 2 local）应可执行且不报错。"""
+    import traceback
+    from torch import nn
+    from msmodelslim.utils.distributed import DistributedTaskScheduler
+
+    try:
+        model = nn.Module()
+        model.m1 = nn.Linear(1, 1)
+        scheduler = DistributedTaskScheduler(model=model, disable_parallel=False)
+        with scheduler:
+            # rank0: 2(local) + 8(share); rank1: 8(share) + 2(local)
+            if rank == 0:
+                plan = [(False, "local")] * 2 + [(True, "share")] * 8
+            else:
+                plan = [(True, "share")] * 8 + [(False, "local")] * 2
+
+            for idx, (parallel, _tag) in enumerate(plan):
+                scheduler.submit(lambda _i=idx: _i, dependencies=[], parallel=parallel)
+            records = scheduler.run()
+
+        results_queue.put(
+            {
+                "ok": True,
+                "rank": rank,
+                "record_count": len(records),
+                "wave_count": len(scheduler._waves),
+                "wave_task_counts": [len(w._tasks) for w in scheduler._waves],
+                "executor_ranks": [int(r.executor_rank) for r in records],
+            }
+        )
+    except Exception:
+        results_queue.put({"ok": False, "rank": rank, "error": traceback.format_exc()})
 
 

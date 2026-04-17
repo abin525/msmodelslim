@@ -35,8 +35,8 @@ from unittest.mock import MagicMock
 import torch
 import torch.nn as nn
 
-from msmodelslim.utils.distributed.distributed_task_scheduler import (
-    DistributedTaskScheduler,
+from msmodelslim.utils.distributed import DistributedTaskScheduler
+from msmodelslim.utils.distributed.task_scheduler.internals import (
     _DtsMultiRankParallelWaveScheduler,
     _DtsSequentialWaveScheduler,
 )
@@ -197,6 +197,36 @@ class TestDistributedTaskScheduler(unittest.TestCase):
             with self.assertRaises(SchemaValidateError) as ctx:
                 scheduler.submit(fn, dependencies=["no_such_submodule"])
         self.assertIn("invalid dependency path", str(ctx.exception).lower())
+
+    def test_submit_generates_same_semantic_hash_when_tensor_values_differ(self):
+        """测试：Tensor 仅值不同（元信息相同）时，submit 语义哈希一致。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        t1 = torch.ones(2, 3, dtype=torch.float32)
+        t2 = torch.zeros(2, 3, dtype=torch.float32)
+        with scheduler:
+            scheduler.submit(self.mock_worker_fn, args=(t1,), dependencies=["m1"])
+            scheduler.submit(self.mock_worker_fn, args=(t2,), dependencies=["m2"])
+        h1 = scheduler._waves[0]._tasks[0].spec.semantic_hash
+        h2 = scheduler._waves[0]._tasks[1].spec.semantic_hash
+        self.assertNotEqual(h1, "")
+        self.assertNotEqual(h2, "")
+        # 仅 args tensor value 不应影响 hash；这里差异由 dependencies 决定，验证基础能力：同 deps 时应一致
+        scheduler2 = DistributedTaskScheduler(self.mock_model)
+        with scheduler2:
+            scheduler2.submit(self.mock_worker_fn, args=(t1,), dependencies=[])
+            scheduler2.submit(self.mock_worker_fn, args=(t2,), dependencies=[])
+        self.assertEqual(
+            scheduler2._waves[0]._tasks[0].spec.semantic_hash,
+            scheduler2._waves[0]._tasks[1].spec.semantic_hash,
+        )
+
+    def test_submit_raises_for_unstable_arg_type_in_hash(self):
+        """测试：不可稳定序列化参数在 submit 阶段 fail-fast。"""
+        scheduler = DistributedTaskScheduler(self.mock_model)
+        with scheduler:
+            with self.assertRaises(SchemaValidateError) as ctx:
+                scheduler.submit(self.mock_worker_fn, args=(object(),), dependencies=["m1"])
+        self.assertIn("unsupported value type", str(ctx.exception).lower())
 
     def test_run_executes_all_tasks_when_single_rank(self):
         """测试：单卡场景下的基本执行流程（使用空依赖避免模块解析）"""

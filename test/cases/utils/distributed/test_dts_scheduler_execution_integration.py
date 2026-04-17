@@ -35,10 +35,8 @@ from unittest.mock import MagicMock
 import torch
 import torch.nn as nn
 
-from msmodelslim.utils.distributed.distributed_task_scheduler import (
-    DistributedTaskScheduler,
-    _DtsSequentialWaveScheduler,
-)
+from msmodelslim.utils.distributed import DistributedTaskScheduler
+from msmodelslim.utils.distributed.task_scheduler.internals import _DtsSequentialWaveScheduler
 
 from test.cases.utils.distributed.dts_test_utils import build_dts_dependency_mock_model
 

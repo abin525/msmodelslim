@@ -38,7 +38,7 @@ from unittest.mock import MagicMock
 import torch
 import torch.nn as nn
 
-from msmodelslim.utils.distributed.distributed_task_scheduler import DistributedTaskScheduler
+from msmodelslim.utils.distributed import DistributedTaskScheduler
 
 from test.cases.utils.distributed.dts_distributed_spawn import (
     run_distributed_spawn,
@@ -48,6 +48,9 @@ from test.cases.utils.distributed.dts_distributed_spawn import (
 from test.cases.utils.distributed.test_dts_scheduler_test_workers import (
     _run_disable_parallel_worker,
     _run_dts_dp_serial_oracle_equivalence_worker,
+    _run_dts_heterogeneous_submit_supported_worker,
+    _run_dts_submit_hash_mismatch_worker,
+    _run_dts_submit_hash_tensor_meta_worker,
 )
 
 
@@ -62,23 +65,21 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
 
     def setUp(self):
         """测试前置准备：确保队列初始为 None"""
-        from msmodelslim.utils.distributed.distributed_task_scheduler import (
-            clear_distributed_task_work_queue,
-        )
+        from msmodelslim.utils.distributed import clear_distributed_task_work_queue
+
         clear_distributed_task_work_queue()
 
     def tearDown(self):
         """测试后置清理"""
-        from msmodelslim.utils.distributed.distributed_task_scheduler import (
-            clear_distributed_task_work_queue,
-        )
+        from msmodelslim.utils.distributed import clear_distributed_task_work_queue
+
         clear_distributed_task_work_queue()
 
     def test_get_distributed_task_work_queue_returns_set_queue_when_set(self):
         """测试：设置和获取分布式任务工作队列"""
-        from msmodelslim.utils.distributed.distributed_task_scheduler import (
-            set_distributed_task_work_queue,
+        from msmodelslim.utils.distributed import (
             get_distributed_task_work_queue,
+            set_distributed_task_work_queue,
         )
         mock_queue = MagicMock()
 
@@ -89,10 +90,10 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
 
     def test_clear_distributed_task_work_queue_returns_none_when_cleared(self):
         """测试：清理队列重置全局变量"""
-        from msmodelslim.utils.distributed.distributed_task_scheduler import (
-            set_distributed_task_work_queue,
-            get_distributed_task_work_queue,
+        from msmodelslim.utils.distributed import (
             clear_distributed_task_work_queue,
+            get_distributed_task_work_queue,
+            set_distributed_task_work_queue,
         )
         mock_queue = MagicMock()
         set_distributed_task_work_queue(mock_queue)
@@ -104,9 +105,7 @@ class TestDistributedTaskSchedulerQueue(unittest.TestCase):
 
     def test_get_distributed_task_work_queue_returns_none_when_never_set(self):
         """测试：初始状态队列为 None"""
-        from msmodelslim.utils.distributed.distributed_task_scheduler import (
-            get_distributed_task_work_queue,
-        )
+        from msmodelslim.utils.distributed import get_distributed_task_work_queue
 
         result = get_distributed_task_work_queue()
 
@@ -180,6 +179,63 @@ class TestDtsDpSerialOracleEquivalence(unittest.TestCase):
                     self.assertTrue(by_rank[r].get("ok"), msg=by_rank[r])
                 self.assertEqual(by_rank[0]["worst_key"], by_rank[1]["worst_key"])
                 self.assertEqual(by_rank[0]["worst"], by_rank[1]["worst"])
+
+
+class TestDtsSubmitSemanticHash(unittest.TestCase):
+    def test_multirank_submit_hash_mismatch_raises(self):
+        world_size = 2
+        results_queue = spawn_queue()
+        results_future = start_queue_result_collector(results_queue, expected_results=world_size)
+        run_distributed_spawn(
+            world_size,
+            _run_dts_submit_hash_mismatch_worker,
+            (results_queue,),
+            init_dir_prefix="dts_submit_hash_mismatch_",
+        )
+        results = results_future.result(timeout_s=120.0)
+        for r in results:
+            self.assertTrue(r.get("ok"), msg=r)
+            self.assertIn("semantic mismatch", (r.get("error") or "").lower())
+
+    def test_multirank_tensor_value_diff_keeps_same_hash_semantics(self):
+        world_size = 2
+        results_queue = spawn_queue()
+        results_future = start_queue_result_collector(results_queue, expected_results=world_size)
+        run_distributed_spawn(
+            world_size,
+            _run_dts_submit_hash_tensor_meta_worker,
+            (results_queue,),
+            init_dir_prefix="dts_submit_hash_tensor_meta_",
+        )
+        results = results_future.result(timeout_s=120.0)
+        for r in results:
+            self.assertTrue(r.get("ok"), msg=r)
+            self.assertEqual(r.get("record_count"), 1)
+
+
+class TestDtsHeterogeneousSubmitSupport(unittest.TestCase):
+    def test_multirank_heterogeneous_submit_order_is_supported_without_error(self):
+        world_size = 2
+        results_queue = spawn_queue()
+        results_future = start_queue_result_collector(results_queue, expected_results=world_size)
+        run_distributed_spawn(
+            world_size,
+            _run_dts_heterogeneous_submit_supported_worker,
+            (results_queue,),
+            init_dir_prefix="dts_heterogeneous_submit_supported_",
+        )
+        results = results_future.result(timeout_s=120.0)
+        by_rank = {int(r["rank"]): r for r in results}
+        self.assertEqual(set(by_rank.keys()), {0, 1})
+        for r in by_rank.values():
+            self.assertTrue(r.get("ok"), msg=r)
+            self.assertEqual(r.get("record_count"), 10)
+            self.assertEqual(r.get("wave_count"), 2)
+            # 至少有 shared 任务走 owner 语义执行（不是 all-local 全同 rank）
+            self.assertTrue(len(set(r.get("executor_ranks", []))) >= 2, msg=r)
+        # rank0: local->share, rank1: share->local，分波顺序不同但均可执行
+        self.assertEqual(by_rank[0].get("wave_task_counts"), [2, 8])
+        self.assertEqual(by_rank[1].get("wave_task_counts"), [8, 2])
 
 
 if __name__ == "__main__":

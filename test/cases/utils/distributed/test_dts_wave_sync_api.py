@@ -35,9 +35,9 @@ from unittest.mock import MagicMock, patch
 import torch
 import torch.nn as nn
 
-from msmodelslim.utils.distributed.distributed_task_scheduler import (
-    DistributedTaskScheduler,
+from msmodelslim.utils.distributed import (
     DTSMixin,
+    DistributedTaskScheduler,
     TaskExecutionRecord,
     TaskSyncContext,
 )
@@ -171,7 +171,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
                 synced_modules.append(module)
 
             with patch(
-                "msmodelslim.utils.distributed.distributed_task_scheduler._default_module_state_sync",
+                "msmodelslim.utils.distributed.task_scheduler.backend.wave.default_module_state_sync",
                 side_effect=_fake_default_sync,
             ):
                 wave._sync_task(task, record, sync_ctx)
@@ -206,7 +206,7 @@ class TestDistributedTaskSchedulerSync(unittest.TestCase):
                 synced_modules.append(module)
 
             with patch(
-                "msmodelslim.utils.distributed.distributed_task_scheduler._default_module_state_sync",
+                "msmodelslim.utils.distributed.task_scheduler.backend.wave.default_module_state_sync",
                 side_effect=_fake_default_sync,
             ):
                 wave._sync_task(task, record, sync_ctx)

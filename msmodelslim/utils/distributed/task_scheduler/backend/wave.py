@@ -1,28 +1,11 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-"""
--------------------------------------------------------------------------
-This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
-
-MindStudio is licensed under Mulan PSL v2.
-You can use this software according to the terms and conditions of the Mulan PSL v2.
-You may obtain a copy of Mulan PSL v2 at:
-
-         http://license.coscl.org.cn/MulanPSL2
-
-THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-See the Mulan PSL v2 for more details.
--------------------------------------------------------------------------
-"""
+"""Wave 调度 backend：按依赖前缀与 parallel 语义分波执行。"""
 
 import queue as py_queue
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import pygtrie
@@ -33,39 +16,28 @@ from torch import nn
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger
 
-# DTS：进程池风格 submit/run；多卡 owner/队列与同步见 docs/zh/developer_guide/multi_card_quantization.md。
-
-# 共享队列 ``queue.get`` 超时（秒），避免进程间异常时无限阻塞。
-DISTRIBUTED_TASK_QUEUE_GET_TIMEOUT_S = 300
-
-# 用户可见调度日志统一前缀（便于过滤）；性能指引常量勿改文案。
-DTS_USER_LOG_PREFIX = "【DTS】 "
-
-# 性能指引日志前缀（勿改文案；``test.cases.utils.distributed.test_dts_performance.TestDtsPerformanceGuidanceLogContract`` 依赖）。
-DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX = "DTS run time summary:"
-DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX = "DTS not suitable for parallel"
-DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX = "DTS speedup ratio (T_run / sum(task_exec))"
-DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX = "DTS speedup ratio skipped"
-
-# 由 runner 在 spawn 前创建后注入子进程，供 scheduler 共享任务抢占使用。
-_DISTRIBUTED_TASK_WORK_QUEUE: Optional[Any] = None
-
-
-def set_distributed_task_work_queue(q: Optional[Any]) -> None:
-    """在分布式 worker 进程内注册共享任务队列（仅 ``mp.spawn`` 子进程路径，由 ``DPLayerWiseRunner`` 调用）。"""
-    global _DISTRIBUTED_TASK_WORK_QUEUE
-    _DISTRIBUTED_TASK_WORK_QUEUE = q
-
-
-def get_distributed_task_work_queue() -> Optional[Any]:
-    """返回当前进程已注入的共享队列；未注入时返回 ``None``（按 ``idx % world_size`` 静态指派 owner）。"""
-    return _DISTRIBUTED_TASK_WORK_QUEUE
-
-
-def clear_distributed_task_work_queue() -> None:
-    """清理当前进程的共享队列引用（通常在 worker ``finally`` 中调用）。"""
-    global _DISTRIBUTED_TASK_WORK_QUEUE
-    _DISTRIBUTED_TASK_WORK_QUEUE = None
+from msmodelslim.utils.distributed.task_scheduler.backend.base import DTSBackend
+from msmodelslim.utils.distributed.task_scheduler.constants import (
+    DISTRIBUTED_TASK_QUEUE_GET_TIMEOUT_S,
+    DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX,
+    DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX,
+    DTS_PERF_LOG_SPEEDUP_RATIO_PREFIX,
+    DTS_PERF_LOG_SPEEDUP_SKIPPED_PREFIX,
+    DTS_USER_LOG_PREFIX,
+    get_distributed_task_work_queue,
+)
+from msmodelslim.utils.distributed.task_scheduler.models import (
+    Task,
+    TaskExecutionRecord,
+    TaskSyncContext,
+    _TaskSpec,
+)
+from msmodelslim.utils.distributed.task_scheduler.payload import (
+    task_semantic_hash,
+    validate_dependency_paths,
+    wave_semantic_hash,
+)
+from msmodelslim.utils.distributed.task_scheduler.sync import DTSMixin, default_module_state_sync
 
 
 def _dp_tasks_executed_on_this_rank(n_tasks: int, rank: int, world_size: int, all_ranks_execute: bool) -> int:
@@ -73,178 +45,6 @@ def _dp_tasks_executed_on_this_rank(n_tasks: int, rank: int, world_size: int, al
     if all_ranks_execute:
         return n_tasks
     return sum(1 for i in range(n_tasks) if (i % world_size) == rank)
-
-
-def _validate_dependency_paths(model: nn.Module, dependencies: Optional[List[str]]) -> None:
-    """在 ``submit`` 阶段校验 ``dependencies`` 均可被 ``model.get_submodule`` 解析，避免拖到 ``run`` 同步阶段才失败。"""
-    for raw in dependencies or []:
-        if raw is None:
-            raise SchemaValidateError(
-                "DTS submit: dependency path must not be None",
-                action=(
-                    "Set dependencies to a list of valid module paths, e.g. "
-                    "['model.layers.0.self_attn.q_proj']; use [] when no module is targeted."
-                ),
-            )
-        path = str(raw).strip().strip(".")
-        if not path:
-            raise SchemaValidateError(
-                "DTS submit: each dependency must be a non-empty module path (after strip).",
-                action=(
-                    "Remove empty items in dependencies and provide canonical submodule paths; "
-                    "use dependencies=[] when no module is targeted."
-                ),
-            )
-        try:
-            model.get_submodule(path)
-        except AttributeError as e:
-            raise SchemaValidateError(
-                f"DTS submit: invalid dependency path {raw!r} (resolved as {path!r}): not found under model.",
-                action=(
-                    "Check model.named_modules() to confirm full path names, and ensure the path "
-                    "is valid on every rank when using distributed execution."
-                ),
-            ) from e
-
-
-def _broadcast_tensor_process_group_safe(tensor: torch.Tensor, src: int) -> None:
-    """对 ``tensor`` 执行 ``dist.broadcast``；HCCL/NCCL 进程组不支持 CPU 张量时，经本 rank 当前加速器设备做一次 staging。"""
-    if not dist.is_initialized():
-        return
-    backend = str(dist.get_backend()).lower()
-    if tensor.device.type != "cpu" or backend not in ("hccl", "nccl"):
-        dist.broadcast(tensor, src=src)
-        return
-    rank = dist.get_rank()
-    if backend == "hccl":
-        dev = torch.device(f"npu:{torch.npu.current_device()}")
-    else:
-        dev = torch.device(f"cuda:{torch.cuda.current_device()}")
-    buf = tensor.detach().to(dev).contiguous()
-    dist.broadcast(buf, src=src)
-    if rank != src:
-        tensor.copy_(buf.cpu())
-
-
-@dataclass
-class _TaskSpec:
-    task_id: str
-    dependencies: List[str] = field(default_factory=list)
-    fn: Optional[Callable[..., Any]] = None
-    args: Tuple[Any, ...] = ()
-    kwargs: Dict[str, Any] = field(default_factory=dict)
-    parallel: bool = True
-
-
-@dataclass
-class Task:
-    spec: _TaskSpec
-    sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None
-
-
-@dataclass
-class TaskExecutionRecord:
-    """单任务执行摘要。"""
-    task_id: str
-    executor_rank: int
-    result: Any = None
-    dependencies: List[str] = field(default_factory=list)
-    exception: Optional[str] = None
-    exec_time_s: float = 0.0
-    sync_time_s: float = 0.0
-    sync_meta: Dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class TaskSyncContext:
-    model: nn.Module
-    rank: int
-    world_size: int
-
-
-class DTSMixin(ABC):
-    """依赖模块自定义分布式同步：实现 ``distributed_sync``。"""
-
-    @abstractmethod
-    def distributed_sync(self, record: "TaskExecutionRecord", sync_ctx: TaskSyncContext) -> None:
-        """各 rank 调用；集合通信顺序须一致。"""
-
-    @staticmethod
-    def default_state_sync(
-            record: "TaskExecutionRecord",
-            sync_ctx: TaskSyncContext,
-            module: Optional[nn.Module],
-    ) -> None:
-        """调用 DTS 默认的模块参数/缓冲区同步实现。"""
-        _default_module_state_sync(record, sync_ctx, module)
-
-    @staticmethod
-    def broadcast_tensor(tensor: torch.Tensor, src: int) -> None:
-        """跨 rank broadcast 张量（对 CPU 张量做后端兼容处理）。"""
-        _broadcast_tensor_process_group_safe(tensor, src)
-
-
-def _default_module_state_sync(
-        record: TaskExecutionRecord,
-        sync_ctx: TaskSyncContext,
-        module: Optional[nn.Module] = None,
-) -> None:
-    if module is None or not dist.is_initialized() or sync_ctx.world_size <= 1:
-        return
-
-    owner_rank = record.executor_rank
-
-    def _infer_module_device(m: nn.Module) -> torch.device:
-        for p in m.parameters(recurse=False):
-            return p.device
-        for b in m.buffers(recurse=False):
-            return b.device
-        return torch.device("cpu")
-
-    def _sync_named_tensor(is_param: bool, name: str, tensor_like: Optional[torch.Tensor],
-                           requires_grad: bool = False) -> None:
-        meta = [None]
-        if sync_ctx.rank == owner_rank:
-            if tensor_like is None:
-                raise RuntimeError(
-                    f"Owner rank={owner_rank} missing {'parameter' if is_param else 'buffer'} {name!r} during default sync."
-                )
-            meta[0] = {
-                "shape": tuple(tensor_like.shape),
-                "dtype": tensor_like.dtype,
-                "requires_grad": bool(requires_grad),
-            }
-        dist.broadcast_object_list(meta, src=owner_rank)
-        owner_meta = meta[0]
-
-        current = tensor_like
-        if current is None or tuple(current.shape) != owner_meta["shape"] or current.dtype != owner_meta["dtype"]:
-            new_tensor = torch.empty(owner_meta["shape"], dtype=owner_meta["dtype"],
-                                     device=_infer_module_device(module))
-            if is_param:
-                new_param = nn.Parameter(new_tensor, requires_grad=owner_meta["requires_grad"])
-                setattr(module, name, new_param)
-                current = new_param
-            else:
-                module.register_buffer(name, new_tensor)
-                current = module._buffers[name]
-        _broadcast_tensor_process_group_safe(current.data if is_param else current, owner_rank)
-
-    owner_param_names = [None]
-    owner_buffer_names = [None]
-    if sync_ctx.rank == owner_rank:
-        owner_param_names[0] = [name for name, _ in module.named_parameters(recurse=False)]
-        owner_buffer_names[0] = [name for name, _ in module.named_buffers(recurse=False)]
-    dist.broadcast_object_list(owner_param_names, src=owner_rank)
-    dist.broadcast_object_list(owner_buffer_names, src=owner_rank)
-
-    for pname in owner_param_names[0] or []:
-        p = module._parameters.get(pname)
-        _sync_named_tensor(is_param=True, name=pname, tensor_like=p,
-                           requires_grad=p.requires_grad if p is not None else False)
-    for bname in owner_buffer_names[0] or []:
-        b = module._buffers.get(bname)
-        _sync_named_tensor(is_param=False, name=bname, tensor_like=b)
 
 
 class _DtsSingleWaveSchedulerBase(ABC):
@@ -273,7 +73,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
             args: Tuple[Any, ...] = (),
             kwargs: Optional[Dict[str, Any]] = None,
             dependencies: Optional[List[str]] = None,
-            sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+            sync_fn: Optional[Callable[[TaskExecutionRecord, TaskSyncContext], Any]] = None,
             parallel: bool = True,
             wave_parallel_key: Optional[bool] = None,
     ) -> None:
@@ -332,7 +132,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
             args: Tuple[Any, ...] = (),
             kwargs: Optional[Dict[str, Any]] = None,
             dependencies: Optional[List[str]] = None,
-            sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+            sync_fn: Optional[Callable[[TaskExecutionRecord, TaskSyncContext], Any]] = None,
             parallel: bool = True,
             wave_parallel_key: Optional[bool] = None,
     ) -> None:
@@ -349,7 +149,15 @@ class _DtsSingleWaveSchedulerBase(ABC):
                 ),
             )
         deps = list(dependencies or [])
-        _validate_dependency_paths(self.model, deps)
+        validate_dependency_paths(self.model, deps)
+        semantic_hash = task_semantic_hash(
+            fn=fn,
+            args=tuple(args),
+            kwargs=dict(kwargs or {}),
+            dependencies=deps,
+            parallel=parallel,
+            sync_fn=sync_fn,
+        )
         if wave_parallel_key is not None:
             if not self._tasks:
                 self._wave_parallel_key = wave_parallel_key
@@ -368,6 +176,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
             args=tuple(args),
             kwargs=dict(kwargs or {}),
             parallel=parallel,
+            semantic_hash=semantic_hash,
         )
         self._tasks.append(Task(spec=spec, sync_fn=sync_fn))
         self._register_wave_dependencies(deps)
@@ -413,6 +222,8 @@ class _DtsSingleWaveSchedulerBase(ABC):
                 local_results[spec.task_id] = out
                 local_exec_time_s[spec.task_id] = dur
                 local_exec_rank[spec.task_id] = 0
+                local_exec_time_s[f"idx:{i}"] = dur
+                local_exec_rank[f"idx:{i}"] = 0
             return
         if queue is not None:
             if rank == 0:
@@ -436,6 +247,8 @@ class _DtsSingleWaveSchedulerBase(ABC):
                 local_results[spec.task_id] = out
                 local_exec_time_s[spec.task_id] = dur
                 local_exec_rank[spec.task_id] = rank
+                local_exec_time_s[f"idx:{idx}"] = dur
+                local_exec_rank[f"idx:{idx}"] = rank
         else:
             for i in task_indices:
                 task = self._tasks[i]
@@ -446,6 +259,8 @@ class _DtsSingleWaveSchedulerBase(ABC):
                     local_results[spec.task_id] = out
                     local_exec_time_s[spec.task_id] = dur
                     local_exec_rank[spec.task_id] = owner
+                    local_exec_time_s[f"idx:{i}"] = dur
+                    local_exec_rank[f"idx:{i}"] = owner
 
     def _merge_owner_map_multirank(self, local_exec_rank: Dict[str, int], world_size: int) -> Dict[str, int]:
         gathered_exec: List[Optional[Dict[str, int]]] = [None] * world_size
@@ -480,16 +295,18 @@ class _DtsSingleWaveSchedulerBase(ABC):
             world_size=world_size,
         )
         records: List[TaskExecutionRecord] = []
-        for task in self._tasks:
+        for idx, task in enumerate(self._tasks):
             spec = task.spec
-            if spec.task_id not in owner_map:
+            idx_key = f"idx:{idx}"
+            owner_key = spec.task_id if spec.task_id in owner_map else idx_key
+            if owner_key not in owner_map:
                 raise RuntimeError(f"Task {spec.task_id} has no executor record after run.")
             record = TaskExecutionRecord(
                 task_id=spec.task_id,
-                executor_rank=owner_map[spec.task_id],
+                executor_rank=owner_map[owner_key],
                 result=local_results.get(spec.task_id),
                 dependencies=list(spec.dependencies or []),
-                exec_time_s=float(exec_time_map.get(spec.task_id, 0.0) or 0.0),
+                exec_time_s=float(exec_time_map.get(spec.task_id, exec_time_map.get(idx_key, 0.0)) or 0.0),
             )
             if not sync_enabled:
                 records.append(record)
@@ -510,12 +327,11 @@ class _DtsSingleWaveSchedulerBase(ABC):
 
         for dep in task.spec.dependencies:
             module = self.model.get_submodule(dep)
-            # 依赖路径可能指向父模块，统一按子树节点逐个同步（包含模块自身）。
             for sub in module.modules():
                 if isinstance(sub, DTSMixin):
                     sub.distributed_sync(record, sync_ctx)
                 else:
-                    _default_module_state_sync(record, sync_ctx, sub)
+                    default_module_state_sync(record, sync_ctx, sub)
 
     def _build_records_without_sync(
         self,
@@ -604,7 +420,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
             args: Tuple[Any, ...] = (),
             kwargs: Optional[Dict[str, Any]] = None,
             dependencies: Optional[List[str]] = None,
-            sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+            sync_fn: Optional[Callable[[TaskExecutionRecord, TaskSyncContext], Any]] = None,
             parallel: bool = True,
             wave_parallel_key: Optional[bool] = None,
     ) -> None:
@@ -640,6 +456,32 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
                 "DTS submit mismatch across ranks when disable_parallel=False. "
                 f"rank={rank} gathered_task_counts={gathered_counts}"
             )
+        local_hashes = [task.spec.semantic_hash for task in self._tasks]
+        local_wave_hash = wave_semantic_hash(local_hashes)
+        gathered_wave_hashes: List[Optional[str]] = [None] * world_size
+        dist.all_gather_object(gathered_wave_hashes, local_wave_hash)
+        base_wave_hash = gathered_wave_hashes[0]
+        if any(h != base_wave_hash for h in gathered_wave_hashes):
+            gathered_hashes: List[Optional[List[str]]] = [None] * world_size
+            dist.all_gather_object(gathered_hashes, local_hashes)
+            base_hashes = gathered_hashes[0] or []
+            for other_rank, hashes in enumerate(gathered_hashes):
+                current = hashes or []
+                if current == base_hashes:
+                    continue
+                mismatch_idx = 0
+                for i, (lhs, rhs) in enumerate(zip(base_hashes, current)):
+                    if lhs != rhs:
+                        mismatch_idx = i
+                        break
+                else:
+                    mismatch_idx = min(len(base_hashes), len(current))
+                raise RuntimeError(
+                    "DTS submit semantic mismatch across ranks when disable_parallel=False. "
+                    f"rank={rank} compare_rank={other_rank} mismatch_task_index={mismatch_idx} "
+                    f"base_hash={base_hashes[mismatch_idx] if mismatch_idx < len(base_hashes) else 'NA'} "
+                    f"compare_hash={current[mismatch_idx] if mismatch_idx < len(current) else 'NA'}"
+                )
 
         n_tasks = len(self._tasks)
         task_indices = list(range(n_tasks))
@@ -744,7 +586,7 @@ class _DtsSequentialWaveScheduler(_DtsSingleWaveSchedulerBase):
             args: Tuple[Any, ...] = (),
             kwargs: Optional[Dict[str, Any]] = None,
             dependencies: Optional[List[str]] = None,
-            sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+            sync_fn: Optional[Callable[[TaskExecutionRecord, TaskSyncContext], Any]] = None,
             parallel: bool = True,
             wave_parallel_key: Optional[bool] = None,
     ) -> None:
@@ -784,7 +626,7 @@ class _DtsSequentialWaveScheduler(_DtsSingleWaveSchedulerBase):
             )
             n_tasks = len(self._tasks)
             task_indices = list(range(n_tasks))
-            local_results: Dict[str, Any] = {}
+            local_results = {}
             local_exec_rank: Dict[str, int] = {}
             local_exec_time_s: Dict[str, float] = {}
             self._execute_all_rank_tasks(
@@ -797,8 +639,8 @@ class _DtsSequentialWaveScheduler(_DtsSingleWaveSchedulerBase):
                 local_exec_time_s,
                 all_ranks_execute_tasks=True,
             )
-            owner_map = self._merge_owner_map_multirank(local_exec_rank, world_size)
-            exec_time_map = self._merge_exec_time_map_multirank(local_exec_time_s, world_size)
+            owner_map = dict(local_exec_rank)
+            exec_time_map = dict(local_exec_time_s)
 
         return self._finalize_local_wave_no_sync(
             owner_map,
@@ -810,43 +652,16 @@ class _DtsSequentialWaveScheduler(_DtsSingleWaveSchedulerBase):
         )
 
 
-class DistributedTaskScheduler:
-    """分波调度：依赖/前缀与 parallel 语义冲突则新开波次；详见 multi_card_quantization 文档。"""
+class WaveDTSBackend(DTSBackend):
+    """默认 wave backend：依赖前缀与 parallel 语义冲突则新开波次。"""
 
-    _global_disable_parallel: bool = False
-
-    @classmethod
-    def set_global_disable_parallel(cls, val: bool) -> None:
-        """设置全局 disable_parallel 标志，由模型适配器按需调用。"""
-        cls._global_disable_parallel = val
-
-    @classmethod
-    def get_global_disable_parallel(cls) -> bool:
-        """获取全局 disable_parallel 标志。"""
-        return cls._global_disable_parallel
-
-    def __init__(
-            self,
-            model: nn.Module,
-            disable_parallel: bool = False,
-    ) -> None:
+    def __init__(self, model: nn.Module) -> None:
         self.model = model
-        self.disable_parallel = disable_parallel
         self._waves: List[_DtsSingleWaveSchedulerBase] = []
         self._closed = False
 
-    def __enter__(self) -> "DistributedTaskScheduler":
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> None:
-        _ = (exc_type, exc, tb)
+    def close(self) -> None:
         self._closed = True
-
-    def _must_start_new_wave(self, deps: List[str], wave_parallel_key: bool) -> bool:
-        """若需新建波次：无波次，或与当前最后一波在依赖/并行类别上冲突。"""
-        if not self._waves:
-            return True
-        return self._waves[-1].submission_conflicts_with_wave(deps, wave_parallel_key)
 
     def submit(
             self,
@@ -854,16 +669,21 @@ class DistributedTaskScheduler:
             args: Tuple[Any, ...] = (),
             kwargs: Optional[Dict[str, Any]] = None,
             dependencies: Optional[List[str]] = None,
-            sync_fn: Optional[Callable[["TaskExecutionRecord", "TaskSyncContext"], Any]] = None,
+            sync_fn: Optional[Callable[[TaskExecutionRecord, TaskSyncContext], Any]] = None,
             parallel: bool = True,
+            *,
+            scheduler_disable_parallel: bool,
+            global_disable_parallel: bool,
     ) -> None:
         if self._closed:
-            raise RuntimeError("DistributedTaskScheduler is closed")
+            raise RuntimeError("WaveDTSBackend is closed")
 
         deps = list(dependencies or [])
         world_size = dist.get_world_size() if dist.is_initialized() else 1
         single_rank = world_size <= 1
-        effective_local_only = single_rank or self.disable_parallel or self._global_disable_parallel or (not parallel)
+        effective_local_only = (
+            single_rank or scheduler_disable_parallel or global_disable_parallel or (not parallel)
+        )
         wave_parallel_key = bool(parallel)
         inner_parallel = not effective_local_only
         if self._must_start_new_wave(deps, wave_parallel_key):
@@ -883,7 +703,7 @@ class DistributedTaskScheduler:
             )
             self._waves.append(new_wave)
         else:
-            _ = self._waves[-1].submit(
+            self._waves[-1].submit(
                 fn,
                 args=args,
                 kwargs=kwargs,
@@ -892,7 +712,11 @@ class DistributedTaskScheduler:
                 parallel=inner_parallel,
                 wave_parallel_key=wave_parallel_key,
             )
-        return None
+
+    def _must_start_new_wave(self, deps: List[str], wave_parallel_key: bool) -> bool:
+        if not self._waves:
+            return True
+        return self._waves[-1].submission_conflicts_with_wave(deps, wave_parallel_key)
 
     def run(self) -> List[TaskExecutionRecord]:
         if not self._waves:

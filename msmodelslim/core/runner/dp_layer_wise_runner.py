@@ -36,7 +36,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger, set_logger_leve
 from msmodelslim.core.runner.generated_runner import get_input_datas
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.core.context import ContextManager, get_current_context
-from msmodelslim.utils.distributed.distributed_task_scheduler import (
+from msmodelslim.utils.distributed import (
     clear_distributed_task_work_queue,
     set_distributed_task_work_queue,
 )
