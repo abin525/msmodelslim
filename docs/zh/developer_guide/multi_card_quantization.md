@@ -53,7 +53,8 @@
 | `<<-- Sync_MinMax (all_reduce min/max) -->>` | 对 min/max 等统计进行跨 rank 聚合，使激活量化参数（scale/offset/clip 等）在各 rank 上保持一致。 |
 | `scale/offset; weight DF` | 根据聚合后的统计写回**激活**量化参数（scale/offset 等）；权重侧为 Data-Free 等**确定性**权重量化，`weight DF` 表示该路径。 |
 
-说明：动态量化路径通常不依赖校准统计跨 rank 同步，因此本文示例聚焦「需要同步统计量」的静态量化主路径；动态量化本身并非不支持。
+>[!note]  说明  
+>动态量化路径通常不依赖校准统计跨 rank 同步，因此本文示例聚焦「需要同步统计量」的静态量化主路径；动态量化本身并非不支持。
 
 从流程可见，初始模型加载（Load）后，每个 rank 都拥有完整且相同的模型副本。经过 IterSmooth 和 LinearQuant 两个阶段的处理后，各 rank 仍保持一致：
 
