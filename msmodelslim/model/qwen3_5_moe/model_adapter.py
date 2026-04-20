@@ -88,7 +88,8 @@ class Qwen3_5ModelAdapter(
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
     IterSmoothInterface,
-    FlexSmoothQuantInterface
+    FlexSmoothQuantInterface,
+    QuaRotInterface
 ):
     """
     V1 Framework adapter for Qwen3-VL-MoE models.
@@ -151,21 +152,43 @@ class Qwen3_5ModelAdapter(
             local_files_only=True
         )
         
-        # Validate dataset modality: Qwen3-VL-MoE adapter expects image+text only (no pure-text or mixed-without-image)
+        # Dual-path: auto-detect multimodal vs text-only samples
+        has_image = any(
+            (getattr(item, 'image', None) is not None if isinstance(item, VlmCalibSample)
+             else item.get('image') is not None)
+            for item in dataset
+        )
+
+        if not has_image:
+            # Text-only path: use tokenizer directly
+            get_logger().info("Text-only calibration dataset detected, using tokenizer")
+            if self._tokenizer is None:
+                from transformers import AutoTokenizer
+                self._tokenizer = AutoTokenizer.from_pretrained(
+                    self.model_path, trust_remote_code=self.trust_remote_code, local_files_only=True
+                )
+            processed_data = []
+            for item in tqdm(dataset, desc="Processing text-only samples"):
+                text = item.text if isinstance(item, VlmCalibSample) else item.get('text')
+                inputs = self._tokenizer(
+                    text, return_tensors="pt", padding=True, truncation=True, max_length=2048
+                )
+                processed_item = self._collect_inputs_to_device(inputs, device, keys=[
+                    'input_ids', 'attention_mask',
+                ])
+                processed_data.append(processed_item)
+            get_logger().info(f"Processed {len(processed_data)} text-only samples")
+            return processed_data
+
+        # Multimodal path: validate image+text pairs
         for item in dataset:
             is_dataclass = isinstance(item, VlmCalibSample)
             image_path = item.image if is_dataclass else item.get('image')
             text = item.text if is_dataclass else item.get('text')
             if image_path is None or text is None:
                 raise UnsupportedError(
-                    (
-                        "Qwen3-VL-MoE adapter currently requires both image and text "
-                        "for calibration."
-                    ),
-                    action=(
-                        "Please use multimodal (image+text) calibration data; pure-text or "
-                        "missing image is not supported yet."
-                    )
+                    "Qwen3.5-MoE-VL multimodal calibration requires both image and text.",
+                    action="Provide image+text pairs, or use text-only JSONL for pure-text calibration."
                 )
 
         # Preprocess each sample
@@ -481,25 +504,159 @@ class Qwen3_5ModelAdapter(
         get_logger().info(f"KV cache {'enabled' if need_kv_cache else 'disabled'}")
     
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
-        adapter_config = []
-        for layer_idx in range(self.config.text_config.full_attention_interval - 1, self.config.text_config.num_hidden_layers,
-                               self.config.text_config.full_attention_interval):
-            # Norm-Linear融合的映射配置：输入层归一化到QKV投影
-            norm_linear_mapping_config = MappingConfig(
-                source=f"model.language_model.layers.{layer_idx}.input_layernorm",  # 第一个LayerNorm
-                targets=[f"model.language_model.layers.{layer_idx}.self_attn.k_proj",
-                         f"model.language_model.layers.{layer_idx}.self_attn.q_proj",
-                         f"model.language_model.layers.{layer_idx}.self_attn.v_proj"]  # 注意力层的QKV投影
-            )
+        """
+        Generate subgraph configurations with mixed attention type support.
 
-            # 为当前layer添加配置
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=norm_linear_mapping_config
-                ),
-            ])
+        full_attention layers (every full_attention_interval, e.g. 3,7,11,...):
+          - norm-linear: input_layernorm -> [q_proj, k_proj, v_proj]
+          - ov: v_proj -> o_proj (group_method='max')
+          - norm-linear: post_attention_layernorm -> [gate_proj, up_proj]
+
+        linear_attention layers (the rest):
+          - norm-linear: input_layernorm -> [in_proj]
+          - norm-linear: post_attention_layernorm -> [gate_proj, up_proj]
+        """
+        adapter_config = []
+        num_layers = self.config.text_config.num_hidden_layers
+        full_interval = getattr(self.config.text_config, 'full_attention_interval', 4)
+        layer_types = getattr(self.config.text_config, 'layer_types', None)
+
+        for layer_idx in range(num_layers):
+            # Determine layer type
+            if layer_types is not None:
+                layer_type = layer_types[layer_idx]
+            else:
+                layer_type = 'full_attention' if (layer_idx + 1) % full_interval == 0 else 'linear_attention'
+
+            prefix = f"model.language_model.layers.{layer_idx}"
+
+            if layer_type == 'full_attention':
+                # Norm-Linear: input_layernorm -> QKV projections
+                adapter_config.extend([
+                    AdapterConfig(
+                        subgraph_type="norm-linear",
+                        mapping=MappingConfig(
+                            source=f"{prefix}.input_layernorm",
+                            targets=[f"{prefix}.self_attn.q_proj",
+                                     f"{prefix}.self_attn.k_proj",
+                                     f"{prefix}.self_attn.v_proj"]
+                        )
+                    ),
+                    # OV: v_proj -> o_proj (group max)
+                    AdapterConfig(
+                        subgraph_type="ov",
+                        mapping=MappingConfig(
+                            source=f"{prefix}.self_attn.v_proj",
+                            targets=[f"{prefix}.self_attn.o_proj"]
+                        ),
+                        extra_config={'group_method': 'max'}
+                    ),
+                    # Norm-Linear: post_attention_layernorm -> gate/up projections
+                    AdapterConfig(
+                        subgraph_type="norm-linear",
+                        mapping=MappingConfig(
+                            source=f"{prefix}.post_attention_layernorm",
+                            targets=[f"{prefix}.mlp.gate_proj", f"{prefix}.mlp.up_proj"]
+                        )
+                    ),
+                ])
+            else:  # linear_attention (GatedDeltaNet)
+                # Norm-Linear: input_layernorm -> in_proj (fused QKV)
+                adapter_config.extend([
+                    AdapterConfig(
+                        subgraph_type="norm-linear",
+                        mapping=MappingConfig(
+                            source=f"{prefix}.input_layernorm",
+                            targets=[f"{prefix}.self_attn.in_proj"]
+                        )
+                    ),
+                    # Norm-Linear: post_attention_layernorm -> gate/up projections
+                    AdapterConfig(
+                        subgraph_type="norm-linear",
+                        mapping=MappingConfig(
+                            source=f"{prefix}.post_attention_layernorm",
+                            targets=[f"{prefix}.mlp.gate_proj", f"{prefix}.mlp.up_proj"]
+                        )
+                    ),
+                ])
+
         return adapter_config
+
+    def get_ln_fuse_map(self, model: nn.Module, config) -> Dict[str, List[str]]:
+        """
+        Layer norm fusion map for weight baking.
+
+        Each decoder layer has 2 norms:
+          - input_layernorm -> fuses into attention projections
+          - post_attention_layernorm -> fuses into MLP projections
+
+        Supports mixed layer_types:
+          - full_attention: input_layernorm -> [q_proj, k_proj, v_proj]
+          - linear_attention: input_layernorm -> [in_proj]
+        """
+        num_layers = self.config.text_config.num_hidden_layers
+        full_interval = getattr(self.config.text_config, 'full_attention_interval', 4)
+        layer_types = getattr(self.config.text_config, 'layer_types', None)
+
+        ln_fuse_map = {}
+        for layer_idx in range(num_layers):
+            if layer_types is not None:
+                layer_type = layer_types[layer_idx]
+            else:
+                layer_type = 'full_attention' if (layer_idx + 1) % full_interval == 0 else 'linear_attention'
+
+            prefix = f"model.language_model.layers.{layer_idx}"
+
+            if layer_type == 'full_attention':
+                ln_fuse_map[f"{prefix}.input_layernorm"] = [
+                    f"{prefix}.self_attn.q_proj",
+                    f"{prefix}.self_attn.k_proj",
+                    f"{prefix}.self_attn.v_proj",
+                ]
+            else:  # linear_attention
+                ln_fuse_map[f"{prefix}.input_layernorm"] = [
+                    f"{prefix}.self_attn.in_proj",
+                ]
+            ln_fuse_map[f"{prefix}.post_attention_layernorm"] = [
+                f"{prefix}.mlp.gate_proj",
+                f"{prefix}.mlp.up_proj",
+            ]
+
+        return ln_fuse_map
+
+    def get_bake_names(self, model: nn.Module, config) -> List[str]:
+        """Return norm layer names to be baked (fused into weights)."""
+        num_layers = self.config.text_config.num_hidden_layers
+        bake_names = []
+        for layer_idx in range(num_layers):
+            prefix = f"model.language_model.layers.{layer_idx}"
+            bake_names.extend([
+                f"{prefix}.input_layernorm",
+                f"{prefix}.post_attention_layernorm",
+            ])
+        return bake_names
+
+    def get_rotate_map(self, model: nn.Module, config) -> Dict[str, str]:
+        """
+        Return rotation position encoding (RoPE) projection mapping.
+        Only full_attention layers have separate q_proj/k_proj for RoPE.
+        """
+        num_layers = self.config.text_config.num_hidden_layers
+        full_interval = getattr(self.config.text_config, 'full_attention_interval', 4)
+        layer_types = getattr(self.config.text_config, 'layer_types', None)
+        rotate_map = {}
+
+        for layer_idx in range(num_layers):
+            if layer_types is not None:
+                layer_type = layer_types[layer_idx]
+            else:
+                layer_type = 'full_attention' if (layer_idx + 1) % full_interval == 0 else 'linear_attention'
+
+            if layer_type == 'full_attention':
+                prefix = f"model.language_model.layers.{layer_idx}"
+                rotate_map[f"{prefix}.self_attn.q_proj"] = f"{prefix}.self_attn.k_proj"
+
+        return rotate_map
   
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
