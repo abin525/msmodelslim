@@ -149,7 +149,7 @@ def get_mtp_layer(config, model_path, name, mtp_layer_prefix="model.layers.43.")
         check_user_stat=True
     )
     mtp_weight = load_file(mtp_safetensor, device="cpu")
-    new_state_dict = load_file(os.path.join(model_path, "model-00047-of-00047.safetensors"), device="cpu")
+    new_state_dict = load_file(os.path.join(model_path, "model-00047-of-00047.safetensors"), device='cpu')
     new_state_dict['emb.tok_emb.weight'] = new_state_dict['mtp.0.emb.tok_emb.weight']
     new_state_dict['head.weight'] = new_state_dict['mtp.0.head.weight']
     del new_state_dict['mtp.0.emb.tok_emb.weight']
@@ -160,9 +160,9 @@ def get_mtp_layer(config, model_path, name, mtp_layer_prefix="model.layers.43.")
         if new_key in mtp_layer.state_dict().keys():
             new_state_dict[new_key] = value
     auto_convert_module_fp8_to_bf16(name, new_state_dict, model_path, mtp_layer_prefix)
-    get_logger().debug('Success to load mtp')
-    mtp_layer.load_state_dict(new_state_dict)
     get_logger().debug('Success to convert mtp_layer from fp8 to bf16')
+    mtp_layer.load_state_dict(new_state_dict)
+    get_logger().debug('Success to load mtp')
     return mtp_layer
 
 

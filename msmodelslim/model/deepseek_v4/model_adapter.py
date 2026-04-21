@@ -81,8 +81,8 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         self.config.num_hidden_layers = origin
 
         state_dict = self.get_state_dict(model)
+        auto_convert_module_fp8_to_bf16("", state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
         model.load_state_dict(state_dict)
-        auto_convert_module_fp8_to_bf16("", model, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
         model.eval()
         get_logger().info(f"Create model with {self.config.num_hidden_layers} layers successfully at first")
         return model
@@ -384,8 +384,8 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 # TODO: MTP 实际权重中mtp如果时layers.43开头，则改为 prefix = name
                 prefix = name if name != f"layers.{self.config.num_hidden_layers - 1}" else "mtp.0"
                 state_dict = self.get_state_dict(decoder, prefix=prefix)
+                auto_convert_module_fp8_to_bf16(name, state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
                 decoder.load_state_dict(state_dict)
-                auto_convert_module_fp8_to_bf16(name, decoder, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
                 decoder.eval()
                 module_list.append(decoder)
                 get_logger().info(f'Create decoder layer {idx} successfully')

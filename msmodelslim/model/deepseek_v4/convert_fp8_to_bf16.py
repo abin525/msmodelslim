@@ -22,7 +22,6 @@ See the Mulan PSL v2 for more details.
 import os
 from functools import lru_cache
 from typing import Dict
-from webbrowser import get
 
 import torch
 import torch.distributed as dist
