@@ -183,9 +183,8 @@ def convert_step35_moe_to_unpacked(
     """
     Convert a Step3p5MoEMLP into a Step3p5MoEMLPWithUnpackExperts version
     """
-    # Create new unpacked MoE block
+    # Create a new unpacked MoE block
     swiglu_limit = original_moe_block.limit if hasattr(original_moe_block, 'limit') else swiglu_limit
-    logger.info(f"found swiglu_limit in original_moe_block.")
     new_moe_block = Step3p5MoEMLPWithUnpackExperts(config, swiglu_limit)
     
     with torch.no_grad():
