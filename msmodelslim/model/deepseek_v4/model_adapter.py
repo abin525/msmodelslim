@@ -81,7 +81,9 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         self.config.num_hidden_layers = origin
 
         state_dict = self.get_state_dict(model)
-        auto_convert_module_fp8_to_bf16("", state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
+        # TODO: 根据实际情况是否需要 model.layers. or layers.
+        # auto_convert_module_fp8_to_bf16("", state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
+        auto_convert_module_fp8_to_bf16("", state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
         model.load_state_dict(state_dict)
         model.eval()
         get_logger().info(f"Create model with {self.config.num_hidden_layers} layers successfully at first")
@@ -363,7 +365,9 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             mtp_decoder.get_submodule('enorm')
         except AttributeError:
             get_logger().info('Creating MTP layer')
-            mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, name=name, mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
+            # TODO: 根据实际情况是否需要 model.layers. or layers.
+            # mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, name=name, mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
+            mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, name=name, mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
             wrap_mtp_decoder(mtp_decoder=mtp_decoder, mtp_layer=mtp_layer)
             get_logger().info('Create MTP successfully')
 
@@ -384,7 +388,9 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 # TODO: MTP 实际权重中mtp如果时layers.43开头，则改为 prefix = name
                 prefix = name if name != f"layers.{self.config.num_hidden_layers - 1}" else "mtp.0"
                 state_dict = self.get_state_dict(decoder, prefix=prefix)
-                auto_convert_module_fp8_to_bf16(name, state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
+                # TODO: 根据实际情况是否需要 model.layers. or layers.
+                # auto_convert_module_fp8_to_bf16(name, state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
+                auto_convert_module_fp8_to_bf16(name, state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
                 decoder.load_state_dict(state_dict)
                 decoder.eval()
                 module_list.append(decoder)
@@ -585,7 +591,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         rot_pairs["rot_b_proj"] = QuaRotInterface.RotatePair(left_rot=left_rot_b_proj, right_rot=right_rot_b_proj)
         return [pre_run], [pair for pair in rot_pairs.values()]
 
-    # TODO：如果mtp层按照layers.43.开头，则不需要这个处理
+    # TODO：如果mtp层按照layers.43.开头，则不需要这个处理；注意实际情况是否是 model.layers. or layers.
     def ascendv1_save_module_preprocess(self, prefix: str, module: nn.Module, model: nn.Module) -> Tuple[str, nn.Module]:
         mtp_layer_prefix = f"layers.{self.config.num_hidden_layers - 1}"
         if prefix.startswith(mtp_layer_prefix):
