@@ -78,6 +78,8 @@ class ActPerTensorMinmax(AutoActQuantizer):
 
 @QABCRegistry.multi_register(
     dispatch_key=[
+        (qir.int4_per_token_asym, "minmax"),
+        (qir.int4_per_token_sym, "minmax"),
         (qir.int8_per_token_asym, "minmax"),
         (qir.int8_per_token_sym, "minmax"),
         (qir.fp8_e4m3_per_token_sym, "minmax"),
