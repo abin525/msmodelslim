@@ -33,7 +33,7 @@ from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
-from ..common.contracts import QUAROT_DEFAULT_ATTENTION_CONTRACT
+from msmodelslim.utils.quarot_contract import QUAROT_DEFAULT_ATTENTION_CONTRACT
 from .laos_online import LAOSOnlineRotationProcessor
 from .quarot_interface import QuaRotInterface, RotSide, get_rotate_command
 from ..common.quarot_utils import fuse_ln_linear, rotate_linear, is_power_of_two, bake_mean_into_linear

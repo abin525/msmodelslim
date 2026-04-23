@@ -26,8 +26,8 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
+from msmodelslim.utils.quarot_contract import QUAROT_DEFAULT_ATTENTION_CONTRACT
 from msmodelslim.utils.logging import logger_setter
-from msmodelslim.processor.quarot.common.contracts import QUAROT_DEFAULT_ATTENTION_CONTRACT
 from .wrapper import WrapperIR, HookIR
 
 
