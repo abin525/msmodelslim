@@ -33,6 +33,7 @@ from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
+from ..common.contracts import QUAROT_DEFAULT_ATTENTION_CONTRACT
 from .laos_online import LAOSOnlineRotationProcessor
 from .quarot_interface import QuaRotInterface, RotSide, get_rotate_command
 from ..common.quarot_utils import fuse_ln_linear, rotate_linear, is_power_of_two, bake_mean_into_linear
@@ -53,8 +54,7 @@ class QuaRotProcessorConfig(AutoProcessorConfig):
     allow_runtime_shift_permutation: bool = True
     export_rotation_tensors: bool = True
     matrix_free_h_runtime: bool = False
-    contract_version: str = "2.1.0"
-    attention_contract: Literal["lean_h_only"] = "lean_h_only"
+    attention_contract: Literal["lean_h_only"] = QUAROT_DEFAULT_ATTENTION_CONTRACT
     fold_types: Dict[str, str] = Field(default_factory=dict)
     ffn_hadamard_layout: Literal["pow2_last_dim"] = "pow2_last_dim"
     quantize_attention: bool = True
@@ -77,13 +77,6 @@ class QuaRotProcessorConfig(AutoProcessorConfig):
             return v
         if v <= 0 or not is_power_of_two(v):
             raise SchemaValidateError(f"block_size must be -1 or a positive power of 2, got {v}")
-        return v
-
-    @field_validator('contract_version')
-    @classmethod
-    def validate_contract_version(cls, v):
-        if not isinstance(v, str) or not v.strip():
-            raise SchemaValidateError("contract_version must be a non-empty string")
         return v
 
     @field_validator('attention_contract')

@@ -1,0 +1,1 @@
+from .contracts import QUAROT_DEFAULT_ATTENTION_CONTRACT

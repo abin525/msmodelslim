@@ -27,6 +27,7 @@ import torch
 from torch import nn
 
 from msmodelslim.utils.logging import logger_setter
+from msmodelslim.processor.quarot.common.contracts import QUAROT_DEFAULT_ATTENTION_CONTRACT
 from .wrapper import WrapperIR, HookIR
 
 
@@ -45,8 +46,7 @@ class QuarotOnlineRotationInfo:
             rotation_down_proj_n: Optional[torch.Tensor],
             max_tp_size: int,
             export_rotation_tensors: bool = True,
-            contract_version: str = "2.1.0",
-            attention_contract: str = "lean_h_only",
+            attention_contract: str = QUAROT_DEFAULT_ATTENTION_CONTRACT,
             q_mode: str = "randomized_hadamard",
             h_mode: str = "legacy",
             alpha_source: str = "rmsnorm",
@@ -71,7 +71,6 @@ class QuarotOnlineRotationInfo:
         self.kronecker_rotation_n = rotation_down_proj_n
         self.max_tp_size = max_tp_size
         self.export_rotation_tensors = export_rotation_tensors
-        self.contract_version = contract_version
         self.attention_contract = attention_contract
         self.q_mode = q_mode
         self.h_mode = h_mode
@@ -102,7 +101,6 @@ class QuarotOnlineRotationInfo:
             包含旋转矩阵和层名称的字典
         """
         info = {
-            "contract_version": self.contract_version,
             "attention_contract": self.attention_contract,
             "max_tp_size": self.max_tp_size,
             "export_rotation_tensors": self.export_rotation_tensors,

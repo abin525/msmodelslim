@@ -152,7 +152,6 @@ class LAOSOnlineRotationProcessor:
             rot2,
             self.config.max_tp_size,
             export_rotation_tensors=self.config.export_rotation_tensors,
-            contract_version=self.config.contract_version,
             attention_contract=self.config.attention_contract,
             q_mode=self.config.q_mode,
             h_mode=self.config.h_mode,

@@ -36,7 +36,6 @@ spec:
       allow_runtime_shift_permutation: false
       export_rotation_tensors: false
       matrix_free_h_runtime: true
-      contract_version: "2.1.0"
 
     - type: "linear_quant"
       qconfig: *default_w4a4_rtn
