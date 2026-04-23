@@ -122,7 +122,7 @@ class LAOSOnlineRotationProcessor:
 
         self.num_attn_heads: int = self.adapter.get_num_attention_heads()
 
-    def _use_full_paper_runtime_h(self) -> bool:
+    def _use_full_runtime_h(self) -> bool:
         return (
             self.config.deterministic_h_profile
             and self.config.matrix_free_h_runtime
@@ -140,7 +140,7 @@ class LAOSOnlineRotationProcessor:
             identity = torch.eye(int(self.adapter.get_head_dim())).to(self.rot_online_o_proj)
         self.rot_online_down_proj = (rot1, rot2)
         fold_types = self.config.fold_types
-        if not fold_types and self._use_full_paper_runtime_h():
+        if not fold_types and self._use_full_runtime_h():
             fold_types = _default_fold_types_for_model(
                 self.model,
                 quantize_attention=self.config.quantize_attention,
@@ -158,7 +158,7 @@ class LAOSOnlineRotationProcessor:
             alpha_source=self.config.alpha_source,
             deterministic_h_profile=self.config.deterministic_h_profile,
             matrix_free_h_runtime=self.config.matrix_free_h_runtime,
-            runtime_h_partition="full" if self._use_full_paper_runtime_h() else "tp_blocked",
+            runtime_h_partition="full" if self._use_full_runtime_h() else "tp_blocked",
             fold_types=fold_types,
             ffn_hadamard_layout=self.config.ffn_hadamard_layout,
             quantize_attention=self.config.quantize_attention,
@@ -174,7 +174,7 @@ class LAOSOnlineRotationProcessor:
         layer_idx = int(request.name.split('.')[-1])
 
 
-        if not self._use_full_paper_runtime_h() and self.rot_online_o_proj is not None:
+        if not self._use_full_runtime_h() and self.rot_online_o_proj is not None:
             online_rotate_o_proj_input(ov_pairs, 
                                 rot_online=self.rot_online_o_proj, 
                                 num_attn_heads=self.num_attn_heads)
@@ -195,7 +195,7 @@ class LAOSOnlineRotationProcessor:
                 hook_handle = down_proj.register_forward_pre_hook(hook_ir)
                 hook_ir.set_hook_handle(hook_handle)
 
-        if not self._use_full_paper_runtime_h() and self.rot_online_o_proj is not None:
+        if not self._use_full_runtime_h() and self.rot_online_o_proj is not None:
             for o_proj, _ in ov_pairs.items():
                 # 获取完整的模块名称
                 full_module_name = _get_full_module_name(o_proj, request)
@@ -214,7 +214,7 @@ class LAOSOnlineRotationProcessor:
     def _add_online_rotations(self, model: nn.Module) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
         if not hasattr(model.config, 'intermediate_size'):
             raise ValueError("Model config must contain 'intermediate_size' for online rotation")
-        if self._use_full_paper_runtime_h():
+        if self._use_full_runtime_h():
             size_1, size_2 = get_ffn_hadamard_dims(model.config.intermediate_size, self.config.ffn_hadamard_layout)
             rot1 = torch.eye(size_1, dtype=torch.float32, device=model.device)
             rot2 = create_rot(
