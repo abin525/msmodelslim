@@ -39,7 +39,7 @@ HF_HOOK = '_hf_hook'
 MTP_PREFIX = 'mtp.0.'
 
 
-def decode_fp4_special(
+def decode_fp8(
     weight: torch.Tensor,
     scale: torch.Tensor,
 ) -> torch.Tensor:
@@ -47,7 +47,7 @@ def decode_fp4_special(
     return weight.flatten(2, 3).flatten(0, 1).bfloat16()
 
 
-def decode_fp4_simple(
+def decode_fp4(
     packed_fp4_data: torch.Tensor,
     block_scales: torch.Tensor,
 ) -> torch.Tensor:
@@ -171,7 +171,7 @@ def convert_module_fp8_to_bf16(name: str,
             if sub_name not in weight_map:
                 continue
 
-            weight_dequant = decode_fp4_special if str(weight.dtype) == 'torch.float8_e4m3fn' else decode_fp4_simple
+            weight_dequant = decode_fp8 if str(weight.dtype) == 'torch.float8_e4m3fn' else decode_fp4
 
             scale = get_inv_tensor(sub_name, model_path, weight_map)
             module[ori_name] = weight_dequant(weight, scale.to(weight.device)).detach()
