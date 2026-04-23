@@ -28,7 +28,7 @@ from safetensors.torch import load_file
 from ascend_utils.common.security.path import get_valid_read_path
 from msmodelslim.utils.logging import get_logger
 
-from .convert_fp8_to_bf16 import auto_convert_module_fp8_to_bf16
+from .convert_fp8_to_bf16 import auto_dequant_state_dict
 
 MAX_READ_FILE_SIZE_16G = 17179869184  # 16G, 16 * 1024 * 1024 * 1024
 
@@ -138,7 +138,7 @@ class MTPLayer(nn.Module):
         self.hc_head_scale = nn.Parameter(torch.empty(1))
 
 
-def get_mtp_layer(config, model_path, name, mtp_layer_prefix="model.layers.43."):
+def get_mtp_layer(config, model_path, layer_prefix, mtp_layer_prefix="model.layers.43."):
     get_logger().debug('Start to load mtp')
     mtp_layer = MTPLayer(config)
     mtp_safetensor = os.path.join(model_path, "model-00046-of-00046.safetensors")
@@ -159,7 +159,7 @@ def get_mtp_layer(config, model_path, name, mtp_layer_prefix="model.layers.43.")
         new_key = key.replace('mtp.0.', '')
         if new_key in mtp_layer.state_dict().keys():
             new_state_dict[new_key] = value
-    auto_convert_module_fp8_to_bf16(name, new_state_dict, model_path, mtp_layer_prefix)
+    auto_dequant_state_dict(layer_prefix, new_state_dict, model_path, mtp_layer_prefix)
     get_logger().debug('Success to convert mtp_layer from fp8 to bf16')
     mtp_layer.load_state_dict(new_state_dict)
     get_logger().debug('Success to load mtp')

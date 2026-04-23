@@ -102,37 +102,37 @@ def get_inv_tensor(tensor_name, fp8_path, weight_map):
         return f.get_tensor(tensor_name + WEIGHT_SCALE_INV)
 
 
-def get_real_name(name, prefix=''):
-    return f'{prefix}.{name}' if prefix else name
+def get_real_name(name, layer_prefix=''):
+    return f'{layer_prefix}.{name}' if layer_prefix else name
 
 
-def auto_convert_module_fp8_to_bf16(name: str, module: dict, model_path: str, mtp_layer_prefix: str = "model.layers.43."):
+def auto_dequant_state_dict(layer_prefix: str, state_dict: dict, model_path: str, mtp_layer_prefix: str = "model.layers.43."):
     weight_map = get_inv_weight_map(model_path)
 
     if not weight_map:
         return
 
     try:
-        sub_weight_map = {
-            get_real_name(sub_name, name).replace(mtp_layer_prefix, MTP_PREFIX).replace('.weight', ''):weight_map[get_real_name(sub_name, name).replace(mtp_layer_prefix, MTP_PREFIX).replace('.weight', '')]
-            for sub_name in module
-            if get_real_name(sub_name, name).replace(mtp_layer_prefix, MTP_PREFIX).replace('.weight', '') in weight_map
-        }
-        convert_module_fp8_to_bf16(name, module, model_path, weight_map=sub_weight_map, mtp_layer_prefix=mtp_layer_prefix)
+        sub_weight_map = {}
+        for sub_name in state_dict:
+            sub_key = get_real_name(sub_name, layer_prefix).replace(mtp_layer_prefix, MTP_PREFIX).replace('.weight', '')
+            if sub_key in weight_map:
+                sub_weight_map[sub_key] = weight_map[sub_key]
+        dequant_state_dict(layer_prefix, state_dict, model_path, weight_map=sub_weight_map, mtp_layer_prefix=mtp_layer_prefix)
     except KeyError:
         get_logger().warning(f'Safetensors files not match index.json, please check whether model is of bf16.')
         get_logger().warning(f'Skip fp8 to bf16.')
 
 
 @torch.no_grad()
-def convert_module_fp8_to_bf16(name: str,
+def dequant_state_dict(layer_prefix: str,
                               module: dict,
                               model_path: str,
                               weight_map: Dict[str, str],
                               mtp_layer_prefix: str):
     with tqdm(total=len(weight_map), desc='fp8 to bf16') as bar:
         for ori_name, weight in module.items():
-            real_name = get_real_name(ori_name, name)
+            real_name = get_real_name(ori_name, layer_prefix)
             sub_name = real_name.replace(mtp_layer_prefix, MTP_PREFIX).replace('.weight', '')
             if sub_name not in weight_map:
                 continue

@@ -39,7 +39,7 @@ from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
-from .convert_fp8_to_bf16 import auto_convert_module_fp8_to_bf16
+from .convert_fp8_to_bf16 import auto_dequant_state_dict
 from .model import Transformer, ModelArgs
 from .mtp_quant_module import get_mtp_layer, wrap_mtp_decoder, remove_zero_and_shift
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, TransformersForwardBreak
@@ -82,8 +82,8 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
         state_dict = self.get_state_dict(model)
         # TODO: 根据实际情况是否需要 model.layers. or layers.
-        # auto_convert_module_fp8_to_bf16("", state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
-        auto_convert_module_fp8_to_bf16("", state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
+        # auto_dequant_state_dict("", state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
+        auto_dequant_state_dict("", state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
         model.load_state_dict(state_dict)
         model.eval()
         get_logger().info(f"Create model with {self.config.num_hidden_layers} layers successfully at first")
@@ -358,7 +358,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                     state_dict[name] = f.get_tensor(f'{prefix}.{name}' if prefix else name)
         return state_dict
 
-    def load_mtp_if_not_load(self, mtp_decoder: nn.Module, name: str):
+    def load_mtp_if_not_load(self, mtp_decoder: nn.Module, layer_prefix: str):
         try:
             # TODO: MTP
             # mtp_decoder.get_submodule('shared_head')
@@ -366,14 +366,14 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         except AttributeError:
             get_logger().info('Creating MTP layer')
             # TODO: 根据实际情况是否需要 model.layers. or layers.
-            # mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, name=name, mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
-            mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, name=name, mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
+            # mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, layer_prefix=layer_prefix, mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
+            mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, layer_prefix=layer_prefix, mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
             wrap_mtp_decoder(mtp_decoder=mtp_decoder, mtp_layer=mtp_layer)
             get_logger().info('Create MTP successfully')
 
-    def load_decoder_if_not_exist(self, model: nn.Module, name: str, idx: int):
+    def load_decoder_if_not_exist(self, model: nn.Module, layer_prefix: str, idx: int):
         try:
-            decoder = model.get_submodule(name)
+            decoder = model.get_submodule(layer_prefix)
         except AttributeError:
             # disable reset_parameters so that the weights will not be initialized
             # these initializations is not necessary because we will load it from the state_dict
@@ -385,12 +385,12 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 template_module = module_list[0]
                 decoder = template_module.__class__(layer_id=idx, args=self.config)
 
-                # TODO: MTP 实际权重中mtp如果时layers.43开头，则改为 prefix = name
-                prefix = name if name != f"layers.{self.config.num_hidden_layers - 1}" else "mtp.0"
+                # TODO: MTP 实际权重中mtp如果时layers.43开头，则改为 prefix = layer_prefix
+                prefix = layer_prefix if layer_prefix != f"layers.{self.config.num_hidden_layers - 1}" else "mtp.0"
                 state_dict = self.get_state_dict(decoder, prefix=prefix)
                 # TODO: 根据实际情况是否需要 model.layers. or layers.
-                # auto_convert_module_fp8_to_bf16(name, state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
-                auto_convert_module_fp8_to_bf16(name, state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
+                # auto_dequant_state_dict(layer_prefix, state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
+                auto_dequant_state_dict(layer_prefix, state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
                 decoder.load_state_dict(state_dict)
                 decoder.eval()
                 module_list.append(decoder)
@@ -399,13 +399,13 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
     def generate_decoder_layer(self, model: nn.Module):
         for idx in range(self.config.num_hidden_layers):
-            # TODO: name = f"model.layers.{idx}"
-            name = f"layers.{idx}"
-            decoder = self.load_decoder_if_not_exist(model, name=name, idx=idx)
+            # TODO: layer_prefix = f"model.layers.{idx}"
+            layer_prefix = f"layers.{idx}"
+            decoder = self.load_decoder_if_not_exist(model, layer_prefix=layer_prefix, idx=idx)
             # TODO: MTP
             if idx == self.config.num_hidden_layers - 1:
-                self.load_mtp_if_not_load(decoder, name=name)
-            yield name, decoder
+                self.load_mtp_if_not_load(decoder, layer_prefix=layer_prefix)
+            yield layer_prefix, decoder
 
     def get_ln_fuse_map(self):
         if hasattr(self.config, 'num_experts'):
