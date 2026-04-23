@@ -23,6 +23,7 @@ from typing import Any, Generator, List
 
 import torch
 from torch import nn
+from transformers import PreTrainedTokenizerBase
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
@@ -30,6 +31,7 @@ from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
 from msmodelslim.processor.quarot import QuaRotInterface, LAOSOnlineRotationInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.utils.security.model import SafeGenerator
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
 from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import (
@@ -60,6 +62,23 @@ class LlamaModelAdapter(
 
     def load_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
         return self._load_model(device)
+
+    def _load_tokenizer(self, trust_remote_code=False) -> PreTrainedTokenizerBase:
+        tokenizer = SafeGenerator.get_tokenizer_from_pretrained(
+            model_path=str(self.model_path),
+            use_fast=False,
+            legacy=False,
+            padding_side="left",
+            trust_remote_code=trust_remote_code,
+        )
+        if tokenizer.pad_token is None:
+            if tokenizer.eos_token is not None:
+                tokenizer.pad_token = tokenizer.eos_token
+            elif tokenizer.unk_token is not None:
+                tokenizer.pad_token = tokenizer.unk_token
+            else:
+                tokenizer.add_special_tokens({"pad_token": "<pad>"})
+        return tokenizer
 
     def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
         return self._get_tokenized_data(dataset, device)
