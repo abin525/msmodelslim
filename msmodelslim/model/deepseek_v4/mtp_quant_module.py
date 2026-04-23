@@ -23,10 +23,13 @@ import os
 
 import torch
 import torch.nn as nn
+from safetensors import safe_open
 from safetensors.torch import load_file
 
 from ascend_utils.common.security.path import get_valid_read_path
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.security import json_safe_load
+from msmodelslim.utils.exception import UnexpectedError
 
 from .convert_fp8_to_bf16 import auto_dequant_state_dict
 
@@ -138,6 +141,22 @@ class MTPLayer(nn.Module):
         self.hc_head_scale = nn.Parameter(torch.empty(1))
 
 
+def get_shared_weight(model_path, key):
+    # since some weights in mtp_layer like 'emb.tok_emb.weight'/'head.weight' are shared with the main model part,
+    # we need to get the weight according to the index.json
+    index_json_path = os.path.join(model_path, "model.safetensors.index.json")
+    index_data = json_safe_load(index_json_path)
+
+    if key not in index_data["weight_map"]:
+        raise UnexpectedError(f"{key} is not found. Please check whether {key} is shared with the main model part.")
+
+    weight_path = os.path.join(model_path, index_data["weight_map"][key])
+    with safe_open(weight_path, framework='pt', device='cpu') as f:
+        weight = f.get_tensor(key)   
+    
+    return weight
+
+
 def get_mtp_layer(config, model_path, layer_prefix, mtp_layer_prefix="model.layers.43."):
     get_logger().debug('Start to load mtp')
     mtp_layer = MTPLayer(config)
@@ -149,11 +168,11 @@ def get_mtp_layer(config, model_path, layer_prefix, mtp_layer_prefix="model.laye
         check_user_stat=True
     )
     mtp_weight = load_file(mtp_safetensor, device="cpu")
-    new_state_dict = load_file(os.path.join(model_path, "model-00047-of-00047.safetensors"), device='cpu')
-    new_state_dict['emb.tok_emb.weight'] = new_state_dict['mtp.0.emb.tok_emb.weight']
-    new_state_dict['head.weight'] = new_state_dict['mtp.0.head.weight']
-    del new_state_dict['mtp.0.emb.tok_emb.weight']
-    del new_state_dict['mtp.0.head.weight']
+    new_state_dict = {}
+    # get shared weights for mtp_layer from main model part
+    new_state_dict['emb.tok_emb.weight'] = get_shared_weight(model_path, 'embed.weight')
+    new_state_dict['head.weight'] = get_shared_weight(model_path, 'head.weight')
+    # remove prefix for mtp_layer
     for key, value in mtp_weight.items():
         # TODO：注意对应权重index.json中的mtp.0/model.layers.43.
         new_key = key.replace('mtp.0.', '')
