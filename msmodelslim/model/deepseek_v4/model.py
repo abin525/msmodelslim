@@ -146,6 +146,7 @@ class ModelArgs:
     n_activated_experts: int = 6
     score_func: Literal["softmax", "sigmoid", "sqrtsoftplus"] = "sqrtsoftplus"
     route_scale: float = 1.5
+    swiglu_limit: float = 10.0
     # mqa
     q_lora_rank: int = 1024
     head_dim: int = 512
@@ -728,7 +729,7 @@ class Expert(nn.Module):
         w2 (nn.Module): Linear layer for hidden-to-output transformation.
         w3 (nn.Module): Additional linear layer for feature transformation.
     """
-    def __init__(self, dim: int, inter_dim: int):
+    def __init__(self, dim: int, inter_dim: int, swiglu_limit=0):
         """
         Initializes the Expert layer.
 
@@ -740,6 +741,7 @@ class Expert(nn.Module):
         self.w1 = nn.Linear(dim, inter_dim, bias=False)
         self.w2 = nn.Linear(inter_dim, dim, bias=False)
         self.w3 = nn.Linear(dim, inter_dim, bias=False)
+        self.swiglu_limit = swiglu_limit
 
     def forward(self, x: torch.Tensor, weights: Optional[torch.Tensor] = None) -> torch.Tensor:
         """
@@ -752,7 +754,13 @@ class Expert(nn.Module):
             torch.Tensor: Output tensor after expert computation.
         """
         dtype = x.dtype
-        x = F.silu(self.w1(x).float()) * self.w3(x).float()
+        gate = self.w1(x).float()
+        up = self.w3(x).float()
+        if self.swiglu_limit > 0:
+            up = torch.clamp(up, min=-self.swiglu_limit, max=self.swiglu_limit)
+            gate = torch.clamp(gate, max=self.swiglu_limit)
+        x = F.silu(gate) * up
+        # x = F.silu(self.w1(x).float()) * self.w3(x).float()
         if weights is not None:
             x = weights * x
         return self.w2(x.to(dtype))
@@ -788,9 +796,10 @@ class MoE(nn.Module):
         self.experts_start_idx = rank * self.n_local_experts
         self.experts_end_idx = self.experts_start_idx + self.n_local_experts
         self.gate = Gate(layer_id, args)
-        self.experts = nn.ModuleList([Expert(args.dim, args.moe_inter_dim) if self.experts_start_idx <= i < self.experts_end_idx else None
+        self.experts = nn.ModuleList([Expert(args.dim, args.moe_inter_dim, swiglu_limit=args.swiglu_limit) if self.experts_start_idx <= i < self.experts_end_idx else None
                                       for i in range(self.n_routed_experts)])
         assert args.n_shared_experts == 1
+        # no swiglu_limit for shared experts
         self.shared_experts = Expert(args.dim, args.moe_inter_dim)
 
     def run_gate(self, x, input_ids: Optional[torch.Tensor] = None):
