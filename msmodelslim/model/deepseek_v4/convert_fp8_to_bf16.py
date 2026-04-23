@@ -70,40 +70,6 @@ def decode_fp4(
 
     return result
 
-# def weight_dequant(weight: torch.Tensor, scale: torch.Tensor, block_size: int = 128) -> torch.Tensor:
-#     """
-#     Dequantizes the given weight tensor using the provided scale tensor, efficiently handling cases where
-#     `weight` is not a multiple of `block_size` by broadcasting `scale`.
-
-#     Args:
-#         weight (torch.Tensor): The quantized weight tensor of shape(M, N).
-#         scale (torch.Tensor): The scale tensor of shape (M // block_size, N // block_size).
-#         block_size (int, optional): The block size to use for dequantization. Defaults to 128.
-
-#     Returns:
-#         torch.Tensor: The dequantized weight tensor of the same shape as `weight`, converted to the default dtype.
-#     """
-
-#     # Get the original dimensions of weight
-#     m, n = weight.shape
-
-#     # Convert weight to float32 for calculations
-#     weight = weight.to(torch.float32)
-
-#     # Expand scale to match the weight tensor's shape
-#     scale_expanded = scale.repeat_interleave(block_size, dim=0).repeat_interleave(block_size, dim=1)
-
-#     # Trim scale_expanded to match weight's shape if necessary
-#     scale_expanded = scale_expanded[:m, :n]
-
-#     # Perform element-wise multiplication
-#     weight *= scale_expanded
-
-#     # Convert the output to the default dtype
-#     weight = weight.to(torch.bfloat16)
-
-#     return weight
-
 
 @lru_cache(maxsize=1)
 def get_inv_weight_map(model_path: str):
