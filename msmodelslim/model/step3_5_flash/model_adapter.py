@@ -116,9 +116,7 @@ class Step3_5FlashModelAdapter(
         converted_count = 0
         moe_layers_enum = getattr(self.config, "moe_layers_enum", None)
         if moe_layers_enum is not None:
-            moe_layers_idx = [
-                int(i) for i in moe_layers_enum.strip().split(',')
-            ]
+            moe_layers_idx = [int(i) for i in moe_layers_enum.strip().split(',')]
         else:
             moe_layers_idx = [i for i in range(1, self.config.num_hidden_layers)]
         
