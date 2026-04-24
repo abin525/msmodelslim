@@ -25,7 +25,7 @@ from ..interface_hub import QuaRotInterface
 def get_ln_fuse_map(config, num_hidden_layers=None):
     ln_linear_map = {}
     if num_hidden_layers is None:
-        num_hidden_layers = config.num_hidden_layers + 1
+        num_hidden_layers = config.text_config.num_hidden_layers + 1
     # +1 for mtp
     for layer_idx in range(num_hidden_layers): 
         ln_linear_map[f"language_model.model.layers.{layer_idx}.input_layernorm"] = [
@@ -38,7 +38,7 @@ def get_ln_fuse_map(config, num_hidden_layers=None):
         ln_linear_map[f"language_model.model.layers.{layer_idx}.self_attn.kv_a_layernorm"] = [
             f"language_model.model.layers.{layer_idx}.self_attn.kv_b_proj"
         ]
-        if layer_idx < config.first_k_dense_replace:
+        if layer_idx < config.text_config.first_k_dense_replace:
             ln_linear_map[f"language_model.model.layers.{layer_idx}.post_attention_layernorm"] = [
                 f"language_model.model.layers.{layer_idx}.mlp.gate_proj",
                 f"language_model.model.layers.{layer_idx}.mlp.up_proj"
@@ -48,7 +48,7 @@ def get_ln_fuse_map(config, num_hidden_layers=None):
             ln_linear_map[f"language_model.model.layers.{layer_idx}.post_attention_layernorm"] = [
                 f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.{proj}"
                 for proj in ["gate_proj", "up_proj"]
-                for i in range(config.n_routed_experts)
+                for i in range(config.text_config.n_routed_experts)
             ]
             # shared experts
             ln_linear_map[f"language_model.model.layers.{layer_idx}.post_attention_layernorm"] += [
@@ -73,24 +73,24 @@ def get_ln_fuse_map(config, num_hidden_layers=None):
 
 def get_rotate_map(config, block_size, num_hidden_layers=None):
     if num_hidden_layers is None:
-        num_hidden_layers = config.num_hidden_layers + 1
+        num_hidden_layers = config.text_config.num_hidden_layers + 1
     rot = QuaRotInterface.get_rotate_command(
-        size=config.hidden_size,
+        size=config.text_config.hidden_size,
         mode=QuaRotInterface.QuaRotMode.HADAMARD,
         block_size=block_size,
     )
     rot_b_proj = QuaRotInterface.get_rotate_command(
-        size=config.q_lora_rank,
+        size=config.text_config.q_lora_rank,
         mode=QuaRotInterface.QuaRotMode.BLOCK_HADAMARD_SHIFTED,
         block_size=block_size,
     )
     rot_uv = QuaRotInterface.get_rotate_command(
-        size=config.v_head_dim,
+        size=config.text_config.v_head_dim,
         mode=QuaRotInterface.QuaRotMode.HADAMARD,
         block_size=block_size,
     )
     rot_kv_b_proj = QuaRotInterface.get_rotate_command(
-        size=config.kv_lora_rank,
+        size=config.text_config.kv_lora_rank,
         mode=QuaRotInterface.QuaRotMode.HADAMARD,
         block_size=block_size,
     )
@@ -110,12 +110,12 @@ def get_rotate_map(config, block_size, num_hidden_layers=None):
         right_rot[f"language_model.model.layers.{layer_idx}.self_attn.q_a_proj"] = rot
         right_rot[f"language_model.model.layers.{layer_idx}.self_attn.kv_a_proj_with_mqa"] = rot
         left_rot[f"language_model.model.layers.{layer_idx}.self_attn.o_proj"] = rot
-        if layer_idx < config.first_k_dense_replace:
+        if layer_idx < config.text_config.first_k_dense_replace:
             right_rot[f"language_model.model.layers.{layer_idx}.mlp.gate_proj"] = rot
             right_rot[f"language_model.model.layers.{layer_idx}.mlp.up_proj"] = rot
             left_rot[f"language_model.model.layers.{layer_idx}.mlp.down_proj"] = rot
         else:
-            for i in range(config.n_routed_experts):
+            for i in range(config.text_config.n_routed_experts):
                 right_rot[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
                 right_rot[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
                 left_rot[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
@@ -141,7 +141,7 @@ def get_rotate_map(config, block_size, num_hidden_layers=None):
     right_rot_uv = {}
     for layer_idx in range(num_hidden_layers):
         # split output of kv_b_proj
-        left_rot_uv[f"language_model.model.layers.{layer_idx}.self_attn.kv_b_proj"] = [torch.eye(config.qk_nope_head_dim, 
+        left_rot_uv[f"language_model.model.layers.{layer_idx}.self_attn.kv_b_proj"] = [torch.eye(config.text_config.qk_nope_head_dim, 
                                                                         dtype=rot_uv.dtype, 
                                                                         device=rot_uv.device), 
                                                                         rot_uv]
@@ -155,7 +155,7 @@ def get_rotate_map(config, block_size, num_hidden_layers=None):
         left_rot_kv_b_proj[f"language_model.model.layers.{layer_idx}.self_attn.kv_a_proj_with_mqa"] = [
                                                                                     rot_kv_b_proj, 
                                                                                     torch.eye(
-                                                                                        config.qk_rope_head_dim, 
+                                                                                        config.text_config.qk_rope_head_dim, 
                                                                                         dtype=rot_kv_b_proj.dtype, 
                                                                                         device=rot_kv_b_proj.device
                                                                                         )
