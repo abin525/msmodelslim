@@ -43,6 +43,7 @@ from msmodelslim.model.interface_hub import (
     ModelSlimPipelineInterfaceV1,
     LayerWiseOffloadOptionalInterface,
     AscendV1SaveInterface,
+    QuaRotInterface,
 )
 from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.model.common.vlm_base import SafeGenerator, VLMBaseModelAdapter
@@ -65,6 +66,7 @@ from .convert_int4_to_bf16 import (
     auto_convert_module_int4_to_bf16,
     replace_compressed_linear_with_bf16,
 )
+from .quarot import get_ln_fuse_map, get_rotate_map
 
 
 @contextmanager
@@ -87,6 +89,7 @@ class KimiK25ModelAdapter(
     FlexSmoothQuantInterface,
     LayerWiseOffloadOptionalInterface,
     AscendV1SaveInterface,
+    QuaRotInterface,
 ):
 
     def __init__(
@@ -562,6 +565,18 @@ class KimiK25ModelAdapter(
             dest_file = os.path.join(save_directory, "tiktoken.model")
             safe_copy_file(src_path=tiktoken_file, dest_path=dest_file)
             os.chmod(dest_file, int("600", 8))
+    
+    def get_ln_fuse_map(self):
+        return {}, get_ln_fuse_map(self.config, num_hidden_layers=self.config.text_config.num_hidden_layers)
+
+    def get_bake_names(self):
+        return [], []
+
+    def get_rotate_map(self, block_size):
+        pre_run, rot_pairs, _ = get_rotate_map(self.config,
+                                               block_size,
+                                               num_hidden_layers=self.config.text_config.num_hidden_layers)
+        return [pre_run], [pair for pair in rot_pairs.values()]
 
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
