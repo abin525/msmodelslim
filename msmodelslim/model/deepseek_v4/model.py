@@ -542,7 +542,7 @@ class Indexer(torch.nn.Module):
         self.compress_ratio = compress_ratio
 
         self.compressor = Compressor(args, compress_ratio, self.head_dim, True)
-        self.register_buffer("kv_cache", torch.zeros(args.max_batch_size, args.max_seq_len // compress_ratio, self.head_dim), persistent=False)
+        self.register_buffer("kv_cache", torch.zeros(args.max_batch_size, args.max_seq_len // max(1, compress_ratio), self.head_dim), persistent=False)
 
     def forward(self, x: torch.Tensor, qr: torch.Tensor, start_pos: int, freqs_cis: torch.Tensor, offset: int):
         bsz, seqlen, _ = x.size()
@@ -612,7 +612,7 @@ class Attention(nn.Module):
             else:
                 self.indexer = None
 
-        self.register_buffer("kv_cache", torch.zeros(args.max_batch_size, args.window_size + args.max_seq_len // self.compress_ratio, self.head_dim), persistent=False)
+        self.register_buffer("kv_cache", torch.zeros(args.max_batch_size, args.window_size + args.max_seq_len // max(1, self.compress_ratio), self.head_dim), persistent=False)
         freqs_cis = precompute_freqs_cis(self.rope_head_dim, args.max_seq_len, args.original_seq_len, 
                                          args.compress_rope_theta if self.compress_ratio > 1 else args.rope_theta,
                                          args.rope_factor, args.beta_fast, args.beta_slow)
