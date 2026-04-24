@@ -3,7 +3,7 @@ metadata:
   config_id: deepseek_w8a8
   score: 90
   verified_model_types:
-    - DeepSeek-V4
+    - DeepSeek-V4-Flash
   label:
     w_bit: 8
     a_bit: 8
@@ -41,14 +41,11 @@ spec:
     - type: "flex_smooth_quant"
       enable_subgraph_type:
         - 'norm-linear'
-        # - 'up-down'
-        # - 'linear-linear'
       include:
         - "*"
     - type: "linear_quant"
       qconfig: *default_w8a8_dynamic
       include:
-        # TODO: self_attn
         - "*attn*"
       exclude:
         - "*wo_a"
@@ -61,7 +58,6 @@ spec:
     - type: "linear_quant"
       qconfig: *default_w8a8_dynamic
       include:
-        # TODO: mlp
         - "*ffn*"
       exclude:
         - "*gate"
