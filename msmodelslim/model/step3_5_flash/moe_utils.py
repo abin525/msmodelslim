@@ -12,7 +12,9 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-# Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+# Note: adapted from: https://huggingface.co/stepfun-ai/Step-3.5-Flash/blob/main/modeling_step3p5.py
+
 
 import torch
 import torch.nn as nn
@@ -215,4 +217,3 @@ def convert_step35_moe_to_unpacked(
     )
     
     return new_moe_block
-
