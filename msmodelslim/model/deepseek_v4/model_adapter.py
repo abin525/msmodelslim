@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+import json
 import os.path
 from collections import defaultdict
 from functools import lru_cache
@@ -25,8 +26,8 @@ from typing import List, Any, Generator, Optional, Tuple, Dict, Union
 from unittest.mock import patch
 
 import torch
+import torch.distributed as dist
 from safetensors import safe_open
-from torch import distributed as dist
 from torch import nn
 from tqdm import tqdm
 
@@ -35,7 +36,9 @@ from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
 from msmodelslim.model.deepseek_v3.quarot import get_ln_fuse_map, get_rotate_map
-from msmodelslim.processor.quarot import QuaRotInterface
+from msmodelslim.processor.quarot import QuaRotInterface, OnlineQuaRotInterface
+from msmodelslim.processor.analysis.binary_operator.metrics.attention_mse.interface import \
+    AttentionMSEAnalysisInterface as AttentionAnalysisInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
@@ -54,6 +57,8 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                               IterSmoothInterface,
                               FlexSmoothQuantInterface,
                               QuaRotInterface,
+                              AttentionAnalysisInterface,
+                              OnlineQuaRotInterface,
                               AscendV1SaveInterface
                               ):
     def get_model_pedigree(self) -> str:
@@ -191,6 +196,8 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
             expert_num = self.config.n_routed_experts
 
+        expert_start, expert_end, _ = self._get_local_expert_range()
+
         for layer_idx in range(self.config.num_hidden_layers):
             #============================ MOE =========================
             # MOE FFN 层： Shared Experts
@@ -207,8 +214,8 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 )
             ])
 
-            # MOE FFN 层：Routed Experts
-            for expert in range(expert_num):
+            # MOE FFN 层：Routed Experts (only local experts for EP)
+            for expert in range(expert_start, expert_end):
                 up_proj = 'layers.' + str(layer_idx) + '.ffn.experts.' + str(expert) + '.w3'
                 down_proj = 'layers.' + str(layer_idx) + '.ffn.experts.' + str(expert) + '.w2'
                 up_down_mapping_config_expert = MappingConfig(
@@ -363,6 +370,25 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 self.load_mtp_if_not_load(decoder, layer_prefix=layer_prefix)
             yield layer_prefix, decoder
 
+    def _get_local_expert_range(self):
+        """Get the local expert index range for EP mode."""
+        if dist.is_initialized():
+            world_size = dist.get_world_size()
+            rank = dist.get_rank()
+        else:
+            world_size = 1
+            rank = 0
+        if hasattr(self.config, 'n_routed_experts'):
+            expert_num = self.config.n_routed_experts
+        elif hasattr(self.config, 'num_experts'):
+            expert_num = self.config.num_experts
+        else:
+            expert_num = 0
+        n_local = expert_num // world_size
+        start = rank * n_local
+        end = start + n_local
+        return start, end, expert_num
+
     def get_ln_fuse_map(self):
         if hasattr(self.config, 'num_experts'):
             expert_num = self.config.num_experts
@@ -373,13 +399,15 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         #=========================== GLOBAL ==============================
         pre_ln_linear_map['norm'] = ['head']
 
+        expert_start, expert_end, _ = self._get_local_expert_range()
         ln_linear_map = {}
         for layer_idx in range(self.config.num_hidden_layers):
             #============================ MOE =========================
+            # Only include local experts for EP mode
             ln_linear_map[f"layers.{layer_idx}.ffn_norm"] = [
                 f"layers.{layer_idx}.ffn.experts.{i}.{proj}"
                 for proj in ["w1", "w3"]
-                for i in range(expert_num)
+                for i in range(expert_start, expert_end)
             ]
             # shared experts
             ln_linear_map[f"layers.{layer_idx}.ffn_norm"] += [
@@ -459,6 +487,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
             expert_num = self.config.n_routed_experts
 
+        expert_start, expert_end, _ = self._get_local_expert_range()
         rot_pairs = {}
 
         # chain rot
@@ -479,12 +508,12 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         right_rot = {}
         for layer_idx in range(self.config.num_hidden_layers):
             #============================ MOE =========================
-            for i in range(expert_num):
+            for i in range(expert_start, expert_end):
                 left_rot[f"layers.{layer_idx}.ffn.experts.{i}.w2"] = rot
             left_rot[f"layers.{layer_idx}.ffn.shared_experts.w2"] = rot
 
             right_rot[f"layers.{layer_idx}.hc_ffn_fn"] = rot
-            for i in range(expert_num):
+            for i in range(expert_start, expert_end):
                 right_rot[f"layers.{layer_idx}.ffn.experts.{i}.w1"] = rot
                 right_rot[f"layers.{layer_idx}.ffn.experts.{i}.w3"] = rot
             right_rot[f"layers.{layer_idx}.ffn.shared_experts.w1"] = rot
@@ -551,5 +580,96 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
         return prefix, module
 
+    # ===== AttentionAnalysisInterface =====
+    def get_attention_module_cls(self) -> str:
+        return "Attention"
+
+    def get_attention_output_extractor(self):
+        return lambda x: x
+
+    # ===== OnlineQuaRotInterface =====
+    def get_online_rotation_configs(self, model=None):
+        configs = {}
+        shared_seed = 1234
+        head_dim = self.config.index_head_dim
+
+        for layer_idx in range(self.config.num_hidden_layers):
+            name = f"layers.{layer_idx}.attn.indexer"
+            q_rot_path = f"{name}.q_rot"
+            configs[q_rot_path] = OnlineQuaRotInterface.RotationConfig(
+                rotation_type="replace",
+                rotation_size=head_dim,
+                rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
+                block_size=-1,
+                seed=shared_seed,
+                dtype=torch.bfloat16
+            )
+            k_rot_path = f"{name}.k_rot"
+            configs[k_rot_path] = OnlineQuaRotInterface.RotationConfig(
+                rotation_type="replace",
+                rotation_size=head_dim,
+                rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
+                block_size=-1,
+                seed=shared_seed,
+                dtype=torch.bfloat16
+            )
+
+        return configs
+
     def _load_config(self, trust_remote_code=False) -> object:
-        return ModelArgs()
+        args = ModelArgs()
+        config_path = os.path.join(str(self.model_path), "config.json")
+        if os.path.exists(config_path):
+            with open(config_path) as f:
+                cfg = json.load(f)
+            # Map config.json keys to ModelArgs fields
+            field_map = {
+                'hidden_size': 'dim',
+                'num_attention_heads': 'n_heads',
+                'num_hidden_layers': 'num_hidden_layers',
+                'n_routed_experts': 'n_routed_experts',
+                'n_shared_experts': 'n_shared_experts',
+                'num_experts_per_tok': 'n_activated_experts',
+                'moe_intermediate_size': 'moe_inter_dim',
+                'scoring_func': 'score_func',
+                'routed_scaling_factor': 'route_scale',
+                'q_lora_rank': 'q_lora_rank',
+                'head_dim': 'head_dim',
+                'qk_rope_head_dim': 'rope_head_dim',
+                'o_groups': 'o_groups',
+                'o_lora_rank': 'o_lora_rank',
+                'rms_norm_eps': 'norm_eps',
+                'vocab_size': 'vocab_size',
+                'rope_theta': 'rope_theta',
+                'max_position_embeddings': 'max_seq_len',
+                'num_hash_layers': 'n_hash_layers',
+                'index_n_heads': 'index_n_heads',
+                'index_head_dim': 'index_head_dim',
+                'index_topk': 'index_topk',
+                'hc_mult': 'hc_mult',
+                'hc_eps': 'hc_eps',
+                'hc_sinkhorn_iters': 'hc_sinkhorn_iters',
+                'compress_ratios': 'compress_ratios',
+                'sliding_window': 'window_size',
+                'swiglu_limit': 'swiglu_limit',
+                'compress_rope_theta': 'compress_rope_theta',
+                'dtype': 'dtype',
+            }
+            for cfg_key, arg_key in field_map.items():
+                if cfg_key in cfg:
+                    setattr(args, arg_key, cfg[cfg_key])
+            # Nested fields
+            rope_scaling = cfg.get('rope_scaling', {})
+            if rope_scaling:
+                if 'factor' in rope_scaling:
+                    args.rope_factor = rope_scaling['factor']
+                if 'beta_fast' in rope_scaling:
+                    args.beta_fast = rope_scaling['beta_fast']
+                if 'beta_slow' in rope_scaling:
+                    args.beta_slow = rope_scaling['beta_slow']
+                if 'original_max_position_embeddings' in rope_scaling:
+                    args.original_seq_len = rope_scaling['original_max_position_embeddings']
+            quant_config = cfg.get('quantization_config', {})
+            if quant_config and 'scale_fmt' in quant_config:
+                args.scale_fmt = quant_config['scale_fmt']
+        return args
