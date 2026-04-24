@@ -37,8 +37,7 @@ from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_
 from .moe_utils import convert_step35_moe_to_unpacked
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
 from ..default.model_adapter import DefaultModelAdapter
-from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV1, \
-    IterSmoothInterface, FlexSmoothQuantInterface
+from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV1
 from .step3p5_mtp import Step3p5MTPModule
 
 
@@ -47,8 +46,6 @@ class Step3_5FlashModelAdapter(
     DefaultModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
-    IterSmoothInterface,
-    FlexSmoothQuantInterface,
 ):
     def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
         self._processor = None
@@ -89,6 +86,7 @@ class Step3_5FlashModelAdapter(
         # Ensure _attn_implementation is set for dynamically loaded layers
         # This prevents KeyError when layers access ALL_ATTENTION_FUNCTIONS[config._attn_implementation]
         # self.config._attn_implementation = 'eager'
+        # TODO @yejiajun 通过后处理直接保存MTP层权重更加优雅，而不是在加载时添加MTP层
         for idx in range(self.mtp_start_layer, self.mtp_start_layer + self.mtp_layer_num):
             mtp = Step3p5MTPModule(model.config, layer_idx=idx)
             model.model.layers.append(mtp)
@@ -148,46 +146,10 @@ class Step3_5FlashModelAdapter(
 
     def generate_model_forward(self, model: nn.Module, inputs: Any,
                                ) -> Generator[ProcessRequest, Any, None]:
-        yield from transformers_generated_forward_func(model, inputs)
+        raise NotImplementedError("Step3_5FlashModelAdapter: only supports dynamic quantization for MoE layers; model forward is not implemented yet.")
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         return self._enable_kv_cache(model, need_kv_cache)
-
-    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
-        adapter_config = []
-        for layer_idx in range(self.config.num_hidden_layers):
-            # Norm-Linear融合的映射配置：输入层归一化到QKV投影
-            norm_linear_mapping_config = MappingConfig(
-                source=f"model.layers.{layer_idx}.input_layernorm",  # 第一个LayerNorm
-                targets=[f"model.layers.{layer_idx}.self_attn.k_proj",
-                         f"model.layers.{layer_idx}.self_attn.q_proj",
-                         f"model.layers.{layer_idx}.self_attn.v_proj"]  # 注意力层的QKV投影
-            )
-
-            # OV融合的映射配置（QKV到输出投影）
-            ov_mapping_config = MappingConfig(
-                source=f"model.layers.{layer_idx}.self_attn.v_proj",  # V投影层
-                targets=[f"model.layers.{layer_idx}.self_attn.o_proj"]  # 输出投影层
-            )
-
-            # 为当前layer添加2个配置
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=norm_linear_mapping_config
-                ),
-                AdapterConfig(
-                    subgraph_type="ov",
-                    mapping=ov_mapping_config,
-                    extra_config={
-                        'group_method': 'max'
-                    }
-                ),
-            ])
-        return adapter_config
-
-    def get_bake_names(self):
-        return [], []
 
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
