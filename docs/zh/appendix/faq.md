@@ -1,6 +1,6 @@
 # FAQ
 
-## 1. 为什么我的程序会显示'Killed'并异常退出？
+## 1. 为什么我的程序会显示“Killed”并异常退出？
 
 在使用msModelSlim工具运行推理量化时，出现类似以下报错信息：
 
@@ -105,6 +105,10 @@ torch_npu.npu.set_compile_mode(jit_compile=False)
 
 ## 6. 量化结束告警：**sys:1: DeprecationWarning: builtin type swigvarlink has no module attribute**
 
-### 问题原因：旧版 SWIG 生成的第三方库与 Python 3.10+ 不兼容。
+### 问题原因
 
-### 解决方法：此告警不影响量化结果，升级触发该警告的第三方库即可消除（如 sentencepiece）。
+旧版 SWIG 生成的第三方库与 Python 3.10+ 不兼容。
+
+### 解决方法
+
+此告警不影响量化结果，升级触发该警告的第三方库即可消除（如 sentencepiece）。

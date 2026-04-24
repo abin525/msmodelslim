@@ -28,7 +28,6 @@ import torch.distributed as dist
 from pydantic import Field, BaseModel
 from torch import nn
 
-from ascend_utils.common.security.path import json_safe_load, json_safe_dump
 from msmodelslim import logger, ir as qir
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.model import IModel
@@ -37,11 +36,12 @@ from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.exception import ToDoError, SchemaValidateError
 from msmodelslim.utils.logging import logger_setter
 from msmodelslim.utils.security import safe_copy_file, get_write_directory
+from msmodelslim.utils.security import json_safe_load, json_safe_dump
 from .interface import AscendV1SaveInterface, AscendV1GlobalModelDtypeInterface
 from .saver import AutoSaverProcessor, AutoSaverBaseConfig, _convert_hookir_to_wrapper
 from .utils.deqscale import deqscale2int64_by_dtype
 from .utils.json import JsonWriter
-from .utils.pack import w4a8_pack_int4, process_scale
+from .utils.pack import w4a8_pack_int4, process_scale, pack_fp4_to_uint8
 from .utils.safetensors import SafetensorsWriter, BufferedSafetensorsWriter
 
 
@@ -66,7 +66,7 @@ def copy_files(input_path, output_path):
 
 def remove_quantization_config(output_path):
     """
-    从config.json文件中移除quantization_config字段
+    从config.json文件中移除quantization_config字段（包括顶层和text_config中的）
     @param output_path: 目标目录
     """
     config_file = os.path.join(output_path, "config.json")
@@ -77,8 +77,16 @@ def remove_quantization_config(output_path):
     try:
         config_data = json_safe_load(config_file, check_user_stat=True)
 
+        removed = False
         if 'quantization_config' in config_data:
             del config_data['quantization_config']
+            removed = True
+        if 'text_config' in config_data and isinstance(config_data['text_config'], dict):
+            if 'quantization_config' in config_data['text_config']:
+                del config_data['text_config']['quantization_config']
+                removed = True
+
+        if removed:
             json_safe_dump(config_data, config_file, indent=2, check_user_stat=True)
     except Exception as e:
         logger.warning(f"Failed to remove quantization_config in config.json!")
@@ -431,7 +439,7 @@ class AscendV1Saver(AutoSaverProcessor):
                 raise SchemaValidateError("w_axes must be int or list[int].")
             weight_scale = module.weight_scale
             self.group_size = 32
-            self.write_tensor(prefix + ".weight", "W4A4_MXFP4", module.weight.cpu().to(torch.float8_e4m3fn))
+            self.write_tensor(prefix + ".weight", "W4A4_MXFP4", pack_fp4_to_uint8(module.weight.cpu()))
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W4A4_MXFP4",
@@ -449,7 +457,7 @@ class AscendV1Saver(AutoSaverProcessor):
                 raise SchemaValidateError("w_axes must be int or list[int].")
             weight_scale = module.weight_scale
             self.group_size = 32
-            self.write_tensor(prefix + ".weight", "W4A8_MXFP", module.weight.cpu().to(torch.float8_e4m3fn))
+            self.write_tensor(prefix + ".weight", "W4A8_MXFP", pack_fp4_to_uint8(module.weight.cpu()))
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W4A8_MXFP",
