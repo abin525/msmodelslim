@@ -123,7 +123,7 @@ def get_rotate_map(config, block_size, num_hidden_layers=None):
             right_rot[f"language_model.model.layers.{layer_idx}.mlp.shared_experts.up_proj"] = rot
             left_rot[f"language_model.model.layers.{layer_idx}.mlp.shared_experts.down_proj"] = rot
             right_rot[f"language_model.model.layers.{layer_idx}.mlp.gate"] = rot
-    right_rot[f"language_model.model.layers.{num_hidden_layers - 1}.embed_tokens"] = rot
+    # right_rot[f"language_model.model.layers.{num_hidden_layers - 1}.embed_tokens"] = rot
     # concat output of enorm and hnorm
     # right_rot[f"language_model.model.layers.{num_hidden_layers - 1}.eh_proj"] = torch.block_diag(* [rot] * 2)
     # left_rot[f"language_model.model.layers.{num_hidden_layers - 1}.eh_proj"] = rot
