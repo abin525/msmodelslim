@@ -448,6 +448,9 @@ class LegacyDirectoryDatasetLoader(BaseDatasetLoader):
         # Case 2: dict
         if isinstance(item, dict):
             hint = f"Line {line_num}"
+            if "message" in item:
+                return VlmCalibSample(text="test-text", image="text-image", message=item["message"]), 1, 0
+            
             if "image" in item:
                 resolved = self._resolve_image_path(item["image"], base_directory, image_filenames, hint=hint)
                 if resolved is None:

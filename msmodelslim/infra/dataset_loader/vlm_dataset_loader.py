@@ -38,6 +38,7 @@ class VlmCalibSample:
     image: Optional[str] = None
     audio: Optional[str] = None
     video: Optional[str] = None
+    message: Optional[str] = None
 
 
 def _resolve_dataset_path(dataset_name: str, dataset_dir: Optional[Path]) -> Path:
