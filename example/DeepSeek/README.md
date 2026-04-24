@@ -306,7 +306,7 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
 
 ### DeepSeek-V4系列
 
-##### <span id="deepseek-v4-w8a8-quarot">DeepSeek-V4-Flash(含MTP层) W8A8 动态量化</span>
+#### <span id="deepseek-v4-w8a8-quarot">DeepSeek-V4-Flash(含MTP层) W8A8 动态量化</span>
 
   ```shell
   msmodelslim quant \
