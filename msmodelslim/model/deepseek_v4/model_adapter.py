@@ -75,14 +75,11 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
         self.config.num_hidden_layers = 1
         with torch.device("cpu"):
-            # TODO：change to DeepSeekModel（包一层，权重键 model.layers....）
             model: nn.Module = Transformer(self.config)
 
         self.config.num_hidden_layers = origin
 
         state_dict = self.get_state_dict(model)
-        # TODO: 根据实际情况是否需要 model.layers. or layers.
-        # auto_dequant_state_dict("", state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
         auto_dequant_state_dict("", state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
         model.load_state_dict(state_dict)
         model.eval()
@@ -101,7 +98,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             first_block_input = (hook_args, hook_kwargs,)
             raise TransformersForwardBreak()
 
-        # TODO：remove_handler = model.model.layers[0].register_forward_pre_hook(break_hook, with_kwargs=True, prepend=True)
         remove_handler = model.layers[0].register_forward_pre_hook(break_hook, with_kwargs=True, prepend=True)
 
         # 执行一次前向传播以获取输入
@@ -131,39 +127,10 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         args, kwargs = current_inputs
         h, start_pos, input_ids = args
         for name, block in self.generate_decoder_layer(model):
-            # TODO: MTP
             if name == f'layers.{self.config.num_hidden_layers - 1}':
                 args, kwargs = self.mtp_preprocess(model, mtp_decoder=block, args=args, kwargs=kwargs)
             h = yield ProcessRequest(name, block, args, kwargs)
             args = (h, start_pos, input_ids)
-
-        # TODO: 删除以下logits保存代码
-        # for logits
-        # def wrap_device(module: nn.Module):
-        #     def auto_module(arg):
-        #         module.to('npu')
-        #         result = module(arg.to('npu'))
-        #         module.to('cpu')
-        #         return result
-
-        #     return auto_module
-        
-        # pre_hidden_states, start_pos, input_ids = args
-        # hidden_states = model.hc_head(pre_hidden_states.to('npu'), 
-        #                               model.layers[-1].hc_head_fn.to('npu'), 
-        #                               model.layers[-1].hc_head_scale.to('npu'), 
-        #                               model.layers[-1].hc_head_base.to('npu'))
-        # hidden_states = hidden_states.to('cpu')
-        # hidden_states = wrap_device(model.layers[-1].norm)(hidden_states)
-        # logits = wrap_device(model.layers[-1].head)(hidden_states[:, -1])
-        # logits = logits.float()
-
-        # from safetensors.torch import save_file
-        # from datetime import datetime
-
-        # file_name = f'logits-{datetime.now()}.safetensors'
-        # get_logger().info(f'Saving logits to {file_name}')
-        # save_file({'logits': logits}, file_name)
 
     def mtp_preprocess(self,
                        model: nn.Module,
@@ -271,7 +238,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             ])
 
             # 根据层类型添加不同的Attention配置
-            # TODO：根据实际config.json中提示第一个使用C4A的层作为分界线
             if layer_idx < 2 or (layer_idx == self.config.num_hidden_layers - 1):
                 # Norm-Linear的映射配置1
                 input_norm_mapping_config = MappingConfig(
@@ -360,13 +326,9 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
     def load_mtp_if_not_load(self, mtp_decoder: nn.Module, layer_prefix: str):
         try:
-            # TODO: MTP
-            # mtp_decoder.get_submodule('shared_head')
             mtp_decoder.get_submodule('enorm')
         except AttributeError:
             get_logger().info('Creating MTP layer')
-            # TODO: 根据实际情况是否需要 model.layers. or layers.
-            # mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, layer_prefix=layer_prefix, mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
             mtp_layer = get_mtp_layer(config=self.config, model_path=self.model_path, layer_prefix=layer_prefix, mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
             wrap_mtp_decoder(mtp_decoder=mtp_decoder, mtp_layer=mtp_layer)
             get_logger().info('Create MTP successfully')
@@ -380,16 +342,12 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             # and these initializations will cost too much time because the DeepSeekV3's decoder layer is too large
             with patch.object(nn.Linear, 'reset_parameters', lambda _self: None):
                 get_logger().info(f'Creating decoder layer {idx}')
-                # TODO: module_list: nn.ModuleList = model.model.layers
                 module_list: nn.ModuleList = model.layers
                 template_module = module_list[0]
                 decoder = template_module.__class__(layer_id=idx, args=self.config)
 
-                # TODO: MTP 实际权重中mtp如果时layers.43开头，则改为 prefix = layer_prefix
                 prefix = layer_prefix if layer_prefix != f"layers.{self.config.num_hidden_layers - 1}" else "mtp.0"
                 state_dict = self.get_state_dict(decoder, prefix=prefix)
-                # TODO: 根据实际情况是否需要 model.layers. or layers.
-                # auto_dequant_state_dict(layer_prefix, state_dict, str(self.model_path), mtp_layer_prefix=f"model.layers.{self.config.num_hidden_layers - 1}.")
                 auto_dequant_state_dict(layer_prefix, state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
                 decoder.load_state_dict(state_dict)
                 decoder.eval()
@@ -399,10 +357,8 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
     def generate_decoder_layer(self, model: nn.Module):
         for idx in range(self.config.num_hidden_layers):
-            # TODO: layer_prefix = f"model.layers.{idx}"
             layer_prefix = f"layers.{idx}"
             decoder = self.load_decoder_if_not_exist(model, layer_prefix=layer_prefix, idx=idx)
-            # TODO: MTP
             if idx == self.config.num_hidden_layers - 1:
                 self.load_mtp_if_not_load(decoder, layer_prefix=layer_prefix)
             yield layer_prefix, decoder
@@ -437,7 +393,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
             #============================ Attention =========================
             # 根据层类型添加不同的Attention配置
-            # TODO：根据实际config.json中提示第一个使用C4A的层作为分界线
             if layer_idx < 2 or (layer_idx == self.config.num_hidden_layers - 1):
                 # Norm-Linear的映射配置1
                 ln_linear_map[f"layers.{layer_idx}.attn_norm"] = [
@@ -537,7 +492,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             right_rot[f"layers.{layer_idx}.ffn.gate"] = rot
 
             #============================ Attention =========================
-            # TODO: 根据实际config.json中提示第一个使用C4A的层作为分界线
             left_rot[f"layers.{layer_idx}.attn.wo_b"] = rot
             right_rot[f"layers.{layer_idx}.hc_attn_fn"] = rot
             if layer_idx < 2 or (layer_idx == self.config.num_hidden_layers - 1):
@@ -560,7 +514,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         layer_idx = (self.config.num_hidden_layers - 1)
         right_rot[f"layers.{layer_idx}.h_proj"] = rot
         right_rot[f"layers.{layer_idx}.head"] = rot
-        # TODO: 为复用 embed
+
         right_rot[f"layers.{layer_idx}.emb.tok_emb"] = rot
         right_rot[f"layers.{layer_idx}.e_proj"] = rot
 
@@ -579,7 +533,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         right_rot_b_proj = {}
         for layer_idx in range(self.config.num_hidden_layers):
             # =============================== Attention =========================
-            # TODO: 根据实际config.json中提示第一个使用C4A的层作为分界线
             left_rot_b_proj[f"layers.{layer_idx}.attn.wq_a"] = rot_b_proj
             if layer_idx < 2 or (layer_idx == self.config.num_hidden_layers - 1):
                 right_rot_b_proj[f"layers.{layer_idx}.attn.wq_b"] = rot_b_proj
@@ -591,7 +544,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         rot_pairs["rot_b_proj"] = QuaRotInterface.RotatePair(left_rot=left_rot_b_proj, right_rot=right_rot_b_proj)
         return [pre_run], [pair for pair in rot_pairs.values()]
 
-    # TODO：如果mtp层按照layers.43.开头，则不需要这个处理；注意实际情况是否是 model.layers. or layers.
     def ascendv1_save_module_preprocess(self, prefix: str, module: nn.Module, model: nn.Module) -> Tuple[str, nn.Module]:
         mtp_layer_prefix = f"layers.{self.config.num_hidden_layers - 1}"
         if prefix.startswith(mtp_layer_prefix):

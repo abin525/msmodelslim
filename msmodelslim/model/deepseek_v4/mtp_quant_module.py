@@ -61,7 +61,6 @@ class SharedHead(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.norm = NewModelRMSNorm(
-            # TODO：暂无config.rms_norm_eps，使用实际值 eps=1e-06
             config.dim, eps=1e-06
         )
         self.head = nn.Linear(config.dim, config.vocab_size, bias=False)
@@ -104,11 +103,9 @@ class MTPLayer(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.enorm = NewModelRMSNorm(
-            # TODO：暂无config.rms_norm_eps，使用实际值 eps=1e-06
             config.dim, eps=1e-06
         )
         self.hnorm = NewModelRMSNorm(
-            # TODO：暂无config.rms_norm_eps，使用实际值 eps=1e-06
             config.dim, eps=1e-06
         )
         self.e_proj = nn.Linear(
@@ -122,14 +119,11 @@ class MTPLayer(nn.Module):
             bias=False
         )
 
-        # TODO：注意对应权重index.json中的head/shared_head
-        # self.head = SharedHead(config)
         self.head = nn.Linear(config.dim, config.vocab_size, bias=False)
         self.norm = NewModelRMSNorm(
             config.dim, eps=1e-06
         )
 
-        #TODO: self.embed_tokens = nn.Embedding(
         self.emb = NewModelEmbedding(
             config.vocab_size, config.dim
         )
@@ -174,7 +168,6 @@ def get_mtp_layer(config, model_path, layer_prefix, mtp_layer_prefix="model.laye
     new_state_dict['head.weight'] = get_shared_weight(model_path, 'head.weight')
     # remove prefix for mtp_layer
     for key, value in mtp_weight.items():
-        # TODO：注意对应权重index.json中的mtp.0/model.layers.43.
         new_key = key.replace('mtp.0.', '')
         if new_key in mtp_layer.state_dict().keys():
             new_state_dict[new_key] = value
@@ -187,7 +180,6 @@ def get_mtp_layer(config, model_path, layer_prefix, mtp_layer_prefix="model.laye
 
 def wrap_mtp_decoder(mtp_decoder: nn.Module, mtp_layer: nn.Module):
     get_logger().debug('Start to wrap mtp')
-    # TODO：注意 MTPLayer中的命名对应
     mtp_decoder.enorm = mtp_layer.enorm
     mtp_decoder.hnorm = mtp_layer.hnorm
     # mtp_decoder.eh_proj = mtp_layer.eh_proj

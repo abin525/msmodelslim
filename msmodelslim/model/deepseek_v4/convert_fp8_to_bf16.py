@@ -32,8 +32,6 @@ from tqdm import tqdm
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.security import get_valid_read_path, MAX_READ_FILE_SIZE_32G, json_safe_load
 
-# TODO: 根据实际的index.json文件修改 WEIGHT_SCALE_INV；根据mtp层的实际前缀修改 MTP_PREFIX
-# WEIGHT_SCALE_INV = '.weight_scale_inv'
 WEIGHT_SCALE_INV = '.scale'
 HF_HOOK = '_hf_hook'
 MTP_PREFIX = 'mtp.0.'
