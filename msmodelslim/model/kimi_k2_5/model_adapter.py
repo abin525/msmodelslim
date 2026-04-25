@@ -189,8 +189,8 @@ class KimiK25ModelAdapter(
         for item in tqdm(dataset, desc="Processing Kimi2.5 calibration dataset"):
             # Construct messages in Kimi2.5 expected format
             messages = []
-            if item.messages is not None:
-                messages = json_str_to_list(item.messages)
+            if item.message is not None:
+                messages = json_str_to_list(item.message)
             else:    
                 messages = [{
                     "role": "user",
