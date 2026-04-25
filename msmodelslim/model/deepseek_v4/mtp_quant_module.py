@@ -154,7 +154,21 @@ def get_shared_weight(model_path, key):
 def get_mtp_layer(config, model_path, layer_prefix, mtp_layer_prefix="model.layers.43."):
     get_logger().debug('Start to load mtp')
     mtp_layer = MTPLayer(config)
-    mtp_safetensor = os.path.join(model_path, "model-00046-of-00046.safetensors")
+    # Find the MTP weight file dynamically from index.json
+    index_path = os.path.join(model_path, "model.safetensors.index.json")
+    mtp_file = None
+    if os.path.exists(index_path):
+        import json
+        with open(index_path) as f:
+            index_data = json.load(f)
+        weight_map = index_data.get('weight_map', {})
+        for key, fname in weight_map.items():
+            if key.startswith('mtp.'):
+                mtp_file = fname
+                break
+    if mtp_file is None:
+        mtp_file = "model-00046-of-00046.safetensors"
+    mtp_safetensor = os.path.join(model_path, mtp_file)
     mtp_safetensor = get_valid_read_path(
         mtp_safetensor,
         size_max=MAX_READ_FILE_SIZE_16G,
