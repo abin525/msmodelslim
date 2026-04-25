@@ -188,14 +188,17 @@ class KimiK25ModelAdapter(
         processed_data = []
         for item in tqdm(dataset, desc="Processing Kimi2.5 calibration dataset"):
             # Construct messages in Kimi2.5 expected format
-            messages = json_str_to_list(item.messages)
-            # messages = [{
-            #     "role": "user",
-            #     "content": [
-            #         {"type": "image_url", "image_url": get_valid_read_path(item.image)},
-            #         {"type": "text", "text": item.text}
-            #     ]
-            # }]
+            messages = []
+            if item.messages is not None:
+                messages = json_str_to_list(item.messages)
+            else:    
+                messages = [{
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": get_valid_read_path(item.image)},
+                        {"type": "text", "text": item.text}
+                    ]
+                }]
 
             # End-to-end processing: tokenize + vision encoding
             inputs = self._processor(
@@ -215,6 +218,7 @@ class KimiK25ModelAdapter(
                 ],
                 defaults={}
             )
+            print(f'processed_item={processed_item}')
             processed_data.append(processed_item)
 
         get_logger().info("Kimi2.5 dataset preprocessing finished, samples=%d", len(processed_data))
@@ -513,8 +517,12 @@ class KimiK25ModelAdapter(
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
-        # mtp layer does not apply smooth due to the compatible with pre-refactor
-        for layer_idx in range(self.config.text_config.num_hidden_layers - 1):
+        if hasattr(self.config.text_config, 'num_experts'):
+            expert_num = self.config.text_config.num_experts
+        elif hasattr(self.config.text_config, 'n_routed_experts') and hasattr(self.config.text_config, 'n_shared_experts'):
+            expert_num = self.config.text_config.n_routed_experts
+
+        for layer_idx in range(self.config.text_config.num_hidden_layers):
             # OKV_b融合的映射配置：o_proj -> kv_b_proj
             okv_b_mapping_config = MappingConfig(
                 # KV_b投影层
@@ -566,6 +574,51 @@ class KimiK25ModelAdapter(
                     mapping=norm_linear_mapping_config2
                 ),
             ])
+
+            # 添加up-down的FFN配置
+            if layer_idx < self.config.text_config.first_k_dense_replace:
+                # Dense FFN 层
+                up_proj = 'language_model.model.layers.' + str(layer_idx) + '.mlp.up_proj'
+                down_proj = 'language_model.model.layers.' + str(layer_idx) + '.mlp.down_proj'
+                up_down_mapping_config = MappingConfig(
+                    source=up_proj,  # 上投影层
+                    targets=[down_proj]  # 下投影层
+                )
+                adapter_config.extend([
+                    AdapterConfig(
+                        subgraph_type="up-down",
+                        mapping=up_down_mapping_config
+                    ),
+                ])
+            else:
+                # MOE FFN 层：Shared Experts
+                expert_up_proj = 'language_model.model.layers.' + str(layer_idx) + '.mlp.shared_experts.up_proj'
+                expert_down_proj = 'language_model.model.layers.' + str(layer_idx) + '.mlp.shared_experts.down_proj'
+                up_down_mapping_config_shared = MappingConfig(
+                    source=expert_up_proj,
+                    targets=[expert_down_proj]
+                )
+                adapter_config.extend([
+                    AdapterConfig(
+                        subgraph_type="up-down",
+                        mapping=up_down_mapping_config_shared
+                    )
+                ])
+
+                # MOE FFN 层：Routed Experts
+                for expert in range(expert_num):
+                    up_proj = 'language_model.model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.up_proj'
+                    down_proj = 'language_model.model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.down_proj'
+                    up_down_mapping_config_expert = MappingConfig(
+                        source=up_proj,
+                        targets=[down_proj]
+                    )
+                    adapter_config.extend([
+                        AdapterConfig(
+                            subgraph_type="up-down",
+                            mapping=up_down_mapping_config_expert
+                        )
+                    ])
 
         return adapter_config
 

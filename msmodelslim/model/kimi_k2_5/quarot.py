@@ -25,8 +25,8 @@ from ..interface_hub import QuaRotInterface
 def get_ln_fuse_map(config, num_hidden_layers=None):
     ln_linear_map = {}
     if num_hidden_layers is None:
-        num_hidden_layers = config.text_config.num_hidden_layers + 1
-    # +1 for mtp
+        num_hidden_layers = config.text_config.num_hidden_layers
+
     for layer_idx in range(num_hidden_layers): 
         ln_linear_map[f"language_model.model.layers.{layer_idx}.input_layernorm"] = [
             f"language_model.model.layers.{layer_idx}.self_attn.q_a_proj",
@@ -73,7 +73,8 @@ def get_ln_fuse_map(config, num_hidden_layers=None):
 
 def get_rotate_map(config, block_size, num_hidden_layers=None):
     if num_hidden_layers is None:
-        num_hidden_layers = config.text_config.num_hidden_layers + 1
+        num_hidden_layers = config.text_config.num_hidden_layers
+
     rot = QuaRotInterface.get_rotate_command(
         size=config.text_config.hidden_size,
         mode=QuaRotInterface.QuaRotMode.HADAMARD,
