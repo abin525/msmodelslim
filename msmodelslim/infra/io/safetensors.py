@@ -1,5 +1,12 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
+
+"""
+Safetensors 单文件 / 分片写入工具。
+
+供 ``infra.export``、各 ``QuantFormat`` 组合使用；不包含量化语义。
+"""
+
 import os
 import shutil
 from typing import Dict
@@ -164,4 +171,4 @@ class BufferedSafetensorsWriter(SafetensorsWriter):
         self.logger.info(f'Save safetensors files to {self.save_directory} successfully')
 
 
-__all__ = ["SafetensorsWriter", "BufferedSafetensorsWriter"]
+__all__ = ["SafetensorsWriter", "BufferedSafetensorsWriter", "get_index_json"]

@@ -1,39 +1,17 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-from typing import Any, List
+from typing import Any, Literal
 
-import torch.distributed as dist
 from torch import nn
 
 
 import msmodelslim.ir as qir
 from msmodelslim.core.base.protocol import BatchProcessRequest
-from msmodelslim.format.interface import IFormat, QuantFormatConfig
-from msmodelslim.processor.base import AutoSessionProcessor
-from msmodelslim.utils.logging import get_logger
-
-def validate_auto_saver_processor_config_list(v: Any) -> List[QuantFormatConfig]:
-    """
-    将 YAML spec.save 列表解析为具体的 QuantFormatConfig 子类列表。
-
-    - dict: 通过 processor.save.registry.parse_save_config 按 type 解析
-    - QuantFormatConfig: 直接接受
-    """
-    if isinstance(v, list):
-        validated: List[QuantFormatConfig] = []
-        for item in v:
-            if isinstance(item, dict):
-                from .registry import parse_save_config
-
-                validated.append(parse_save_config(item))
-            elif isinstance(item, QuantFormatConfig):
-                validated.append(item)
-            else:
-                raise ValueError(f"Invalid config item type: {type(item)}")
-        return validated
-    raise ValueError("Expected a list of QuantFormatConfig or dict")
-
+from msmodelslim.format.interface import IFormat
+from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
+from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.ir.qal import QABCRegistry
 
 
 def _convert_hookir_to_wrapper(module: nn.Module) -> None:
@@ -52,6 +30,12 @@ def _convert_hookir_to_wrapper(module: nn.Module) -> None:
                     get_logger().info(f"Converted {type(hook)} to wrapper for module: {name}")
 
 
+class QuantSaveProcessorConfig(AutoProcessorConfig):
+    type: Literal["save"] = "save"
+
+
+@QABCRegistry.register(dispatch_key=QuantSaveProcessorConfig, abc_class=AutoSessionProcessor)
+@logger_setter(prefix="msmodelslim.processor.save")
 class QuantSaveProcessor(AutoSessionProcessor):
     """
     统一保存会话处理器：目录准备、HookIR 转换、遍历与生命周期；
@@ -90,25 +74,14 @@ class QuantSaveProcessor(AutoSessionProcessor):
             _convert_hookir_to_wrapper(self.model)
             for name, sub_module in self.model.named_modules(memo=self._format.processed_modules):
                 self._format.dispatch_maybe_wrapper_ir(name, sub_module)
-            # 与旧版「各格式 Saver 可自带 post_run」对齐：若 QuantFormat 子类显式定义 post_run，
-            # 则由格式类收束浮点兜底、merge、finalize 等顺序（如 MindIE）。
-            fmt_cls = type(self._format)
-            if "post_run" in fmt_cls.__dict__:
-                self._format.post_run()
-            else:
-                self._format.finalize_export_outputs()
-                if self._format.support_distributed() and dist.is_available() and dist.is_initialized():
-                    self._format.merge_ranks()
-                    self._format.post_merge_finalize()
+
+            self._format.post_run(self.model)
         except Exception:
-            get_logger().exception("FormatSaveProcessor.post_run failed")
+            get_logger().exception("QuantSaveProcessor.post_run failed")
             raise
 
-
-FormatSaveProcessor = QuantSaveProcessor
 
 __all__ = [
     "QuantSaveProcessor",
     "_convert_hookir_to_wrapper",
-    "validate_auto_saver_processor_config_list",
 ]

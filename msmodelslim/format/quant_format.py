@@ -42,8 +42,10 @@ class QuantFormat(IFormat):
         self.adapter = adapter
         self.processed_modules = set()
         self._qir_process_map = self._build_qir_process_map()
+        print("===========================================================QuantFormat init===========================================================")
 
     def _build_qir_process_map(self) -> Dict[Type[nn.Module], Callable[[str, nn.Module], None]]:
+        print("===========================================================build_qir_process_map===========================================================")
         return {
             qir.W8A8StaticFakeQuantLinear: self.on_w8a8_static,
             qir.W8A16StaticPerChannelFakeQuantLinear: self.on_w8a16_static_per_channel,
@@ -74,6 +76,7 @@ class QuantFormat(IFormat):
 
     def dispatch(self, prefix: str, module: nn.Module) -> None:
         get_logger().debug("Processing module %r for %r", type(module).__name__, prefix)
+        print("===========================================================dispatch===========================================================", type(module).__name__, prefix)
         handler = self._qir_process_map.get(type(module))
         if handler is not None:
             handler(prefix, module)
@@ -82,6 +85,7 @@ class QuantFormat(IFormat):
         self.processed_modules.add(module)
 
     def dispatch_maybe_wrapper_ir(self, prefix: str, module: nn.Module) -> None:
+        print("===========================================================dispatch_maybe_wrapper_ir===========================================================", type(module).__name__, prefix)
         if isinstance(module, qir.WrapperIR):
             wrapped_module = module.wrapped_module
             if not module.is_atomic():
@@ -98,21 +102,17 @@ class QuantFormat(IFormat):
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         #del request
+        print("=======================================================QuantFormat.preprocess===========================================================")
         pass
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         #del request
+        print("=======================================================QuantFormat.postprocess===========================================================")
         pass
 
-    def merge_ranks(self) -> None:
-        return
-
-    def post_merge_finalize(self) -> None:
-        return
-
-    @abstractmethod
-    def finalize_export_outputs(self) -> None:
-        """写出描述/权重并关闭资源。"""
+    def post_run(self, model: nn.Module) -> None:
+        print("=======================================================QuantFormat.post_run===========================================================")
+        pass
 
     def on_w8a8_static(self, prefix: str, module: qir.W8A8StaticFakeQuantLinear):
         raise NotImplementedError(f"Implement on_w8a8_static for {self.__class__.__name__}")
@@ -124,6 +124,7 @@ class QuantFormat(IFormat):
         raise NotImplementedError(f"Implement on_w8a16_static_per_group for {self.__class__.__name__}")
 
     def on_w8a8_dynamic_per_channel(self, prefix: str, module: qir.W8A8DynamicPerChannelFakeQuantLinear):
+        print("===========================================================on_w8a8_dynamic_per_channel===========================================================", prefix, module)
         raise NotImplementedError(f"Implement on_w8a8_dynamic_per_channel for {self.__class__.__name__}")
 
     def on_w8a8_pd_mix(self, prefix: str, module: qir.W8A8PDMixFakeQuantLinear):

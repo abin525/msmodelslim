@@ -26,7 +26,8 @@ from typing import Mapping
 from msmodelslim import OLD_PACKAGE_NAME, NEW_PACKAGE_NAME
 from msmodelslim.utils.exception import SchemaValidateError
 
-STR_WHITE_LIST_REGEX = re.compile(r"[^_A-Za-z0-9\"'><=\[\])(,}{: /.*~?!+\-]")
+# 允许常见正则元字符（compressed-tensors ignore / targets 等字段可能写入锚定正则）
+STR_WHITE_LIST_REGEX = re.compile(r"[^_A-Za-z0-9\"'><=\[\])(,}{: /.*~?!+\-\\^$|]")
 
 
 def type_to_str(value_type):

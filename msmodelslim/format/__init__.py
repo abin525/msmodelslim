@@ -4,8 +4,6 @@
 """量化保存格式导出。"""
 
 __all__ = [
-    "CompressedTensorsConfig",
-    "CompressedTensorsSaver",
     "CompressedTensorsQuantFormatConfig",
     "CompressedTensorsQuantFormat",
     "QuantFormatConfig",
@@ -15,8 +13,6 @@ __all__ = [
 
 from .quant_format import QuantFormat
 from .compressed_tensors_format.compressed_tensors import (
-    CompressedTensorsConfig,
-    CompressedTensorsSaver,
     CompressedTensorsQuantFormatConfig,
     CompressedTensorsQuantFormat,
 )
