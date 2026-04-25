@@ -172,6 +172,7 @@ class KimiK25ModelAdapter(
         #         )
 
         def json_str_to_list(json_str: str):
+            import json
             """
             将JSON格式字符串 解析为 Python原生列表/字典
             输入：你拿到的带换行符的JSON字符串
