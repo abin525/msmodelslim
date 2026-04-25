@@ -3,6 +3,8 @@
 
 import copy
 import os
+import re
+from enum import Enum, unique
 from typing import Any, Dict, List, Literal
 
 import torch
@@ -10,9 +12,11 @@ from pydantic import Field
 from torch import nn
 
 import msmodelslim.ir as qir
-from msmodelslim.ir.qal import QDType, QScope, QScheme
+from msmodelslim.ir.qal import QDType, QParam, QScope, QScheme
 from msmodelslim.format.interface import QuantFormatConfig
 from msmodelslim.format.quant_format import QuantFormat
+from msmodelslim.format.io_operation_infra import IOOperationInfra
+from msmodelslim.infra.io.io_operation import DefaultIOOperation
 from msmodelslim.model import IModel
 from msmodelslim.utils.logging import logger
 from msmodelslim.utils.security import (
@@ -22,7 +26,6 @@ from msmodelslim.utils.security import (
     json_safe_load,
     safe_copy_file,
 )
-from ..utils.safetensors import BufferedSafetensorsWriter, SafetensorsWriter
 
 # 与 compressed-tensors.base / ModelCompressor.update_config 对齐
 _QUANTIZATION_CONFIG_NAME = "quantization_config"
@@ -31,6 +34,24 @@ _TRANSFORM_CONFIG_NAME = "transform_config"
 _COMPRESSION_VERSION_NAME = "version"
 _QUANTIZATION_METHOD_NAME = "quant_method"
 _QUANTIZATION_METHOD_VALUE = "compressed-tensors"
+_HF_COPY_SUFFIXES = (".json", ".py", ".txt", ".jinja")
+_HF_SKIP_SUFFIXES = ("index.json",)
+
+
+@unique
+class CompressionFormat(str, Enum):
+    dense = "dense"
+    sparse_bitmask = "sparse-bitmask"  # legacy format
+    sparse_24_bitmask = "sparse-24-bitmask"  # legacy format
+    int_quantized = "int-quantized"
+    float_quantized = "float-quantized"
+    naive_quantized = "naive-quantized"
+    pack_quantized = "pack-quantized"
+    marlin_24 = "marlin-24"  # legacy format
+    mixed_precision = "mixed-precision"
+    nvfp4_pack_quantized = "nvfp4-pack-quantized"
+    mxfp4_pack_quantized = "mxfp4-pack-quantized"
+    mxfp8_quantized = "mxfp8-quantized"
 
 
 class CompressedTensorsQuantFormatConfig(QuantFormatConfig):
@@ -42,7 +63,8 @@ class CompressedTensorsQuantFormatConfig(QuantFormatConfig):
     save_directory: str = Field(default=".", exclude=True)
     part_file_size: int = 4
 
-
+# todo： 混合量化
+# todo：支持回退，指定层名量化
 class CompressedTensorsQuantFormat(QuantFormat):
     """
     导出与 compressed-tensors / HF 兼容的布局（对齐 ModelCompressor 落盘形态）：
@@ -54,8 +76,8 @@ class CompressedTensorsQuantFormat(QuantFormat):
     """
 
     _CT_COMPRESSION_VERSION: str = "0.13.0"
-    _CT_ROOT_FORMAT: str = "int-quantized"
-    _CT_GROUP_FORMAT: str = "int-quantized"
+    _CT_ROOT_FORMAT: CompressionFormat = CompressionFormat.int_quantized
+    _CT_GROUP_FORMAT: CompressionFormat = CompressionFormat.int_quantized
     _CT_TARGETS: List[str] = ["Linear"]
     _CT_IGNORE: List[str] = ["lm_head"]
     _EXPORT_EXTRA_DEBUG_TENSORS: bool = False
@@ -70,123 +92,240 @@ class CompressedTensorsQuantFormat(QuantFormat):
         super().__init__(model, config, adapter, **kwargs)
         self.config = config
         self.adapter: IModel = adapter
-        self.save_directory = self._resolve_save_directory(config, adapter, kwargs)
+        self.io_operation: IOOperationInfra = DefaultIOOperation()
+        self.save_directory = self.io_operation.resolve_save_directory(config, adapter, kwargs)
         self.config.set_save_directory(self.save_directory)
-
         self._config_groups: Dict[str, Any] = {}
+        self.safetensors_writer = self.io_operation.get_safetensors_writer(config)
 
-        if config.part_file_size > 0:
-            self.safetensors_writer = BufferedSafetensorsWriter(
-                logger=logger,
-                max_gb_size=config.part_file_size,
-                save_directory=self.save_directory,
-                save_prefix="model",
-            )
-        else:
-            self.safetensors_writer = SafetensorsWriter(
-                logger=logger,
-                file_path=os.path.join(self.save_directory, "model.safetensors"),
-            )
-
+    # -----------------------------
+    # Lifecycle
+    # -----------------------------
     def support_distributed(self) -> bool:
         return False
 
-    def merge_ranks(self) -> None:
-        return
+    def post_run(self, model: nn.Module) -> None:
+        self.safetensors_writer.close()
+        self._copy_hf_files(self.adapter.model_path, self.save_directory)
+        self._update_config_json(model)
 
-    def preprocess(self, request) -> None:
-        del request
-        return
-
-    @staticmethod
-    def _resolve_save_directory(
-        config: CompressedTensorsQuantFormatConfig,
-        adapter: object,
-        kwargs: Dict[str, Any],
-    ) -> str:
-        if getattr(config, "save_directory", ".") not in ("", "."):
-            return str(config.save_directory)
-
-        for key in ("save_directory", "output_dir", "work_dir"):
-            value = kwargs.get(key)
-            if isinstance(value, str) and value.strip():
-                return value
-
-        model_path = getattr(adapter, "model_path", None)
-        if isinstance(model_path, str) and model_path.strip():
-            return model_path
-
-        return "."
-
+    # -----------------------------
+    # Writer helpers
+    # -----------------------------
     def write_tensor(self, key: str, tensor: torch.Tensor):
         self.safetensors_writer.write(key, tensor)
 
-    def finalize_export_outputs(self) -> None:
-        self.safetensors_writer.close()
-        self._copy_hf_side_files(self.adapter.model_path, self.save_directory)
-        self._update_config_json()
+    @staticmethod
+    def _tensor_key(prefix: str, suffix: str) -> str:
+        return f"{prefix}.{suffix}"
 
-    def _copy_hf_side_files(self, src_dir: str, dst_dir: str):
-        if not isinstance(src_dir, str) or not os.path.isdir(src_dir):
-            logger.warning("Skip side file copy: invalid model_path %r", src_dir)
-            return
-        os.makedirs(dst_dir, exist_ok=True)
-        for file in os.listdir(src_dir):
-            if file.endswith(".safetensors") or file.endswith(".index.json"):
-                continue
-            src_path = os.path.join(src_dir, file)
-            if not os.path.isfile(src_path):
-                continue
-            dst_path = os.path.join(dst_dir, file)
-            if os.path.abspath(src_path) == os.path.abspath(dst_path):
-                continue
-            safe_copy_file(src_path=src_path, dest_path=dst_path)
 
-    def _update_config_json(self):
+    # -----------------------------
+    # File operations
+    # -----------------------------
+    def _copy_hf_files(self, input_path, output_path):
+        for file in os.listdir(input_path):
+            if not any(file.endswith(subfix) for subfix in _HF_COPY_SUFFIXES):
+                continue
+
+            if any(file.endswith(subfix) for subfix in _HF_SKIP_SUFFIXES):
+                continue
+
+            ori_file = os.path.join(input_path, file)
+            dest_file = os.path.join(output_path, file)
+            safe_copy_file(src_path=ori_file, dest_path=dest_file)
+            os.chmod(dest_file, int("600", 8))
+
+    def _ensure_config_json_exists(self, config_path: str) -> bool:
+        if os.path.exists(config_path):
+            return True
+
+        src_model_path = getattr(self.adapter, "model_path", None)
+        if isinstance(src_model_path, str):
+            src_config_path = os.path.join(src_model_path, "config.json")
+            if os.path.exists(src_config_path):
+                safe_copy_file(src_path=src_config_path, dest_path=config_path)
+
+        return os.path.exists(config_path)
+
+    def _update_config_json(self, model: nn.Module):
         config_path = os.path.join(self.save_directory, "config.json")
-        if not os.path.exists(config_path):
-            src_model_path = getattr(self.adapter, "model_path", None)
-            if isinstance(src_model_path, str):
-                src_config_path = os.path.join(src_model_path, "config.json")
-                if os.path.exists(src_config_path):
-                    safe_copy_file(src_path=src_config_path, dest_path=config_path)
-            if not os.path.exists(config_path):
-                logger.warning(
-                    "config.json not found under %s, skip quantization_config update",
-                    self.save_directory,
-                )
-                return
+        if not self._ensure_config_json_exists(config_path):
+            logger.warning(
+                "config.json not found under %s, skip quantization_config update",
+                self.save_directory,
+            )
+            return
 
         config_path = get_valid_read_path(config_path)
         config_data = json_safe_load(config_path)
         if not isinstance(config_data, dict):
             raise ValueError("Invalid config.json content, expected dict")
-
-        if not self._config_groups:
-            logger.warning(
-                "compressed-tensors: config_groups empty, quantization_config may be invalid for loaders"
-            )
-
-        config_data[_QUANTIZATION_CONFIG_NAME] = self._build_quantization_config()
+        config_data[_QUANTIZATION_CONFIG_NAME] = self._build_quantization_config(model)
 
         write_path = get_valid_write_path(config_path, extensions=[".json"])
         json_safe_dump(config_data, write_path, indent=2)
         logger.info("Updated compressed-tensors quantization_config in %s", write_path)
 
-    def _quantization_config_body(self) -> Dict[str, Any]:
-        """对应 ModelCompressor 中 model_dump(exclude=[\"quant_method\"]) 展开部分。"""
+    @staticmethod
+    def _to_qscheme(q: QParam | QScheme) -> QScheme:
+        return q.scheme if isinstance(q, QParam) else q
+
+    @staticmethod
+    def _extract_module_qparams(module: nn.Module) -> tuple[QParam, QParam] | None:
+        """
+        Generic extractor for quantized linear-like modules.
+        """
+        candidates = (
+            ("w_q_param", "x_q_param"),
+        )
+        for w_attr, x_attr in candidates:
+            if hasattr(module, w_attr) and hasattr(module, x_attr):
+                return getattr(module, w_attr), getattr(module, x_attr)
+        return None
+
+    @staticmethod
+    def _module_prefix_from_tensor_key(tensor_key: str) -> str | None:
+        # Prefer explicit weight key to avoid matching scales/aux tensors first.
+        if tensor_key.endswith(".weight"):
+            return tensor_key[: -len(".weight")]
+        if "." not in tensor_key:
+            return None
+        return tensor_key.rsplit(".", 1)[0]
+
+
+    @staticmethod
+    def _compress_module_targets_to_regex(module_names: List[str]) -> List[str]:
+        """
+        将具体模块名压缩为正则字符串，供 vLLM / compressed-tensors ``ignore`` / targets 使用。
+
+        设计目标：
+        1. 通过前缀树保留层级依赖，避免无效交叉组合；
+        2. 同一前缀下出现的 **数字层索引仅枚举实际层号**（如 ``(?:1|2|6|7)``），
+           **不使用** ``\\d+``，以免把未量化的层错误扩大到全部层；
+        3. 输出整行锚定正则；带 ``re:`` 前缀以符合 vLLM 对正则类 ignore 的解析约定。
+        """
+        cleaned_names = sorted({name.strip() for name in module_names if isinstance(name, str) and name.strip()})
+        if not cleaned_names:
+            return []
+
+        trie: Dict[str, Any] = {}
+        for name in cleaned_names:
+            node = trie
+            for token in name.split("."):
+                node = node.setdefault(token, {})
+
+        def _signature(node: Dict[str, Any]) -> str:
+            if not node:
+                return "#"
+            items = []
+            for token in sorted(node.keys()):
+                items.append(f"{token}:{_signature(node[token])}")
+            return "|".join(items)
+
+        def _token_pattern(tokens: List[str]) -> str:
+            # 数字层索引：严格枚举 msmodelslim 实际保留为 FP 的层，避免 \\d+ 误匹配其它层。
+            if all(token.isdigit() for token in tokens):
+                nums = sorted({int(t) for t in tokens})
+                alt = "|".join(str(n) for n in nums)
+                return f"(?:{alt})"
+            escaped = [re.escape(token) for token in sorted(tokens)]
+            if len(escaped) == 1:
+                return escaped[0]
+            return f"(?:{'|'.join(escaped)})"
+
+        def _emit(node: Dict[str, Any]) -> str:
+            if not node:
+                return ""
+
+            groups: Dict[str, List[str]] = {}
+            child_by_signature: Dict[str, Dict[str, Any]] = {}
+            for token, child in node.items():
+                sig = _signature(child)
+                groups.setdefault(sig, []).append(token)
+                child_by_signature[sig] = child
+
+            parts: List[str] = []
+            for sig, tokens in groups.items():
+                token_part = _token_pattern(tokens)
+                child = child_by_signature[sig]
+                suffix = _emit(child)
+                if suffix:
+                    parts.append(f"{token_part}\\.{suffix}")
+                else:
+                    parts.append(token_part)
+
+            if len(parts) == 1:
+                return parts[0]
+            return f"(?:{'|'.join(sorted(parts))})"
+
+        regex_body = _emit(trie)
+        if not regex_body:
+            return []
+        # vLLM：仅当 ignore 项以 ``re:`` 开头时才按正则匹配（见 compressed_tensors/utils.py）。
+        return [f"re:^{regex_body}$"]
+
+    @staticmethod
+    def _unquantized_linear_module_names(model: nn.Module) -> List[str]:
+        names: List[str] = []
+        for name, m in model.named_modules():
+            if not name:
+                continue
+            if isinstance(m, nn.Linear) and not isinstance(m, qir.AutoFakeQuantLinear):
+                names.append(name)
+        return names
+
+    def _find_first_quant_qparams(self, model: nn.Module) -> tuple[QParam, QParam] | None:
+        for _, sub_module in model.named_modules():
+            if isinstance(sub_module, qir.AutoFakeQuantLinear):
+                qparams = self._extract_module_qparams(sub_module)
+                if qparams is not None:
+                    return qparams
+        return None
+
+    def _build_default_group_config(self, model: nn.Module) -> Dict[str, Any] | None:
+        qparams = self._find_first_quant_qparams(model)
+        if qparams is None:
+            return None
+
+        weight_q, input_q = qparams
+        weight_scheme = self._to_qscheme(weight_q)
+        group_size = None
+        if weight_scheme.scope == QScope.PER_GROUP and hasattr(weight_q, "ext"):
+            group_size = getattr(weight_q, "ext", {}).get("group_size")
+
+        weights = self._build_default_weights(weight_q, group_size=group_size)
+        input_activations = self._build_default_input_activations(input_q)
+        return {
+            "group_0": {
+                "format": self._CT_GROUP_FORMAT,
+                "targets": list(self._CT_TARGETS),
+                "weights": weights,
+                "input_activations": input_activations,
+                "output_activations": None,
+            }
+        }
+
+    def _quantization_config_body(self, model: nn.Module) -> Dict[str, Any]:
+        # 目前仅支持单一量化格式，混合量化格式不支持
+        ignore_names = sorted(set(self._CT_IGNORE) | set(self._unquantized_linear_module_names(model)))
+        ignore = self._compress_module_targets_to_regex(ignore_names)
+        if not self._config_groups:
+            default_groups = self._build_default_group_config(model)
+            if default_groups is not None:
+                self._config_groups = default_groups
+
         return {
             "format": self._CT_ROOT_FORMAT,
             "quantization_status": "compressed",
             "global_compression_ratio": None,
             "kv_cache_scheme": None,
-            "ignore": list(self._CT_IGNORE),
+            "ignore": ignore,
             "config_groups": self._config_groups,
         }
 
-    def _build_quantization_config(self) -> Dict[str, Any]:
-        """与 ModelCompressor.update_config 中 quantization_config 拼装方式一致。"""
-        qconfig_data = self._quantization_config_body()
+    def _build_quantization_config(self, model: nn.Module) -> Dict[str, Any]:
+        qconfig_data = self._quantization_config_body(model)
         return {
             _COMPRESSION_VERSION_NAME: self._CT_COMPRESSION_VERSION,
             _QUANTIZATION_METHOD_NAME: _QUANTIZATION_METHOD_VALUE,
@@ -261,7 +400,6 @@ class CompressedTensorsQuantFormat(QuantFormat):
 
     @staticmethod
     def _qscope_to_ct_strategy(scope: QScope) -> str:
-        """QScope → compressed-tensors strategy（与 QuantizationStrategy 字符串一致），权重/激活共用。"""
         mapping = {
             QScope.PER_TENSOR: "tensor",
             QScope.PER_CHANNEL: "channel",
@@ -274,29 +412,41 @@ class CompressedTensorsQuantFormat(QuantFormat):
             raise ValueError(f"Unsupported QScope for compressed-tensors strategy: {scope}")
         return mapping[scope]
 
+    @staticmethod
+    def _qscope_to_ct_input_activation_dynamic(scope: QScope) -> bool:
+        mapping = {
+            QScope.PER_TENSOR: False,
+            QScope.PER_CHANNEL: False,
+            QScope.PER_GROUP: False,
+            QScope.PER_BLOCK: True,
+            QScope.PER_TOKEN: True,
+            QScope.PER_HEAD: False,
+        }
+        if scope not in mapping:
+            raise ValueError(f"Unsupported QScope for compressed-tensors input activation dynamic: {scope}")
+        return mapping[scope]
+
     def _build_default_weights(
         self,
-        weight_q_scheme: QScheme,
+        weight_q_param: QParam,
         *,
         group_size: int | None = None,
         dynamic: bool = False,
     ) -> Dict[str, Any]:
         """
-        由权重侧 QScheme 生成 config_groups 内 weights 字段。
-
-        symmetric / strategy / num_bits / type 来自 scheme；权重落盘尺度多为标定得到，dynamic 恒为 False
-        除非调用方显式传入（QScheme 本身不含 dynamic，与 compressed-tensors 中 weights 惯例一致）。
+        symmetric / strategy / num_bits / type 来自 qparam；权重多为per-channel量化，dynamic 恒为 False
         """
-        num_bits, type_str = self._qdtype_to_ct_num_bits_and_type(weight_q_scheme.dtype)
-        strategy = self._qscope_to_ct_strategy(weight_q_scheme.scope)
-        gs = group_size if weight_q_scheme.scope == QScope.PER_GROUP else None
+        scheme = self._to_qscheme(weight_q_param)
+        num_bits, type_str = self._qdtype_to_ct_num_bits_and_type(scheme.dtype)
+        strategy = self._qscope_to_ct_strategy(scheme.scope)
+        gs = group_size if scheme.scope == QScope.PER_GROUP else None
         return {
             "num_bits": num_bits,
             "type": type_str,
-            "symmetric": weight_q_scheme.symmetric,
+            "symmetric": scheme.symmetric,
             "strategy": strategy,
             "dynamic": dynamic,
-            "group_size": gs,
+            "group_size": None if gs is None else gs,   
             "actorder": None,
             "block_structure": None,
             "observer": "mse",
@@ -305,29 +455,22 @@ class CompressedTensorsQuantFormat(QuantFormat):
 
     def _build_default_input_activations(
         self,
-        input_q_scheme: QScheme,
+        input_q_param: QParam,
         *,
         group_size: int | None = None,
-        dynamic: bool | None = None,
     ) -> Dict[str, Any]:
-        """
-        由激活侧 QScheme 生成 config_groups 内 input_activations 字段。
-
-        QScheme 无 dynamic 字段；未显式传入时：``PER_TOKEN`` 视为运行时按 token 定标（dynamic=True），
-        其余 scope 视为静态（dynamic=False），与常见 W8A8 静态/动态 IR 一致。
-        """
-        num_bits, type_str = self._qdtype_to_ct_num_bits_and_type(input_q_scheme.dtype)
-        strategy = self._qscope_to_ct_strategy(input_q_scheme.scope)
-        if dynamic is None:
-            dynamic = input_q_scheme.scope == QScope.PER_TOKEN
-        gs = group_size if input_q_scheme.scope == QScope.PER_GROUP else None
+        scheme = self._to_qscheme(input_q_param)
+        num_bits, type_str = self._qdtype_to_ct_num_bits_and_type(scheme.dtype)
+        strategy = self._qscope_to_ct_strategy(scheme.scope)
+        dynamic = self._qscope_to_ct_input_activation_dynamic(scheme.scope)
+        gs = group_size if scheme.scope == QScope.PER_GROUP else None
         return {
             "num_bits": num_bits,
             "type": type_str,
-            "symmetric": input_q_scheme.symmetric,
+            "symmetric": scheme.symmetric,
             "strategy": strategy,
             "dynamic": dynamic,
-            "group_size": gs,
+            "group_size": None if gs is None else gs,
             "actorder": None,
             "block_structure": None,
             "observer": None,
@@ -335,31 +478,23 @@ class CompressedTensorsQuantFormat(QuantFormat):
         }
 
     def on_w8a8_static(self, prefix: str, module: qir.W8A8StaticFakeQuantLinear):
-        self.update_config_group(
-            group_format=self._CT_GROUP_FORMAT,
-            targets=list(self._CT_TARGETS),
-            weights=self._build_default_weights(module.weight_q_scheme),
-            input_activations=self._build_default_input_activations(module.input_q_scheme),
-            output_activations=None,
-        )
         with torch.device(module.weight.device):
             weight = getattr(module, "weight")
             weight_scale = getattr(module, "weight_scale", None)
             weight_offset = getattr(module, "weight_offset", None)
-
             if weight_scale is None:
                 raise ValueError(f"{prefix}: missing weight_scale for compressed-tensors export")
 
             self.write_tensor(prefix + ".weight", weight.to(torch.int8))
-            self.write_tensor(prefix + ".weight_scale", weight_scale.to(torch.float32))
+            self.write_tensor(prefix + ".weight_scale", weight_scale.unsqueeze(1))
             if weight_offset is not None and torch.any(weight_offset != 0):
                 self.write_tensor(
                     prefix + ".weight_zero_point",
-                    self._normalize_channel_scale(weight_offset).to(torch.float32),
+                    self._normalize_channel_scale(weight_offset),
                 )
 
             if getattr(module, "bias", None) is not None:
-                self.write_tensor(prefix + ".bias", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", module.bias)
 
             input_scale = getattr(module, "input_scale", None)
             input_offset = getattr(module, "input_offset", None)
@@ -368,50 +503,44 @@ class CompressedTensorsQuantFormat(QuantFormat):
             if input_offset is not None and torch.any(input_offset != 0):
                 self.write_tensor(
                     prefix + ".input_zero_point",
-                    input_offset.to(torch.float32),
+                    input_offset,
                 )
 
+
     def on_w8a8_dynamic_per_channel(self, prefix: str, module: qir.W8A8DynamicPerChannelFakeQuantLinear):
-        self.update_config_group(
-            group_format=self._CT_GROUP_FORMAT,
-            targets=list(self._CT_TARGETS),
-            weights=self._build_default_weights(module.weight_q_scheme),
-            input_activations=self._build_default_input_activations(module.input_q_scheme),
-            output_activations=None,
-        )
         with torch.device(module.weight.device):
             weight = getattr(module, "weight")
             weight_scale = getattr(module, "weight_scale", None)
             weight_offset = getattr(module, "weight_offset", None)
-
             if weight_scale is None:
                 raise ValueError(f"{prefix}: missing weight_scale for compressed-tensors export")
 
+            # vLLM ChannelQuantScaleParameter expects per-channel scales as (N, 1), not (N,).
+            ws = weight_scale
+            if ws.dim() == 1:
+                ws = ws.unsqueeze(-1)
+
             self.write_tensor(prefix + ".weight", weight.to(torch.int8))
-            self.write_tensor(prefix + ".weight_scale", weight_scale.to(torch.float32))
+            self.write_tensor(prefix + ".weight_scale", ws)
             if weight_offset is not None and torch.any(weight_offset != 0):
                 self.write_tensor(
                     prefix + ".weight_zero_point",
-                    self._normalize_channel_scale(weight_offset).to(torch.float32),
+                    weight_offset,
                 )
 
             if getattr(module, "bias", None) is not None:
-                self.write_tensor(prefix + ".bias", module.bias.to(torch.float32))
+                self.write_tensor(prefix + ".bias", module.bias)
+
 
     def on_float_linear(self, prefix: str, module: nn.Linear):
         return self.on_float_module(prefix, module)
 
     def on_float_module(self, prefix: str, module: nn.Module):
         for name, param in module.named_parameters(recurse=False, prefix=prefix):
-            self.write_tensor(name, param.detach().to(torch.float32))
+            self.write_tensor(name, param.detach())
 
-
-CompressedTensorsConfig = CompressedTensorsQuantFormatConfig
-CompressedTensorsSaver = CompressedTensorsQuantFormat
 
 __all__ = [
     "CompressedTensorsQuantFormatConfig",
     "CompressedTensorsQuantFormat",
-    "CompressedTensorsConfig",
-    "CompressedTensorsSaver",
 ]

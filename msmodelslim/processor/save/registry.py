@@ -10,7 +10,7 @@ processor/save 只维护「Config 类型 → QuantFormat 子类」映射。
 
 from __future__ import annotations
 
-from typing import Any, Dict, Type
+from typing import Any, Dict, Literal, Type, get_args, get_origin
 
 from msmodelslim.format.interface import IFormat, QuantFormatConfig
 from msmodelslim.format.quant_format import QuantFormat
@@ -24,9 +24,9 @@ def register_quant_format(config_cls: Type[QuantFormatConfig], format_cls: Type[
 
 
 def create_quant_format(model: Any, config: Any, adapter: object, **kwargs: Any) -> IFormat:
-    """根据已解析的 save 配置实例化保存格式（:class:`~msmodelslim.core.quant_service.interface.IFormat`）。"""
     key = type(config)
     format_cls = _REGISTRY.get(key)
+    #breakpoint()
     if format_cls is None:
         names = ", ".join(sorted(c.__name__ for c in _REGISTRY))
         raise TypeError(
@@ -36,8 +36,14 @@ def create_quant_format(model: Any, config: Any, adapter: object, **kwargs: Any)
     return format_cls(model, config, adapter, **kwargs)
 
 
+def _accepted_values(field: Any) -> set[Any]:
+    annotation = getattr(field, "annotation", None)
+    if get_origin(annotation) is Literal:
+        return set(get_args(annotation))
+    return {field.default}
+
+
 def parse_save_config(data: dict[str, Any]) -> QuantFormatConfig:
-    """根据字典中的 ``type`` + ``format`` 解析为对应的 format 配置对象。"""
     cfg_type = data.get("type")
     cfg_format = data.get("format")
     for config_cls in _REGISTRY.keys():
@@ -46,9 +52,11 @@ def parse_save_config(data: dict[str, Any]) -> QuantFormatConfig:
         format_field = fields.get("format")
         if type_field is None or format_field is None:
             continue
-        default_type = type_field.default
-        default_format = format_field.default
-        if cfg_type == default_type and cfg_format == default_format:
+        accepted_types = _accepted_values(type_field)
+        accepted_formats = _accepted_values(format_field)
+        #breakpoint()
+        if cfg_type in accepted_types and cfg_format in accepted_formats:
+           #breakpoint()
             return config_cls.model_validate(data)
     names = ", ".join(sorted(c.__name__ for c in _REGISTRY))
     raise TypeError(

@@ -19,14 +19,53 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from pydantic import BaseModel, Field
-from typing import List, Optional
-from typing_extensions import Self
+from typing import Any, List, Optional, Union
+
+from pydantic import BaseModel, Field, SerializeAsAny
+from pydantic.functional_validators import BeforeValidator
+from typing_extensions import Annotated, Self
 
 from msmodelslim.core.const import RunnerType
-from msmodelslim.processor.base import AutoProcessorConfigList
-from .save.saver import AutoSaverConfigList
+from msmodelslim.format.interface import QuantFormatConfig
+from msmodelslim.processor.base import AutoProcessorConfig, AutoProcessorConfigList
 from ..interface import BaseQuantConfig
+
+
+def validate_save_config_list(v: Any) -> List[Union[AutoProcessorConfig, QuantFormatConfig]]:
+    """
+    save 配置分流：
+    - 旧逻辑：core/quant_service/modelslim_v1/save（如 ascendv1_saver）
+    - 新逻辑：processor/save/processor + format 注册（type=save, format=...）
+    """
+    if not isinstance(v, list):
+        raise ValueError("Expected a list of save config dicts or config objects")
+
+    # 触发旧 saver 配置类注册（AscendV1Config / MindIEFormatConfig / distributed 等）。
+    import msmodelslim.core.quant_service.modelslim_v1.save  # noqa: F401
+    from msmodelslim.core.quant_service.modelslim_v1.save.saver import AutoSaverBaseConfig
+    from msmodelslim.processor.save.registry import parse_save_config
+
+    validated: List[Union[AutoProcessorConfig, QuantFormatConfig]] = []
+    #breakpoint()
+    for item in v:
+        if isinstance(item, dict):
+            if item.get("type") == "save" or "format" in item:
+               #breakpoint()
+                validated.append(parse_save_config(item))
+            else:
+                validated.append(AutoSaverBaseConfig.model_validate(item))
+        elif isinstance(item, (AutoSaverBaseConfig, QuantFormatConfig)):
+            validated.append(item)
+        else:
+            raise ValueError(f"Invalid save config item type: {type(item)}")
+    #breakpoint()
+    return validated
+
+
+SaveConfigList = Annotated[
+    List[SerializeAsAny[Union[AutoProcessorConfig, QuantFormatConfig]]],
+    BeforeValidator(validate_save_config_list),
+]
 
 
 class PriorStageConfig(BaseModel):
@@ -39,7 +78,7 @@ class ModelslimV1ServiceConfig(BaseModel):
     runner: RunnerType = RunnerType.AUTO
     prior: List[PriorStageConfig] = Field(default_factory=list, description="前置阶段列表，每阶段含 process 与 dataset")
     process: AutoProcessorConfigList = Field(default_factory=list)
-    save: AutoSaverConfigList = Field(default_factory=list)
+    save: SaveConfigList = Field(default_factory=list)
     dataset: str = Field(default='mix_calib.jsonl')
 
 

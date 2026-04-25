@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-from .compressed_tensors import CompressedTensorsConfig, CompressedTensorsSaver
+from .compressed_tensors import CompressedTensorsQuantFormatConfig, CompressedTensorsQuantFormat
 
-__all__ = ["CompressedTensorsConfig", "CompressedTensorsSaver"]
+__all__ = ["CompressedTensorsQuantFormatConfig", "CompressedTensorsQuantFormat"]

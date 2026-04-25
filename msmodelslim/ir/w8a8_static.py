@@ -68,6 +68,8 @@ class W8A8StaticFakeQuantLinear(AutoFakeQuantLinear):
         self.weight_scale = nn.Parameter(w_q_param.ext["scale"], requires_grad=False)
         self.weight = nn.Parameter(w_q.value, requires_grad=False)
         self.bias = nn.Parameter(bias, requires_grad=False) if bias is not None else None
+        self.x_q_param = x_q_param
+        self.w_q_param = w_q_param
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x_q_param = QParam(
