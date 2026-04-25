@@ -1,5 +1,5 @@
 process:
-  - type: layer_analysis
+  - type: binary_operator_layer_wise
     configs:
       - type: linear_quant
         qconfig:
