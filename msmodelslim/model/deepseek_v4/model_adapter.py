@@ -86,7 +86,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
         state_dict = self.get_state_dict(model)
         auto_dequant_state_dict("", state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
-        model.load_state_dict(state_dict, strict=False)
+        model.load_state_dict(state_dict)
         model.eval()
         get_logger().info(f"Create model with {self.config.num_hidden_layers} layers successfully at first")
         return model
@@ -404,30 +404,24 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         pre_ln_linear_map['norm'] = ['head']
 
         expert_start, expert_end, _ = self._get_local_expert_range()
-        is_distributed = dist.is_initialized() and dist.get_world_size() > 1
         ln_linear_map = {}
         for layer_idx in range(self.config.num_hidden_layers):
             #============================ MOE =========================
-            # In EP mode, skip ffn_norm→experts norm-linear fusion because
-            # each rank computes different smooth scales, causing inconsistency.
-            if not is_distributed:
-                # Only include local experts for EP mode
-                ln_linear_map[f"layers.{layer_idx}.ffn_norm"] = [
-                    f"layers.{layer_idx}.ffn.experts.{i}.{proj}"
-                    for proj in ["w1", "w3"]
-                    for i in range(expert_start, expert_end)
-                ]
-                # shared experts
-                ln_linear_map[f"layers.{layer_idx}.ffn_norm"] += [
-                    f"layers.{layer_idx}.ffn.shared_experts.{proj}"
-                    for proj in ["w1", "w3"]
-                ]
-                # expert gate
-                ln_linear_map[f"layers.{layer_idx}.ffn_norm"] += [
-                    f"layers.{layer_idx}.ffn.gate"
-                ]
-            else:
-                ln_linear_map[f"layers.{layer_idx}.ffn_norm"] = []
+            # Only include local experts for EP mode
+            ln_linear_map[f"layers.{layer_idx}.ffn_norm"] = [
+                f"layers.{layer_idx}.ffn.experts.{i}.{proj}"
+                for proj in ["w1", "w3"]
+                for i in range(expert_start, expert_end)
+            ]
+            # shared experts
+            ln_linear_map[f"layers.{layer_idx}.ffn_norm"] += [
+                f"layers.{layer_idx}.ffn.shared_experts.{proj}"
+                for proj in ["w1", "w3"]
+            ]
+            # expert gate
+            ln_linear_map[f"layers.{layer_idx}.ffn_norm"] += [
+                f"layers.{layer_idx}.ffn.gate"
+            ]
 
             #============================ Attention =========================
             # 根据层类型添加不同的Attention配置
