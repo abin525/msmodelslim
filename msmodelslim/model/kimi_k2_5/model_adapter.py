@@ -451,11 +451,18 @@ class KimiK25ModelAdapter(
 
             merged_result = model._merge_input_ids_with_image_features(
                 image_features=image_features,
-                inputs_embeds=inputs_embeds,
-                input_ids=input_ids,
-                attention_mask=attention_mask if attention_mask is not None else torch.ones_like(input_ids),
+                inputs_embeds=inputs_embeds.npu(),
+                input_ids=input_ids.npu(),
+                attention_mask=attention_mask.npu() if attention_mask is not None else torch.ones_like(input_ids),
                 labels=None,
             )
+            # merged_result = model._merge_input_ids_with_image_features(
+            #     image_features=image_features,
+            #     inputs_embeds=inputs_embeds,
+            #     input_ids=input_ids,
+            #     attention_mask=attention_mask if attention_mask is not None else torch.ones_like(input_ids),
+            #     labels=None,
+            # )
             inputs_embeds, attention_mask, _, position_ids = merged_result
 
         get_logger().debug("Building 4D causal attention mask")
