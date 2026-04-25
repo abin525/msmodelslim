@@ -175,7 +175,7 @@ class JsonlDatasetLoader(BaseDatasetLoader):
             video = _resolve_media_path(
                 item.get("video"), base_dir, "video", self.supported_video_extensions, hint
             )
-            dataset.append(VlmCalibSample(text=text, image=image, audio=audio, video=video))
+            dataset.append(VlmCalibSample(text=text, image=image, audio=audio, video=video, message=item.get("message")))
 
         get_logger().info("Loaded %d entries from %s", len(dataset), resolved_path)
         return dataset
