@@ -171,16 +171,31 @@ class KimiK25ModelAdapter(
                     action="Use multimodal (image+text) data only."
                 )
 
+        def json_str_to_list(json_str: str):
+            """
+            将JSON格式字符串 解析为 Python原生列表/字典
+            输入：你拿到的带换行符的JSON字符串
+            输出：原样还原后的Python列表（和你原始数据格式完全一致）
+            """
+            try:
+                # 核心：一行代码解析JSON字符串为Python对象
+                python_data = json.loads(json_str)
+                return python_data
+            except json.JSONDecodeError as e:
+                print(f"解析失败：JSON字符串格式错误 → {e}")
+                return None
+
         processed_data = []
         for item in tqdm(dataset, desc="Processing Kimi2.5 calibration dataset"):
             # Construct messages in Kimi2.5 expected format
-            messages = [{
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": get_valid_read_path(item.image)},
-                    {"type": "text", "text": item.text}
-                ]
-            }]
+            messages = json_str_to_list(item.messages)
+            # messages = [{
+            #     "role": "user",
+            #     "content": [
+            #         {"type": "image_url", "image_url": get_valid_read_path(item.image)},
+            #         {"type": "text", "text": item.text}
+            #     ]
+            # }]
 
             # End-to-end processing: tokenize + vision encoding
             inputs = self._processor(

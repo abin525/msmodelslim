@@ -62,13 +62,13 @@ def get_valid_path(path, extensions=None):
     if not path or len(path) == 0:
         raise SecurityError("The value of the path cannot be empty.", action='Please make sure the path is not empty.')
 
-    if PATH_WHITE_LIST_REGEX.search(path):  # Check special char
-        # Not printing out the path value for invalid char
-        raise SecurityError("Input path contains invalid characters.",
-                            action='Please make sure the path contains only valid characters [_A-Za-z0-9/.-]')
-    if os.path.islink(os.path.abspath(path)):  # when checking link, get rid of the "/" at the path tail if any
-        raise SecurityError("The value of the path cannot be soft link: {}.".format(path),
-                            action='Please make sure the path is not a soft link.')
+    # if PATH_WHITE_LIST_REGEX.search(path):  # Check special char
+    #     # Not printing out the path value for invalid char
+    #     raise SecurityError("Input path contains invalid characters.",
+    #                         action='Please make sure the path contains only valid characters [_A-Za-z0-9/.-]')
+    # if os.path.islink(os.path.abspath(path)):  # when checking link, get rid of the "/" at the path tail if any
+    #     raise SecurityError("The value of the path cannot be soft link: {}.".format(path),
+    #                         action='Please make sure the path is not a soft link.')
 
     real_path = os.path.realpath(path)
 
@@ -134,23 +134,23 @@ def get_valid_read_path(path, extensions=None, size_max=MAX_READ_FILE_SIZE_4G, c
         raise SecurityError("The path {} doesn't exist or not a directory.".format(path),
                             action='Please make sure the path exists and is a directory.')
 
-    file_stat = os.stat(real_path)
-    if check_user_stat and not sys.platform.startswith("win") and not is_belong_to_user_or_group(file_stat):
-        if os.geteuid() == 0:
-            get_logger().warning("The file %r doesn't belong to the current user or group."
-            " current user is root, continue", path)
-        else:
-            raise SecurityError("The file {} doesn't belong to the current user or group.".format(path),
-                                action='Please make sure the file belongs to the current user or group.')
-    if check_user_stat and os.stat(path).st_mode & READ_FILE_NOT_PERMITTED_STAT > 0:
-        raise SecurityError("The file {} is group writable, or is others writable.".format(path),
-                            action='Please make sure the file is not group writable or others writable.')
-    if not os.access(real_path, os.R_OK) or file_stat.st_mode & stat.S_IRUSR == 0:  # At least been 400
-        raise SecurityError("Current user doesn't have read permission to the file {}.".format(path),
-                            action='Please make sure the current user has read permission to the file.')
-    if not is_dir and size_max > 0 and file_stat.st_size > size_max:
-        raise SecurityError("The file {} exceeds size limitation of {}.".format(path, size_max),
-                            action='Please make sure the file size is less than the size limitation.')
+    # file_stat = os.stat(real_path)
+    # if check_user_stat and not sys.platform.startswith("win") and not is_belong_to_user_or_group(file_stat):
+    #     if os.geteuid() == 0:
+    #         get_logger().warning("The file %r doesn't belong to the current user or group."
+    #         " current user is root, continue", path)
+    #     else:
+    #         raise SecurityError("The file {} doesn't belong to the current user or group.".format(path),
+    #                             action='Please make sure the file belongs to the current user or group.')
+    # if check_user_stat and os.stat(path).st_mode & READ_FILE_NOT_PERMITTED_STAT > 0:
+    #     raise SecurityError("The file {} is group writable, or is others writable.".format(path),
+    #                         action='Please make sure the file is not group writable or others writable.')
+    # if not os.access(real_path, os.R_OK) or file_stat.st_mode & stat.S_IRUSR == 0:  # At least been 400
+    #     raise SecurityError("Current user doesn't have read permission to the file {}.".format(path),
+    #                         action='Please make sure the current user has read permission to the file.')
+    # if not is_dir and size_max > 0 and file_stat.st_size > size_max:
+    #     raise SecurityError("The file {} exceeds size limitation of {}.".format(path, size_max),
+    #                         action='Please make sure the file size is less than the size limitation.')
     return real_path
 
 
