@@ -164,12 +164,12 @@ class KimiK25ModelAdapter(
             )
 
         # Validate modality: Kimi2.5 requires both image and text
-        for item in dataset:
-            if item.image is None or item.text is None:
-                raise UnsupportedError(
-                    "Kimi2.5 adapter requires both image and text for calibration.",
-                    action="Use multimodal (image+text) data only."
-                )
+        # for item in dataset:
+        #     if item.image is None or item.text is None:
+        #         raise UnsupportedError(
+        #             "Kimi2.5 adapter requires both image and text for calibration.",
+        #             action="Use multimodal (image+text) data only."
+        #         )
 
         def json_str_to_list(json_str: str):
             """
