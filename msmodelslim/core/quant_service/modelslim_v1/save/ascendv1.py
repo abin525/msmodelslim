@@ -42,7 +42,7 @@ from .saver import AutoSaverProcessor, AutoSaverBaseConfig, _convert_hookir_to_w
 from .utils.deqscale import deqscale2int64_by_dtype
 from .utils.json import JsonWriter
 from .utils.pack import w4a8_pack_int4, process_scale, pack_fp4_to_uint8
-from .utils.safetensors import SafetensorsWriter, BufferedSafetensorsWriter
+from .utils.safetensors import SafetensorsWriter, BufferedSafetensorsWriter, AsyncBufferedSafetensorsWriter
 
 
 def copy_files(input_path, output_path):
@@ -134,6 +134,7 @@ class AscendV1Config(AutoSaverBaseConfig):
     type: Literal['ascendv1_saver'] = "ascendv1_saver"
     save_directory: str = Field(default=".", exclude=True)
     part_file_size: int = 4
+    async_io: bool = False  # 启用异步 I/O: serialize(主线程) + f.write(后台线程)
     ext: Dict[str, Any] = Field(default_factory=dict, exclude_if=lambda v: not v)
 
 
@@ -220,7 +221,8 @@ class AscendV1Saver(AutoSaverProcessor):
 
     def get_safetensors_writer(self, config: AscendV1Config) -> SafetensorsWriter:
         if config.part_file_size > 0:
-            return BufferedSafetensorsWriter(
+            cls = AsyncBufferedSafetensorsWriter if config.async_io else BufferedSafetensorsWriter
+            return cls(
                 logger=logger,
                 max_gb_size=config.part_file_size,
                 save_directory=self.save_directory,

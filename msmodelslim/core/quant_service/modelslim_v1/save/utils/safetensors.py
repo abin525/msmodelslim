@@ -20,9 +20,10 @@ See the Mulan PSL v2 for more details.
 """
 import os
 import shutil
-from typing import Dict
+from typing import Dict, List
 
 import torch
+from safetensors.torch import save as serialize_to_bytes  # save(tensors) -> bytes (纯序列化, 无 I/O)
 from safetensors.torch import save_file
 
 from msmodelslim.utils.security import get_valid_write_path, SafeWriteUmask, get_write_directory, \
@@ -30,6 +31,16 @@ from msmodelslim.utils.security import get_valid_write_path, SafeWriteUmask, get
 
 ONE_GB_FILE_BYTES = 1073741824  # 1G, 1 * 1024 * 1024 * 1024
 FILE_TMP_SUFFIX = '-of-00000.safetensors'
+
+
+class _PendingWrite:
+    """跟踪一个异步写入任务"""
+    __slots__ = ('future', 'file_name', 'file_keys')
+
+    def __init__(self, future, file_name, file_keys):
+        self.future = future
+        self.file_name = file_name
+        self.file_keys = file_keys
 
 
 def get_index_json(file_map_dict, total_size):
@@ -169,6 +180,100 @@ class BufferedSafetensorsWriter(SafetensorsWriter):
         for i in range(self._save_count):
             src_file = os.path.join(self.save_directory, f"{self.save_prefix}-{i + 1:05d}{FILE_TMP_SUFFIX}")
             # 仿照开源权重命名均为model-0000x-of-0000x.safetensors，超过99999命名为model-x-of-x.safetensors
+            if self._save_count <= 99999:
+                dst_file_name = f"{self.save_prefix}-{i + 1:05d}-of-{self._save_count:05d}.safetensors"
+            else:
+                dst_file_name = f"{self.save_prefix}-{i + 1}-of-{self._save_count}.safetensors"
+            dst_file = os.path.join(self.save_directory, dst_file_name)
+            shutil.move(src_file, dst_file)
+            self.logger.debug(f"{src_file} -> {dst_file}")
+        self.logger.debug(f'Save .safetensors to {self.save_directory} successfully')
+
+        self.save_index()
+        self.logger.info(f'Save safetensors files to {self.save_directory} successfully')
+
+
+class AsyncBufferedSafetensorsWriter(BufferedSafetensorsWriter):
+    """异步分片 safetensors 写入器
+
+    主线: serialize_to_bytes(tensors) → bytes (序列化, 接受 CPU 开销)
+    后台线程: f.write(bytes) (纯 I/O, 释放 GIL, 不与主线程的 QuaRot/FlexSmooth 抢 GIL)
+
+    同步版 save_one_file() 的 save_file() 阻塞主线程 18-27s (序列化 + I/O).
+    异步版主线程只承担序列化(~3.5s), I/O(~19s) 丢给后台线程,
+    主线程立即返回继续处理下一层量化, 实现 Compute-Save 重叠.
+
+    用法: 替换 BufferedSafetensorsWriter, 通过 best_practice.yaml 配置:
+      save:
+      - type: ascendv1_saver
+        part_file_size: 4
+        async_io: true
+    """
+
+    def __init__(self, logger, max_gb_size: int = 4, save_directory: str = '.',
+                 save_prefix: str = "quant_model_weight"):
+        super().__init__(logger, max_gb_size, save_directory, save_prefix)
+        from concurrent.futures import ThreadPoolExecutor
+        self._io_executor = ThreadPoolExecutor(max_workers=1)
+        self._pending_writes: List[_PendingWrite] = []
+
+    def save_one_file(self) -> None:
+        if not self.wait_save_keys:
+            return
+
+        if self._wait_save_size > self.max_size:
+            self.logger.warning(f'Tensor is too large with size {self._wait_save_size / ONE_GB_FILE_BYTES}GB, '
+                                f'exceeds file size limit: {self.max_size / ONE_GB_FILE_BYTES}GB')
+
+        t_dedupe_start = __import__('time').time()
+        tensors_to_save = self._dedupe_shared_storage(self.wait_save_keys)
+        t_dedupe = (__import__('time').time() - t_dedupe_start) * 1000
+
+        self._save_count += 1
+        save_file_name = f"{self.save_prefix}-{self._save_count:05d}{FILE_TMP_SUFFIX}"
+        full_save_file_name = os.path.join(self.save_directory, save_file_name)
+        full_save_file_name = get_valid_write_path(full_save_file_name, extensions=[".safetensors"])
+
+        file_keys = {key: save_file_name for key in self.wait_save_keys.keys()}
+        self.saved_keys_map.update(file_keys)
+        self.wait_save_keys.clear()
+        self._wait_save_size = 0
+
+        t_ser_start = __import__('time').time()
+        data = serialize_to_bytes(tensors_to_save)
+        t_ser = (__import__('time').time() - t_ser_start) * 1000
+
+        self.logger.info(f"[Safetensors-save-async] Submit {save_file_name}, "
+                         f"count={len(tensors_to_save)}, dedupe={t_dedupe:.1f}ms, "
+                         f"ser={t_ser:.1f}ms, size={len(data)/1024**2:.0f}MB")
+        future = self._io_executor.submit(self._write_bytes, data, full_save_file_name)
+        self._pending_writes.append(_PendingWrite(future, save_file_name, file_keys))
+
+    def _write_bytes(self, data: bytes, file_path: str):
+        t0 = __import__('time').time()
+        with SafeWriteUmask(umask=0o377):
+            with open(file_path, 'wb') as f:
+                f.write(data)
+        t_io = (__import__('time').time() - t0) * 1000
+        self.logger.info(f"[Safetensors-save-async] Done {file_path}: io={t_io:.0f}ms, "
+                         f"size={len(data)/1024**2:.0f}MB")
+
+    def close(self) -> None:
+        if self.wait_save_keys:
+            self.save_one_file()
+
+        if self._pending_writes:
+            t_wait = __import__('time').time()
+            self.logger.info(f"[Safetensors-save-async] Waiting for {len(self._pending_writes)} pending writes...")
+            for pw in self._pending_writes:
+                pw.future.result()
+            self._pending_writes.clear()
+            self.logger.info(f"[Safetensors-save-async] All writes done, "
+                             f"waited {(__import__('time').time() - t_wait) * 1000:.0f}ms")
+        self._io_executor.shutdown(wait=True)
+
+        for i in range(self._save_count):
+            src_file = os.path.join(self.save_directory, f"{self.save_prefix}-{i + 1:05d}{FILE_TMP_SUFFIX}")
             if self._save_count <= 99999:
                 dst_file_name = f"{self.save_prefix}-{i + 1:05d}-of-{self._save_count:05d}.safetensors"
             else:
