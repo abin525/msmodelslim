@@ -146,7 +146,7 @@ class Step3_5FlashModelAdapter(
 
     def generate_model_forward(self, model: nn.Module, inputs: Any,
                                ) -> Generator[ProcessRequest, Any, None]:
-        raise NotImplementedError("Step3_5FlashModelAdapter: only supports dynamic quantization for MoE layers; model forward is not implemented yet.")
+        raise NotImplementedError("Step3_5FlashModelAdapter: only supports dynamic quantization for this model; model forward is not implemented yet.")
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         return self._enable_kv_cache(model, need_kv_cache)
