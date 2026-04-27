@@ -19,11 +19,10 @@ toc_depth: 3
 
 ### 功能说明
 
-- **多维度分析**能够从数据分布、稳健性、峰态特征、注意力、Decoder层级以及全模型输出差异等多个维度，精准评估层敏感度。详细情况如下：
-  - **线性层**衡量算法：`std`、`quantile`、`kurtosis`
-  - **attention结构**衡量算法：`attention_mse`
-  - **Decoder层级**衡量算法：`mse_layer_wise`
-  - **模型级输出**衡量算法：`mse_model_wise`
+- **多维度分析**能够从数据分布、稳健性、峰态特征、注意力以及层级输出差异等多个维度，精准评估层敏感度。按分析层级划分如下：
+  - **linear层级**衡量算法：`std`、`quantile`、`kurtosis`
+  - **attention层级**衡量算法：`mse`
+  - **layer层级**衡量算法：`mse_layer_wise`、`mse_model_wise`
 - **灵活配置**: 支持自定义校准数据集（JSON/JSONL格式）、层名匹配以及丰富的参数选项，满足不同场景的量化需求。
 - **智能输出**: 支持打印Top K敏感层列表，实际打印数量可能会大于或等于目标数量，如QKV一起打印。
 
@@ -38,29 +37,87 @@ toc_depth: 3
 ### 命令格式
 
 ```bash
-msmodelslim analyze [参数选项]
+msmodelslim analyze <scope> [参数选项]
 ```
 
-### 参数说明
+其中 `<scope>` 用于指定分析范围（linear / attention / layer 级别等）。
 
-#### 必需参数
+可选 scope：
+
+- `linear`: 线性层分析
+- `attn`: attention 结构分析
+- `layer`: Decoder 层级 / 模型级输出差异分析
+
+> [!note] 兼容说明
+> - 为了兼容历史脚本，仍支持旧写法 `msmodelslim analyze --model_type ... --model_path ...`（不显式写 scope）。
+> - 推荐新写法：显式指定 scope，可获得更清晰的 help 和更稳定的参数语义。
+
+### 参数说明（新命令行）
+
+#### 通用参数（所有 scope 共享）
 
 | 参数 | 类型 | 默认值 | 描述 | 示例值 |
 |------|------|--------|------|--------|
 | `--model_type` | `str` | - | 模型类型，用于指定要分析的模型架构，见[参数详细说明](#参数详细说明) | `Qwen2.5-7B-Instruct` |
 | `--model_path` | `str` | - | 原始模型的路径，建议使用绝对路径 | `/path/Qwen2.5-7B-Instruct` |
+| `--device` | `str` | `npu` | 指定运行分析的目标设备，可选值：`npu`, `cpu`。 | `npu` |
+| `--calib_dataset` | `str` | `"boolq.jsonl"` | 校准数据集文件路径，支持JSON/JSONL格式，以.json或.jsonl结尾。支持绝对路径和相对路径。 | `/path/data.jsonl` |
+| `--topk` | `int` | `15` | 输出Top K敏感的层数量，为大于0的整数。推荐范围为10~20。 | `15` |
+| `--trust_remote_code` | `bool` | `False` | 是否信任远程代码，需要用户自行保障安全性。可选值：`True`, `False`。 | `False` |
+| `-h, --help` | - | - | 命令行参数帮助信息 | - |
 
-#### 可选参数
+#### `linear` 参数（线性层分析）
 
-| 参数                    | 类型          | 默认值             | 描述                                                                                                                            | 示例值                                      |
-|-----------------------|-------------|-----------------|-------------------------------------------------------------------------------------------------------------------------------|------------------------------------------|
-| `--device`            | `str`       | `npu`           | 指定运行分析的目标设备，可选值：`npu`, `cpu`。                                                                                                 | `npu`                                    |
-| `--pattern`           | `List[str]` | `["*"]`         | 待分析的层名称列表，支持通配符匹配。支持设置多个pattern，使用空格分隔。不传值会使用默认值。                                                                             | `"*linear*"` `"*attention.*"` `"*mlp.*"` |
-| `--metrics`           | `str`       | `"kurtosis"`    | 分析使用的度量算法，可选值：`"std"`, `"quantile"`, `"kurtosis"`, `"attention_mse"`, `"mse_layer_wise"`, `"mse_model_wise"`                  | `"kurtosis"`                             |
-| `--calib_dataset`     | `str`       | `"boolq.jsonl"` | 校准数据集文件路径，支持JSON/JSONL格式，以.json或.jsonl结尾。支持绝对路径和相对路径。                                                                         | `/path/data.jsonl`                       |
-| `--topk`              | `int`       | `15`            | 输出Top K敏感的层数量，为大于0的整数。推荐范围为10~20。                                                                                             | `15`                                     |
-| `--trust_remote_code` | `bool`      | `False`         | 是否信任远程代码，需要用户自行保障安全性。可选值：`True`, `False`。模型加载时如需依赖 transformers 库外的文件，则需指定 `--trust_remote_code` 为 `True`，如 DeepSeek-V3 系列模型。 | `False`                                  |
-| `-h, --help`          | -           | -               | 命令行参数帮助信息                                                                                                                     | -                                        |
+命令格式：
+
+```bash
+msmodelslim analyze linear [通用参数] [linear参数]
+```
+
+| 参数 | 类型 | 默认值 | 描述 | 示例值 |
+|------|------|--------|------|--------|
+| `--pattern` | `List[str]` | `["*"]` | 待分析的层名称列表，支持通配符匹配。支持设置多个pattern，使用空格分隔。 | `"*down_proj"` `"*up_proj"` |
+| `--metrics` | `str` | `"kurtosis"` | 可选值：`"std"`, `"quantile"`, `"kurtosis"` | `"kurtosis"` |
+
+#### `attn` 参数（attention 结构分析）
+
+命令格式：
+
+```bash
+msmodelslim analyze attn [通用参数] [attn参数]
+```
+
+| 参数 | 类型 | 默认值 | 描述 | 示例值 |
+|------|------|--------|------|--------|
+| `--metrics` | `str` | `"mse"` | attention 结构分析可选值：`"mse"` | `"mse"` |
+
+#### `layer` 参数（Decoder层级输出）
+
+命令格式：
+
+```bash
+msmodelslim analyze layer [通用参数] [layer参数]
+```
+
+| 参数 | 类型 | 默认值 | 描述 | 示例值 |
+|------|------|--------|------|--------|
+| `--target` | `List[str]` | `["*"]` | 目标模块列表，映射到 pipeline scope（支持通配符），用于指定参与对比的模块范围。 | `"*self_attn*"` `"*mlp*"` |
+| `--metrics` | `str` | `"mse_model_wise"` | 可选值：`"mse_model_wise"`, `"mse_layer_wise"` | `"mse_layer_wise"` |
+
+#### 参数说明（旧写法，兼容）
+
+旧写法不显式写 scope ，同样包含所有通用参数
+
+```bash
+msmodelslim analyze [通用参数] --pattern ... --metrics ...
+```
+
+旧写法参数说明
+
+| 参数 | 类型 | 默认值 | 描述 | 取值范围 / 示例 |
+|------|------|--------|------|-----------------|
+| `--pattern` | `List[str]` | `["*"]` | 待分析的层名称列表，支持通配符匹配。支持设置多个pattern，使用空格分隔。 | `"*self_attn*"` `"*mlp*"` |
+| `--metrics` | `str` | `"kurtosis"` | 分析使用的度量算法。 | `std` / `quantile` / `kurtosis` / `mse_layer_wise` / `mse_model_wise` / `attention_mse` |
 
 ### 参数详细说明
 
@@ -72,7 +129,7 @@ msmodelslim analyze [参数选项]
 
 线性层衡量算法当前支持的 model_type 与 ModelslimV1 量化一致，具体可参阅 [config.ini](https://gitcode.com/Ascend/msmodelslim/blob/master/config/config.ini) 中的 `[ModelAdapter]` 。
 
-**attention结构衡量算法（attention_mse）支持的 model_type**
+**attention结构衡量算法（mse）支持的 model_type**
 
 | model_type       |
 | ---------------- |
@@ -98,7 +155,7 @@ msmodelslim analyze [参数选项]
 - **std**: 标准差算法，计算简单且性能好，适合常规场景。
 - **quantile**: 分位数算法，对异常值不敏感，适合精度要求较高的场景。
 - **kurtosis**: 峰度算法，能识别分布形态特征，适合需要精细控制的场景。
-- **attention_mse**: 注意力 MSE 算法，基于量化前后两次前向的注意力输出差异，适合需要评估注意力模块量化的场景。
+- **mse（attention MSE）**: 注意力 MSE 算法，基于量化前后两次前向的注意力输出差异，适合需要评估注意力模块量化的场景。
 - **mse_model_wise**: 模型级输出 MSE 算法，基于量化前后前向**最后一层Decoder输出**差异，用于从模型整体输出角度衡量量化敏感度。
 - **mse_layer_wise**: 层级输出 MSE 算法，基于量化前后前向**每层Decoder的线性层输出均值**差异，用于从层级输出角度衡量量化敏感度。
 
@@ -161,7 +218,7 @@ msmodelslim analyze [参数选项]
   - 峰度值越大，score越大，表示分布越集中，对量化越敏感。
   - 峰度值越接近0，score越小，表示分布接近正态，越不敏感。
 
-#### attention_mse (Attention MSE) - 注意力 MSE 算法
+#### mse (Attention MSE) - 注意力 MSE 算法
 
 ##### 算法原理
 
@@ -236,7 +293,7 @@ class AttentionMSEAnalysisInterface(ABC):
 # 指定分析算法和数据集
 # model_path表示模型路径
 # calib_dataset表示校准集路径
-msmodelslim analyze \
+msmodelslim analyze linear \
     --model_type Qwen2.5-7B-Instruct \
     --model_path ${model_path} \
     --metrics quantile \
@@ -249,7 +306,7 @@ msmodelslim analyze \
 
 ```bash
 # 只分析注意力层和MLP层
-msmodelslim analyze \
+msmodelslim analyze linear \
     --model_type Qwen2.5-7B-Instruct \
     --model_path ${model_path} \
     --pattern "*attention*" "*mlp*" \
@@ -259,12 +316,39 @@ msmodelslim analyze \
 #### 完整配置示例
 
 ```bash
-msmodelslim analyze \
+msmodelslim analyze linear \
     --model_type Qwen3-32B \
     --model_path ${model_path} \
     --device npu \
     --pattern "*.down_proj*" "*.o_proj*"\
     --metrics kurtosis \
+    --calib_dataset ${calib_dataset} \
+    --topk 15 \
+    --trust_remote_code False
+```
+
+#### attention 分析示例
+
+```bash
+msmodelslim analyze attn \
+    --model_type DeepSeek-V3 \
+    --model_path ${model_path} \
+    --device npu \
+    --metrics mse \
+    --calib_dataset ${calib_dataset} \
+    --topk 15 \
+    --trust_remote_code False
+```
+
+#### layer/block 分析示例
+
+```bash
+msmodelslim analyze layer \
+    --model_type Qwen3-32B \
+    --model_path ${model_path} \
+    --device npu \
+    --target "*attention*" \
+    --metrics mse_layer_wise \
     --calib_dataset ${calib_dataset} \
     --topk 15 \
     --trust_remote_code False

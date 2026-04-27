@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 
 from msmodelslim.app.analysis import LayerAnalysisApplication
+from msmodelslim.app.analysis.application import AnalysisMetrics
 from msmodelslim.core.analysis_service import PipelineAnalysisService
 from msmodelslim.core.context import ContextFactory
 from msmodelslim.infra.file_dataset_loader import FileDatasetLoader
@@ -68,13 +69,27 @@ def main(args):
             result_manager=result_manager,
         )
 
+        if args.scope in ['legacy', 'linear']: 
+            patterns = args.pattern
+        elif args.scope == 'layer':
+            patterns = args.target
+        elif args.scope == 'attn':
+            patterns = ['*']
+        else:
+            raise ValueError(f"Unsupported analyze scope: {args.scope}")
+
+        metrics = str(args.metrics).strip().lower()
+        if metrics == 'attention_mse':  # legacy/new alias
+            metrics = 'mse'
+        metrics = AnalysisMetrics(metrics)
+
         # Run analysis
         result = analysis_app.analyze(
             model_type=args.model_type,
             model_path=args.model_path,
-            patterns=args.pattern,
+            patterns=patterns,
             device=args.device,
-            metrics=args.metrics,
+            metrics=metrics,
             calib_dataset=args.calib_dataset,
             topk=args.topk,
             trust_remote_code=args.trust_remote_code
