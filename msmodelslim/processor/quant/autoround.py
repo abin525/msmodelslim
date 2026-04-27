@@ -557,7 +557,7 @@ class AutoroundProcessorConfig(AutoProcessorConfig):
         if self.optim not in OPTIMIZERS:
             raise SchemaValidateError(
                     f"Unsuported optimizer type",
-                    action=f"Please choose one of SignSGD or AdamW"
+                    action=f"Please choose between SignSGD or AdamW"
                 )
 
         return self
@@ -567,7 +567,7 @@ class AutoroundProcessorConfig(AutoProcessorConfig):
         if self.lr_scheduler not in SCHEDULERS:
             raise SchemaValidateError(
                     f"Unsuported learning rate scheduler type",
-                    action=f"Please choose one of LinearLR or CosineAnnealingLR"
+                    action=f"Please choose between LinearLR or CosineAnnealingLR"
                 )
 
         return self
@@ -577,7 +577,7 @@ class AutoroundProcessorConfig(AutoProcessorConfig):
         if self.loss not in LOSSES:
             raise SchemaValidateError(
                     f"Unsuported loss type",
-                    action=f"Please choose one of L1 or MSE"
+                    action=f"Please choose between L1 or MSE"
                 )
 
         return self
