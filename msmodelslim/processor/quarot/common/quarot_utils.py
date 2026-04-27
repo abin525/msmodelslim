@@ -60,15 +60,15 @@ class QuaRotMode(Enum):
 
 
 def create_rot(mode: QuaRotMode,
-               size: int, 
-               block_size: int = -1, 
+               size: int,
+               block_size: int = -1,
                rot_step: int = 1,
                eye_step: tuple = (-1,),
                seed: int = 1234,
                dtype: torch.dtype = torch.float32) -> torch.Tensor:
     """
     创建旋转矩阵。
-    
+
     Args:
         mode: 旋转模式
         size: 旋转矩阵尺寸
@@ -76,7 +76,7 @@ def create_rot(mode: QuaRotMode,
         rot_step: 旋转步数，默认为1
         eye_step: eye步数，默认为(-1,)
         seed: 随机数种子，默认为1234
-    
+
     Returns:
         旋转矩阵
     """
