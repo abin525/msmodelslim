@@ -28,11 +28,19 @@ Pytest config for model tests.
 """
 
 import sys
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+import torch
 
 from testing_utils.mock import mock_security_library, mock_kia_library, mock_init_config
+
+
+# fixup: QuaRotInterface.get_rotate_command() now reads torch.npu.current_device() to build a
+# device string. On CI, torch.npu may be a Mock whose current_device() returns another Mock
+# instead of an int, producing "npu:<Mock ...>" which is an invalid device string.
+if hasattr(torch, 'npu'):
+    torch.npu.current_device = MagicMock(return_value=0)
 
 
 mock_init_config()
