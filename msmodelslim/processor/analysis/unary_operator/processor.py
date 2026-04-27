@@ -139,8 +139,8 @@ class UnaryAnalysisProcessor(AutoSessionProcessor):
 
         if not ctx["layer_analysis"].debug["layer_scores"] or len(ctx["layer_analysis"].debug["layer_scores"]) == 0:
             get_logger().warning(
-                f"No layers found matching the specified patterns across the entire model. "
-                f"Please check the patterns {self.config.patterns} and the model structure, to ensure it meets expectations."
+                f"No statistics collected. This may be caused by empty calibration data "
+                f"or incompatible patterns with the model structure."
                 )
 
     def get_layer_scores(self) -> List[Dict[str, Any]]:
