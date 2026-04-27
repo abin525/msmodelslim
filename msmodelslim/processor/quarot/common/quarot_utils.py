@@ -60,12 +60,13 @@ class QuaRotMode(Enum):
 
 
 def create_rot(mode: QuaRotMode,
-               size: int, 
-               block_size: int = -1, 
+               size: int,
+               block_size: int = -1,
                rot_step: int = 1,
                eye_step: tuple = (-1,),
                seed: int = 1234,
-               dtype: torch.dtype = torch.float32) -> torch.Tensor:
+               dtype: torch.dtype = torch.float32,
+               device: torch.device = None) -> torch.Tensor:
     """
     创建旋转矩阵。
     
@@ -82,7 +83,8 @@ def create_rot(mode: QuaRotMode,
     """
     # 设置随机数种子
     seed_all(seed)
-    device = torch.device("cpu")
+    if device is None:
+        device = torch.device("cpu")
     shift = 16
 
     if mode == QuaRotMode.HADAMARD:
