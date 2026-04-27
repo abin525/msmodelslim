@@ -406,7 +406,7 @@ class AscendV1Saver(AutoSaverProcessor):
         with torch.device(module.weight.device):
             weight_scale = module.weight_scale.unsqueeze(-1)
             weight_offset = module.weight_offset.unsqueeze(-1)
-            self.write_tensor(prefix + ".weight", "W4A4_DYNAMIC", module.weight.to(torch.int8))
+            self.write_tensor(prefix + ".weight", "W4A4_DYNAMIC", w4a8_pack_int4(module.weight.to(torch.int8)))
             self.write_tensor(prefix + ".weight_scale", "W4A4_DYNAMIC", weight_scale.to(torch.float32))
             self.write_tensor(prefix + ".weight_offset", "W4A4_DYNAMIC", weight_offset.to(torch.float32))
             if module.bias is not None:
