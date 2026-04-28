@@ -19,6 +19,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 import argparse
+import sys
+from typing import List
 
 import msmodelslim # do NOT remove, to trigger the patches
 from msmodelslim.app.analysis.application import AnalysisMetrics
@@ -29,6 +31,36 @@ from msmodelslim.utils.validation.conversion import convert_to_bool
 
 FAQ_HOME = "gitcode repo: Ascend/msmodelslim, wiki"
 MIND_STUDIO_LOGO = "[Powered by MindStudio]"
+
+
+def _inject_analyze_legacy_scope(argv: List[str]) -> List[str]:
+    """
+    Backward-compatible argv normalization for:
+      - `msmodelslim analyze --...`  => `msmodelslim analyze legacy --...`
+      - `msmodelslim analyze`        => unchanged (argparse will show missing args / help as usual)
+
+    We intentionally do NOT inject when user asks for help:
+      - `msmodelslim analyze -h/--help` should show scopes help, not legacy help.
+    """
+    if not argv or 'analyze' not in argv:
+        return argv
+
+    idx = argv.index('analyze')
+    tail = argv[idx + 1:]
+
+    # Any help request should keep `analyze` help clean (do not auto-inject legacy).
+    if '-h' in tail or '--help' in tail:
+        return argv
+
+    # If user already provided a scope, do nothing.
+    if tail and tail[0] in ['linear', 'layer', 'attn']:
+        return argv
+
+    # If user requests help for `analyze`, keep original behavior.
+    if not tail or tail[0].startswith('-'):
+        return argv[:idx + 1] + ['legacy'] + argv[idx + 1:]
+
+    return argv
 
 
 def main():
@@ -71,33 +103,92 @@ def main():
                               help="Optional tag to match configs with verified scenario tags (e.g. mindie Atlas_A2_Inference, vllm cpu). "
                                    "User can add multiple tags; matching requires all tags to appear in the same scenario."
                                    "If user specifies this parameter but does not provide a hardware type tag, the current device type will be matched automatically.")
-
+    
     # Analyze command
-    analysis_parser = subparsers.add_parser('analyze', help='Model quantization sensitivity analyze tool')
-    analysis_parser.add_argument('--model_type', required=True,
-                                 help="Type of model to quantize (e.g. 'Qwen2.5-7B-Instruct', 'Qwen-QwQ-32B')")
-    analysis_parser.add_argument('--model_path', required=True, type=str,
-                                 help="Path to the original model")
-    analysis_parser.add_argument('--device', type=DeviceType, default=DeviceType.NPU, choices=DeviceType,
-                                 help="Target device type for Analysis")
-    analysis_parser.add_argument('--pattern',
-                                 nargs='*',
-                                 default=['*'],
-                                 help='Pattern list to analyze (default is ["*"], means all match)')
-    analysis_parser.add_argument('--metrics',
-                                 type=AnalysisMetrics,
-                                 default=AnalysisMetrics.KURTOSIS,
-                                 choices=AnalysisMetrics,
-                                 help='Analysis metrics to use: std, quantile, kurtosis, attention_mse, mse_model_wise (default: kurtosis)')
-    analysis_parser.add_argument('--calib_dataset', type=str, default='boolq.jsonl',
-                                 help='Calibration dataset file path or filename in lab_calib directory. '
-                                      'Supports .json and .jsonl formats (default: boolq.jsonl)')
-    analysis_parser.add_argument('--topk', type=int, default=15,
-                                 help='Number of top layers to output for disable_names '
-                                      '(default: 15, empirical value, for reference only)')
-    analysis_parser.add_argument('--trust_remote_code', type=convert_to_bool, default=False,
-                                 help="Trust custom code (bool type, must be True or False). "
-                                      "Please ensure the security of the loaded custom code file.")
+    analysis_parser = subparsers.add_parser(
+        'analyze',
+        help='Model quantization sensitivity analyze tool'
+    )
+
+    analyze_common_parser = argparse.ArgumentParser(add_help=False)
+    analyze_common_parser.add_argument('--model_type', required=True,
+                                       help="Type of model to analyze (e.g. 'Qwen2.5-7B-Instruct', 'Qwen-QwQ-32B')")
+    analyze_common_parser.add_argument('--model_path', required=True, type=str,
+                                       help="Path to the original model")
+    analyze_common_parser.add_argument('--device', type=DeviceType, default=DeviceType.NPU, choices=DeviceType,
+                                       help="Target device type for Analysis")
+    analyze_common_parser.add_argument('--calib_dataset', type=str, default='mix_calib.jsonl',
+                                       help='Calibration dataset file path or filename in lab_calib directory. '
+                                            'Supports .json and .jsonl formats (default: mix_calib.jsonl)')
+    analyze_common_parser.add_argument('--topk', type=int, default=15,
+                                       help='Number of top layers to output for disable_names '
+                                            '(default: 15, empirical value, for reference only)')
+    analyze_common_parser.add_argument('--trust_remote_code', type=convert_to_bool, default=False,
+                                       help="Trust custom code (bool type, must be True or False). "
+                                            "Please ensure the security of the loaded custom code file.")
+
+    analysis_subparsers = analysis_parser.add_subparsers(dest='scope', help='Analyze scopes')
+    analysis_subparsers.required = True
+
+    analysis_legacy_parser = analysis_subparsers.add_parser(
+        'legacy',
+        parents=[analyze_common_parser],
+        help='Legacy analyze mode (compatible with old `msmodelslim analyze --...` usage)'
+    )
+    analysis_legacy_parser.add_argument('--metrics',
+                                        type=str,
+                                        choices=[
+                                            'std', 'quantile', 'kurtosis',
+                                            'attention_mse',
+                                            'mse_layer_wise', 'mse_model_wise',
+                                        ],
+                                        default='kurtosis',
+                                        help='Analysis metrics: std, quantile, kurtosis, attention_mse, mse_layer_wise, mse_model_wise (default: kurtosis)')
+    analysis_legacy_parser.add_argument('--pattern',
+                                        nargs='*',
+                                        default=['*'],
+                                        help='Pattern list to analyze (default: ["*"])')
+
+    analysis_linear_parser = analysis_subparsers.add_parser(
+        'linear',
+        parents=[analyze_common_parser],
+        help='Analyze individual linear layers; use --pattern to filter what gets listed'
+    )
+    analysis_linear_parser.add_argument('--metrics',
+                                        type=str,
+                                        choices=['std', 'quantile', 'kurtosis'],
+                                        default='kurtosis',
+                                        help='Analysis metrics: std, quantile, kurtosis (default: kurtosis)')
+    analysis_linear_parser.add_argument('--pattern',
+                                        nargs='*',
+                                        default=['*'],
+                                        help='Pattern list to filter displayed linear layers (default: ["*"])')
+
+    analysis_layer_parser = analysis_subparsers.add_parser(
+        'layer',
+        parents=[analyze_common_parser],
+        help='Analyze layer/block as a group; --target selects modules to include in pipeline config'
+    )
+    analysis_layer_parser.add_argument('--metrics',
+                                       type=str,
+                                       choices=['mse_model_wise', 'mse_layer_wise'],
+                                       default='mse_layer_wise',
+                                       help='Analysis metrics: mse_model_wise, mse_layer_wise (default: mse_layer_wise)')
+    analysis_layer_parser.add_argument('--target',
+                                       nargs='*',
+                                       default=['*'],
+                                       help='Target list that maps to pipeline scope (default: ["*"])')
+
+    analysis_attn_parser = analysis_subparsers.add_parser(
+        'attn',
+        parents=[analyze_common_parser],
+        help='Analyze attention modules with mse metric (scope defaults to all attention modules)'
+    )
+    analysis_attn_parser.add_argument('--metrics',
+                                      type=str,
+                                      choices=['mse'],
+                                      default='mse',
+                                      help='Analysis metrics: mse (default: mse)')
 
     # auto tuning command
     tuning_parser = subparsers.add_parser('tune', help='Model quantization auto tuning tool')
@@ -122,7 +213,10 @@ def main():
                                  help="Trust custom code (bool type, must be True or False). "
                                       "Please ensure the security of the loaded custom code file.")
 
-    args = parser.parse_args()
+    argv = sys.argv[1:]
+    if argv[:1] == ['analyze']:
+        argv = _inject_analyze_legacy_scope(argv)
+    args = parser.parse_args(argv)
     if args.command == 'quant':
         from msmodelslim.cli.naive_quantization.__main__ import main as quant_main
         quant_main(args)
