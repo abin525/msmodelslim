@@ -58,8 +58,8 @@ def decode_fp4(
       - 其余运算全部在 target_device 上执行 (9.5x faster than CPU)
     """
     if target_device:
-        # NPU/GPU 路径: scale 必须先 CPU float32 再传
-        block_scales = block_scales.float().to(target_device)
+        # NPU/GPU 路径: scale 必须先 CPU float32 (多卡时 scale 可能已在 NPU 上)
+        block_scales = block_scales.cpu().float().to(target_device)
         packed_fp4_data = packed_fp4_data.to(target_device)
 
     lut = torch.tensor([0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0],
