@@ -20,10 +20,10 @@ See the Mulan PSL v2 for more details.
 """
 
 
-from typing import Dict, Any, List, Optional, Literal, Tuple, Union
+from typing import Annotated, Dict, Any, List, Optional, Literal, Tuple, Union
 
 import torch
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, AfterValidator, model_validator
 from torch import nn
 
 import msmodelslim.ir as qir
@@ -35,6 +35,7 @@ from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import logger_setter, get_logger
+from msmodelslim.utils.validation.pydantic import greater_than_zero, validate_str_length
 from .autoround_utils.trainer import BlockQuantTrainer
 from .autoround_utils.utils import get_shared_keys
 from .autoround_utils.wrapper import WrapperLinear
@@ -437,8 +438,8 @@ def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLine
 
 class QuantStrategyConfig(BaseModel):
     qconfig: LinearQConfig = Field(description="量化配置")
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=list, description="排除的模块名称")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list, description="排除的模块名称")
 
 
 def _validate_quantization_strategies(strategies: List[QuantStrategyConfig]) -> None:
@@ -516,7 +517,7 @@ def _validate_qconfig_group_size(qconfig: QConfig, field_path: str) -> None:
 
 class AutoroundProcessorConfig(AutoProcessorConfig):
     type: Literal["autoround_quant"] = Field(default="autoround_quant", description="处理器类型标识")
-    iters: int = Field(default=10, gt=0, description="迭代次数，必须大于0")
+    iters: Annotated[int, AfterValidator(greater_than_zero)] = Field(default=10, description="迭代次数，必须大于0")
     enable_minmax_tuning: bool = Field(default=True, description="是否启用最小最大值调优")
     enable_round_tuning: bool = Field(default=True, description="是否启用舍入调优")
     strategies: List[QuantStrategyConfig] = Field(default_factory=list, description="量化策略配置列表")

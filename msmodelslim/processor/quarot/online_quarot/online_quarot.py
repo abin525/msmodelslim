@@ -19,16 +19,17 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Literal, Optional, Dict, Callable
+from typing import Annotated, List, Literal, Optional, Dict, Callable
 
 import torch
 import torch.nn as nn
-from pydantic import field_validator
+from pydantic import field_validator, AfterValidator
 
 import msmodelslim.ir as qir
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger
@@ -40,8 +41,8 @@ from ..common.quarot_utils import QuaRotMode, create_rot, is_power_of_two, rotat
 class OnlineQuaRotProcessorConfig(AutoProcessorConfig):
     """简化的在线旋转处理器配置类"""
     type: Literal["online_quarot"] = "online_quarot"
-    include: Optional[List[str]] = None  # 包含模式列表
-    exclude: Optional[List[str]] = None  # 排除模式列表
+    include: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = None
+    exclude: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = None
     block_size: int = -1  # 块大小（默认值，可被 RotationConfig 中的 block_size 覆盖）
 
     @field_validator('block_size')
