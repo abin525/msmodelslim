@@ -29,9 +29,9 @@ from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.validation.value import (
     greater_than_zero,
     validate_normalized_value,
-    is_boolean,
     is_string_list,
     non_empty_string, int_greater_than_zero,
+    allow_empty_list, allow_empty_dict, at_least_one_key, in_range,
 )
 
 
@@ -61,7 +61,7 @@ def test_greater_than_zero(input_val: float, expect_return: float, should_raise:
         # 捕获异常并验证错误信息、action
         with pytest.raises(SchemaValidateError) as exc_info:
             greater_than_zero(input_val)
-        assert "value must be int or float, and value need greater than 0" in str(exc_info.value)
+        assert "value must be int/float/Decimal, and value need greater than 0" in str(exc_info.value)
         assert exc_info.value.action == "Please check the numeric value"
     else:
         # 验证正常返回值
@@ -143,42 +143,6 @@ def test_validate_normalized_value(
         assert error_msg_keyword in str(exc_info.value)
     else:
         result = validate_normalized_value(input_val)
-        assert result == expect_return
-
-
-# ------------------------------ 测试 is_boolean ------------------------------
-@pytest.mark.parametrize(
-    "input_val, expect_return, should_raise",
-    [
-        (True, True, False),
-        (False, False, False),
-        (0, None, True),
-        (1, None, True),
-        ("True", None, True),
-        (None, None, True),
-        (1.0, None, True),
-        ([], None, True),
-    ],
-    ids=[
-        "bool_True",
-        "bool_False",
-        "int_0_not_bool",
-        "int_1_not_bool",
-        "str_True_not_bool",
-        "None_not_bool",
-        "float_1.0_not_bool",
-        "list_empty_not_bool",
-    ],
-)
-def test_is_boolean(input_val: Any, expect_return: bool, should_raise: bool):
-    """测试 is_boolean：验证输入是否为 bool 类型"""
-    if should_raise:
-        with pytest.raises(SchemaValidateError) as exc_info:
-            is_boolean(input_val)
-        assert "value must be a boolean type" in str(exc_info.value)
-        assert exc_info.value.action == "Please provide a boolean value (True or False)"
-    else:
-        result = is_boolean(input_val)
         assert result == expect_return
 
 
@@ -296,4 +260,132 @@ def test_non_empty_string_validation(
     else:
         result = non_empty_string(input_val, field_name=field_name)
         # 函数应返回原始字符串（不对内容进行 strip）
+        assert result == expect_return
+
+
+# ------------------------------ 测试 allow_empty_list ------------------------------
+@pytest.mark.parametrize(
+    "input_val, expect_return, should_raise, msg_keyword",
+    [
+        ([], [], False, ""),
+        ([1, 2, 3], [1, 2, 3], False, ""),
+        ("not a list", None, True, "must be a list type"),
+        (123, None, True, "must be a list type"),
+        (None, None, True, "must be a list type"),
+    ],
+    ids=[
+        "empty_list",
+        "non_empty_list",
+        "string_not_list",
+        "int_not_list",
+        "None_not_list",
+    ],
+)
+def test_allow_empty_list(input_val, expect_return, should_raise, msg_keyword):
+    """测试 allow_empty_list：验证输入是否为列表类型，允许空列表"""
+    if should_raise:
+        with pytest.raises(SchemaValidateError) as exc_info:
+            allow_empty_list(input_val)
+        assert msg_keyword in str(exc_info.value)
+    else:
+        result = allow_empty_list(input_val)
+        assert result == expect_return
+
+
+# ------------------------------ 测试 allow_empty_dict ------------------------------
+@pytest.mark.parametrize(
+    "input_val, expect_return, should_raise, msg_keyword",
+    [
+        ({}, {}, False, ""),
+        ({"a": 1}, {"a": 1}, False, ""),
+        ("not a dict", None, True, "must be a dict type"),
+        (123, None, True, "must be a dict type"),
+        (None, None, True, "must be a dict type"),
+        ([], None, True, "must be a dict type"),
+    ],
+    ids=[
+        "empty_dict",
+        "non_empty_dict",
+        "string_not_dict",
+        "int_not_dict",
+        "None_not_dict",
+        "list_not_dict",
+    ],
+)
+def test_allow_empty_dict(input_val, expect_return, should_raise, msg_keyword):
+    """测试 allow_empty_dict：验证输入是否为字典类型，允许空字典"""
+    if should_raise:
+        with pytest.raises(SchemaValidateError) as exc_info:
+            allow_empty_dict(input_val)
+        assert msg_keyword in str(exc_info.value)
+    else:
+        result = allow_empty_dict(input_val)
+        assert result == expect_return
+
+
+# ------------------------------ 测试 at_least_one_key ------------------------------
+@pytest.mark.parametrize(
+    "input_val, expect_return, should_raise, msg_keyword",
+    [
+        ({"a": 1}, {"a": 1}, False, ""),
+        ({"x": "y", "z": 0}, {"x": "y", "z": 0}, False, ""),
+        ({}, None, True, "must have at least one key-value pair"),
+        ("not a dict", None, True, "must be a dict type"),
+        (None, None, True, "must be a dict type"),
+    ],
+    ids=[
+        "single_key",
+        "multiple_keys",
+        "empty_dict_fails",
+        "string_not_dict",
+        "None_not_dict",
+    ],
+)
+def test_at_least_one_key(input_val, expect_return, should_raise, msg_keyword):
+    """测试 at_least_one_key：验证字典至少包含一个键值对"""
+    if should_raise:
+        with pytest.raises(SchemaValidateError) as exc_info:
+            at_least_one_key(input_val)
+        assert msg_keyword in str(exc_info.value)
+    else:
+        result = at_least_one_key(input_val)
+        assert result == expect_return
+
+
+# ------------------------------ 测试 in_range ------------------------------
+@pytest.mark.parametrize(
+    "input_val, min_val, max_val, expect_return, should_raise, msg_keyword",
+    [
+        (5, 0, 10, 5, False, ""),
+        (0, 0, 10, 0, False, ""),
+        (10, 0, 10, 10, False, ""),
+        (5, None, 10, 5, False, ""),
+        (5, 0, None, 5, False, ""),
+        (-1, 0, 10, None, True, "must be greater than or equal to 0"),
+        (11, 0, 10, None, True, "must be less than or equal to 10"),
+        ("5", 0, 10, None, True, "must be a number"),
+        (None, 0, 10, None, True, "must be a number"),
+        ([1], 0, 10, None, True, "must be a number"),
+    ],
+    ids=[
+        "in_range",
+        "at_min",
+        "at_max",
+        "no_min",
+        "no_max",
+        "below_min",
+        "above_max",
+        "string_type_error",
+        "None_type_error",
+        "list_type_error",
+    ],
+)
+def test_in_range(input_val, min_val, max_val, expect_return, should_raise, msg_keyword):
+    """测试 in_range：验证数值是否在指定范围内"""
+    if should_raise:
+        with pytest.raises(SchemaValidateError) as exc_info:
+            in_range(input_val, min_val=min_val, max_val=max_val)
+        assert msg_keyword in str(exc_info.value)
+    else:
+        result = in_range(input_val, min_val=min_val, max_val=max_val)
         assert result == expect_return

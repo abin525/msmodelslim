@@ -20,11 +20,12 @@ See the Mulan PSL v2 for more details.
 """
 from dataclasses import field
 from enum import Enum
-from typing import Dict, List, Optional
+from typing import Annotated, Dict, List, Optional, Any
 
-from pydantic import Field, BaseModel
+from pydantic import Field, BaseModel, AfterValidator, ConfigDict
 
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
+from msmodelslim.utils.validation.pydantic import validate_str_length, greater_than_zero, in_range
 
 
 class ScenarioTagMatch(str, Enum):
@@ -41,16 +42,31 @@ class ScenarioTagMatch(str, Enum):
     STANDBY = 'standby'
 
 
+class LabelConfig(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    w_bit: Optional[Annotated[int, AfterValidator(greater_than_zero)]] = None
+    a_bit: Optional[Annotated[int, AfterValidator(greater_than_zero)]] = None
+    is_sparse: bool = False
+    kv_cache: bool = False
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return getattr(self, key, default)
+
+    def __getitem__(self, key: str) -> Any:
+        return getattr(self, key)
+
+
 class Metadata(BaseModel):
     # ID of the quantization config, e.g., 'Qwen3-32B W8A8'
-    config_id: str = 'Unknown'
+    config_id: Annotated[str, AfterValidator(validate_str_length())] = 'Unknown'
     # score of the quantization config, used to sort the quantization configs
-    score: float = 100.0
+    score: Annotated[float, AfterValidator(in_range(min_val=0))] = 100.0
     # label of the quantization config, used to filter the quantization configs.
     # e.g., # {'w_bit': 8, 'a_bit': 8, 'is_sparse': True, 'kv_cache': True}
-    label: dict = Field(default_factory=dict)
+    label: LabelConfig = Field(default_factory=LabelConfig)
     # verified model types, e.g., ['LLaMa3.1-70B', 'Qwen2.5-72B']
-    verified_model_types: List[str] = field(default_factory=list)
+    verified_model_types: List[Annotated[str, AfterValidator(validate_str_length())]] = field(default_factory=list)
     # verified_tags: Dict[model_type, List[List[tags]]]
     # key: model_type; value: list of scenarios, each scenario is a list of tags (e.g. ["MindIE","Atlas_A2_Inference"], ["vLLM-Ascend","Atlas_A3_Inference"])
     verified_tags: Dict[str, List[List[str]]] = Field(default_factory=dict)
