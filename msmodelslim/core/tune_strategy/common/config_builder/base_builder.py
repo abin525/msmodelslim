@@ -18,7 +18,7 @@ See the Mulan PSL v2 for more details.
 from abc import ABC, abstractmethod
 from typing import Any, List
 
-from msmodelslim.core.practice import Metadata
+from msmodelslim.core.practice import Metadata, LabelConfig
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1ServiceConfig
 from msmodelslim.core.quant_service.modelslim_v1.save import AscendV1Config
 
@@ -42,7 +42,7 @@ class QuantizationConfigBuilder(ABC):
 
     def build_metadata(self, **kwargs: Any) -> Metadata:
         """构建 metadata 组件。"""
-        return Metadata(config_id="unknown", label={})
+        return Metadata(config_id="unknown", label=LabelConfig())
 
     @abstractmethod
     def build_spec_process(self, **kwargs: Any) -> List[Any]:

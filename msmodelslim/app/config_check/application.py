@@ -1,0 +1,177 @@
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+from typing import Dict, Type, List
+
+from pydantic import ValidationError
+from msmodelslim.core.quant_service.interface import BaseQuantConfig
+from msmodelslim.utils.exception import SchemaValidateError
+from msmodelslim.utils.security import yaml_safe_load
+from msmodelslim.app.config_check.result_displayer_infra import ConfigCheckError, ConfigCheckResult
+
+_CONFIG_CLASSES: Dict[str, Type[BaseQuantConfig]] = {}
+
+
+def _get_config_class(apiversion: str) -> Type[BaseQuantConfig]:
+    """根据 apiversion 获取配置类"""
+    if not _CONFIG_CLASSES:
+        from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1QuantConfig
+        from msmodelslim.core.quant_service.modelslim_v0.quant_config import ModelslimV0QuantConfig
+        from msmodelslim.core.quant_service.multimodal_vlm_v1.quant_config import MultimodalVLMModelslimV1QuantConfig
+        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import MultimodalSDModelslimV1QuantConfig
+        _CONFIG_CLASSES.update({
+            'modelslim_v1': ModelslimV1QuantConfig,
+            'modelslim_v0': ModelslimV0QuantConfig,
+            'multimodal_vlm_modelslim_v1': MultimodalVLMModelslimV1QuantConfig,
+            'multimodal_sd_modelslim_v1': MultimodalSDModelslimV1QuantConfig,
+        })
+
+    if apiversion in _CONFIG_CLASSES:
+        return _CONFIG_CLASSES[apiversion]
+    raise SchemaValidateError(
+        f"Unknown apiversion '{apiversion}'",
+        action=f"Supported apiversions: {list(_CONFIG_CLASSES.keys())}"
+    )
+
+
+_SUGGESTIONS = {
+    'missing': "This field is required. Please add it to your config.",
+    'string_type': "This field must be a string.",
+    'int_type': "This field must be an integer.",
+    'float_type': "This field must be a float.",
+    'bool_type': "This field must be a boolean.",
+    'list_type': "This field must be a list.",
+    'dict_type': "This field must be a dict.",
+    'extra_forbid': "This field is not allowed. Please remove it.",
+    'enum': "Please check the allowed values for this field.",
+    'string_too_long': "Please shorten this string value.",
+    'int_parsing': "This field must be an integer.",
+    'float_parsing': "This field must be a number.",
+}
+
+
+def _extract_errors(validation_error: ValidationError) -> List[ConfigCheckError]:
+    """从 Pydantic ValidationError 递归提取所有原始错误"""
+    errors = []
+    seen = set()
+    _collect_errors(validation_error, errors, seen, prefix=())
+    return errors
+
+
+def _collect_errors(exc, errors: List[ConfigCheckError], seen: set, prefix: tuple):
+    """递归收集 ValidationError 中的所有错误，保留完整路径前缀"""
+    if not isinstance(exc, ValidationError):
+        return
+
+    for err in exc.errors():
+        error_type = err.get('type', '')
+        loc = prefix + tuple(err.get('loc', ()))
+
+        if 'value_error' in error_type:
+            inner_exc = err.get('ctx', {}).get('error')
+            if isinstance(inner_exc, ValueError):
+                cause = inner_exc.__cause__
+                if isinstance(cause, ValidationError):
+                    _collect_errors(cause, errors, seen, prefix=loc)
+                    continue
+
+                key = (loc, error_type)
+                if key not in seen:
+                    seen.add(key)
+                    # 使用 Exception.__str__ 获取原始消息，避免 SchemaValidateError 的格式化
+                    msg = Exception.__str__(inner_exc)
+                    suggestion = getattr(inner_exc, 'action', '') or ''
+                    errors.append(ConfigCheckError(
+                        error_type="error",
+                        location=".".join(str(x) for x in loc),
+                        message=msg,
+                        suggestion=suggestion,
+                    ))
+        else:
+            key = (loc, error_type)
+            if key not in seen:
+                seen.add(key)
+                errors.append(ConfigCheckError(
+                    error_type="error",
+                    location=".".join(str(x) for x in loc),
+                    message=err.get('msg', ''),
+                    suggestion=_SUGGESTIONS.get(error_type, ''),
+                ))
+
+
+class ConfigCheckApplication:
+
+    def check_quant_config(self, config_path: str) -> ConfigCheckResult:
+        """校验量化配置 YAML 文件格式
+
+        调用 Pydantic model_validate 验证配置。
+        patched __init__ 抛出 SchemaValidateError（继承 ValueError），
+        编译验证器捕获它并继续验证其他字段。
+        最终 model_validate 抛出 SchemaValidateError，
+        其 __cause__ 中的 ValidationError 包含嵌套的所有错误，
+        通过 _collect_errors 递归提取。
+
+        Args:
+            config_path: 配置文件路径
+
+        Returns:
+            ConfigCheckResult，包含 passed 和 errors
+        """
+        try:
+            config_data = yaml_safe_load(config_path)
+
+            if not isinstance(config_data, dict):
+                return ConfigCheckResult(
+                    passed=False, config_path=config_path,
+                    errors=[ConfigCheckError(
+                        error_type="error", location="root",
+                        message="Config file must be a dictionary structure",
+                    )],
+                )
+
+            apiversion = config_data.get('apiversion', 'Unknown')
+            config_class = _get_config_class(apiversion)
+
+            config_class.model_validate(config_data)
+
+            return ConfigCheckResult(passed=True, config_path=config_path)
+
+        except SchemaValidateError as e:
+            cause = e.__cause__
+            if isinstance(cause, ValidationError):
+                return ConfigCheckResult(
+                    passed=False, config_path=config_path,
+                    errors=_extract_errors(cause),
+                )
+            return ConfigCheckResult(
+                passed=False, config_path=config_path,
+                errors=[ConfigCheckError(
+                    error_type="error", location="root",
+                    message=str(e),
+                )],
+            )
+        except Exception as e:
+            return ConfigCheckResult(
+                passed=False, config_path=config_path,
+                errors=[ConfigCheckError(
+                    error_type="error", location="root",
+                    message=str(e),
+                )],
+            )

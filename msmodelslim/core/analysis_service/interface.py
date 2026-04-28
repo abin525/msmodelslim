@@ -19,12 +19,13 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List
+from typing import Annotated, Any, Dict, List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, AfterValidator
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
+from msmodelslim.utils.validation.pydantic import validate_str_length
 
 
 class AnalysisConfig(BaseModel):
@@ -35,7 +36,7 @@ class AnalysisConfig(BaseModel):
         description="分析指标名，如 std / quantile / kurtosis / attention_mse / mse_model_wise",
     )
     calib_dataset: str = Field(..., description="校准数据集名称，用于前向收集激活")
-    patterns: List[str] = Field(default_factory=lambda: ["*"], description="层名匹配模式，支持 fnmatch")
+    patterns: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=lambda: ["*"], description="层名匹配模式，支持 fnmatch")
 
 
 class AnalysisResult(BaseModel):
@@ -46,7 +47,7 @@ class AnalysisResult(BaseModel):
         description="List of {'name': str, 'score': float}",
     )
     method: str = Field(..., description="分析方法名，如 std / kurtosis")
-    patterns: List[str] = Field(default_factory=list, description="层匹配模式")
+    patterns: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list, description="层匹配模式")
 
 
 class IAnalysisService(ABC):
