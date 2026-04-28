@@ -19,9 +19,9 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 import functools
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional
 
-from pydantic import Field
+from pydantic import Field, AfterValidator
 from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -30,6 +30,7 @@ from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoProcessorConfigList, AutoSessionProcessor
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from msmodelslim.processor.analysis.binary_operator.metrics.factory import BinaryAnalysisMethodFactory
 
 
@@ -41,7 +42,7 @@ class BinaryAnalysisProcessorConfig(AutoProcessorConfig):
         default="mse",
         description="Analysis method: mse",
     )
-    patterns: List[str] = Field(
+    patterns: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
         default_factory=lambda: ["*"],
         description="Layer name patterns to analyze",
     )
