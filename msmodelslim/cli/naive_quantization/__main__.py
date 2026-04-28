@@ -39,6 +39,7 @@ from msmodelslim.core.context import ContextFactory
 def get_practice_dir():
     cur_dir = os.path.dirname(os.path.abspath(__file__))
     lab_practice_dir = os.path.abspath(os.path.join(cur_dir, '../../lab_practice'))
+    lab_practice_dir = os.path.realpath(lab_practice_dir)
     lab_practice_dir = get_valid_read_path(lab_practice_dir, is_dir=True)
     return Path(lab_practice_dir)
 
@@ -46,6 +47,7 @@ def get_practice_dir():
 def get_dataset_dir():
     cur_dir = os.path.dirname(os.path.abspath(__file__))
     lab_calib_dir = os.path.abspath(os.path.join(cur_dir, '../../lab_calib'))
+    lab_calib_dir = os.path.realpath(lab_calib_dir)
     lab_calib_dir = get_valid_read_path(lab_calib_dir, is_dir=True)
     return Path(lab_calib_dir)
 

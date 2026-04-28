@@ -24,6 +24,29 @@ import os
 from configparser import ConfigParser
 
 from setuptools import setup, find_packages
+from setuptools.command.develop import develop as _develop
+
+
+def _ensure_data_symlinks():
+    """pip -e 安装时为数据目录创建符号链接, 保持单一数据源。"""
+    pkg_dir = os.path.dirname(os.path.abspath(__file__))
+    ms_dir = os.path.join(pkg_dir, 'msmodelslim')
+    for d in ('config', 'lab_practice', 'lab_calib'):
+        link = os.path.join(ms_dir, d)
+        target = os.path.join(pkg_dir, d)
+        if os.path.islink(link):
+            if os.readlink(link) != os.path.relpath(target, ms_dir):
+                os.unlink(link)
+                os.symlink(os.path.relpath(target, ms_dir), link)
+        elif not os.path.exists(link):
+            os.symlink(os.path.relpath(target, ms_dir), link)
+
+
+class _DevelopWithSymlinks(_develop):
+    def run(self):
+        _ensure_data_symlinks()
+        _develop.run(self)
+
 
 config = ConfigParser()
 config.read('./config/config.ini')
@@ -71,6 +94,7 @@ setup(
     description='msModelSlim, MindStudio ModelSlim Tools',
     long_description_content_type='text/markdown',
     url=config.get('URL', 'repository_url'),
+    cmdclass={'develop': _DevelopWithSymlinks},
     packages=find_packages(exclude=['precision_tool', 'security', ]) + ['msmodelslim.config', 'msmodelslim.lab_calib',
                                                                         'msmodelslim.lab_practice'],
     package_dir={
