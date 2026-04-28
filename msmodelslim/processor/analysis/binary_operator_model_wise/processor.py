@@ -14,10 +14,10 @@ EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
 MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 """
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple
 
 import torch
-from pydantic import Field
+from pydantic import Field, AfterValidator
 from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -26,6 +26,7 @@ from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoProcessorConfigList, AutoSessionProcessor
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError, UnsupportedError
+from msmodelslim.utils.validation.pydantic import validate_str_length
 
 from .metrics.factory import ModelWiseMethodFactory
 
@@ -85,7 +86,7 @@ class BinaryOperatorModelWiseProcessorConfig(AutoProcessorConfig):
         default="mse_model_wise",
         description="分析方法：mse",
     )
-    quant_modules: List[str] = Field(
+    quant_modules: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
         default_factory=lambda: ["*"],
         description=(
             "与 linear_quant.include、CLI --quant_modules 一致（YAML 占位 ${quant_modules}）；"
