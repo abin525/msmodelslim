@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 __all__ = [
     'PracticeConfig',
     'Metadata',
+    'LabelConfig',
 ]
 
-from .interface import PracticeConfig, Metadata
+from .interface import PracticeConfig, Metadata, LabelConfig

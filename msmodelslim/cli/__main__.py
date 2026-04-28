@@ -122,6 +122,11 @@ def main():
                                  help="Trust custom code (bool type, must be True or False). "
                                       "Please ensure the security of the loaded custom code file.")
 
+    # Config check command
+    check_parser = subparsers.add_parser('check', help='Quantization config YAML format validation tool')
+    check_parser.add_argument('--practice', action='store_true', help='Check practice config YAML file')
+    check_parser.add_argument('--config_path', type=str, help='Path to practice config YAML file')
+
     args = parser.parse_args()
     if args.command == 'quant':
         from msmodelslim.cli.naive_quantization.__main__ import main as quant_main
@@ -132,6 +137,9 @@ def main():
     elif args.command == 'tune':
         from msmodelslim.cli.auto_tuning.__main__ import main as tuning_main
         tuning_main(args)
+    elif args.command == 'check':
+        from msmodelslim.cli.config_check.__main__ import main as check_main
+        check_main(args)
     else:
         # 可扩展其他组件
         parser.print_help()
