@@ -23,7 +23,7 @@ from typing import Generator, List, Optional, Literal, Annotated
 from pydantic import Field, model_validator, AfterValidator
 
 from msmodelslim.core.const import DeviceType
-from msmodelslim.core.practice import PracticeConfig, Metadata
+from msmodelslim.core.practice import PracticeConfig, Metadata, LabelConfig
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1ServiceConfig
 from msmodelslim.core.quant_service.modelslim_v1.save import AscendV1Config
 from msmodelslim.core.quantizer.base import QConfig
@@ -78,7 +78,7 @@ def _create_default_template() -> ModelslimV1ServiceConfig:
 def _get_default_metadata():
     return Metadata(
         config_id='standing_high',
-        label={'w_bit': 8, 'a_bit': 8, 'is_sparse': False, 'kv_cache': False},
+        label=LabelConfig(w_bit=8, a_bit=8, is_sparse=False, kv_cache=False),
     )
 
 

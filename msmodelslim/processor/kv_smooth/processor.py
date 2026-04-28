@@ -32,6 +32,7 @@ from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import ToDoError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.validation.value import greater_than_zero
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from .fused_interface import KVSmoothFusedInterface, KVSmoothFusedType, KVSmoothFusedUnit
 from .listener import KVCacheListenerManager
 
@@ -62,8 +63,8 @@ class KeyStatesMaximumCollector:
 class KVSmoothProcessorConfig(AutoProcessorConfig):
     type: Literal["kv_smooth"] = "kv_smooth"
     smooth_factor: Annotated[float, AfterValidator(greater_than_zero)] = 1.0
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=lambda: [], description="排除的模块名称")
 
 
 @QABCRegistry.register(dispatch_key=KVSmoothProcessorConfig, abc_class=AutoSessionProcessor)
