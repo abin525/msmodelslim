@@ -22,10 +22,10 @@ See the Mulan PSL v2 for more details.
 
 import re
 from collections import defaultdict
-from typing import List, Optional, Dict, Literal
+from typing import List, Optional, Dict, Literal, Annotated
 
 import torch
-from pydantic import ConfigDict
+from pydantic import ConfigDict, AfterValidator, Field
 from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -40,6 +40,7 @@ from msmodelslim.utils.exception import VersionError, UnsupportedError
 from msmodelslim.utils.function_hijacker import hijack_function
 from msmodelslim.utils.hook_utils import add_before_hook, add_after_hook, restore_target
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.utils.validation.pydantic import validate_str_length
 
 DYNAMIC_AVAILABLE = True
 try:
@@ -55,8 +56,8 @@ LAYER_IDX_NAME = "layer_idx" if DYNAMIC_AVAILABLE else None
 class DynamicCacheProcessorConfig(AutoProcessorConfig):
     type: Literal['dynamic_cache'] = "dynamic_cache"
     qconfig: QConfig
-    include: List[str] = []
-    exclude: List[str] = []
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list)
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="forbid")   
 

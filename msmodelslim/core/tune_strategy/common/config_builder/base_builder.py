@@ -42,7 +42,7 @@ class QuantizationConfigBuilder(ABC):
 
     def build_metadata(self, **kwargs: Any) -> Metadata:
         """构建 metadata 组件。"""
-        return Metadata(config_id="unknown", label={})
+        return Metadata(config_id="unknown", label=dict())
 
     @abstractmethod
     def build_spec_process(self, **kwargs: Any) -> List[Any]:
