@@ -53,8 +53,9 @@ class ModelslimError(Exception):
         return desc
 
     @classmethod
-    def create_exception(cls, name: str, code: int, default_message: str = '') -> Type[Self]:
-        return type(name, (cls,), {"code": code, "default_message": default_message})
+    def create_exception(cls, name: str, code: int, default_message: str = '', extra_bases: tuple = ()) -> Type[Self]:
+        bases = (cls,) + extra_bases
+        return type(name, bases, {"code": code, "default_message": default_message})
 
 
 # EnvironmentError
@@ -74,7 +75,8 @@ InvalidModelError: Type[ModelslimError] = MisbehaviorError.create_exception("Inv
 InvalidDatasetError: Type[ModelslimError] = MisbehaviorError.create_exception("InvalidDatasetError", 202,
                                                                               "Invalid dataset to load.")
 SchemaValidateError: Type[ModelslimError] = MisbehaviorError.create_exception("SchemaValidateError", 203,
-                                                                              "Argument schema validation failed.")
+                                                                              "Argument schema validation failed.",
+                                                                              extra_bases=(ValueError,))
 SecurityError: Type[ModelslimError] = MisbehaviorError.create_exception("SecurityError", 204,
                                                                         "Potential security risk.")
 
