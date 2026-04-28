@@ -49,6 +49,7 @@ msmodelslim analyze <scope> [参数选项]
 - `layer`: 整个 Decoder 层级敏感度分析，输出的结果为整层排序结果
 
 > [!note] 兼容说明
+>
 > - 为了兼容历史脚本，仍支持旧写法 `msmodelslim analyze --model_type ... --model_path ...`（不显式写 scope）。
 > - 推荐新写法：显式指定 scope，可获得更清晰的 help 和更稳定的参数语义。
 
@@ -210,7 +211,8 @@ msmodelslim analyze [通用参数] --pattern ... --metrics ...
   - 推荐用于：希望从模型最终输出角度评估各层量化影响的场景，无需模型适配；适合做**整层回退**或按结构做**整块回退**（例如整个 attention / 整个 mlp）。
 - **使用注意**:
   - `target` 参数会直接影响在对比单个 Decoder 层量化前/量化后误差时，哪些结构会被量化；target 选择不同，对比出来的排序结果也会不同。
-  - 不同模型的前向传播过程不同，只有当前 Decoder 层的输出可以直接作为下一层输入时能够使用；若层间输入输出无法对齐，会报错显示不支持。
+  - 受校准数据集规模影响较大。对于大模型，若校准数据量较大，会显著增加前向次数与中间输出缓存开销，可能导致 OOM。
+  - 该指标依赖逐层“链式”前向（将上一层输出作为下一层输入）。若某层开始出现层间输入输出无法对齐，分析会打印 warning 并从该层起跳过后续层；最终排名仅包含已成功完成链式分析的层。该情况常出现于MTP层，MTP层通常比较敏感，可以优先回退。
 
 ##### mse_layer_wise (Layer-wise MSE) - 层级 MSE 算法
 
@@ -239,6 +241,7 @@ msmodelslim analyze [通用参数] --pattern ... --metrics ...
   - 推荐场景：需要对注意力模块进行量化的场景。
   - 前提条件：所用 `model_type` 对应的模型适配器需继承并实现 **AttentionMSEAnalysisInterface**。
 - **适配流程**:
+
 ```python
 class AttentionMSEAnalysisInterface(ABC):
     @abstractmethod
@@ -252,7 +255,7 @@ class AttentionMSEAnalysisInterface(ABC):
 
 - **get_attention_module_cls()**：返回用于匹配注意力层的模块类名（字符串）。分析时会在该类型模块上挂 hook，仅对此类模块采集输出并计算 MSE。
 - **get_attention_output_extractor()**：返回一个提取函数，入参为 attention 模块 `forward` 的完整输出（多为 `tuple` 或单个 `Tensor`），从该输出中取出用于敏感度分析的张量并返回。
- - **特点**：数值越大表示该注意力层在量化后输出偏差越大、越敏感。
+- **特点**：数值越大表示该注意力层在量化后输出偏差越大、越敏感。
 
 ### 使用示例
 
