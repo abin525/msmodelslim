@@ -25,6 +25,28 @@ from configparser import ConfigParser
 
 from setuptools import setup, find_packages
 
+
+def _ensure_data_symlinks():
+    """为 pip -e 可编辑安装创建数据目录的符号链接。
+
+    数据目录 (config/lab_practice/lab_calib) 的唯一真实副本在 repo 根目录。
+    安装时在 msmodelslim 包内创建符号链接, 保持单一数据源。
+    """
+    package_dir = os.path.dirname(os.path.abspath(__file__))
+    ms_dir = os.path.join(package_dir, 'msmodelslim')
+    for data_dir in ('config', 'lab_practice', 'lab_calib'):
+        link = os.path.join(ms_dir, data_dir)
+        target = os.path.join(package_dir, data_dir)
+        if os.path.islink(link):
+            if os.readlink(link) != os.path.relpath(target, ms_dir):
+                os.unlink(link)
+                os.symlink(os.path.relpath(target, ms_dir), link)
+        elif not os.path.exists(link):
+            os.symlink(os.path.relpath(target, ms_dir), link)
+
+
+_ensure_data_symlinks()
+
 config = ConfigParser()
 config.read('./config/config.ini')
 
