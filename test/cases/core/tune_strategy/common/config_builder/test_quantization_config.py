@@ -6,7 +6,7 @@ Unit tests for msmodelslim.core.tune_strategy.common.config_builder.quantization
 """
 import pytest
 
-from msmodelslim.core.practice import Metadata
+from msmodelslim.core.practice import Metadata, LabelConfig
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1ServiceConfig
 from msmodelslim.core.quant_service.modelslim_v1.save import AscendV1Config
 from msmodelslim.core.tune_strategy.common.config_builder.quantization_config import (
@@ -29,7 +29,7 @@ class TestQuantizationConfig:
         场景：构造 QuantizationConfig 时传入 apiversion、metadata、spec。
         预期：各字段与入参一致。
         """
-        metadata = Metadata(config_id="test", label={})
+        metadata = Metadata(config_id="test", label=LabelConfig())
         spec = ModelslimV1ServiceConfig(
             runner="auto",
             process=[],

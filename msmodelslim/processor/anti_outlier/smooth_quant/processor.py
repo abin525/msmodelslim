@@ -31,7 +31,7 @@ from msmodelslim.ir.norm_bias import RMSNormBias
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.logging import get_logger, logger_setter
-from msmodelslim.utils.validation.value import validate_normalized_value, is_boolean
+from msmodelslim.utils.validation.pydantic import validate_normalized_value, validate_str_length
 
 from ..common import (
     SmoothQuantConfig,
@@ -48,9 +48,9 @@ from .interface import SmoothQuantInterface
 class SmoothQuantProcessorConfig(AutoProcessorConfig):
     type: Literal["smooth_quant"] = "smooth_quant"
     alpha: Annotated[float, AfterValidator(validate_normalized_value)] = 0.5
-    symmetric: Annotated[bool, AfterValidator(is_boolean)] = True
-    include: Optional[List[str]] = None
-    exclude: Optional[List[str]] = None
+    symmetric: bool = True
+    include: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = None
+    exclude: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = None
 
 
 @QABCRegistry.register(dispatch_key=SmoothQuantProcessorConfig, abc_class=AutoSessionProcessor)
