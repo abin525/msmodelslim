@@ -134,35 +134,4 @@ def init_config():
     return modelslim_config
 
 
-class _LazyConfigProxy:
-    """延迟重载代理：每次访问属性时检查 config.ini mtime，变更则自动重载。
-
-    解决 pip -e 模式下修改 config.ini 后无需重启即可生效。
-    """
-    def __init__(self):
-        self._config = init_config()
-        self._mtime = self._get_mtime()
-
-    @staticmethod
-    def _get_mtime():
-        try:
-            return os.path.getmtime(os.path.join(
-                os.path.dirname(os.path.abspath(__file__)), '..', 'config', 'config.ini'))
-        except OSError:
-            return 0
-
-    def _maybe_reload(self):
-        mtime = self._get_mtime()
-        if mtime > self._mtime:
-            self._config = init_config()
-            self._mtime = mtime
-
-    def __getattr__(self, name):
-        self._maybe_reload()
-        return getattr(self._config, name)
-
-    def __repr__(self):
-        return repr(self._config)
-
-
-msmodelslim_config = _LazyConfigProxy()
+msmodelslim_config = init_config()
