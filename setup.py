@@ -30,7 +30,8 @@ def _ensure_data_symlinks():
     """为 pip -e 可编辑安装创建数据目录的符号链接。
 
     数据目录 (config/lab_practice/lab_calib) 的唯一真实副本在 repo 根目录。
-    安装时在 msmodelslim 包内创建符号链接, 保持单一数据源。
+    仅在可编辑安装时创建符号链接, 保持单一数据源。
+    pip install . 常规安装不受影响。
     """
     package_dir = os.path.dirname(os.path.abspath(__file__))
     ms_dir = os.path.join(package_dir, 'msmodelslim')
@@ -45,7 +46,17 @@ def _ensure_data_symlinks():
             os.symlink(os.path.relpath(target, ms_dir), link)
 
 
-_ensure_data_symlinks()
+# 仅在可编辑安装时创建符号链接 (pip install -e)
+# 常规 pip install . 不受影响 — 数据文件通过 package_data 包含
+if os.environ.get('SETUPTOOLS_ENABLE_FEATURES', '') or 'develop' in os.environ.get('DISTUTILS_DEBUG', ''):
+    _ensure_data_symlinks()
+
+from setuptools.command.develop import develop as _develop
+
+class _DevelopWithSymlinks(_develop):
+    def run(self):
+        _ensure_data_symlinks()
+        _develop.run(self)
 
 config = ConfigParser()
 config.read('./config/config.ini')
@@ -88,6 +99,7 @@ setup(
     description='msModelSlim, MindStudio ModelSlim Tools',
     long_description_content_type='text/markdown',
     url=config.get('URL', 'repository_url'),
+    cmdclass={'develop': _DevelopWithSymlinks},
     packages=find_packages(exclude=['precision_tool', 'security', ]) + ['msmodelslim.config', 'msmodelslim.lab_calib',
                                                                         'msmodelslim.lab_practice'],
     package_dir={
