@@ -28,7 +28,7 @@ from msmodelslim.core.practice import PracticeConfig
 from msmodelslim.core.const import DeviceType
 from msmodelslim.model import IModel
 from msmodelslim.utils.plugin import TypedConfig
-from msmodelslim.utils.validation.pydantic import validate_str_length
+from msmodelslim.utils.validation.pydantic import validate_str_length, greater_than_zero, in_range
 
 TUNING_STRATEGY_PLUGIN_PATH = "msmodelslim.tuning_strategy.plugins"
 
@@ -43,8 +43,8 @@ class AccuracyExpectation(BaseModel):
         str,
         AfterValidator(validate_str_length())
     ] = Field(description="数据集名称")
-    target: Decimal = Field(gt=Decimal('0'), description="目标精度，必须 > 0")
-    tolerance: Decimal = Field(ge=Decimal('0'), description="相对目标精度可容忍的偏差，必须 >= 0")
+    target: Annotated[Decimal, AfterValidator(greater_than_zero)] = Field(description="目标精度，必须 > 0")
+    tolerance: Annotated[Decimal, AfterValidator(in_range(min_val=0))] = Field(description="相对目标精度可容忍的偏差，必须 >= 0")
 
 
 class EvaluateResult(BaseModel):

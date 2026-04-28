@@ -19,7 +19,8 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, AfterValidator
+from typing import Annotated
 
 from msmodelslim.core.practice import Metadata
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1ServiceConfig
@@ -27,6 +28,7 @@ from msmodelslim.processor.base import AutoProcessorConfig, AutoProcessorConfigL
 from msmodelslim.processor.quant.linear import LinearProcessorConfig
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.validation.pydantic import validate_str_length
 
 from msmodelslim.core.tune_strategy.common.config_builder.base_builder import QuantizationConfigBuilder
 from msmodelslim.core.tune_strategy.common.config_builder.quantization_config import TuningSearchSpace
@@ -36,7 +38,7 @@ class StructureConfig(BaseModel):
     """结构配置，定义模型结构的量化配置"""
     type: str = Field(min_length=1, description="结构类型，非空，例如 'GQA', 'MoE', 'FFN'")
     include: List[str] = Field(..., min_length=1, description="包含的模式列表，必选，不可为空且不能包含空字符串，例如 ['*self_attn*']")
-    exclude: Optional[List[str]] = Field(default=None, description="排除的模式列表，例如 ['*kv_b_proj', '*wq_b']")
+    exclude: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = Field(default=None, description="排除的模式列表，例如 ['*kv_b_proj', '*wq_b']")
 
     @field_validator("include")
     @classmethod
@@ -137,9 +139,9 @@ class ExpertExperienceConfigBuilder(QuantizationConfigBuilder):
         return Metadata(
             config_id="standing_high_with_experience",
             label={
-                "w_bit": w_bit,
-                "a_bit": a_bit,
-                "is_sparse": False,
+                "w_bit": w_bit,	 
+                "a_bit": a_bit,	 
+                "is_sparse": False,	 
                 "kv_cache": False,
             },
         )
