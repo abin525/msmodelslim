@@ -243,6 +243,16 @@ YAML配置文件的基本结构如下：
 
 ```yaml
 apiversion: "modelslim_v1"   # 协议版本：用于选择后端量化服务的版本
+metadata:                     # 元数据配置（可选）：量化配置的元信息
+  config_id: "config-name"   # 配置标识：用于标识量化配置，长度不超过200字符
+  score: 90                  # 配置评分：用于配置排序，必须大于等于0
+  label:                      # 配置标签：用于配置筛选
+    w_bit: 8                  # 权重位宽：必须大于0
+    a_bit: 8                  # 激活位宽：必须大于0
+    is_sparse: false          # 是否稀疏量化
+    kv_cache: false           # 是否KV缓存量化
+  verified_model_types: []    # 已验证模型类型列表
+  verified_tags: {}           # 已验证场景标签
 spec:                         # 具体的量化服务配置字段
   runner: "auto"              # 量化调度器类型。默认：auto
   prior: [ ]                  # 前置阶段列表（可选）：先于主流程执行的阶段，每阶段含 process 与 dataset
@@ -266,6 +276,73 @@ spec:                         # 具体的量化服务配置字段
 | modelslim_v1 | 逐步完善 | 推荐  |
 | multimodal_vlm_modelslim_v1 | 逐步完善 | 推荐  |
 | multimodal_sd_modelslim_v1 | 逐步完善 | 推荐  |
+
+#### metadata 字段详解
+
+**作用**: 定义量化配置的元数据信息，包括配置标识、评分、标签等，用于配置管理和筛选。
+
+**类型**: `object`
+
+**字段说明**:
+
+| 字段名 | 作用 | 类型 | 可选/必选 | 校验规则 | 默认值 |
+|--------|------|------|----------|----------|--------|
+| config_id | 配置标识 | string | 可选 | 长度不超过200字符 | `"Unknown"` |
+| score | 配置评分 | float | 可选 | 必须大于等于0 | `100.0` |
+| label | 配置标签 | object | 可选 | - | `{}` |
+| verified_model_types | 已验证模型类型列表 | list[string] | 可选 | 每个字符串长度不超过200字符，支持空列表 | `[]` |
+| verified_tags | 已验证场景标签 | dict | 可选 | 支持空字典 | `{}` |
+
+**label 字段说明**:
+
+| 字段名 | 作用 | 类型 | 可选/必选 | 校验规则 | 默认值 |
+|--------|------|------|----------|----------|--------|
+| w_bit | 权重位宽 | int | 可选 | 必须大于0 | `None` |
+| a_bit | 激活位宽 | int | 可选 | 必须大于0 | `None` |
+| is_sparse | 是否稀疏量化 | bool | 可选 | - | `False` |
+| kv_cache | 是否KV缓存量化 | bool | 可选 | - | `False` |
+
+**校验规则说明**:
+
+量化配置文件中的字段会进行以下校验：
+
+1. **字符串长度校验**：`config_id`、`verified_model_types` 中的每个字符串长度不超过200字符
+2. **数值范围校验**：
+   - `score`：必须大于等于0
+   - `w_bit`、`a_bit`：如果指定，必须大于0
+3. **空值支持**：
+   - `verified_model_types`：支持空列表 `[]`
+   - `verified_tags`：支持空字典 `{}`
+4. **额外字段**：配置文件允许包含未定义的额外字段，不会被拒绝
+
+**校验行为说明**：
+
+校验会一次性检查所有字段，返回所有发现的格式错误。修复部分错误后可重新校验以发现其余问题。
+
+**配置示例**:
+
+```yaml
+metadata:
+  config_id: "qwen3-8b-w8a8s"    # 配置标识
+  score: 90                      # 配置评分
+  verified_model_types:          # 已验证模型类型
+    - Qwen3-8B
+  label:                         # 配置标签
+    w_bit: 8
+    a_bit: 8
+    is_sparse: true
+    kv_cache: false
+  verified_tags:                 # 已验证场景标签
+    Qwen3-8B:
+      - ["MindIE", "Atlas_A2_Inference"]
+      - ["vLLM-Ascend", "Atlas_A3_Inference"]
+```
+
+**注意事项**:
+
+- 可以使用 `msmodelslim check --practice --config_path <config_path>` 命令校验配置文件格式
+- 校验仅验证格式合法性，不保证量化执行的正确性
+- 详细校验使用说明请参考[配置校验使用说明](../config_check/config_check_usage.md)
 
 ### modelslim_v1 配置详解
 
