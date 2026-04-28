@@ -29,6 +29,34 @@ from msmodelslim.utils.exception import UnexpectedError, UnsupportedError
 
 from .metrics.factory import ModelWiseMethodFactory
 
+def _extract_forward_args(obj: Any) -> Tuple[Any, ...]:
+    """Extract layer forward positional args from common layer output shapes.
+    
+    - Qwen/Transformers decoder layers often return a tuple whose first item is hidden_states.
+      For these, we return ``(hidden_states,)``.
+    - DeepSeekV3.2 decoder layers in this project return ``(hidden_states, residual)``.
+      For these, we return both tensors to preserve the required call signature.
+    """
+    if isinstance(obj, torch.Tensor):
+        return (obj,)
+
+    if isinstance(obj, tuple) and obj:
+        # DeepSeek style: (hidden_states, residual)
+        if (
+            len(obj) == 2
+            and isinstance(obj[0], torch.Tensor)
+            and isinstance(obj[1], torch.Tensor)
+        ):
+            return (obj[0], obj[1])
+
+        head = obj[0]
+        if isinstance(head, torch.Tensor):
+            # Transformers style: (hidden_states, *rest)
+            return (head,)
+
+    raise UnexpectedError("Failed to extract forward args from layer output.")
+
+
 def _require_hidden_tensor(
     obj: Any,
 ) -> torch.Tensor:
@@ -138,8 +166,6 @@ class BinaryOperatorModelWiseProcessor(AutoSessionProcessor):
         self._validate_merged_outputs()
         layer_scores = self._compute_layer_scores()
 
-        self._annotate_layer_scores_with_patterns(layer_scores)
-
         self._write_layer_analysis_debug(layer_scores)
 
         get_logger().info(
@@ -224,11 +250,12 @@ class BinaryOperatorModelWiseProcessor(AutoSessionProcessor):
 
         new_rows: List[Tuple[tuple, dict]] = []
         for idx, out in enumerate(merged_outputs):
-            hidden = _require_hidden_tensor(out)
+            # Preserve model-specific forward signature
+            state_args = _extract_forward_args(out)
 
             # 与 layer_wise_forward 的约定一致：args[0] 为 hidden_states。
             _, template_kwargs = old_rows[idx % len(old_rows)]
-            new_rows.append(((hidden,), template_kwargs))
+            new_rows.append((state_args, template_kwargs))
 
         return new_rows
 
@@ -239,12 +266,3 @@ class BinaryOperatorModelWiseProcessor(AutoSessionProcessor):
         """float 用全部行，quant 用前 ``quant_source_count`` 行。"""
         num_datas = self._base_data_count or None
         return list(datas), datas[:num_datas]
-
-    def _annotate_layer_scores_with_patterns(self, layer_scores: List[Dict[str, Any]]) -> None:
-        """写入展示用 ``name``（如 ``model.layers.2 (*mlp*)``），原始 block 路径写入 ``module_name``。"""
-        patterns = self.config.patterns
-        pat = ", ".join(patterns) if patterns else "*"
-        for row in layer_scores:
-            base = row.get("name", "")
-            row["module_name"] = base
-            row["name"] = f"{base} ({pat})"
