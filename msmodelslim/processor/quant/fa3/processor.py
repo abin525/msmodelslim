@@ -20,10 +20,10 @@ See the Mulan PSL v2 for more details.
 """
 
 
-from typing import Optional, Literal, List
+from typing import Optional, Literal, List, Annotated
 
 import torch
-from pydantic import Field, ConfigDict
+from pydantic import Field, ConfigDict, AfterValidator
 from torch import nn
 
 from msmodelslim.ir.api import calculate_qparam
@@ -36,14 +36,15 @@ from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from .interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 
 
 class FA3QuantProcessorConfig(AutoProcessorConfig):
     type: Literal["fa3_quant"] = "fa3_quant"
     qconfig: Optional[QConfig] = Field(default=None, description="量化配置，默认使用INT8 per-head symmetric")
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=lambda: [], description="排除的模块名称")
 
     model_config = ConfigDict(extra="forbid")
     

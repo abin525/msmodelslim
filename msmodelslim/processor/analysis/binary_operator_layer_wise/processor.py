@@ -19,9 +19,9 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from pydantic import Field
+from pydantic import Field, AfterValidator
 from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -31,6 +31,7 @@ from msmodelslim.processor.analysis.binary_operator_layer_wise.metrics.factory i
 from msmodelslim.processor.base import AutoProcessorConfig, AutoProcessorConfigList, AutoSessionProcessor
 from msmodelslim.utils.exception import UnexpectedError
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.validation.pydantic import validate_str_length
 
 
 logger = get_logger()
@@ -44,7 +45,7 @@ class BinaryOperatorLayerWiseProcessorConfig(AutoProcessorConfig):
         default="mse_layer_wise",
         description="Analysis method for model-wise sensitivity, e.g. 'layer_model_wise'.",
     )
-    quant_modules: List[str] = Field(
+    quant_modules: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
         default_factory=lambda: ["*"],
         description=(
             "Align with linear_quant.include and CLI --quant_modules "

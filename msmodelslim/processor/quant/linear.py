@@ -19,9 +19,9 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Optional, Literal
+from typing import List, Optional, Literal, Annotated
 
-from pydantic import Field, ConfigDict, model_validator
+from pydantic import Field, ConfigDict, model_validator, AfterValidator
 from torch import distributed as dist
 from torch import nn
 
@@ -32,13 +32,14 @@ from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.utils.validation.pydantic import validate_str_length
 
 
 class LinearProcessorConfig(AutoProcessorConfig):
     type: Literal["linear_quant"] = "linear_quant"
     qconfig: LinearQConfig = Field(description="量化配置")
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=lambda: [], description="排除的模块名称")
 
     model_config = ConfigDict(extra="forbid")
 
