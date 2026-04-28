@@ -4,7 +4,7 @@
 """
 Unit tests for msmodelslim.core.tune_strategy.common.config_builder.base_builder
 """
-from msmodelslim.core.practice import Metadata
+from msmodelslim.core.practice import Metadata, LabelConfig
 from msmodelslim.core.quant_service.modelslim_v1.save import AscendV1Config
 from msmodelslim.core.tune_strategy.common.config_builder.base_builder import QuantizationConfigBuilder
 from msmodelslim.core.tune_strategy.common.config_builder.quantization_config import (
@@ -46,10 +46,10 @@ class TestQuantizationConfigBuilder:
         预期：返回的 config.metadata 与传入一致，不再使用 build_metadata 默认值。
         """
         builder = ConcreteBuilder()
-        meta = Metadata(config_id="custom", label={"k": "v"})
+        meta = Metadata(config_id="custom", label=LabelConfig())
         config = builder.build(metadata=meta)
         assert config.metadata.config_id == "custom"
-        assert config.metadata.label == {"k": "v"}
+        assert config.metadata.label == LabelConfig()
 
     def test_get_tuning_search_space_returns_empty_TuningSearchSpace_when_called_without_args(self):
         """
