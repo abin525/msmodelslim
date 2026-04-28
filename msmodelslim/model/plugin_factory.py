@@ -33,6 +33,48 @@ MODEL_ADAPTER_ENTRY_POINTS = "msmodelslim.model_adapter.plugins"
 DEFAULT = "default"
 
 
+def _merge_dynamic_entry_points(model_map: dict) -> None:
+    """pip -e 模式下从 config.ini 动态发现新增的模型适配器。
+
+    entry_points 只在 pip install 时注册一次, 修改 config.ini 新增适配器后
+    需要动态发现, 避免反复 pip install -e。
+    """
+    from configparser import ConfigParser
+    from importlib.metadata import EntryPoint
+    import os
+
+    try:
+        import msmodelslim.config as _cfg
+        config_path = os.path.join(_cfg.__path__[0], 'config.ini')
+    except (ImportError, AttributeError):
+        return
+
+    if not os.path.exists(config_path):
+        return
+
+    cfg = ConfigParser()
+    cfg.read(config_path)
+
+    if not cfg.has_section("ModelAdapterEntryPoints"):
+        return
+
+    entry_section = cfg["ModelAdapterEntryPoints"]
+    for group, models in cfg.items("ModelAdapter"):
+        if group not in entry_section:
+            continue
+        entry_point = entry_section[group]
+        for model in (m.strip() for m in models.split(",")):
+            if model not in model_map:
+                model_map[model] = EntryPoint(
+                    name=model,
+                    group=MODEL_ADAPTER_ENTRY_POINTS,
+                    value=entry_point,
+                )
+                get_logger().debug(
+                    f"Dynamic entry_point: {model}={entry_point} (from config.ini)"
+                )
+
+
 class PluginModelFactory(IModelFactory):
     _model_map = None
 
@@ -44,6 +86,11 @@ class PluginModelFactory(IModelFactory):
             else:
                 eps = entry_points().get(MODEL_ADAPTER_ENTRY_POINTS, [])
             cls._model_map = {ep.name: ep for ep in eps}
+
+            # pip -e 模式下动态读取 config.ini 中新增的模型适配器
+            # entry_points 只在安装时注册一次, config.ini 修改后需动态发现
+            _merge_dynamic_entry_points(cls._model_map)
+
             get_logger().info(
                 f"Found {len(cls._model_map)} model adapters: "
                 f"{list(cls._model_map.keys())}"
