@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import Field
 from torch import nn
@@ -59,7 +59,7 @@ class BinaryOperatorLayerWiseProcessorConfig(AutoProcessorConfig):
 
 @QABCRegistry.register(dispatch_key=BinaryOperatorLayerWiseProcessorConfig, abc_class=AutoSessionProcessor)
 class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
-    """Model-wise analysis implementation under legacy name."""
+    """Per-block float vs quant output comparison. """
 
     def __init__(
         self,
@@ -85,50 +85,7 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
         for processor in self.quant_processors:
             processor.pre_run()
 
-    def preprocess(self, request: BatchProcessRequest) -> None:
-        model = request.module
-        self._target_decoder_layers = self._analysis_method.filter_layers_by_patterns(
-            [request.name], self.config.patterns
-        )
-        if not self._target_decoder_layers:
-            return
-
-        logger.debug(
-            "LayerAnalysisProcessor preprocess: decoder layer %s (metrics=%s)",
-            self._target_decoder_layers[0],
-            self._analysis_method.name,
-        )
-
-        if len(self._target_decoder_layers) == 0:
-            logger.warning(
-                f"No target layers found matching the specified patterns for {request.name}. "
-                f"Please check the patterns {self.config.patterns} and the model structure, to ensure it meets expectations."
-                )
-
-        hook_fn = self._analysis_method.get_hook()
-
-        for decoder_name in self._target_decoder_layers:
-            self._target_linear_names.extend(
-                self._analysis_method.get_linear_layers_for_decoder(model, decoder_name)
-            )
-
-        for sub_name, sub_module in model.named_modules(prefix=request.name):
-            if sub_name not in self._target_linear_names:
-                continue
-
-            bound_hook = functools.partial(
-                hook_fn,
-                layer_name=sub_name,
-                stats_dict=self._float_layer_stats,
-            )
-            handle = sub_module.register_forward_hook(bound_hook)
-            self._hook_handles[sub_name] = handle
-
-        super().process(request)
-        self._remove_hooks_for_request(request)
-
     def process(self, request: BatchProcessRequest) -> None:
-
         # Safer restore: snapshot float parameters/buffers on CPU to avoid device memory spike.
         float_state = {
             k: v.detach().cpu().clone()
@@ -152,6 +109,8 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
                 "Failed to restore float state_dict after quant forward. "
                 "This may indicate the quant processors changed module structure."
             ) from exc
+        finally:
+            del float_state
 
         # Float forward (same inputs)
         self._run_forward_if_need(request)
@@ -161,6 +120,8 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
         score = self._analysis_method.compute_score(float_outputs, quant_outputs)
         self._layer_scores.append({"name": request.name, "score": score})
 
+        del quant_outputs, float_outputs
+
 
     def post_run(self) -> None:
         for processor in self.quant_processors:
@@ -169,21 +130,24 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
         layer_scores = list(self._layer_scores)
         self._write_layer_analysis_debug(layer_scores)
 
+        ctx = get_current_context()
         logger.info(
-            "BinaryOperatorLayerWiseProcessor post_run: %d layer scores computed (%s)",
+            "BinaryOperatorLayerWiseProcessor post_run: %d layer scores (%s), patterns=%s",
             len(layer_scores),
             self._analysis_method.name,
+            self.config.patterns,
         )
 
-        if not ctx["layer_analysis"].debug["layer_scores"] or len(ctx["layer_analysis"].debug["layer_scores"]) == 0:
+        if ctx is None or not ctx.get("layer_analysis") or not ctx["layer_analysis"].debug.get("layer_scores"):
             get_logger().warning(
-                f"No statistics collected. This may be caused by empty calibration data "
-                f"or incompatible patterns with the model structure."
-                )
+                "No statistics collected. This may be caused by empty calibration data "
+                "or the processor not running on any blocks."
+            )
 
-    def _remove_hooks_for_request(self, request: BatchProcessRequest) -> None:
-        keys_to_remove = [k for k in self._hook_handles if k == request.name or k.startswith(request.name + ".")]
-        for k in keys_to_remove:
-            handle = self._hook_handles.pop(k, None)
-            if handle is not None:
-                handle.remove()
+    def _write_layer_analysis_debug(self, layer_scores: List[Dict[str, Any]]) -> None:
+        ctx = get_current_context()
+        if ctx is None:
+            return
+        ctx["layer_analysis"].debug["layer_scores"] = layer_scores
+        ctx["layer_analysis"].debug["method"] = self._analysis_method.name
+        ctx["layer_analysis"].debug["patterns"] = list(self.config.patterns)

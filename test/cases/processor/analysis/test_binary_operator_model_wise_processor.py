@@ -220,8 +220,8 @@ class TestBinaryOperatorModelWiseProcessor(unittest.TestCase):
         self.assertEqual(ctx["layer_analysis"].debug["patterns"], list(self.config.patterns))
         self.assertEqual(len(ctx["layer_analysis"].debug["layer_scores"]), 1)
         row = ctx["layer_analysis"].debug["layer_scores"][0]
-        self.assertEqual(row["module_name"], "model.layers.0")
-        self.assertIn("(*mlp*)", row["name"])
+        self.assertEqual(row["name"], "model.layers.0")
+        self.assertEqual(row["score"], 0.1)
 
 
 if __name__ == "__main__":
