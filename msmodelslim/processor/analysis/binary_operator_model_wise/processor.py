@@ -141,9 +141,6 @@ class BinaryOperatorModelWiseProcessor(AutoSessionProcessor):
                 "BinaryOperatorModelWiseProcessor: skip layer %s (already in skip mode).",
                 request.name,
             )
-            # In skip mode, still run forward once to keep the generator chain alive.
-            if request.datas is not None:
-                self._run_forward_if_need(request)
             return
 
         # Auto-detect non-chainable layers (e.g. MTP input)
@@ -158,9 +155,6 @@ class BinaryOperatorModelWiseProcessor(AutoSessionProcessor):
                 request.name,
                 str(e),
             )
-            # Keep the forward chain runnable.
-            if request.datas is not None:
-                self._run_forward_if_need(request)
             self._skip_remaining_blocks = True
             return
 
@@ -187,6 +181,9 @@ class BinaryOperatorModelWiseProcessor(AutoSessionProcessor):
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         if self._skip_remaining_blocks:
+            if request.datas is not None:
+                self._run_forward_if_need(request)
+                self._merged_outputs = list(request.outputs or [])
             return
         request.datas = self._quant_inputs
         self._run_forward_if_need(request)
