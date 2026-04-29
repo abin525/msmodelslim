@@ -28,10 +28,9 @@ Pytest config for model tests.
 """
 
 import sys
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock
 
 import pytest
-import torch
 
 from testing_utils.mock import mock_security_library, mock_kia_library, mock_init_config
 
@@ -39,13 +38,6 @@ from testing_utils.mock import mock_security_library, mock_kia_library, mock_ini
 mock_init_config()
 mock_kia_library()
 mock_security_library()
-
-
-# fixup: mock_init_config / mock_kia_library may create torch.npu as a Mock whose
-# current_device() returns another Mock instead of an int. QuaRotInterface.get_rotate_command()
-# now reads current_device() to build a device string, so it must return a valid int.
-if hasattr(torch, 'npu'):
-    torch.npu.current_device = MagicMock(return_value=0)
 
 # 记录 wcmatch 的原始状态，用于 pytest_unconfigure 中清理
 _wcmatch_original = None
