@@ -83,6 +83,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 type="ascendv1_saver_distributed",
                 save_directory=processor_cfg.save_directory,
                 part_file_size=processor_cfg.part_file_size,
+                async_io=processor_cfg.async_io,
                 ext=processor_cfg.ext
             )
             get_logger().info(
