@@ -48,22 +48,8 @@ def decode_fp8(
 def decode_fp4(
     packed_fp4_data: torch.Tensor,
     block_scales: torch.Tensor,
-    target_device: str = None,
 ) -> torch.Tensor:
-    """fp4 解码: 解包 uint8 → fp4 values → 应用 block scales
-
-    如果指定 target_device (如 'npu'), 则:
-      - scale 的 float8→float32 转换在 CPU 做 (NPU 不支持 float8 ops)
-      - 权重(uint8)和 scale(float32) 传到 target_device
-      - 其余运算全部在 target_device 上执行 (9.5x faster than CPU)
-    """
-    if target_device:
-        # NPU/GPU 路径: scale 必须先 CPU float32 (多卡时 scale 可能已在 NPU 上)
-        block_scales = block_scales.cpu().float().to(target_device)
-        packed_fp4_data = packed_fp4_data.to(target_device)
-
-    lut = torch.tensor([0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0],
-                       device=packed_fp4_data.device, dtype=torch.float32)
+    lut = torch.tensor([0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0], device=packed_fp4_data.device, dtype=torch.float32)
 
     # 解包
     uint8 = packed_fp4_data.view(torch.uint8)
@@ -136,24 +122,12 @@ def auto_dequant_state_dict(layer_prefix: str, state_dict: dict, model_path: str
         get_logger().warning(f'Skip fp8 to bf16.')
 
 
-def _detect_npu_device() -> str:
-    """检测可用的 NPU 设备，返回设备字符串或 None"""
-    try:
-        import torch
-        if hasattr(torch, 'npu') and torch.npu.is_available():
-            return f"npu:{torch.npu.current_device()}"
-    except Exception:
-        pass
-    return None
-
-
 @torch.no_grad()
 def dequant_state_dict(layer_prefix: str,
                               module: dict,
                               model_path: str,
                               weight_map: Dict[str, str],
                               mtp_layer_prefix: str):
-    npu_device = _detect_npu_device()
     with tqdm(total=len(weight_map), desc='fp8 to bf16') as bar:
         for ori_name, weight in module.items():
             real_name = get_real_name(ori_name, layer_prefix)
@@ -164,10 +138,6 @@ def dequant_state_dict(layer_prefix: str,
             weight_dequant = decode_fp8 if str(weight.dtype) == 'torch.float8_e4m3fn' else decode_fp4
 
             scale = get_inv_tensor(sub_name, model_path, weight_map)
-            if npu_device and weight_dequant == decode_fp4:
-                # fp4 decode: 在 NPU 上加速 (9.5x)
-                module[ori_name] = decode_fp4(weight, scale, target_device=npu_device).detach()
-            else:
-                module[ori_name] = weight_dequant(weight, scale.to(weight.device)).detach()
+            module[ori_name] = weight_dequant(weight, scale.to(weight.device)).detach()
             weight.to('meta')
             bar.update(1)
