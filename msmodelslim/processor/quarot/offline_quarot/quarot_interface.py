@@ -77,7 +77,9 @@ class QuaRotInterface:
                eye_step: tuple = (-1,)):
         rot = create_rot(mode, size, block_size, rot_step, eye_step)
         if hasattr(torch, 'npu') and torch.npu.is_available():
-            rot = rot.to(dtype=GLOBAL_DTYPE, device=torch.device(f"npu:{torch.npu.current_device()}"))
+            dev = torch.npu.current_device()
+            if isinstance(dev, (int,)):
+                rot = rot.to(dtype=GLOBAL_DTYPE, device=f"npu:{dev}")
         return rot
 
     @abstractmethod
