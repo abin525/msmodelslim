@@ -36,7 +36,7 @@ from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
 from msmodelslim.model.deepseek_v3.quarot import get_ln_fuse_map, get_rotate_map
-from msmodelslim.processor.quarot import QuaRotInterface, OnlineQuaRotInterface
+from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
@@ -47,7 +47,7 @@ from ..common.layer_wise_forward import generated_decoder_layer_visit_func, Tran
 from ..common.transformers import TransformersModel
 from ..common.weight_helper import get_state_dict
 from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, IterSmoothInterface, \
-    AscendV1SaveInterface, AttentionAnalysisInterface
+    AscendV1SaveInterface
 
 
 @logger_setter("msmodelslim.model.deepseek_v4")
@@ -57,8 +57,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                               IterSmoothInterface,
                               FlexSmoothQuantInterface,
                               QuaRotInterface,
-                              AttentionAnalysisInterface,
-                              OnlineQuaRotInterface,
                               AscendV1SaveInterface
                               ):
     def get_model_pedigree(self) -> str:
@@ -441,6 +439,27 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         end = start + n_local
         return start, end, expert_num
 
+    def _iter_layers_and_mtp(self):
+        """
+        Iterate over model blocks in a stable order: first all `layers.*` then all `mtp.*`.
+
+        Yields a 4-tuple:
+        - `prefix` (str): `"layers"` or `"mtp"`.
+        - `layer_or_mtp_idx` (int): index within `prefix` (`layers.{idx}` / `mtp.{idx}`).
+        - `ratio` (int/float): for `layers.*` uses `self.config.compress_ratios[idx]` (fallback to `1`);
+          for `mtp.*` it is always `1` (the original code used `ratio = 1` for mtp).
+        - `is_mtp` (bool): `True` only for the `mtp.*` range.
+        """
+        num_layers = self.config.num_hidden_layers
+        n_mtp = getattr(self.config, 'n_mtp_layers', 0)
+        # layers.* blocks
+        for layer_idx in range(num_layers):
+            ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
+            yield "layers", layer_idx, ratio, False
+        # mtp.* blocks
+        for mtp_idx in range(n_mtp):
+            yield "mtp", mtp_idx, 1, True
+
     def get_ln_fuse_map(self):
         if hasattr(self.config, 'num_experts'):
             expert_num = self.config.num_experts
@@ -453,136 +472,70 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
         expert_start, expert_end, _ = self._get_local_expert_range()
         ln_linear_map = {}
-        for layer_idx in range(self.config.num_hidden_layers):
-            ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
+        for prefix, layer_or_mtp_idx, ratio, is_mtp in self._iter_layers_and_mtp():
+
             #============================ MOE =========================
             # Only include local experts for EP mode
-            ln_linear_map[f"layers.{layer_idx}.ffn_norm"] = [
-                f"layers.{layer_idx}.ffn.experts.{i}.{proj}"
+            ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.ffn_norm"] = [
+                f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{i}.{proj}"
                 for proj in ["w1", "w3"]
                 for i in range(expert_start, expert_end)
             ]
             # shared experts
-            ln_linear_map[f"layers.{layer_idx}.ffn_norm"] += [
-                f"layers.{layer_idx}.ffn.shared_experts.{proj}"
+            ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.ffn_norm"] += [
+                f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.{proj}"
                 for proj in ["w1", "w3"]
             ]
             # expert gate
-            ln_linear_map[f"layers.{layer_idx}.ffn_norm"] += [
-                f"layers.{layer_idx}.ffn.gate"
+            ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.ffn_norm"] += [
+                f"{prefix}.{layer_or_mtp_idx}.ffn.gate"
             ]
 
             #============================ Attention =========================
             # 根据层类型添加不同的Attention配置
             if ratio <= 1:
-                # Norm-Linear的映射配置1
-                ln_linear_map[f"layers.{layer_idx}.attn_norm"] = [
-                    f"layers.{layer_idx}.attn.wq_a",
-                    f"layers.{layer_idx}.attn.wkv",
+                ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn_norm"] = [
+                    f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
+                    f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
                 ]
-                # Norm-Linear的映射配置2：
-                ln_linear_map[f"layers.{layer_idx}.attn.q_norm"] = [
-                    f"layers.{layer_idx}.attn.wq_b",
+                ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn.q_norm"] = [
+                    f"{prefix}.{layer_or_mtp_idx}.attn.wq_b",
                 ]
             elif ratio == 4:
-                # Norm-Linear的映射配置1
-                ln_linear_map[f"layers.{layer_idx}.attn_norm"] = [
-                    f"layers.{layer_idx}.attn.wq_a",
-                    f"layers.{layer_idx}.attn.wkv",
-                    f"layers.{layer_idx}.attn.compressor.wgate", # 2,3,...
-                    f"layers.{layer_idx}.attn.compressor.wkv", # 2,3,...
-                    f"layers.{layer_idx}.attn.indexer.weights_proj", # 2,4,...
-                    f"layers.{layer_idx}.attn.indexer.compressor.wgate", # 2,4,...
-                    f"layers.{layer_idx}.attn.indexer.compressor.wkv", # 2,4,...
+                ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn_norm"] = [
+                    f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
+                    f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
+                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate", # 2,3,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv", # 2,3,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.weights_proj", # 2,4,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wgate", # 2,4,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wkv", # 2,4,...
+                ]
+                ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn.q_norm"] = [
+                    f"{prefix}.{layer_or_mtp_idx}.attn.wq_b",
+                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.wq_b",] # 2,4,...
+            else:
+                ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn_norm"] = [
+                    f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
+                    f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
+                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate", # 2,3,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv", # 2,3,...
+                ]
+                ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn.q_norm"] = [
+                    f"{prefix}.{layer_or_mtp_idx}.attn.wq_b",
                 ]
 
-                # Norm-Linear的映射配置2：
-                ln_linear_map[f"layers.{layer_idx}.attn.q_norm"] = [
-                    f"layers.{layer_idx}.attn.wq_b",
-                    f"layers.{layer_idx}.attn.indexer.wq_b",] # 2,4,...
-            else:
-                # Norm-Linear的映射配置1
-                ln_linear_map[f"layers.{layer_idx}.attn_norm"] = [
-                    f"layers.{layer_idx}.attn.wq_a",
-                    f"layers.{layer_idx}.attn.wkv",
-                    f"layers.{layer_idx}.attn.compressor.wgate", # 2,3,...
-                    f"layers.{layer_idx}.attn.compressor.wkv", # 2,3,...
-                ]
-                
-                # Norm-Linear的映射配置2：
-                ln_linear_map[f"layers.{layer_idx}.attn.q_norm"] = [
-                    f"layers.{layer_idx}.attn.wq_b",
-                ]
-        #============================ MTP =========================
-        for mtp_idx in range(getattr(self.config, 'n_mtp_layers', 0)):
-            ratio = 1
-            #============================ MOE =========================
-            # Only include local experts for EP mode
-            ln_linear_map[f"mtp.{mtp_idx}.ffn_norm"] = [
-                f"mtp.{mtp_idx}.ffn.experts.{i}.{proj}"
-                for proj in ["w1", "w3"]
-                for i in range(expert_start, expert_end)
-            ]
-            # shared experts
-            ln_linear_map[f"mtp.{mtp_idx}.ffn_norm"] += [
-                f"mtp.{mtp_idx}.ffn.shared_experts.{proj}"
-                for proj in ["w1", "w3"]
-            ]
-            # expert gate
-            ln_linear_map[f"mtp.{mtp_idx}.ffn_norm"] += [
-                f"mtp.{mtp_idx}.ffn.gate"
-            ]
-            #============================ Attention =========================
-            # 根据层类型添加不同的Attention配置
-            if ratio <= 1:
-                # Norm-Linear的映射配置1
-                ln_linear_map[f"mtp.{mtp_idx}.attn_norm"] = [
-                    f"mtp.{mtp_idx}.attn.wq_a",
-                    f"mtp.{mtp_idx}.attn.wkv",
-                ]
-                # Norm-Linear的映射配置2：
-                ln_linear_map[f"mtp.{mtp_idx}.attn.q_norm"] = [
-                    f"mtp.{mtp_idx}.attn.wq_b",
-                ]
-            elif ratio == 4:
-                # Norm-Linear的映射配置1
-                ln_linear_map[f"mtp.{mtp_idx}.attn_norm"] = [
-                    f"mtp.{mtp_idx}.attn.wq_a",
-                    f"mtp.{mtp_idx}.attn.wkv",
-                    f"mtp.{mtp_idx}.attn.compressor.wgate", # 2,3,...
-                    f"mtp.{mtp_idx}.attn.compressor.wkv", # 2,3,...
-                    f"mtp.{mtp_idx}.attn.indexer.weights_proj", # 2,4,...
-                    f"mtp.{mtp_idx}.attn.indexer.compressor.wgate", # 2,4,...
-                    f"mtp.{mtp_idx}.attn.indexer.compressor.wkv", # 2,4,...
-                ]
-
-                # Norm-Linear的映射配置2：
-                ln_linear_map[f"mtp.{mtp_idx}.attn.q_norm"] = [
-                    f"mtp.{mtp_idx}.attn.wq_b",
-                    f"mtp.{mtp_idx}.attn.indexer.wq_b",] # 2,4,...
-            else:
-                # Norm-Linear的映射配置1
-                ln_linear_map[f"mtp.{mtp_idx}.attn_norm"] = [
-                    f"mtp.{mtp_idx}.attn.wq_a",
-                    f"mtp.{mtp_idx}.attn.wkv",
-                    f"mtp.{mtp_idx}.attn.compressor.wgate", # 2,3,...
-                    f"mtp.{mtp_idx}.attn.compressor.wkv", # 2,3,...
-                ]
-                
-                # Norm-Linear的映射配置2：
-                ln_linear_map[f"mtp.{mtp_idx}.attn.q_norm"] = [
-                    f"mtp.{mtp_idx}.attn.wq_b",
-                ]
             #============================ MTP 专有结构 =========================
-            ln_linear_map[f"mtp.{mtp_idx}.enorm"] = [
-                f"mtp.{mtp_idx}.e_proj",
-            ]
-            ln_linear_map[f"mtp.{mtp_idx}.hnorm"] = [
-                f"mtp.{mtp_idx}.h_proj",
-            ]
-            ln_linear_map[f"mtp.{mtp_idx}.norm"] = [
-                f"mtp.{mtp_idx}.head",
-            ]
+            if is_mtp:
+                ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.enorm"] = [
+                    f"{prefix}.{layer_or_mtp_idx}.e_proj",
+                ]
+                ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.hnorm"] = [
+                    f"{prefix}.{layer_or_mtp_idx}.h_proj",
+                ]
+                ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.norm"] = [
+                    f"{prefix}.{layer_or_mtp_idx}.head",
+                ]
 
         return pre_ln_linear_map, ln_linear_map
 
@@ -615,83 +568,50 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         left_rot = {}
         right_rot = {}
         #================================== 主模型 ==============================
-        for layer_idx in range(self.config.num_hidden_layers):
-            ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
+        for prefix, layer_or_mtp_idx, ratio, is_mtp in self._iter_layers_and_mtp():
+
             #============================ MOE =========================
             for i in range(expert_start, expert_end):
-                left_rot[f"layers.{layer_idx}.ffn.experts.{i}.w2"] = rot
-            left_rot[f"layers.{layer_idx}.ffn.shared_experts.w2"] = rot
+                left_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{i}.w2"] = rot
+            left_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w2"] = rot
 
-            right_rot[f"layers.{layer_idx}.hc_ffn_fn"] = rot
+            right_rot[f"{prefix}.{layer_or_mtp_idx}.hc_ffn_fn"] = rot
             for i in range(expert_start, expert_end):
-                right_rot[f"layers.{layer_idx}.ffn.experts.{i}.w1"] = rot
-                right_rot[f"layers.{layer_idx}.ffn.experts.{i}.w3"] = rot
-            right_rot[f"layers.{layer_idx}.ffn.shared_experts.w1"] = rot
-            right_rot[f"layers.{layer_idx}.ffn.shared_experts.w3"] = rot
-            right_rot[f"layers.{layer_idx}.ffn.gate"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{i}.w1"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{i}.w3"] = rot
+            right_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w1"] = rot
+            right_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w3"] = rot
+            right_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.gate"] = rot
 
             #============================ Attention =========================
-            left_rot[f"layers.{layer_idx}.attn.wo_b"] = rot
-            right_rot[f"layers.{layer_idx}.hc_attn_fn"] = rot
+            left_rot[f"{prefix}.{layer_or_mtp_idx}.attn.wo_b"] = rot
+            right_rot[f"{prefix}.{layer_or_mtp_idx}.hc_attn_fn"] = rot
             if ratio <= 1:
-                right_rot[f"layers.{layer_idx}.attn.wq_a"] = rot
-                right_rot[f"layers.{layer_idx}.attn.wkv"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.wkv"] = rot
             elif ratio == 4:
-                right_rot[f"layers.{layer_idx}.attn.wq_a"] = rot
-                right_rot[f"layers.{layer_idx}.attn.wkv"] = rot
-                right_rot[f"layers.{layer_idx}.attn.compressor.wgate"] = rot
-                right_rot[f"layers.{layer_idx}.attn.compressor.wkv"] = rot
-                right_rot[f"layers.{layer_idx}.attn.indexer.weights_proj"] = rot
-                right_rot[f"layers.{layer_idx}.attn.indexer.compressor.wgate"] = rot
-                right_rot[f"layers.{layer_idx}.attn.indexer.compressor.wkv"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.wkv"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.indexer.weights_proj"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wgate"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wkv"] = rot
             else:
-                right_rot[f"layers.{layer_idx}.attn.wq_a"] = rot
-                right_rot[f"layers.{layer_idx}.attn.wkv"] = rot
-                right_rot[f"layers.{layer_idx}.attn.compressor.wgate"] = rot
-                right_rot[f"layers.{layer_idx}.attn.compressor.wkv"] = rot
-        #============================ MTP =========================
-        for mtp_idx in range(getattr(self.config, 'n_mtp_layers', 0)):
-            ratio = 1
-            #============================ MOE =========================
-            for i in range(expert_start, expert_end):
-                left_rot[f"mtp.{mtp_idx}.ffn.experts.{i}.w2"] = rot
-            left_rot[f"mtp.{mtp_idx}.ffn.shared_experts.w2"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.wkv"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv"] = rot
 
-            right_rot[f"mtp.{mtp_idx}.hc_ffn_fn"] = rot
-            for i in range(expert_start, expert_end):
-                right_rot[f"mtp.{mtp_idx}.ffn.experts.{i}.w1"] = rot
-                right_rot[f"mtp.{mtp_idx}.ffn.experts.{i}.w3"] = rot
-            right_rot[f"mtp.{mtp_idx}.ffn.shared_experts.w1"] = rot
-            right_rot[f"mtp.{mtp_idx}.ffn.shared_experts.w3"] = rot
-            right_rot[f"mtp.{mtp_idx}.ffn.gate"] = rot
-
-            #============================ Attention =========================
-            left_rot[f"mtp.{mtp_idx}.attn.wo_b"] = rot
-            right_rot[f"mtp.{mtp_idx}.hc_attn_fn"] = rot
-            if ratio <= 1:
-                right_rot[f"mtp.{mtp_idx}.attn.wq_a"] = rot
-                right_rot[f"mtp.{mtp_idx}.attn.wkv"] = rot
-            elif ratio == 4:
-                right_rot[f"mtp.{mtp_idx}.attn.wq_a"] = rot
-                right_rot[f"mtp.{mtp_idx}.attn.wkv"] = rot
-                right_rot[f"mtp.{mtp_idx}.attn.compressor.wgate"] = rot
-                right_rot[f"mtp.{mtp_idx}.attn.compressor.wkv"] = rot
-                right_rot[f"mtp.{mtp_idx}.attn.indexer.weights_proj"] = rot
-                right_rot[f"mtp.{mtp_idx}.attn.indexer.compressor.wgate"] = rot
-                right_rot[f"mtp.{mtp_idx}.attn.indexer.compressor.wkv"] = rot
-            else:
-                right_rot[f"mtp.{mtp_idx}.attn.wq_a"] = rot
-                right_rot[f"mtp.{mtp_idx}.attn.wkv"] = rot
-                right_rot[f"mtp.{mtp_idx}.attn.compressor.wgate"] = rot
-                right_rot[f"mtp.{mtp_idx}.attn.compressor.wkv"] = rot
             # ============================= MTP 专有结构 ========================
-            right_rot[f"mtp.{mtp_idx}.h_proj"] = rot
-            right_rot[f"mtp.{mtp_idx}.head"] = rot
-            right_rot[f"mtp.{mtp_idx}.emb.tok_emb"] = rot
-            right_rot[f"mtp.{mtp_idx}.e_proj"] = rot
+            if is_mtp:
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.h_proj"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.head"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.emb.tok_emb"] = rot
+                right_rot[f"{prefix}.{layer_or_mtp_idx}.e_proj"] = rot
 
-            left_rot[f"mtp.{mtp_idx}.e_proj"] = rot
-            left_rot[f"mtp.{mtp_idx}.h_proj"] = rot
+                left_rot[f"{prefix}.{layer_or_mtp_idx}.e_proj"] = rot
+                left_rot[f"{prefix}.{layer_or_mtp_idx}.h_proj"] = rot
 
         rot_pairs['rot'] = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
 
@@ -703,70 +623,22 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         )
         left_rot_b_proj = {}
         right_rot_b_proj = {}
-        #================================== 主模型 ==============================
-        for layer_idx in range(self.config.num_hidden_layers):
-            ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
+        for prefix, layer_or_mtp_idx, ratio, is_mtp in self._iter_layers_and_mtp():
+
             # =============================== Attention =========================
-            left_rot_b_proj[f"layers.{layer_idx}.attn.wq_a"] = rot_b_proj
+            left_rot_b_proj[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a"] = rot_b_proj
             if ratio <= 1:
-                right_rot_b_proj[f"layers.{layer_idx}.attn.wq_b"] = rot_b_proj
+                right_rot_b_proj[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b"] = rot_b_proj
             elif ratio == 4:
-                right_rot_b_proj[f"layers.{layer_idx}.attn.wq_b"] = rot_b_proj
-                right_rot_b_proj[f"layers.{layer_idx}.attn.indexer.wq_b"] = rot_b_proj
+                right_rot_b_proj[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b"] = rot_b_proj
+                right_rot_b_proj[f"{prefix}.{layer_or_mtp_idx}.attn.indexer.wq_b"] = rot_b_proj
             else:
-                right_rot_b_proj[f"layers.{layer_idx}.attn.wq_b"] = rot_b_proj
-        #================================== MTP ==============================
-        for mtp_idx in range(getattr(self.config, 'n_mtp_layers', 0)):
-            ratio = 1
-            left_rot_b_proj[f"mtp.{mtp_idx}.attn.wq_a"] = rot_b_proj
-            if ratio <= 1:
-                right_rot_b_proj[f"mtp.{mtp_idx}.attn.wq_b"] = rot_b_proj
-            elif ratio == 4:
-                right_rot_b_proj[f"mtp.{mtp_idx}.attn.wq_b"] = rot_b_proj
-                right_rot_b_proj[f"mtp.{mtp_idx}.attn.indexer.wq_b"] = rot_b_proj
-            else:
-                right_rot_b_proj[f"mtp.{mtp_idx}.attn.wq_b"] = rot_b_proj
+                right_rot_b_proj[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b"] = rot_b_proj
         rot_pairs["rot_b_proj"] = QuaRotInterface.RotatePair(left_rot=left_rot_b_proj, right_rot=right_rot_b_proj)
         return [pre_run], [pair for pair in rot_pairs.values()]
 
     def ascendv1_save_module_preprocess(self, prefix: str, module: nn.Module, model: nn.Module) -> Tuple[str, nn.Module]:
         return prefix, module
-
-    # ===== AttentionAnalysisInterface =====
-    def get_attention_module_cls(self) -> str:
-        return "Attention"
-
-    def get_attention_output_extractor(self):
-        return lambda x: x
-
-    # ===== OnlineQuaRotInterface =====
-    def get_online_rotation_configs(self, model=None):
-        configs = {}
-        shared_seed = 1234
-        head_dim = self.config.index_head_dim
-
-        for layer_idx in range(self.config.num_hidden_layers):
-            name = f"layers.{layer_idx}.attn.indexer"
-            q_rot_path = f"{name}.q_rot"
-            configs[q_rot_path] = OnlineQuaRotInterface.RotationConfig(
-                rotation_type="replace",
-                rotation_size=head_dim,
-                rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
-                block_size=-1,
-                seed=shared_seed,
-                dtype=torch.bfloat16
-            )
-            k_rot_path = f"{name}.k_rot"
-            configs[k_rot_path] = OnlineQuaRotInterface.RotationConfig(
-                rotation_type="replace",
-                rotation_size=head_dim,
-                rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
-                block_size=-1,
-                seed=shared_seed,
-                dtype=torch.bfloat16
-            )
-
-        return configs
 
     def _load_config(self, trust_remote_code=False) -> object:
         config_data = json_safe_load(os.path.join(self.model_path, "config.json"))
