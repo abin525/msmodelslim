@@ -542,7 +542,7 @@ class AscendV1Saver(AutoSaverProcessor):
             module: RotationWrapper模块实例
         """
         self.quarot_info = module.rotation_info
-        if self.quarot_info.export_rotation_tensors is False:
+        if getattr(self.quarot_info, "export_rotation_tensors", True) is False:
             return
         self.safetensors_writer.write(f"{prefix}.heads_rotation", self.quarot_info.heads_rotation.clone())
 
@@ -557,7 +557,7 @@ class AscendV1Saver(AutoSaverProcessor):
             module: KroneckerRotationWrapper模块实例
         """
         self.quarot_info = module.rotation_info
-        if self.quarot_info.export_rotation_tensors is False:
+        if getattr(self.quarot_info, "export_rotation_tensors", True) is False:
             return
         self.safetensors_writer.write(f"{prefix}.kronecker_rotation_m", self.quarot_info.kronecker_rotation_m.clone())
         self.safetensors_writer.write(f"{prefix}.kronecker_rotation_n", self.quarot_info.kronecker_rotation_n.clone())
