@@ -69,18 +69,16 @@ def main(args):
             result_manager=result_manager,
         )
 
-        if args.scope in ['legacy', 'linear']: 
+        if args.scope == 'linear':
             patterns = args.pattern
         elif args.scope == 'layer':
-            patterns = args.target
+            patterns = args.quant_modules
         elif args.scope == 'attn':
             patterns = ['*']
         else:
             raise ValueError(f"Unsupported analyze scope: {args.scope}")
 
         metrics = str(args.metrics).strip().lower()
-        if metrics == 'attention_mse':  # legacy/new alias
-            metrics = 'mse'
         metrics = AnalysisMetrics(metrics)
 
         # Run analysis

@@ -37,10 +37,10 @@ toc_depth: 3
 ### 命令格式
 
 ```bash
-msmodelslim analyze <scope> [参数选项]
+msmodelslim analyze [scope] [参数选项]
 ```
 
-其中 `<scope>` 用于指定分析范围（linear / attention / layer 级别等）。
+其中 `scope` 用于指定分析范围（linear / attention / layer 级别等），**不指定时默认使用 `linear`**。
 
 可选 scope：
 
@@ -50,8 +50,8 @@ msmodelslim analyze <scope> [参数选项]
 
 > [!note] 兼容说明
 >
-> - 为了兼容历史脚本，仍支持旧写法 `msmodelslim analyze --model_type ... --model_path ...`（不显式写 scope）。
-> - 推荐新写法：显式指定 scope，可获得更清晰的 help 和更稳定的参数语义。
+> - **旧命令仍可用**：仍支持旧写法 `msmodelslim analyze --model_type ... --model_path ...`（不显式写 scope），但在旧写法下 `--metrics` **仅支持** `"std"`, `"quantile"`, `"kurtosis"`, `"attention_mse"` 四种类型，其中`"attention_mse"`对应于新写法 `msmodelslim analyze attn --metrics mse ...`
+> - **推荐使用新写法**：显式指定 scope（`linear / attn / layer`），可获得更清晰的 help 和更稳定的参数语义。
 
 ### 参数说明
 
@@ -102,23 +102,8 @@ msmodelslim analyze layer [通用参数] [layer参数]
 
 | 参数 | 类型 | 默认值 | 描述 | 示例值 |
 |------|------|--------|------|--------|
-| `--target` | `List[str]` | `["*"]` | 目标模块列表，支持通配符匹配，用于指定参与对比的模块范围。 | `"*self_attn*"` `"*mlp*"` |
+| `--quant_modules` | `List[str]` | `["*"]` | 目标模块列表，支持通配符匹配，用于指定参与对比的模块范围。 | `"*self_attn*"` `"*mlp*"` |
 | `--metrics` | `str` | `"mse_model_wise"` | 分析使用的度量算法，可选值：`"mse_model_wise"`, `"mse_layer_wise"` | `"mse_layer_wise"` |
-
-#### 参数说明（旧写法，兼容）
-
-旧写法不显式写 scope ，同样包含所有通用参数
-
-```bash
-msmodelslim analyze [通用参数] --pattern ... --metrics ...
-```
-
-旧写法参数说明
-
-| 参数 | 类型 | 默认值 | 描述 | 示例值 |
-|------|------|--------|------|--------|
-| `--pattern` | `List[str]` | `["*"]` | 待分析的层名称列表，支持通配符匹配。支持设置多个pattern，使用空格分隔。 | `"*self_attn*"` `"*mlp*"` |
-| `--metrics` | `str` | `"kurtosis"` | 分析使用的度量算法，可选值：`std` / `quantile` / `kurtosis` / `mse_layer_wise` / `mse_model_wise` / `attention_mse` | `"kurtosis"` |
 
 ### 参数详细说明
 
@@ -140,7 +125,7 @@ msmodelslim analyze [通用参数] --pattern ... --metrics ...
 | DeepSeek-R1-0528 |
 | DeepSeek-V3.1    |
 
-- **不支持的 model_type**：若输入的 model_type 不在所选指标对应的列表中，系统会打印 warning 并可能回退到默认的模型适配器，或在使用特定指标（如attention_mse）时，因 model_type 对应的模型适配器未实现相关接口而报错。
+- **不支持的 model_type**：若输入的 model_type 不在所选指标对应的列表中，系统会打印 warning 并可能回退到默认的模型适配器；或在使用该指标进行分析（`msmodelslim analyze attn --metrics mse`）时，因 model_type 对应的模型适配器未实现相关接口而报错。
 - **建议**：使用上述列表中与 `--metrics` 匹配的 model_type，以获得正确的分析行为和兼容性。
 
 #### 路径和文件要求
@@ -210,7 +195,7 @@ msmodelslim analyze [通用参数] --pattern ... --metrics ...
 - **适用场景**:
   - 推荐用于：希望从模型最终输出角度评估各层量化影响的场景，无需模型适配；适合做**整层回退**或按结构做**整块回退**（例如整个 attention / 整个 mlp）。
 - **使用注意**:
-  - `target` 参数会直接影响在对比单个 Decoder 层量化前/量化后误差时，哪些结构会被量化；target 选择不同，对比出来的排序结果也会不同。
+  - `quant_modules` 参数会直接影响在对比单个 Decoder 层量化前/量化后误差时，哪些结构会被量化；`quant_modules` 选择不同，对比出来的排序结果也会不同。
   - 受校准数据集规模影响较大。对于大模型，若校准数据量较大，会显著增加前向次数与中间输出缓存开销，可能导致 OOM。
   - 该指标依赖逐层“链式”前向（将上一层输出作为下一层输入）。若某层开始出现层间输入输出无法对齐，分析会打印 warning 并从该层起跳过后续层；最终排名仅包含已成功完成链式分析的层。该情况常出现于MTP层，MTP层通常比较敏感，可以优先回退。
 
@@ -222,13 +207,13 @@ msmodelslim analyze [通用参数] --pattern ... --metrics ...
 - **适用场景**:
   - 推荐场景：希望从DecodeLayer层级输出MSE角度评估各层量化影响的场景，无需模型适配；适合做**整层回退**或按结构做**整块回退**（例如整个 attention / 整个 mlp）。
 - **使用注意**:
-  - `target` 参数决定了参与量化误差对比的具体结构范围。由于不同的 `target` 配置会导致量化对象产生差异，因此最终的误差排序结果也会随之改变。
+  - `quant_modules` 参数决定了参与量化误差对比的具体结构范围。由于不同的 `quant_modules` 配置会导致量化对象产生差异，因此最终的误差排序结果也会随之改变。
 
 #### attn 层级（attention 结构分析）
 
 适用于对模型中 **attention 结构** 做敏感度分析，输出结果为 **attention 模块粒度** 的敏感度排序。
 
-可选 metrics：`mse`（attention MSE）。旧指令中该指标名称为 `attention_mse`（兼容别名）。
+可选 metrics：`mse`（attention MSE）。旧指令中该指标名称为 `attention_mse`。
 
 ##### mse (Attention MSE) - 注意力 MSE 算法
 
@@ -319,7 +304,7 @@ msmodelslim analyze layer \
     --model_type Qwen3-32B \
     --model_path ${model_path} \
     --device npu \
-    --target "*self_attn*" \
+    --quant_modules "*self_attn*" \
     --metrics mse_layer_wise \
     --calib_dataset ${calib_dataset} \
     --topk 15 \

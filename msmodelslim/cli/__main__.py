@@ -23,24 +23,24 @@ import sys
 from typing import List
 
 import msmodelslim # do NOT remove, to trigger the patches
-from msmodelslim.app.analysis.application import AnalysisMetrics
 from msmodelslim.core.const import DeviceType, QuantType
 from msmodelslim.utils.config import msmodelslim_config
-from msmodelslim.utils.logging import set_logger_level
+from msmodelslim.utils.logging import get_logger, set_logger_level
 from msmodelslim.utils.validation.conversion import convert_to_bool
 
 FAQ_HOME = "gitcode repo: Ascend/msmodelslim, wiki"
 MIND_STUDIO_LOGO = "[Powered by MindStudio]"
 
 
-def _inject_analyze_legacy_scope(argv: List[str]) -> List[str]:
+def _normalize_analyze_argv(argv: List[str]) -> List[str]:
     """
-    Backward-compatible argv normalization for:
-      - `msmodelslim analyze --...`  => `msmodelslim analyze legacy --...`
-      - `msmodelslim analyze`        => unchanged (argparse will show missing args / help as usual)
+    Backward-compatible argv normalization for `msmodelslim analyze`:
+      - If user does not specify scope, default to `linear`.
+      - Special-case compatibility: when scope is omitted and `--metrics attention_mse` is used,
+        run under `attn` scope and treat it as `--metrics mse`, with a warning.
 
     We intentionally do NOT inject when user asks for help:
-      - `msmodelslim analyze -h/--help` should show scopes help, not legacy help.
+      - `msmodelslim analyze -h/--help` should show scopes help, not scope-specific help.
     """
     if not argv or 'analyze' not in argv:
         return argv
@@ -48,7 +48,7 @@ def _inject_analyze_legacy_scope(argv: List[str]) -> List[str]:
     idx = argv.index('analyze')
     tail = argv[idx + 1:]
 
-    # Any help request should keep `analyze` help clean (do not auto-inject legacy).
+    # Any help request should keep `analyze` help clean (do not auto-inject scope).
     if '-h' in tail or '--help' in tail:
         return argv
 
@@ -56,9 +56,26 @@ def _inject_analyze_legacy_scope(argv: List[str]) -> List[str]:
     if tail and tail[0] in ['linear', 'layer', 'attn']:
         return argv
 
-    # If user requests help for `analyze`, keep original behavior.
     if not tail or tail[0].startswith('-'):
-        return argv[:idx + 1] + ['legacy'] + argv[idx + 1:]
+        # Legacy compatibility: `--metrics attention_mse` was renamed to `attn --metrics mse`.
+        if '--metrics' in tail:
+            try:
+                metrics_idx = tail.index('--metrics')
+                metrics_val = tail[metrics_idx + 1].strip().lower()
+            except Exception:
+                metrics_val = None
+            if metrics_val == 'attention_mse':
+                get_logger().warning(
+                    "Analyze metric 'attention_mse' is deprecated. "
+                    "It has been renamed to scope 'attn' with metric 'mse'. "
+                    "Please use: `msmodelslim analyze attn --metrics mse ...`"
+                )
+                new_argv = argv[:]
+                # Replace attention_mse -> mse to satisfy argparse choices of `attn`.
+                new_argv[idx + 1 + metrics_idx + 1] = 'mse'
+                return new_argv[:idx + 1] + ['attn'] + new_argv[idx + 1:]
+
+        return argv[:idx + 1] + ['linear'] + argv[idx + 1:]
 
     return argv
 
@@ -130,25 +147,6 @@ def main():
     analysis_subparsers = analysis_parser.add_subparsers(dest='scope', help='Analyze scopes')
     analysis_subparsers.required = True
 
-    analysis_legacy_parser = analysis_subparsers.add_parser(
-        'legacy',
-        parents=[analyze_common_parser],
-        help='Legacy analyze mode (compatible with old `msmodelslim analyze --...` usage)'
-    )
-    analysis_legacy_parser.add_argument('--metrics',
-                                        type=str,
-                                        choices=[
-                                            'std', 'quantile', 'kurtosis',
-                                            'attention_mse',
-                                            'mse_layer_wise', 'mse_model_wise',
-                                        ],
-                                        default='kurtosis',
-                                        help='Analysis metrics: std, quantile, kurtosis, attention_mse, mse_layer_wise, mse_model_wise (default: kurtosis)')
-    analysis_legacy_parser.add_argument('--pattern',
-                                        nargs='*',
-                                        default=['*'],
-                                        help='Pattern list to analyze (default: ["*"])')
-
     analysis_linear_parser = analysis_subparsers.add_parser(
         'linear',
         parents=[analyze_common_parser],
@@ -174,10 +172,10 @@ def main():
                                        choices=['mse_model_wise', 'mse_layer_wise'],
                                        default='mse_layer_wise',
                                        help='Analysis metrics: mse_model_wise, mse_layer_wise (default: mse_layer_wise)')
-    analysis_layer_parser.add_argument('--target',
+    analysis_layer_parser.add_argument('--quant_modules',
                                        nargs='*',
                                        default=['*'],
-                                       help='Target list that maps to pipeline scope (default: ["*"])')
+                                       help='Quant modules list that maps to pipeline scope (default: ["*"])')
 
     analysis_attn_parser = analysis_subparsers.add_parser(
         'attn',
@@ -215,7 +213,7 @@ def main():
 
     argv = sys.argv[1:]
     if argv[:1] == ['analyze']:
-        argv = _inject_analyze_legacy_scope(argv)
+        argv = _normalize_analyze_argv(argv)
     args = parser.parse_args(argv)
     if args.command == 'quant':
         from msmodelslim.cli.naive_quantization.__main__ import main as quant_main
