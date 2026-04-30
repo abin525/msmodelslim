@@ -106,3 +106,10 @@ Tag：26.0.0（请以最终发布 Tag 为准）
 ## 11. 致谢
 
 感谢贡献者对本版本的贡献
+
+| 序号 | 贡献者 | 贡献内容 | 关联PR |
+| ---- | ---- | ---- | ---- |
+| 1 | @yangshuai | Qwen3.5-4B 适配W8A8量化与tie_word_embeddings支持 | [#265](https://gitcode.com/Ascend/msmodelslim/pull/265) |
+| 2 | @hwyang | Optimized MXFP4 quantization | [#239](https://gitcode.com/Ascend/msmodelslim/pull/239) |
+| 3 | @Asher Zhang | Optimized MXFP4 quantization | [#238](https://gitcode.com/Ascend/msmodelslim/pull/238) |
+| 3 | @Asher Zhang | Optimized MXFP4 quantization | [#238](https://gitcode.com/Ascend/msmodelslim/pull/238) |
