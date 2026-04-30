@@ -41,7 +41,7 @@ from msmodelslim.utils.validation.conversion import (
 )
 from msmodelslim.utils.validation.value import validate_str_length
 from .model_info_interface import ModelInfoInterface
-from .practice_manager_infra import PracticeManagerInfra
+from .practice_manager_infra import PracticeManagerInfra, QuantConfigExportInfra
 
 DEFAULT_PEDIGREE = 'default'
 DEFAULT_QUANT_TYPE = QuantType.W8A8
@@ -155,10 +155,12 @@ class NaiveQuantizationApplication:
             practice_manager: PracticeManagerInfra,
             quant_service: IQuantService,
             model_factory: IModelFactory,
+            quant_config_export_infra: Optional[QuantConfigExportInfra] = None,
     ):
         self.practice_manager = practice_manager
         self.quant_service = quant_service
         self.model_factory = model_factory
+        self.quant_config_export_infra = quant_config_export_infra
 
     @staticmethod
     def check_config(
@@ -467,5 +469,10 @@ class NaiveQuantizationApplication:
             save_path=save_path,
             device=device_type,
             device_indices=device_index
+        )
+        self.quant_config_export_infra.export_quant_config(
+            practice_config.extract_quant_config(),
+            model_type,
+            save_path
         )
         get_logger().info(f"===========SUCCESS===========")
