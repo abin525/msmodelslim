@@ -21,12 +21,11 @@ See the Mulan PSL v2 for more details.
 
 from typing import List, Any, Generator, Dict
 
-import torch
 from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
-from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
+from msmodelslim.core.graph.adapter_types import AdapterConfig
 from msmodelslim.processor.anti_outlier.awq.interface import AWQInterface
 from msmodelslim.processor.kv_smooth import KVSmoothFusedType, KVSmoothFusedUnit
 from msmodelslim.processor.quarot import (
@@ -35,6 +34,11 @@ from msmodelslim.processor.quarot import (
 )
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
+from ..common.quarot_llm import (
+    build_decoder_adapter_config,
+    build_decoder_ln_fuse_map,
+    build_decoder_rotate_map,
+)
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
 from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV0, ModelSlimPipelineInterfaceV1, \
@@ -180,58 +184,7 @@ class Qwen3ModelAdapter(DefaultModelAdapter,
         return self.config.num_key_value_heads
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
-        adapter_config = []
-        for layer_idx in range(self.config.num_hidden_layers):
-            # Norm-Linear的映射配置1：输入层归一化到QKV投影
-            norm_linear_mapping_config1 = MappingConfig(
-                source=f"model.layers.{layer_idx}.input_layernorm",  # 第一个LayerNorm
-                targets=[f"model.layers.{layer_idx}.self_attn.k_proj",
-                         f"model.layers.{layer_idx}.self_attn.q_proj",
-                         f"model.layers.{layer_idx}.self_attn.v_proj"]  # 注意力层的QKV投影
-            )
-
-            # Norm-Linear的映射配置2：后注意力层归一化到MLP投影
-            norm_linear_mapping_config2 = MappingConfig(
-                source=f"model.layers.{layer_idx}.post_attention_layernorm",  # 第二个LayerNorm
-                targets=[f"model.layers.{layer_idx}.mlp.gate_proj",
-                         f"model.layers.{layer_idx}.mlp.up_proj"]  # MLP层的门控和上投影
-            )
-
-            # OV的映射配置（QKV到输出投影）
-            ov_mapping_config = MappingConfig(
-                source=f"model.layers.{layer_idx}.self_attn.v_proj",  # V投影层
-                targets=[f"model.layers.{layer_idx}.self_attn.o_proj"]  # 输出投影层
-            )
-
-            # Up-Down的映射配置
-            up_down_mapping_config = MappingConfig(
-                source=f"model.layers.{layer_idx}.mlp.up_proj",  # 上投影层
-                targets=[f"model.layers.{layer_idx}.mlp.down_proj"]  # 下投影层
-            )
-
-            # 为当前layer添加4个配置
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=norm_linear_mapping_config1
-                ),
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=norm_linear_mapping_config2
-                ),
-                AdapterConfig(
-                    subgraph_type="ov",
-                    mapping=ov_mapping_config,
-                    extra_config={
-                        'group_method': 'max'
-                    }
-                ),
-                AdapterConfig(
-                    subgraph_type="up-down",
-                    mapping=up_down_mapping_config
-                )
-            ])
-        return adapter_config
+        return build_decoder_adapter_config(self.config.num_hidden_layers)
 
     def get_hidden_dim(self):
         return self.config.hidden_size
@@ -286,32 +239,7 @@ class Qwen3ModelAdapter(DefaultModelAdapter,
 
 
 def qwen3_get_ln_fuse_map(config):
-    # for quarot rotate interface
-    ln_linear_map = {}
-    for layer_idx in range(config.num_hidden_layers):
-        ln_linear_map[f"model.layers.{layer_idx}.input_layernorm"] = [
-            f"model.layers.{layer_idx}.self_attn.q_proj",
-            f"model.layers.{layer_idx}.self_attn.k_proj",
-            f"model.layers.{layer_idx}.self_attn.v_proj"
-        ]
-
-        # mlp
-        ln_linear_map[f"model.layers.{layer_idx}.post_attention_layernorm"] = [
-            f"model.layers.{layer_idx}.mlp.{proj}"
-            for proj in ["gate_proj", "up_proj"]
-        ]
-    ln_linear_map["model.norm"] = ['lm_head']
-    return ln_linear_map
-
-
-def _get_hidden_rotation(config, block_size, q_mode: str):
-    if q_mode == "identity":
-        return torch.eye(config.hidden_size, dtype=torch.float32)
-    return QuaRotInterface.get_rotate_command(
-        size=config.hidden_size,
-        block_size=block_size,
-        mode=QuaRotInterface.QuaRotMode.HADAMARD,
-    )
+    return build_decoder_ln_fuse_map(config)
 
 
 def qwen3_get_rotate_map(
@@ -321,42 +249,11 @@ def qwen3_get_rotate_map(
     h_mode: str = "legacy",
     quantize_attention: bool = True,
 ):
-    rot = _get_hidden_rotation(config, block_size, q_mode)
-    rot_uv = QuaRotInterface.get_rotate_command(
-        size=config.head_dim,
-        block_size=block_size,
-        mode=QuaRotInterface.QuaRotMode.HADAMARD,
-        deterministic_walsh=h_mode == "deterministic_walsh",
+    return build_decoder_rotate_map(
+        config,
+        block_size,
+        q_mode=q_mode,
+        h_mode=h_mode,
+        quantize_attention=quantize_attention,
+        head_dim=config.head_dim,
     )
-    # pre run 
-    left_rot = {}
-    right_rot = {}
-    # embedding weight is transposed, right is output channel
-    right_rot[f"model.embed_tokens"] = rot
-    pre_run = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
-    rot_pairs = {}
-    # rot
-    left_rot = {}
-    right_rot = {}
-    right_rot[f"lm_head"] = rot
-    for layer_idx in range(config.num_hidden_layers):
-        right_rot[f"model.layers.{layer_idx}.self_attn.q_proj"] = rot
-        right_rot[f"model.layers.{layer_idx}.self_attn.k_proj"] = rot
-        right_rot[f"model.layers.{layer_idx}.self_attn.v_proj"] = rot
-        left_rot[f"model.layers.{layer_idx}.self_attn.o_proj"] = rot
-        # mlp
-        right_rot[f"model.layers.{layer_idx}.mlp.gate_proj"] = rot
-        right_rot[f"model.layers.{layer_idx}.mlp.up_proj"] = rot
-        left_rot[f"model.layers.{layer_idx}.mlp.down_proj"] = rot
-    rot_pairs['rot'] = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
-
-    # rot_uv
-    left_rot_uv = {}
-    right_rot_uv = {}
-    if quantize_attention:
-        for layer_idx in range(config.num_hidden_layers):
-            left_rot_uv[f"model.layers.{layer_idx}.self_attn.v_proj"] = rot_uv
-            right_rot_uv[f"model.layers.{layer_idx}.self_attn.o_proj"] = rot_uv
-    rot_pairs["rot_uv"] = QuaRotInterface.RotatePair(left_rot=left_rot_uv, right_rot=right_rot_uv)
-
-    return pre_run, rot_pairs, rot, rot_uv

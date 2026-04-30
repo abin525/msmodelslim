@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 import re
 from enum import Enum
 from pathlib import Path
-from typing import Optional, List
+from typing import List, Optional
 
 import torch
 
@@ -155,7 +155,7 @@ class NaiveQuantizationApplication:
             practice_manager: PracticeManagerInfra,
             quant_service: IQuantService,
             model_factory: IModelFactory,
-            quant_config_export_infra: Optional[QuantConfigExportInfra] = None,
+            quant_config_export_infra: QuantConfigExportInfra,
     ):
         self.practice_manager = practice_manager
         self.quant_service = quant_service

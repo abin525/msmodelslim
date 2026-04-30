@@ -65,11 +65,13 @@ class TestNaiveQuantizationApplicationInit(TestNaiveQuantizationAppBase):
         mock_practice_manager = MagicMock()
         mock_quant_service = MagicMock()
         mock_model_factory = MagicMock()
+        mock_quant_config_export_infra = MagicMock()
 
         app = NaiveQuantizationApplication(
             practice_manager=mock_practice_manager,
             quant_service=mock_quant_service,
             model_factory=mock_model_factory,
+            quant_config_export_infra=mock_quant_config_export_infra,
         )
 
         self.assertEqual(app.practice_manager, mock_practice_manager)
@@ -201,11 +203,13 @@ spec: {}
         mock_quant_service = MagicMock()
         mock_model_factory = MagicMock()
         mock_model_adapter = MagicMock()
+        mock_quant_config_export_infra = MagicMock()
 
         app = NaiveQuantizationApplication(
             practice_manager=mock_practice_manager,
             quant_service=mock_quant_service,
             model_factory=mock_model_factory,
+            quant_config_export_infra=mock_quant_config_export_infra,
         )
 
         config = app.get_best_practice(
@@ -226,11 +230,13 @@ spec: {}
         mock_quant_service = MagicMock()
         mock_model_factory = MagicMock()
         mock_model_adapter = MagicMock()  # 不实现 ModelInfoInterface
+        mock_quant_config_export_infra = MagicMock()
 
         app = NaiveQuantizationApplication(
             practice_manager=mock_practice_manager,
             quant_service=mock_quant_service,
             model_factory=mock_model_factory,
+            quant_config_export_infra=mock_quant_config_export_infra,
         )
 
         with self.assertRaises(ToDoError):
@@ -250,6 +256,7 @@ class TestQuantParameterValidation(TestNaiveQuantizationAppBase):
             practice_manager=MagicMock(),
             quant_service=MagicMock(),
             model_factory=MagicMock(),
+            quant_config_export_infra=MagicMock(),
         )
 
     def test_quant_model_type_validation(self):
