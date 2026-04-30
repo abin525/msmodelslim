@@ -467,7 +467,7 @@ class TestAnalysisMetrics(unittest.TestCase):
         self.assertEqual(AnalysisMetrics.STD.value, 'std')
         self.assertEqual(AnalysisMetrics.QUANTILE.value, 'quantile')
         self.assertEqual(AnalysisMetrics.KURTOSIS.value, 'kurtosis')
-        self.assertEqual(AnalysisMetrics.ATTENTION_MSE.value, 'attention_mse')
+        self.assertEqual(AnalysisMetrics.ATTENTION_MSE.value, 'mse')
 
     def test_analysis_metrics_extended_enum_functionality(self):
         """测试AnalysisMetrics的ExtendedEnum功能"""
