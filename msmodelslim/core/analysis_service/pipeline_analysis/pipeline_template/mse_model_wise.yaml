@@ -1,7 +1,6 @@
 process:
   - type: binary_operator_model_wise
     metrics: mse_model_wise
-    patterns: ${patterns}
     configs:
       - type: linear_quant
         qconfig:
