@@ -342,26 +342,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 )
             ))
 
-            # FFN norm-linear
-            ffn_norm_targets = []
-            for expert in range(expert_start, expert_end):
-                ffn_norm_targets.extend([
-                    f"mtp.{mtp_idx}.ffn.experts.{expert}.w1",
-                    f"mtp.{mtp_idx}.ffn.experts.{expert}.w3",
-                ])
-            ffn_norm_targets.extend([
-                f"mtp.{mtp_idx}.ffn.shared_experts.w1",
-                f"mtp.{mtp_idx}.ffn.shared_experts.w3",
-                f"mtp.{mtp_idx}.ffn.gate",
-            ])
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=f"mtp.{mtp_idx}.ffn_norm",
-                    targets=ffn_norm_targets
-                )
-            ))
-
         return adapter_config
 
     def load_decoder_if_not_exist(self, model: nn.Module, layer_prefix: str, idx: int):
