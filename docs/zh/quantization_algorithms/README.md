@@ -47,8 +47,22 @@ msModelSlim 支持多种先进的量化算法，涵盖了从离群值抑制到�
 | **Standing High** | 结合离群值策略，在满足精度条件下基于二分法尽量减少回退层数 | 需精细控制模板与策略，需要提供完整量化配置 | [查看详情](auto_tuning_strategies/standing_high.md) |
 | **Standing High With Experience** | 仅需量化类型与结构配置，根据专家经验自动生成量化配置 | 熟悉模型结构，无需提供完整量化配置 | [查看详情](auto_tuning_strategies/standing_high_with_experience.md) |
 
+## 敏感层分析算法
+
+敏感层分析通过 `msmodelslim analyze` 在校准数据上度量各层或子结构对量化的敏感程度，得到排序结果以辅助回退与 YAML 调参。**命令行、scope（linear / attn / layer）与通用参数**见 [量化敏感层分析工具使用指南](../feature_guide/sensitive_layer_analysis/usage.md)；下表为各 **metrics** 对应的分篇说明（与 `--metrics` 选择一致）。
+
+| 算法名称 | 分析范围 | 核心思想 | 适用场景 | 详细说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Std** | linear（线性层） | 用激活动态范围与标准差的比值刻画敏感度 | 量化前线性层粗筛、默认策略之一 | [查看详情](sensitive_layer_analysis/std.md) |
+| **Quantile** | linear（线性层） | 基于分位数与 IQR 构造 score，对离群点相对稳健 | 激活尾部重、希望降低离群主导 | [查看详情](sensitive_layer_analysis/quantile.md) |
+| **Kurtosis** | linear（线性层） | 估计激活峰度，识别尖峰与极端值影响 | 关注尖峰分布、配合回退或混精 | [查看详情](sensitive_layer_analysis/kurtosis.md) |
+| **Attention MSE（mse）** | attn（attention 结构） | 浮点与量化权重下 attention 输出的 MSE | Attention 权重量化敏感度（需适配器接口） | [查看详情](sensitive_layer_analysis/attention_mse.md) |
+| **层级 MSE（mse_layer_wise）** | layer（Decoder 块） | 块内选中子模块输出上 MSE 的块内均值 | 整层或整块（如 MLP / attention 段）回退 | [查看详情](sensitive_layer_analysis/mse_layer_wise.md) |
+| **模型级 MSE（mse_model_wise）** | layer（链式前向） | 逐层量化扰动对**模型最终输出**的 MSE | 从最终隐藏状态视角看层敏感度 | [查看详情](sensitive_layer_analysis/mse_model_wise.md) |
+
 ## 算法选择建议
 
 - **初学者**：建议优先使用 [一键量化 (V1)](../feature_guide/quick_quantization_v1/usage.md)，它会自动集成合适的算法组合。
+- **敏感层与回退**：在定稿 YAML 前可用 [敏感层分析](../feature_guide/sensitive_layer_analysis/usage.md) 结合上表 metrics 做层/结构排序；`linear` 可首选 **Kurtosis**，`layer` 可优先 **mse_layer_wise**。
 - **追求极致精度**：可以尝试组合使用 **QuaRot** + **AutoRound**。
 - **长序列推理**：推荐开启 **FA3 Quant** 和 **KVCache Quant**。
