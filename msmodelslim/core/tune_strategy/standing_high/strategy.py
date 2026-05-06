@@ -22,7 +22,7 @@ from typing import Any, Dict, Generator, List, Optional, Literal, Annotated
 
 from pydantic import Field, model_validator, AfterValidator
 
-from msmodelslim.core.analysis_service import AnalysisConfig, PipelineAnalysisService
+from msmodelslim.core.analysis_service import AnalysisConfig, AnalysisScope, PipelineAnalysisService
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.context import ContextFactory
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1ServiceConfig
@@ -164,9 +164,10 @@ class StandingHighStrategy(BaseTuningStrategy, ITuningStrategy):
         result = analysis_service.analyze(
             model_adapter=model,
             analysis_config=AnalysisConfig(
+                scope=AnalysisScope.LAYER,
                 metrics="mse_layer_wise",
                 calib_dataset=self.config.template.dataset,
-                patterns=include_patterns,
+                quant_modules=include_patterns,
             ),
             device=device,
         )
