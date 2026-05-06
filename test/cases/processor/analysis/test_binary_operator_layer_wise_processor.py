@@ -64,7 +64,7 @@ class TestLayerAnalysisProcessor(unittest.TestCase):
         self.adapter = MagicMock()
         self.config = SimpleNamespace(
             metrics="mse_layer_wise",
-            patterns=["layers.0"],
+            quant_modules=["layers.0"],
             configs=[MagicMock(name="cfg1")],
         )
         self.request = BatchProcessRequest(
@@ -217,7 +217,7 @@ class TestLayerAnalysisProcessor(unittest.TestCase):
         qp.post_run.assert_called_once()
         self.assertEqual(fake_ctx["layer_analysis"].debug["layer_scores"], processor._layer_scores)
         self.assertEqual(fake_ctx["layer_analysis"].debug["method"], "mse_layer_wise")
-        self.assertEqual(fake_ctx["layer_analysis"].debug["patterns"], self.config.patterns)
+        self.assertEqual(fake_ctx["layer_analysis"].debug["quant_modules"], self.config.quant_modules)
 
 
 if __name__ == "__main__":

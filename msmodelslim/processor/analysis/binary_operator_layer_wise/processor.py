@@ -44,11 +44,12 @@ class BinaryOperatorLayerWiseProcessorConfig(AutoProcessorConfig):
         default="mse_layer_wise",
         description="Analysis method for model-wise sensitivity, e.g. 'layer_model_wise'.",
     )
-    patterns: List[str] = Field(
+    quant_modules: List[str] = Field(
         default_factory=lambda: ["*"],
         description=(
-            "Keep consistent with linear_quant.include (e.g. YAML uses ${patterns}); "
-            "used as a display suffix like 'model.layers.2 (pattern1, pattern2)'."
+            "Align with linear_quant.include and CLI --quant_modules "
+            "(YAML placeholder ${quant_modules}); "
+            "used as a display suffix like 'model.layers.2 (mod1, mod2)'."
         ),
     )
     configs: AutoProcessorConfigList = Field(
@@ -132,10 +133,10 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
 
         ctx = get_current_context()
         logger.info(
-            "BinaryOperatorLayerWiseProcessor post_run: %d layer scores (%s), patterns=%s",
+            "BinaryOperatorLayerWiseProcessor post_run: %d layer scores (%s), quant_modules=%s",
             len(layer_scores),
             self._analysis_method.name,
-            self.config.patterns,
+            self.config.quant_modules,
         )
 
         if ctx is None or not ctx.get("layer_analysis") or not ctx["layer_analysis"].debug.get("layer_scores"):
@@ -150,4 +151,4 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
             return
         ctx["layer_analysis"].debug["layer_scores"] = layer_scores
         ctx["layer_analysis"].debug["method"] = self._analysis_method.name
-        ctx["layer_analysis"].debug["patterns"] = list(self.config.patterns)
+        ctx["layer_analysis"].debug["quant_modules"] = list(self.config.quant_modules)

@@ -85,10 +85,10 @@ class BinaryOperatorModelWiseProcessorConfig(AutoProcessorConfig):
         default="mse_model_wise",
         description="分析方法：mse",
     )
-    patterns: List[str] = Field(
+    quant_modules: List[str] = Field(
         default_factory=lambda: ["*"],
         description=(
-            "与 linear_quant.include 建议一致（如 YAML 同用 ${patterns}）；"
+            "与 linear_quant.include、CLI --quant_modules 一致（YAML 占位 ${quant_modules}）；"
             "用于层敏感结果展示名后缀，如 model.layers.2 (*mlp*)。实际量化范围以 linear_quant 为准。"
         ),
     )
@@ -211,10 +211,10 @@ class BinaryOperatorModelWiseProcessor(AutoSessionProcessor):
             )
 
         get_logger().info(
-            "BinaryOperatorModelWiseProcessor post_run: %d layer scores (%s), patterns=%s",
+            "BinaryOperatorModelWiseProcessor post_run: %d layer scores (%s), quant_modules=%s",
             len(layer_scores),
             self._analysis_method.name,
-            self.config.patterns,
+            self.config.quant_modules,
         )
 
     def _validate_merged_outputs(self) -> None:
@@ -252,7 +252,7 @@ class BinaryOperatorModelWiseProcessor(AutoSessionProcessor):
             return
         ctx["layer_analysis"].debug["layer_scores"] = layer_scores
         ctx["layer_analysis"].debug["method"] = self._analysis_method.name
-        ctx["layer_analysis"].debug["patterns"] = list(self.config.patterns)
+        ctx["layer_analysis"].debug["quant_modules"] = list(self.config.quant_modules)
 
     def _replace_request_datas_with_merged_outputs_if_need(
         self, datas: Optional[List[Tuple[tuple, dict]]]
