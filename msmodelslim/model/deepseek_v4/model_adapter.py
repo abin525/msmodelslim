@@ -199,6 +199,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         expert_start, expert_end, _ = self._get_local_expert_range()
 
         for layer_idx in range(self.config.num_hidden_layers):
+            ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
             #============================ MOE =========================
             # MOE FFN 层： Shared Experts
             expert_up_proj = 'layers.' + str(layer_idx) + '.ffn.shared_experts.w3'
@@ -245,7 +246,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             ])
 
             # 根据层类型添加不同的Attention配置
-            if layer_idx < 2:
+            if ratio <= 1:
                 # Norm-Linear的映射配置1
                 input_norm_mapping_config = MappingConfig(
                     source=f"layers.{layer_idx}.attn_norm",
@@ -258,7 +259,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                     source=f"layers.{layer_idx}.attn.q_norm",
                     targets=[f"layers.{layer_idx}.attn.wq_b",]
                 )
-            elif layer_idx % 2 == 0:
+            elif ratio == 4:
                 # Norm-Linear的映射配置1
                 input_norm_mapping_config = MappingConfig(
                     source=f"layers.{layer_idx}.attn_norm",
@@ -453,6 +454,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         expert_start, expert_end, _ = self._get_local_expert_range()
         ln_linear_map = {}
         for layer_idx in range(self.config.num_hidden_layers):
+            ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
             #============================ MOE =========================
             # Only include local experts for EP mode
             ln_linear_map[f"layers.{layer_idx}.ffn_norm"] = [
@@ -472,7 +474,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
             #============================ Attention =========================
             # 根据层类型添加不同的Attention配置
-            if layer_idx < 2:
+            if ratio <= 1:
                 # Norm-Linear的映射配置1
                 ln_linear_map[f"layers.{layer_idx}.attn_norm"] = [
                     f"layers.{layer_idx}.attn.wq_a",
@@ -482,7 +484,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 ln_linear_map[f"layers.{layer_idx}.attn.q_norm"] = [
                     f"layers.{layer_idx}.attn.wq_b",
                 ]
-            elif layer_idx % 2 == 0:
+            elif ratio == 4:
                 # Norm-Linear的映射配置1
                 ln_linear_map[f"layers.{layer_idx}.attn_norm"] = [
                     f"layers.{layer_idx}.attn.wq_a",
@@ -554,6 +556,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         left_rot = {}
         right_rot = {}
         for layer_idx in range(self.config.num_hidden_layers):
+            ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
             #============================ MOE =========================
             for i in range(expert_start, expert_end):
                 left_rot[f"layers.{layer_idx}.ffn.experts.{i}.w2"] = rot
@@ -570,10 +573,10 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             #============================ Attention =========================
             left_rot[f"layers.{layer_idx}.attn.wo_b"] = rot
             right_rot[f"layers.{layer_idx}.hc_attn_fn"] = rot
-            if layer_idx < 2:
+            if ratio <= 1:
                 right_rot[f"layers.{layer_idx}.attn.wq_a"] = rot
                 right_rot[f"layers.{layer_idx}.attn.wkv"] = rot
-            elif layer_idx % 2 == 0:
+            elif ratio == 4:
                 right_rot[f"layers.{layer_idx}.attn.wq_a"] = rot
                 right_rot[f"layers.{layer_idx}.attn.wkv"] = rot
                 right_rot[f"layers.{layer_idx}.attn.compressor.wgate"] = rot
@@ -605,11 +608,12 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         left_rot_b_proj = {}
         right_rot_b_proj = {}
         for layer_idx in range(self.config.num_hidden_layers):
+            ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
             # =============================== Attention =========================
             left_rot_b_proj[f"layers.{layer_idx}.attn.wq_a"] = rot_b_proj
-            if layer_idx < 2:
+            if ratio <= 1:
                 right_rot_b_proj[f"layers.{layer_idx}.attn.wq_b"] = rot_b_proj
-            elif layer_idx % 2 == 0:
+            elif ratio == 4:
                 right_rot_b_proj[f"layers.{layer_idx}.attn.wq_b"] = rot_b_proj
                 right_rot_b_proj[f"layers.{layer_idx}.attn.indexer.wq_b"] = rot_b_proj
             else:
@@ -663,6 +667,9 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         for arg_name, mapping_name in args_mapping.items():
             setattr(args, arg_name, config_data[mapping_name])
 
+        
+        # args.num_hidden_layers = 4
+        # args.compress_ratios = [128,128, 4, 128, 0]
         # args.compress_ratios [0, 0, 4, 128, 0] -> [1, 1, 4, 128, 1]
         if getattr(args, "compress_ratios", None) is not None:
             args.compress_ratios = [1 if r == 0 else r for r in args.compress_ratios]
