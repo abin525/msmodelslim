@@ -189,158 +189,89 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
-        elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
-            expert_num = self.config.n_routed_experts
-
         expert_start, expert_end, _ = self._get_local_expert_range()
 
-        for layer_idx in range(self.config.num_hidden_layers):
-            ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
+        for prefix, layer_or_mtp_idx, ratio, is_mtp in self._iter_layers_and_mtp():
             #============================ MOE =========================
-            # MOE FFN 层： Shared Experts
-            expert_up_proj = 'layers.' + str(layer_idx) + '.ffn.shared_experts.w3'
-            expert_down_proj = 'layers.' + str(layer_idx) + '.ffn.shared_experts.w2'
-            up_down_mapping_config_shared = MappingConfig(
-                source=expert_up_proj,
-                targets=[expert_down_proj]
-            )
+            # Shared Experts
             adapter_config.extend([
                 AdapterConfig(
                     subgraph_type="up-down",
-                    mapping=up_down_mapping_config_shared
+                    mapping=MappingConfig(
+                        source=f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w3",
+                        targets=[f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w2"]
+                    )
                 )
             ])
 
-            # MOE FFN 层：Routed Experts (only local experts for EP)
+            # Routed Experts (only local experts for EP)
             for expert in range(expert_start, expert_end):
-                up_proj = 'layers.' + str(layer_idx) + '.ffn.experts.' + str(expert) + '.w3'
-                down_proj = 'layers.' + str(layer_idx) + '.ffn.experts.' + str(expert) + '.w2'
-                up_down_mapping_config_expert = MappingConfig(
-                    source=up_proj,
-                    targets=[down_proj]
-                )
                 adapter_config.extend([
                     AdapterConfig(
                         subgraph_type="up-down",
-                        mapping=up_down_mapping_config_expert
+                        mapping=MappingConfig(
+                            source=f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{expert}.w3",
+                            targets=[f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{expert}.w2"]
+                        )
                     )
                 ])
 
             # ======================== Attention ========================
-            # Linear-Linear映射配置
-            linear1 = f"layers.{layer_idx}.attn.wo_a"
-            linear2 = f"layers.{layer_idx}.attn.wo_b"
-            wo_mapping_config = MappingConfig(
-                source=linear1,
-                targets=[linear2]
-            )
+            # Linear-Linear
             adapter_config.extend([
                 AdapterConfig(
                     subgraph_type="linear-linear",
-                    mapping=wo_mapping_config
+                    mapping=MappingConfig(
+                        source=f"{prefix}.{layer_or_mtp_idx}.attn.wo_a",
+                        targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wo_b"]
+                    )
                 )
             ])
 
-            # 根据层类型添加不同的Attention配置
+            # Norm-Linear by ratio
             if ratio <= 1:
-                # Norm-Linear的映射配置1
                 input_norm_mapping_config = MappingConfig(
-                    source=f"layers.{layer_idx}.attn_norm",
-                    targets=[f"layers.{layer_idx}.attn.wq_a",
-                            f"layers.{layer_idx}.attn.wkv",]
+                    source=f"{prefix}.{layer_or_mtp_idx}.attn_norm",
+                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.wkv"]
                 )
-
-                # Norm-Linear的映射配置2：
                 qa_norm_mapping_config = MappingConfig(
-                    source=f"layers.{layer_idx}.attn.q_norm",
-                    targets=[f"layers.{layer_idx}.attn.wq_b",]
+                    source=f"{prefix}.{layer_or_mtp_idx}.attn.q_norm",
+                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b"]
                 )
             elif ratio == 4:
-                # Norm-Linear的映射配置1
                 input_norm_mapping_config = MappingConfig(
-                    source=f"layers.{layer_idx}.attn_norm",
-                    targets=[f"layers.{layer_idx}.attn.wq_a",
-                            f"layers.{layer_idx}.attn.wkv",
-                            f"layers.{layer_idx}.attn.compressor.wgate", # 2,3,...
-                            f"layers.{layer_idx}.attn.compressor.wkv", # 2,3,...
-                            f"layers.{layer_idx}.attn.indexer.weights_proj", # 2,4,...
-                            f"layers.{layer_idx}.attn.indexer.compressor.wgate", # 2,4,...
-                            f"layers.{layer_idx}.attn.indexer.compressor.wkv"] # 2,4,...
+                    source=f"{prefix}.{layer_or_mtp_idx}.attn_norm",
+                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.indexer.weights_proj",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wgate",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wkv"]
                 )
-
-                # Norm-Linear的映射配置2：
                 qa_norm_mapping_config = MappingConfig(
-                    source=f"layers.{layer_idx}.attn.q_norm",
-                    targets=[f"layers.{layer_idx}.attn.wq_b",
-                            f"layers.{layer_idx}.attn.indexer.wq_b"] # 2,4,...
+                    source=f"{prefix}.{layer_or_mtp_idx}.attn.q_norm",
+                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.indexer.wq_b"]
                 )
             else:
-                # Norm-Linear的映射配置1
                 input_norm_mapping_config = MappingConfig(
-                    source=f"layers.{layer_idx}.attn_norm",
-                    targets=[f"layers.{layer_idx}.attn.wq_a",
-                            f"layers.{layer_idx}.attn.wkv",
-                            f"layers.{layer_idx}.attn.compressor.wgate", # 2,3,...
-                            f"layers.{layer_idx}.attn.compressor.wkv"] # 2,3,...
+                    source=f"{prefix}.{layer_or_mtp_idx}.attn_norm",
+                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate",
+                            f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv"]
                 )
-
-                # Norm-Linear的映射配置2：
                 qa_norm_mapping_config = MappingConfig(
-                    source=f"layers.{layer_idx}.attn.q_norm",
-                    targets=[f"layers.{layer_idx}.attn.wq_b",]
+                    source=f"{prefix}.{layer_or_mtp_idx}.attn.q_norm",
+                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b"]
                 )
-                
+
             adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=input_norm_mapping_config
-                ),
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=qa_norm_mapping_config
-                ),
+                AdapterConfig(subgraph_type="norm-linear", mapping=input_norm_mapping_config),
+                AdapterConfig(subgraph_type="norm-linear", mapping=qa_norm_mapping_config),
             ])
-
-        #============================ MTP =========================
-        for mtp_idx in range(getattr(self.config, 'n_mtp_layers', 0)):
-            # MOE FFN
-            expert_up_proj = f'mtp.{mtp_idx}.ffn.shared_experts.w3'
-            expert_down_proj = f'mtp.{mtp_idx}.ffn.shared_experts.w2'
-            adapter_config.append(AdapterConfig(
-                subgraph_type="up-down",
-                mapping=MappingConfig(source=expert_up_proj, targets=[expert_down_proj])
-            ))
-            for expert in range(expert_start, expert_end):
-                up_proj = f'mtp.{mtp_idx}.ffn.experts.{expert}.w3'
-                down_proj = f'mtp.{mtp_idx}.ffn.experts.{expert}.w2'
-                adapter_config.append(AdapterConfig(
-                    subgraph_type="up-down",
-                    mapping=MappingConfig(source=up_proj, targets=[down_proj])
-                ))
-
-            # Attention linear-linear
-            adapter_config.append(AdapterConfig(
-                subgraph_type="linear-linear",
-                mapping=MappingConfig(source=f"mtp.{mtp_idx}.attn.wo_a", targets=[f"mtp.{mtp_idx}.attn.wo_b"])
-            ))
-
-            # Simple attn norm-linear (compress_ratio=1, no compressor/indexer)
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=f"mtp.{mtp_idx}.attn_norm",
-                    targets=[f"mtp.{mtp_idx}.attn.wq_a", f"mtp.{mtp_idx}.attn.wkv"]
-                )
-            ))
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=f"mtp.{mtp_idx}.attn.q_norm",
-                    targets=[f"mtp.{mtp_idx}.attn.wq_b"]
-                )
-            ))
 
         return adapter_config
 

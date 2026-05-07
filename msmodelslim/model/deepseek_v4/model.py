@@ -528,12 +528,6 @@ class Compressor(nn.Module):
             self.kv_cache[:bsz, start_pos // ratio] = kv.squeeze(1)
         return kv
 
-    # def to(self, *args, **kwargs):
-    #     # 解析设备参数
-    #     if torch.device('meta') in args or kwargs.get('device', None) == 'meta':
-    #         self.kv_cache = None
-    #     return super().to(*args, **kwargs)
-
 
 class Indexer(torch.nn.Module):
 
