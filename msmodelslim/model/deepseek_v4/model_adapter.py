@@ -170,7 +170,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         position_ids = position_ids.unsqueeze(0)
         input_ids_mtp[:, -1] = logits.argmax(dim=1)
 
-        input_embeds_mtp = wrap_device(model.embed)(input_ids_mtp)
+        input_embeds_mtp = wrap_device(mtp_decoder.emb.tok_emb)(input_ids_mtp)
         input_embeds_mtp = wrap_device(mtp_decoder.enorm)(input_embeds_mtp)
         input_embeds_mtp = wrap_device(mtp_decoder.e_proj)(input_embeds_mtp)
         # input_embeds_mtp = wrap_device(mtp_decoder.enorm)(input_embeds_mtp)
@@ -515,6 +515,65 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 ]
         #============================ MTP =========================
         for mtp_idx in range(getattr(self.config, 'n_mtp_layers', 0)):
+            ratio = 1
+            #============================ MOE =========================
+            # Only include local experts for EP mode
+            ln_linear_map[f"mtp.{mtp_idx}.ffn_norm"] = [
+                f"mtp.{mtp_idx}.ffn.experts.{i}.{proj}"
+                for proj in ["w1", "w3"]
+                for i in range(expert_start, expert_end)
+            ]
+            # shared experts
+            ln_linear_map[f"mtp.{mtp_idx}.ffn_norm"] += [
+                f"mtp.{mtp_idx}.ffn.shared_experts.{proj}"
+                for proj in ["w1", "w3"]
+            ]
+            # expert gate
+            ln_linear_map[f"mtp.{mtp_idx}.ffn_norm"] += [
+                f"mtp.{mtp_idx}.ffn.gate"
+            ]
+            #============================ Attention =========================
+            # 根据层类型添加不同的Attention配置
+            if ratio <= 1:
+                # Norm-Linear的映射配置1
+                ln_linear_map[f"mtp.{mtp_idx}.attn_norm"] = [
+                    f"mtp.{mtp_idx}.attn.wq_a",
+                    f"mtp.{mtp_idx}.attn.wkv",
+                ]
+                # Norm-Linear的映射配置2：
+                ln_linear_map[f"mtp.{mtp_idx}.attn.q_norm"] = [
+                    f"mtp.{mtp_idx}.attn.wq_b",
+                ]
+            elif ratio == 4:
+                # Norm-Linear的映射配置1
+                ln_linear_map[f"mtp.{mtp_idx}.attn_norm"] = [
+                    f"mtp.{mtp_idx}.attn.wq_a",
+                    f"mtp.{mtp_idx}.attn.wkv",
+                    f"mtp.{mtp_idx}.attn.compressor.wgate", # 2,3,...
+                    f"mtp.{mtp_idx}.attn.compressor.wkv", # 2,3,...
+                    f"mtp.{mtp_idx}.attn.indexer.weights_proj", # 2,4,...
+                    f"mtp.{mtp_idx}.attn.indexer.compressor.wgate", # 2,4,...
+                    f"mtp.{mtp_idx}.attn.indexer.compressor.wkv", # 2,4,...
+                ]
+
+                # Norm-Linear的映射配置2：
+                ln_linear_map[f"mtp.{mtp_idx}.attn.q_norm"] = [
+                    f"mtp.{mtp_idx}.attn.wq_b",
+                    f"mtp.{mtp_idx}.attn.indexer.wq_b",] # 2,4,...
+            else:
+                # Norm-Linear的映射配置1
+                ln_linear_map[f"mtp.{mtp_idx}.attn_norm"] = [
+                    f"mtp.{mtp_idx}.attn.wq_a",
+                    f"mtp.{mtp_idx}.attn.wkv",
+                    f"mtp.{mtp_idx}.attn.compressor.wgate", # 2,3,...
+                    f"mtp.{mtp_idx}.attn.compressor.wkv", # 2,3,...
+                ]
+                
+                # Norm-Linear的映射配置2：
+                ln_linear_map[f"mtp.{mtp_idx}.attn.q_norm"] = [
+                    f"mtp.{mtp_idx}.attn.wq_b",
+                ]
+            #============================ MTP 专有结构 =========================
             ln_linear_map[f"mtp.{mtp_idx}.enorm"] = [
                 f"mtp.{mtp_idx}.e_proj",
             ]
@@ -555,6 +614,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
         left_rot = {}
         right_rot = {}
+        #================================== 主模型 ==============================
         for layer_idx in range(self.config.num_hidden_layers):
             ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
             #============================ MOE =========================
@@ -591,9 +651,45 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 right_rot[f"layers.{layer_idx}.attn.compressor.wkv"] = rot
         #============================ MTP =========================
         for mtp_idx in range(getattr(self.config, 'n_mtp_layers', 0)):
+            ratio = 1
+            #============================ MOE =========================
+            for i in range(expert_start, expert_end):
+                left_rot[f"mtp.{mtp_idx}.ffn.experts.{i}.w2"] = rot
+            left_rot[f"mtp.{mtp_idx}.ffn.shared_experts.w2"] = rot
+
+            right_rot[f"mtp.{mtp_idx}.hc_ffn_fn"] = rot
+            for i in range(expert_start, expert_end):
+                right_rot[f"mtp.{mtp_idx}.ffn.experts.{i}.w1"] = rot
+                right_rot[f"mtp.{mtp_idx}.ffn.experts.{i}.w3"] = rot
+            right_rot[f"mtp.{mtp_idx}.ffn.shared_experts.w1"] = rot
+            right_rot[f"mtp.{mtp_idx}.ffn.shared_experts.w3"] = rot
+            right_rot[f"mtp.{mtp_idx}.ffn.gate"] = rot
+
+            #============================ Attention =========================
+            left_rot[f"mtp.{mtp_idx}.attn.wo_b"] = rot
+            right_rot[f"mtp.{mtp_idx}.hc_attn_fn"] = rot
+            if ratio <= 1:
+                right_rot[f"mtp.{mtp_idx}.attn.wq_a"] = rot
+                right_rot[f"mtp.{mtp_idx}.attn.wkv"] = rot
+            elif ratio == 4:
+                right_rot[f"mtp.{mtp_idx}.attn.wq_a"] = rot
+                right_rot[f"mtp.{mtp_idx}.attn.wkv"] = rot
+                right_rot[f"mtp.{mtp_idx}.attn.compressor.wgate"] = rot
+                right_rot[f"mtp.{mtp_idx}.attn.compressor.wkv"] = rot
+                right_rot[f"mtp.{mtp_idx}.attn.indexer.weights_proj"] = rot
+                right_rot[f"mtp.{mtp_idx}.attn.indexer.compressor.wgate"] = rot
+                right_rot[f"mtp.{mtp_idx}.attn.indexer.compressor.wkv"] = rot
+            else:
+                right_rot[f"mtp.{mtp_idx}.attn.wq_a"] = rot
+                right_rot[f"mtp.{mtp_idx}.attn.wkv"] = rot
+                right_rot[f"mtp.{mtp_idx}.attn.compressor.wgate"] = rot
+                right_rot[f"mtp.{mtp_idx}.attn.compressor.wkv"] = rot
+            # ============================= MTP 专有结构 ========================
             right_rot[f"mtp.{mtp_idx}.h_proj"] = rot
             right_rot[f"mtp.{mtp_idx}.head"] = rot
+            right_rot[f"mtp.{mtp_idx}.emb.tok_emb"] = rot
             right_rot[f"mtp.{mtp_idx}.e_proj"] = rot
+
             left_rot[f"mtp.{mtp_idx}.e_proj"] = rot
             left_rot[f"mtp.{mtp_idx}.h_proj"] = rot
 
@@ -607,6 +703,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         )
         left_rot_b_proj = {}
         right_rot_b_proj = {}
+        #================================== 主模型 ==============================
         for layer_idx in range(self.config.num_hidden_layers):
             ratio = self.config.compress_ratios[layer_idx] if layer_idx < len(self.config.compress_ratios) else 1
             # =============================== Attention =========================
@@ -618,6 +715,17 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 right_rot_b_proj[f"layers.{layer_idx}.attn.indexer.wq_b"] = rot_b_proj
             else:
                 right_rot_b_proj[f"layers.{layer_idx}.attn.wq_b"] = rot_b_proj
+        #================================== MTP ==============================
+        for mtp_idx in range(getattr(self.config, 'n_mtp_layers', 0)):
+            ratio = 1
+            left_rot_b_proj[f"mtp.{mtp_idx}.attn.wq_a"] = rot_b_proj
+            if ratio <= 1:
+                right_rot_b_proj[f"mtp.{mtp_idx}.attn.wq_b"] = rot_b_proj
+            elif ratio == 4:
+                right_rot_b_proj[f"mtp.{mtp_idx}.attn.wq_b"] = rot_b_proj
+                right_rot_b_proj[f"mtp.{mtp_idx}.attn.indexer.wq_b"] = rot_b_proj
+            else:
+                right_rot_b_proj[f"mtp.{mtp_idx}.attn.wq_b"] = rot_b_proj
         rot_pairs["rot_b_proj"] = QuaRotInterface.RotatePair(left_rot=left_rot_b_proj, right_rot=right_rot_b_proj)
         return [pre_run], [pair for pair in rot_pairs.values()]
 
