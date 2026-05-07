@@ -28,7 +28,7 @@ from torch import nn
 from safetensors import safe_open
 from tqdm import tqdm
 
-from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
+from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_512G
 from msmodelslim.utils.logging import get_logger
 
 @lru_cache(maxsize=1)
@@ -53,7 +53,7 @@ def get_state_dict(model_path: Union[str, Path], module: nn.Module, prefix: str 
     state_dict = {}
     for file_name in tqdm(groups, desc=f'Loading {prefix}'):
         file_path = os.path.join(model_path, file_name)
-        file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_32G)
+        file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_512G)
         with safe_open(file_path, framework='pt', device='cpu') as f:
             for name in tqdm(groups[file_name], desc=f'Loading {file_path}'):
                 state_dict[name] = f.get_tensor(f'{prefix}.{name}' if prefix else name)
