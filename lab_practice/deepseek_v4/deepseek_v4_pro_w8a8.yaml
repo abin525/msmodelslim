@@ -50,33 +50,6 @@ spec:
   process:
     - type: "quarot"
       block_size: 32
-    # - type: "flex_awq_ssz"
-    #   qconfig:
-    #     act:
-    #       scope: "per_token"
-    #       dtype: "int8"
-    #       symmetric: True
-    #       method: "minmax"
-    #     weight:
-    #       scope: "per_channel"
-    #       dtype: "int4"
-    #       symmetric: True
-    #       method: "ssz"
-    #       ext:
-    #         step: 10
-    #   enable_subgraph_type:
-    #     - 'up-down'
-    #   include:
-    #     - "*"
-    #   exclude:
-    #     - "*.ffn.shared_experts.*"
-    # - type: "flex_smooth_quant"
-    #   enable_subgraph_type:
-    #     - 'norm-linear'
-    #   include:
-    #     - "*"
-    #   exclude:
-    #     - "*ffn_norm*"
     - type: "linear_quant"
       qconfig: *default_w8a8_dynamic
       include:
