@@ -34,7 +34,6 @@ from msmodelslim.utils.security import get_valid_read_path, MAX_READ_FILE_SIZE_3
 
 WEIGHT_SCALE_INV = '.scale'
 HF_HOOK = '_hf_hook'
-MTP_PREFIX = 'mtp.0.'
 
 
 def decode_fp8(
@@ -104,7 +103,7 @@ def get_real_name(name, layer_prefix=''):
     return f'{layer_prefix}.{name}' if layer_prefix else name
 
 
-def auto_dequant_state_dict(layer_prefix: str, state_dict: dict, model_path: str, mtp_layer_prefix: str = "model.layers.43."):
+def auto_dequant_state_dict(layer_prefix: str, state_dict: dict, model_path: str):
     weight_map = get_inv_weight_map(model_path)
 
     if not weight_map:
@@ -113,10 +112,10 @@ def auto_dequant_state_dict(layer_prefix: str, state_dict: dict, model_path: str
     try:
         sub_weight_map = {}
         for sub_name in state_dict:
-            sub_key = get_real_name(sub_name, layer_prefix).replace(mtp_layer_prefix, MTP_PREFIX).replace('.weight', '')
+            sub_key = get_real_name(sub_name, layer_prefix).removesuffix('.weight')
             if sub_key in weight_map:
                 sub_weight_map[sub_key] = weight_map[sub_key]
-        dequant_state_dict(layer_prefix, state_dict, model_path, weight_map=sub_weight_map, mtp_layer_prefix=mtp_layer_prefix)
+        dequant_state_dict(layer_prefix, state_dict, model_path, weight_map=sub_weight_map)
     except KeyError:
         get_logger().warning(f'Safetensors files not match index.json, please check whether model is of bf16.')
         get_logger().warning(f'Skip fp8 to bf16.')
@@ -126,12 +125,11 @@ def auto_dequant_state_dict(layer_prefix: str, state_dict: dict, model_path: str
 def dequant_state_dict(layer_prefix: str,
                               module: dict,
                               model_path: str,
-                              weight_map: Dict[str, str],
-                              mtp_layer_prefix: str):
+                              weight_map: Dict[str, str]):
     with tqdm(total=len(weight_map), desc='fp8 to bf16') as bar:
         for ori_name, weight in module.items():
             real_name = get_real_name(ori_name, layer_prefix)
-            sub_name = real_name.replace(mtp_layer_prefix, MTP_PREFIX).replace('.weight', '')
+            sub_name = real_name.removesuffix('.weight')
             if sub_name not in weight_map:
                 continue
 
