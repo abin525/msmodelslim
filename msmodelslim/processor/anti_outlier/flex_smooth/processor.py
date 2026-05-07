@@ -157,23 +157,6 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
         # 初始化分布式辅助类（延迟到preprocess时创建，因为需要prefix信息）
         self.dist_helper = None
 
-    def _validate_adapter_interface(self, adapter: object) -> None:
-        """Validate that the adapter implements FlexSmoothQuantInterface."""
-        if not isinstance(adapter, FlexSmoothQuantInterface):
-            get_logger().warning(
-                '%s does not implement FlexSmoothQuantInterface. Fallback to default model adapter logic (hook-based auto-detect). '
-                'To use model-specific config, ensure %s inherits from FlexSmoothQuantInterface and implements the methods defined by the interface',
-                adapter.__class__.__name__,
-                adapter.__class__.__name__
-            )
-            self.is_defalut_adapter = True
-
-
-@QABCRegistry.register(dispatch_key=FlexSmoothQuantProcessorConfig, abc_class=AutoSessionProcessor)
-@logger_setter(prefix="msmodelslim.processor.flex_smooth_quant")
-class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
-    """FlexSmoothQuant Processor"""
-
     def support_distributed(self) -> bool:
         return True
     
@@ -190,6 +173,23 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
         # 清理分布式辅助类
         self.stats_collector.set_dist_helper(None)
         self.dist_helper = None
+
+    def _validate_adapter_interface(self, adapter: object) -> None:
+        """Validate that the adapter implements FlexSmoothQuantInterface."""
+        if not isinstance(adapter, FlexSmoothQuantInterface):
+            get_logger().warning(
+                '%s does not implement FlexSmoothQuantInterface. Fallback to default model adapter logic (hook-based auto-detect). '
+                'To use model-specific config, ensure %s inherits from FlexSmoothQuantInterface and implements the methods defined by the interface',
+                adapter.__class__.__name__,
+                adapter.__class__.__name__
+            )
+            self.is_defalut_adapter = True
+
+
+@QABCRegistry.register(dispatch_key=FlexSmoothQuantProcessorConfig, abc_class=AutoSessionProcessor)
+@logger_setter(prefix="msmodelslim.processor.flex_smooth_quant")
+class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
+    """FlexSmoothQuant Processor"""
     
     def apply_smooth_algorithm(self, subgraph_obj: Any, linear_names: List[str]) -> None:
         """Apply FlexSmoothQuant algorithm"""
@@ -313,15 +313,15 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
 
             # 获取 tensors
             if StatKey.TENSOR in stats:
-                tensors = stats[StatKey.TENSOR]
+                local_tensors = stats[StatKey.TENSOR]
             else:
-                tensors = None
+                local_tensors = None
         else:
             get_logger().warning(f"Linear name {linear_name} not in act_stats")
             return None
 
         # 检查是否成功获取到激活平滑尺度
-        if tensors is None:
+        if local_tensors is None:
             # 返回 None 而不是抛出异常，让调用者决定如何处理
             get_logger().debug(
                 "Failed to get activation tensors from linear name %s. "
@@ -329,6 +329,15 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
                 linear_name
             )
             return None
+
+        # 多卡同步：收集所有卡的 tensor，确保 alpha/beta 搜索使用相同的数据
+        # 只有共享模块才需要进行多卡同步
+        if (local_tensors and self.dist_helper is not None and self.dist_helper.is_shared(linear_name)):
+            tensors = sync_gather_tensor_lists(local_tensors)
+        else:
+            # 单卡场景、非共享模块或空列表，直接使用本地 tensor
+            tensors = local_tensors
+
         # 创建 FlexAWQSSZContext
         smooth_context = FlexAWQSSZContext(
             version=1,
