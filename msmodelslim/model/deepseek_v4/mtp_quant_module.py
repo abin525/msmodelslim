@@ -32,6 +32,7 @@ from msmodelslim.utils.security import json_safe_load
 from msmodelslim.utils.exception import UnexpectedError
 
 from .convert_fp8_to_bf16 import auto_dequant_state_dict
+from ..common.weight_helper import get_state_dict
 
 MAX_READ_FILE_SIZE_16G = 17179869184  # 16G, 16 * 1024 * 1024 * 1024
 
@@ -154,26 +155,16 @@ def get_shared_weight(model_path, key):
 def get_mtp_layer(config, model_path, layer_prefix, mtp_layer_prefix="model.layers.43."):
     get_logger().debug('Start to load mtp')
     mtp_layer = MTPLayer(config)
-    mtp_safetensor = os.path.join(model_path, "model-00046-of-00046.safetensors")
-    mtp_safetensor = get_valid_read_path(
-        mtp_safetensor,
-        size_max=MAX_READ_FILE_SIZE_16G,
-        is_dir=False,
-        check_user_stat=True
-    )
-    mtp_weight = load_file(mtp_safetensor, device="cpu")
-    new_state_dict = {}
+
+    exclude = ['emb.tok_emb.weight', 'head.weight']
+    mtp_state_dict = get_state_dict(model_path, mtp_layer, prefix='mtp.0', exclude=exclude)
     # get shared weights for mtp_layer from main model part
-    new_state_dict['emb.tok_emb.weight'] = get_shared_weight(model_path, 'embed.weight')
-    new_state_dict['head.weight'] = get_shared_weight(model_path, 'head.weight')
-    # remove prefix for mtp_layer
-    for key, value in mtp_weight.items():
-        new_key = key.replace('mtp.0.', '')
-        if new_key in mtp_layer.state_dict().keys():
-            new_state_dict[new_key] = value
-    auto_dequant_state_dict(layer_prefix, new_state_dict, model_path, mtp_layer_prefix)
+    mtp_state_dict['emb.tok_emb.weight'] = get_shared_weight(model_path, 'embed.weight')
+    mtp_state_dict['head.weight'] = get_shared_weight(model_path, 'head.weight')
+
+    auto_dequant_state_dict(layer_prefix, mtp_state_dict, model_path, mtp_layer_prefix)
     get_logger().debug('Success to convert mtp_layer from fp8 to bf16')
-    mtp_layer.load_state_dict(new_state_dict)
+    mtp_layer.load_state_dict(mtp_state_dict)
     get_logger().debug('Success to load mtp')
     return mtp_layer
 
