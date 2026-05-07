@@ -448,10 +448,11 @@ class Compressor(nn.Module):
         self.wkv = nn.Linear(self.dim, coff * self.head_dim, dtype=torch.float32, bias=False)
         self.wgate = nn.Linear(self.dim, coff * self.head_dim, dtype=torch.float32, bias=False)
         self.norm = RMSNorm(self.head_dim, args.norm_eps)
-        self.kv_cache = None
+        # self.kv_cache = None
         # If overlap is enabled, state[:, :ratio] for overlapping compression and state[:, ratio:] for normal compression.
         self.register_buffer("kv_state", torch.zeros(args.max_batch_size, coff * compress_ratio, coff * self.head_dim, dtype=torch.float32), persistent=False)
         self.register_buffer("score_state", torch.full((args.max_batch_size, coff * compress_ratio, coff * self.head_dim), float("-inf"), dtype=torch.float32), persistent=False)
+        self.register_buffer("kv_cache", None)
 
     def overlap_transform(self, tensor: torch.Tensor, value=0):
         # tensor: [b,s,r,2d]
@@ -517,6 +518,12 @@ class Compressor(nn.Module):
         else:
             self.kv_cache[:bsz, start_pos // ratio] = kv.squeeze(1)
         return kv
+
+    # def to(self, *args, **kwargs):
+    #     # 解析设备参数
+    #     if torch.device('meta') in args or kwargs.get('device', None) == 'meta':
+    #         self.kv_cache = None
+    #     return super().to(*args, **kwargs)
 
 
 class Indexer(torch.nn.Module):
