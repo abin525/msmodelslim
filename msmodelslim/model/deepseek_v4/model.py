@@ -238,6 +238,8 @@ class ModelArgs:
     hc_mult: int = 4
     hc_sinkhorn_iters: int = 20
     hc_eps: float = 1e-6
+    # mtp
+    n_mtp_layers: int = 0
 
 
 class ParallelEmbedding(nn.Module):
@@ -996,6 +998,7 @@ class Transformer(nn.Module):
         self.layers = torch.nn.ModuleList()
         for layer_id in range(args.num_hidden_layers):
             self.layers.append(Block(layer_id, args))
+        self.mtp = torch.nn.ModuleList()
         self.norm = RMSNorm(args.dim, self.norm_eps)
         # lm_head in the checkpoint is stored in bf16, while the parameter here is stored in fp32 for easier computation of logits later.
         # self.head = ColumnParallelLinear(args.dim, args.vocab_size, dtype=torch.float32)

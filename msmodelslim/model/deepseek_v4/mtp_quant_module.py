@@ -152,17 +152,17 @@ def get_shared_weight(model_path, key):
     return weight
 
 
-def get_mtp_layer(config, model_path, layer_prefix, mtp_layer_prefix="model.layers.43."):
+def get_mtp_layer(config, model_path, layer_prefix):
     get_logger().debug('Start to load mtp')
     mtp_layer = MTPLayer(config)
 
     exclude = ['emb.tok_emb.weight', 'head.weight']
-    mtp_state_dict = get_state_dict(model_path, mtp_layer, prefix='mtp.0', exclude=exclude)
+    mtp_state_dict = get_state_dict(model_path, mtp_layer, prefix=layer_prefix, exclude=exclude)
     # get shared weights for mtp_layer from main model part
     mtp_state_dict['emb.tok_emb.weight'] = get_shared_weight(model_path, 'embed.weight')
     mtp_state_dict['head.weight'] = get_shared_weight(model_path, 'head.weight')
 
-    auto_dequant_state_dict(layer_prefix, mtp_state_dict, model_path, mtp_layer_prefix)
+    auto_dequant_state_dict(layer_prefix, mtp_state_dict, model_path)
     get_logger().debug('Success to convert mtp_layer from fp8 to bf16')
     mtp_layer.load_state_dict(mtp_state_dict)
     get_logger().debug('Success to load mtp')
