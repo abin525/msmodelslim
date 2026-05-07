@@ -28,12 +28,14 @@ from torch import nn
 import torch.nn.functional as F
 import torch.distributed as dist
 import logging
+from msmodelslim.utils.distributed import DistHelper
 # from kernel import act_quant, fp8_gemm, sparse_attn, hc_split_sinkhorn
 
 
 world_size = 1
 rank = 0
 block_size = 128
+USE_DP_MODE = True  # True: DP+EP mode, False: TP+EP mode
 
 
 def hc_split_sinkhorn(mixes: torch.Tensor, # [b, s, mix_hc] => [b, s, (2 + hc) * hc]
@@ -250,9 +252,14 @@ class ParallelEmbedding(nn.Module):
         super().__init__()
         self.vocab_size = vocab_size
         self.dim = dim
-        assert vocab_size % world_size == 0, f"Vocabulary size must be divisible by world size (world_size={world_size})"
-        self.part_vocab_size = (vocab_size // world_size)
-        self.vocab_start_idx = rank * self.part_vocab_size
+        # In TP mode, vocab is split across ranks; in DP mode, each rank has full vocab
+        if not USE_DP_MODE:
+            assert vocab_size % world_size == 0, f"Vocabulary size must be divisible by world size (world_size={world_size})"
+            self.part_vocab_size = (vocab_size // world_size)
+            self.vocab_start_idx = rank * self.part_vocab_size
+        else:
+            self.part_vocab_size = vocab_size
+            self.vocab_start_idx = 0
         self.vocab_end_idx = self.vocab_start_idx + self.part_vocab_size
         self.weight = nn.Parameter(torch.empty(self.part_vocab_size, self.dim))
 
@@ -269,12 +276,12 @@ class ParallelEmbedding(nn.Module):
         Raises:
             ValueError: If `world_size` is not defined.
         """
-        if world_size > 1:
+        if world_size > 1 and not USE_DP_MODE:
             mask = (x < self.vocab_start_idx) | (x >= self.vocab_end_idx)
             x = x - self.vocab_start_idx
             x[mask] = 0
         y = F.embedding(x, self.weight)
-        if world_size > 1:
+        if world_size > 1 and not USE_DP_MODE:
             y[mask] = 0
             dist.all_reduce(y)
         return y
@@ -542,7 +549,7 @@ class Indexer(torch.nn.Module):
         self.compress_ratio = compress_ratio
 
         self.compressor = Compressor(args, compress_ratio, self.head_dim, True)
-        self.register_buffer("kv_cache", torch.zeros(args.max_batch_size, args.max_seq_len // compress_ratio, self.head_dim), persistent=False)
+        self.register_buffer("kv_cache", torch.zeros(args.max_batch_size, args.max_seq_len // max(1, compress_ratio), self.head_dim), persistent=False)
 
     def forward(self, x: torch.Tensor, qr: torch.Tensor, start_pos: int, freqs_cis: torch.Tensor, offset: int):
         bsz, seqlen, _ = x.size()
@@ -573,20 +580,20 @@ class Indexer(torch.nn.Module):
 
 
 class Attention(nn.Module):
-    """Multi-Query Attention (MQA) Layer."""
+    """Multi-Query Latent Attention (MLA) Layer with Hyper-Connection."""
     def __init__(self, layer_id: int, args: ModelArgs):
         super().__init__()
         self.layer_id = layer_id
         self.dim = args.dim
         self.n_heads = args.n_heads
-        self.n_local_heads = args.n_heads // world_size
+        self.n_local_heads = args.n_heads if USE_DP_MODE else (args.n_heads // world_size)
         self.q_lora_rank = args.q_lora_rank
         self.o_lora_rank = args.o_lora_rank
         self.head_dim = args.head_dim
         self.rope_head_dim = args.rope_head_dim
         self.nope_head_dim = args.head_dim - args.rope_head_dim
         self.n_groups = args.o_groups
-        self.n_local_groups = self.n_groups // world_size
+        self.n_local_groups = args.o_groups if USE_DP_MODE else (self.n_groups // world_size)
         self.window_size = args.window_size
         self.compress_ratio = args.compress_ratios[layer_id]
         self.eps = args.norm_eps
@@ -612,7 +619,7 @@ class Attention(nn.Module):
             else:
                 self.indexer = None
 
-        self.register_buffer("kv_cache", torch.zeros(args.max_batch_size, args.window_size + args.max_seq_len // self.compress_ratio, self.head_dim), persistent=False)
+        self.register_buffer("kv_cache", torch.zeros(args.max_batch_size, args.window_size + args.max_seq_len // max(1, self.compress_ratio), self.head_dim), persistent=False)
         freqs_cis = precompute_freqs_cis(self.rope_head_dim, args.max_seq_len, args.original_seq_len, 
                                          args.compress_rope_theta if self.compress_ratio > 1 else args.rope_theta,
                                          args.rope_factor, args.beta_fast, args.beta_slow)
@@ -842,9 +849,27 @@ class MoE(nn.Module):
         Returns:
             torch.Tensor: Output tensor after expert routing and computation.
         """
+        # DP mode: gather all tokens from all ranks before routing
+        # TP mode: each rank has the same tokens
+        if world_size > 1 and USE_DP_MODE:
+            seq_len_this_rank = x.size(-2)
+            seq_len_tensor = torch.tensor([seq_len_this_rank], dtype=torch.long, device=x.device)
+            seq_len_list = [torch.zeros_like(seq_len_tensor) for _ in range(world_size)]
+            dist.all_gather(seq_len_list, seq_len_tensor)
+            seq_lens = [s.item() for s in seq_len_list]
+            start_pos = sum(seq_lens[:rank])
+            end_pos = start_pos + seq_len_this_rank
+            x = torch.cat(DistHelper.gather_variable_shapes(x), dim=1)
+            input_ids_flat = input_ids.flatten()
+            input_ids_flat = torch.cat(DistHelper.gather_variable_shapes(input_ids_flat.unsqueeze(0)), dim=1).squeeze(0)
+        else:
+            start_pos = 0
+            end_pos = x.size(-2)
+            input_ids_flat = input_ids.flatten()
+
         shape = x.size()
         x = x.view(-1, self.dim)
-        weights, indices = self.run_gate(x, input_ids.flatten())
+        weights, indices = self.run_gate(x, input_ids_flat)
         y = torch.zeros_like(x, dtype=torch.float32)
         counts = torch.bincount(indices.flatten(), minlength=self.n_routed_experts).tolist()
         for i in range(self.experts_start_idx, self.experts_end_idx):
@@ -856,7 +881,11 @@ class MoE(nn.Module):
         if world_size > 1:
             dist.all_reduce(y)
         y += self.shared_experts(x)
-        return y.type_as(x).view(shape)
+        y = y.type_as(x).view(shape)
+        # DP mode: extract this rank's tokens
+        if world_size > 1 and USE_DP_MODE:
+            return y[:, start_pos:end_pos, :]
+        return y
 
 
 class Block(nn.Module):
@@ -1014,12 +1043,11 @@ class Transformer(nn.Module):
         logits = self.head(h[:, -1].float())
 
 
-        if world_size > 1:
+        if world_size > 1 and not USE_DP_MODE:
             all_logits = [torch.empty_like(logits) for _ in range(world_size)]
             dist.all_gather(all_logits, logits)
             logits = torch.cat(all_logits, dim=-1)
         return logits
-        # return h
 
 
 class DeepSeekModel(nn.Module):
@@ -1035,7 +1063,7 @@ class DeepSeekModel(nn.Module):
         logits = self.lm_head(h[:, -1].float())
 
 
-        if world_size > 1:
+        if world_size > 1 and not USE_DP_MODE:
             all_logits = [torch.empty_like(logits) for _ in range(world_size)]
             dist.all_gather(all_logits, logits)
             logits = torch.cat(all_logits, dim=-1)

@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+import json
 import os.path
 from collections import defaultdict
 from functools import lru_cache
@@ -25,8 +26,8 @@ from typing import List, Any, Generator, Optional, Tuple, Dict, Union
 from unittest.mock import patch
 
 import torch
+import torch.distributed as dist
 from safetensors import safe_open
-from torch import distributed as dist
 from torch import nn
 from tqdm import tqdm
 
@@ -35,7 +36,7 @@ from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
 from msmodelslim.model.deepseek_v3.quarot import get_ln_fuse_map, get_rotate_map
-from msmodelslim.processor.quarot import QuaRotInterface
+from msmodelslim.processor.quarot import QuaRotInterface, OnlineQuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
@@ -45,7 +46,8 @@ from .mtp_quant_module import get_mtp_layer, wrap_mtp_decoder, remove_zero_and_s
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, TransformersForwardBreak
 from ..common.transformers import TransformersModel
 from ..common.weight_helper import get_state_dict
-from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, IterSmoothInterface, AscendV1SaveInterface
+from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, IterSmoothInterface, \
+    AscendV1SaveInterface, AttentionAnalysisInterface
 
 
 @logger_setter("msmodelslim.model.deepseek_v4")
@@ -55,6 +57,8 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                               IterSmoothInterface,
                               FlexSmoothQuantInterface,
                               QuaRotInterface,
+                              AttentionAnalysisInterface,
+                              OnlineQuaRotInterface,
                               AscendV1SaveInterface
                               ):
     def get_model_pedigree(self) -> str:
@@ -192,6 +196,8 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
             expert_num = self.config.n_routed_experts
 
+        expert_start, expert_end, _ = self._get_local_expert_range()
+
         for layer_idx in range(self.config.num_hidden_layers):
             #============================ MOE =========================
             # MOE FFN 层： Shared Experts
@@ -208,8 +214,8 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 )
             ])
 
-            # MOE FFN 层：Routed Experts
-            for expert in range(expert_num):
+            # MOE FFN 层：Routed Experts (only local experts for EP)
+            for expert in range(expert_start, expert_end):
                 up_proj = 'layers.' + str(layer_idx) + '.ffn.experts.' + str(expert) + '.w3'
                 down_proj = 'layers.' + str(layer_idx) + '.ffn.experts.' + str(expert) + '.w2'
                 up_down_mapping_config_expert = MappingConfig(
@@ -339,6 +345,25 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 self.load_mtp_if_not_load(decoder, layer_prefix=layer_prefix)
             yield layer_prefix, decoder
 
+    def _get_local_expert_range(self):
+        """Get the local expert index range for EP mode."""
+        if dist.is_initialized():
+            world_size = dist.get_world_size()
+            rank = dist.get_rank()
+        else:
+            world_size = 1
+            rank = 0
+        if hasattr(self.config, 'n_routed_experts'):
+            expert_num = self.config.n_routed_experts
+        elif hasattr(self.config, 'num_experts'):
+            expert_num = self.config.num_experts
+        else:
+            expert_num = 0
+        n_local = expert_num // world_size
+        start = rank * n_local
+        end = start + n_local
+        return start, end, expert_num
+
     def get_ln_fuse_map(self):
         if hasattr(self.config, 'num_experts'):
             expert_num = self.config.num_experts
@@ -349,13 +374,15 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         #=========================== GLOBAL ==============================
         pre_ln_linear_map['norm'] = ['head']
 
+        expert_start, expert_end, _ = self._get_local_expert_range()
         ln_linear_map = {}
         for layer_idx in range(self.config.num_hidden_layers):
             #============================ MOE =========================
+            # Only include local experts for EP mode
             ln_linear_map[f"layers.{layer_idx}.ffn_norm"] = [
                 f"layers.{layer_idx}.ffn.experts.{i}.{proj}"
                 for proj in ["w1", "w3"]
-                for i in range(expert_num)
+                for i in range(expert_start, expert_end)
             ]
             # shared experts
             ln_linear_map[f"layers.{layer_idx}.ffn_norm"] += [
@@ -435,6 +462,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
             expert_num = self.config.n_routed_experts
 
+        expert_start, expert_end, _ = self._get_local_expert_range()
         rot_pairs = {}
 
         # chain rot
@@ -455,12 +483,12 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         right_rot = {}
         for layer_idx in range(self.config.num_hidden_layers):
             #============================ MOE =========================
-            for i in range(expert_num):
+            for i in range(expert_start, expert_end):
                 left_rot[f"layers.{layer_idx}.ffn.experts.{i}.w2"] = rot
             left_rot[f"layers.{layer_idx}.ffn.shared_experts.w2"] = rot
 
             right_rot[f"layers.{layer_idx}.hc_ffn_fn"] = rot
-            for i in range(expert_num):
+            for i in range(expert_start, expert_end):
                 right_rot[f"layers.{layer_idx}.ffn.experts.{i}.w1"] = rot
                 right_rot[f"layers.{layer_idx}.ffn.experts.{i}.w3"] = rot
             right_rot[f"layers.{layer_idx}.ffn.shared_experts.w1"] = rot
@@ -526,6 +554,42 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             prefix = prefix.replace(mtp_layer_prefix, "mtp.0")
 
         return prefix, module
+
+    # ===== AttentionAnalysisInterface =====
+    def get_attention_module_cls(self) -> str:
+        return "Attention"
+
+    def get_attention_output_extractor(self):
+        return lambda x: x
+
+    # ===== OnlineQuaRotInterface =====
+    def get_online_rotation_configs(self, model=None):
+        configs = {}
+        shared_seed = 1234
+        head_dim = self.config.index_head_dim
+
+        for layer_idx in range(self.config.num_hidden_layers):
+            name = f"layers.{layer_idx}.attn.indexer"
+            q_rot_path = f"{name}.q_rot"
+            configs[q_rot_path] = OnlineQuaRotInterface.RotationConfig(
+                rotation_type="replace",
+                rotation_size=head_dim,
+                rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
+                block_size=-1,
+                seed=shared_seed,
+                dtype=torch.bfloat16
+            )
+            k_rot_path = f"{name}.k_rot"
+            configs[k_rot_path] = OnlineQuaRotInterface.RotationConfig(
+                rotation_type="replace",
+                rotation_size=head_dim,
+                rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
+                block_size=-1,
+                seed=shared_seed,
+                dtype=torch.bfloat16
+            )
+
+        return configs
 
     def _load_config(self, trust_remote_code=False) -> object:
         config_data = json_safe_load(os.path.join(self.model_path, "config.json"))
