@@ -556,4 +556,29 @@ class DeepSeekV4ModelAdapter(
         return prefix, module
 
     def _load_config(self, trust_remote_code=False) -> object:
-        return ModelArgs()
+        config_data = json_safe_load(os.path.join(self.model_path, "config.json"))
+        args = ModelArgs()
+        args_mapping = self._get_args_mapping()
+        for arg_name, mapping_name in args_mapping.items():
+            setattr(args, arg_name, config_data[mapping_name])
+
+        # args.compress_ratios [0, 0, 4, 128, 0] -> [1, 1, 4, 128, 1]
+        if getattr(args, "compress_ratios", None) is not None:
+            args.compress_ratios = [1 if r == 0 else r for r in args.compress_ratios]
+        
+        return args
+
+    @classmethod
+    def _get_args_mapping(cls) -> dict:
+        return {
+            "dim": "hidden_size",
+            "moe_inter_dim": "moe_intermediate_size",
+            "index_topk": "index_topk",
+            "n_routed_experts": "n_routed_experts",
+            "n_heads": "num_attention_heads",
+            "num_hidden_layers": "num_hidden_layers",
+            "o_groups": "o_groups",
+            "q_lora_rank": "q_lora_rank",
+            "route_scale": "routed_scaling_factor",
+            "compress_ratios": "compress_ratios",
+        }
