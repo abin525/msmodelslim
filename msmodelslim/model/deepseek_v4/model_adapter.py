@@ -44,6 +44,7 @@ from .model import Transformer, ModelArgs
 from .mtp_quant_module import get_mtp_layer, wrap_mtp_decoder, remove_zero_and_shift
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, TransformersForwardBreak
 from ..common.transformers import TransformersModel
+from ..common.weight_helper import get_state_dict
 from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, IterSmoothInterface, AscendV1SaveInterface
 
 
@@ -79,7 +80,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
         self.config.num_hidden_layers = origin
 
-        state_dict = self.get_state_dict(model)
+        state_dict = get_state_dict(self.model_path, model)
         auto_dequant_state_dict("", state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
         model.load_state_dict(state_dict)
         model.eval()
@@ -299,31 +300,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
         return adapter_config
 
-    @lru_cache(maxsize=1)
-    def get_weight_map(self):
-        model_index_path = os.path.join(self.model_path, "model.safetensors.index.json")
-        model_index = json_safe_load(model_index_path)
-        weight_map = model_index['weight_map']
-        return weight_map
-
-    def get_state_dict(self, module: nn.Module, prefix: str = ""):
-        weight_map = self.get_weight_map()
-        names = map(lambda x: x[0], module.named_parameters())
-
-        groups = defaultdict(list)
-        for name in names:
-            file_name = weight_map[f'{prefix}.{name}' if prefix else name]
-            groups[file_name].append(name)
-
-        state_dict = {}
-        for file_name in tqdm(groups, desc=f'Loading {prefix}'):
-            file_path = os.path.join(self.model_path, file_name)
-            file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_32G)
-            with safe_open(file_path, framework='pt', device='cpu') as f:
-                for name in tqdm(groups[file_name], desc=f'Loading {file_path}'):
-                    state_dict[name] = f.get_tensor(f'{prefix}.{name}' if prefix else name)
-        return state_dict
-
     def load_mtp_if_not_load(self, mtp_decoder: nn.Module, layer_prefix: str):
         try:
             mtp_decoder.get_submodule('enorm')
@@ -347,7 +323,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 decoder = template_module.__class__(layer_id=idx, args=self.config)
 
                 prefix = layer_prefix if layer_prefix != f"layers.{self.config.num_hidden_layers - 1}" else "mtp.0"
-                state_dict = self.get_state_dict(decoder, prefix=prefix)
+                state_dict = get_state_dict(self.model_path, decoder, prefix=prefix)
                 auto_dequant_state_dict(layer_prefix, state_dict, str(self.model_path), mtp_layer_prefix=f"layers.{self.config.num_hidden_layers - 1}.")
                 decoder.load_state_dict(state_dict)
                 decoder.eval()
