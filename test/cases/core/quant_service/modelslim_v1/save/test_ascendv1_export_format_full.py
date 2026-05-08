@@ -61,6 +61,16 @@ def _capture_write_tensor(saver_ins: AscendV1Saver):
     return calls
 
 
+def _capture_write_tensor_with_shape(saver_ins: AscendV1Saver):
+    calls = []
+
+    def _write(prefix, desc, tensor):
+        calls.append((prefix, desc, tensor.dtype, tuple(tensor.shape), tensor.detach().cpu()))
+
+    saver_ins.write_tensor = _write
+    return calls
+
+
 class TestAscendV1ExportFormatMethods:
 
     def test_AscendV1Saver_on_methods_should_be_covered_when_reflecting_class(self):
@@ -168,6 +178,82 @@ class TestAscendV1ExportFormatMethods:
         module = SimpleNamespace(weight=torch.randn(4, 4), weight_scale=torch.zeros((4, 1), dtype=torch.int32), w_axes=object(), bias=None)
         with pytest.raises(SchemaValidateError):
             saver.on_w8a8_mx_dynamic_per_block("m.mx", module)
+
+
+    def test_w8a8_mx_per_block_should_pad_when_k_dim_is_odd(self, saver):
+        # K=96, group_size=32 -> k_dim=3 (odd) should pad to 4 groups (128 cols)
+        calls = _capture_write_tensor_with_shape(saver)
+        weight_scale = torch.zeros((4, 3, 1), dtype=torch.int32)
+        module = SimpleNamespace(
+            weight=torch.randn(4, 96),
+            weight_scale=weight_scale,
+            w_axes=2,
+            bias=None,
+        )
+        saver.on_w8a8_mx_dynamic_per_block("m.mx", module)
+
+        weight_records = [c for c in calls if c[0] == "m.mx.weight"]
+        scale_records = [c for c in calls if c[0] == "m.mx.weight_scale"]
+        assert len(weight_records) == 1
+        assert len(scale_records) == 1
+
+        _, weight_desc, weight_dtype, weight_shape, _ = weight_records[0]
+        assert weight_desc == "W8A8_MXFP8"
+        assert weight_dtype == torch.float8_e4m3fn
+        assert weight_shape == (4, 128)
+
+        _, scale_desc, scale_dtype, scale_shape, _ = scale_records[0]
+        assert scale_desc == "W8A8_MXFP8"
+        assert scale_dtype == torch.uint8
+        assert scale_shape == (4, 4)
+
+
+    def test_w8a8_mx_per_block_should_not_pad_when_k_dim_is_even(self, saver):
+        # K=128, group_size=32 -> k_dim=4 (even) should not trigger padding
+        calls = _capture_write_tensor_with_shape(saver)
+        weight_scale = torch.zeros((4, 4, 1), dtype=torch.int32)
+        module = SimpleNamespace(
+            weight=torch.randn(4, 128),
+            weight_scale=weight_scale,
+            w_axes=2,
+            bias=None,
+        )
+        saver.on_w8a8_mx_dynamic_per_block("m.mx", module)
+
+        weight_records = [c for c in calls if c[0] == "m.mx.weight"]
+        scale_records = [c for c in calls if c[0] == "m.mx.weight_scale"]
+        assert len(weight_records) == 1
+        assert len(scale_records) == 1
+
+        _, _, _, weight_shape, _ = weight_records[0]
+        assert weight_shape == (4, 128)
+
+        _, _, _, scale_shape, _ = scale_records[0]
+        assert scale_shape == (4, 4)
+
+
+    def test_w8a8_mx_per_block_pad_should_replicate_last_scale_column(self, saver):
+        # Verify padding replicates last scale column rather than zero-fills
+        calls = _capture_write_tensor_with_shape(saver)
+        # Two output channels, three groups along K, distinct values per group
+        scale_data = torch.tensor([[10, 20, 30], [5, 15, 25]], dtype=torch.int32).unsqueeze(-1)
+        module = SimpleNamespace(
+            weight=torch.zeros(2, 96),
+            weight_scale=scale_data,
+            w_axes=2,
+            bias=None,
+        )
+        saver.on_w8a8_mx_dynamic_per_block("m.mx", module)
+
+        scale_records = [c for c in calls if c[0] == "m.mx.weight_scale"]
+        assert len(scale_records) == 1
+        _, _, scale_dtype, scale_shape, scale_tensor = scale_records[0]
+        assert scale_dtype == torch.uint8
+        assert scale_shape == (2, 4)
+        # Last column should equal previous last column (30 -> 157, 25 -> 152) after the +127 offset.
+        expected_last_col = torch.tensor([30 + 127, 25 + 127], dtype=torch.uint8)
+        assert torch.equal(scale_tensor[:, -1], expected_last_col)
+        assert torch.equal(scale_tensor[:, -2], expected_last_col)
 
 
     def test_w4a8_dynamic_should_export_weight_when_invoked(self, saver):
