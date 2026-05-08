@@ -382,11 +382,20 @@ class AscendV1Saver(AutoSaverProcessor):
                 raise SchemaValidateError("w_axes must be int or list[int].")
             weight_scale = module.weight_scale
             self.group_size = 32
-            self.write_tensor(prefix + ".weight", "W8A8_MXFP8", module.weight.cpu().to(torch.float8_e4m3fn))
+            weight = module.weight
+            k_dim = weight.shape[1] // self.group_size
+            scale_squeezed = weight_scale.squeeze(dim=module.w_axes)
+            if k_dim % 2 != 0:
+                # Align to even number of scale groups for inference reshape(n, k//2, 2)
+                pad_width = (k_dim + 1) * self.group_size - weight.shape[1]
+                weight = torch.nn.functional.pad(weight, (0, pad_width), value=0)
+                pad_col = scale_squeezed[:, -1:].clone()
+                scale_squeezed = torch.cat([scale_squeezed, pad_col], dim=1)
+            self.write_tensor(prefix + ".weight", "W8A8_MXFP8", weight.cpu().to(torch.float8_e4m3fn))
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W8A8_MXFP8",
-                (weight_scale.squeeze(dim=module.w_axes) + 127).to(torch.uint8)
+                (scale_squeezed + 127).to(torch.uint8)
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:
@@ -513,11 +522,11 @@ class AscendV1Saver(AutoSaverProcessor):
         # 提取父路径，例如 model.layers.0.self_attn.fa3_q -> model.layers.0.self_attn
         parent_prefix = prefix.rsplit('.', 1)[0]
         quant_type_key = parent_prefix + ".quant_type"
-        
-        if (module.x_q_scheme.dtype == QDType.FP8_E4M3 and 
+
+        if (module.x_q_scheme.dtype == QDType.FP8_E4M3 and
             module.x_q_scheme.scope == QScope.PER_TOKEN):
             self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
-        elif (module.x_q_scheme.dtype == QDType.INT8 and 
+        elif (module.x_q_scheme.dtype == QDType.INT8 and
             module.x_q_scheme.scope == QScope.PER_TOKEN):
             self.json_writer.write(quant_type_key, "INT8_DYNAMIC")
         else:
