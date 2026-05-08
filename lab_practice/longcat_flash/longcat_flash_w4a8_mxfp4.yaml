@@ -1,0 +1,43 @@
+apiversion: modelslim_v1
+metadata:
+  config_id: longcat_flash_w4a8_mxfp8
+  score: 95
+  verified_model_types:
+    - LongCat-Flash-Chat
+  label:
+    w_bit: 4
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+mxfp4_w4a8: &mxfp4_w4a8
+  act:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+    ext:
+      axes: -1
+  weight:
+    scope: "per_block"
+    dtype: "mxfp4"
+    symmetric: True
+    method: "minmax"
+    ext:
+      axes: -1
+
+spec:
+  process:
+    - type: "iter_smooth"
+      enable_subgraph_type:
+        - "up-down"
+      include:
+        - "*mlp.experts*"
+    - type: "linear_quant"
+      qconfig: *mxfp4_w4a8
+      include:
+        - "*mlp.experts*"
+  dataset: mix_calib.jsonl
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
