@@ -1,5 +1,7 @@
 """transformer_extractor.py 定义了 TransformerExtractor 类，用于从 transformers 库的模型中提取计算图。"""
 from typing import Any, Tuple, Dict
+import torch
+import torch_npu
 from transformers import AutoTokenizer, AutoModelForCausalLM
 from msmodelslim.core.graph.fast_ops_grapher.extractors.base_extractor import BaseExtractor
 
@@ -22,6 +24,8 @@ class TransformerExtractor(BaseExtractor):
     @property
     def dummy_inputs(self) -> Tuple[Tuple[Any, ...], Dict[str, Any]]:
         inputs = self._tokenizer(".", return_tensors="pt")
+        target_device = next(self._model.parameters()).device
+        inputs = {k: v.to(target_device) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
         kwargs = {
             'use_cache': False
         }
@@ -33,5 +37,5 @@ class TransformerAutoExtractor(TransformerExtractor):
     @staticmethod
     def create(model_path, trust_remote_code=False) -> 'TransformerExtractor':
         tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=trust_remote_code)
-        model = AutoModelForCausalLM.from_pretrained(model_path, trust_remote_code=trust_remote_code)
+        model = AutoModelForCausalLM.from_pretrained(model_path, trust_remote_code=trust_remote_code).npu()
         return TransformerExtractor(model, tokenizer)
