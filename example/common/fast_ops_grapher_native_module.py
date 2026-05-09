@@ -1,6 +1,7 @@
 """NativeModuleExtractor usage example."""
 import pickle
 import torch
+import torch_npu
 from torch import nn
 from msmodelslim.core.graph.fast_ops_grapher import NativeModuleExtractor
 
@@ -20,8 +21,8 @@ class SimpleModel(nn.Module):
         return x
 
 
-model = SimpleModel()
-input_tensor = torch.randn(1, 10)
+model = SimpleModel().npu()
+input_tensor = torch.randn(1, 10).npu()
 
 extractor = NativeModuleExtractor.create(model, args=(input_tensor,), kwargs={})
 graph = extractor.extract_dag()
