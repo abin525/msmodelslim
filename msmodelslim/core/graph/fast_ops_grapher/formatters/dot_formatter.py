@@ -1,0 +1,40 @@
+"""DOT 格式的计算图格式化器。"""
+from typing import TYPE_CHECKING
+
+from msmodelslim.core.graph.fast_ops_grapher.formatters.formatter_mng import register_formatter
+
+if TYPE_CHECKING:
+    from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import ComputationGraph
+
+
+def _generate_node_names(op_name: str, node_id: int) -> tuple[str, str]:
+    simple_op_name = op_name.rsplit('.', 1)[0] if '.' in op_name else op_name
+    node_name = f"{simple_op_name}_{node_id}"
+    return simple_op_name, node_name
+
+
+@register_formatter("dot")
+def dot_formatter(graph: 'ComputationGraph') -> str:
+    lines = ["digraph fx_graph {", "    rankdir=TB;"]
+
+    for node in graph.iter_nodes():
+        node_info = node.format_info()
+        simple_op_name, node_name = _generate_node_names(node_info['op_name'], node.id)
+        attr = {
+            'label': simple_op_name,
+            'op_name': node_info['op_name'],
+            'call_stack': node_info['call_stack'].replace('"', '\\"').replace('\n', '\\n')
+        }
+        attr_str = ",".join(f'{k}="{v}"' for k, v in attr.items())
+        lines.append(f'    {node_name} [{attr_str}];')
+
+    for edge in graph.iter_edges():
+        source_node = graph.get_node(edge.source_node_id)
+        target_node = graph.get_node(edge.target_node_id)
+        if source_node and target_node:
+            _, source_name = _generate_node_names(source_node.format_info()['op_name'], source_node.id)
+            _, target_name = _generate_node_names(target_node.format_info()['op_name'], target_node.id)
+            lines.append(f"    {source_name} -> {target_name};")
+
+    lines.append("}")
+    return "\n".join(lines)
