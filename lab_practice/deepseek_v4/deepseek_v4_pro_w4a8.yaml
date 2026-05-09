@@ -1,6 +1,6 @@
 apiversion: modelslim_v1
 metadata:
-  config_id: deepseek_w4a8
+  config_id: deepseek_v4_pro_w4a8
   score: 90
   verified_model_types:
     - DeepSeek-V4-Pro
