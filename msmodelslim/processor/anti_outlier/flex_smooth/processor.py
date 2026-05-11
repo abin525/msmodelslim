@@ -35,7 +35,7 @@ from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.distributed.dist_ops import sync_gather_tensor_lists
-from msmodelslim.utils.distributed import DistHelper
+from msmodelslim.utils.distributed import DistHelper, DistributedTaskScheduler, DTSMixin, TaskExecutionRecord, TaskSyncContext
 from msmodelslim.utils.validation.value import validate_normalized_value, is_string_list
 from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
 from msmodelslim.processor.anti_outlier.common.subgraph_type import NonFusionSubgraph
@@ -174,6 +174,10 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
 class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
     """FlexSmoothQuant Processor"""
 
+    def __init__(self, model: nn.Module, config: FlexSmoothBaseProcessorConfig, adapter: object, **kwargs):
+        super().__init__(model, config, adapter)
+        self._dts: Optional[DistributedTaskScheduler] = None
+
     def support_distributed(self) -> bool:
         return True
     
@@ -186,10 +190,17 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
         super().preprocess(request)
     
     def postprocess(self, request: BatchProcessRequest) -> None:
-        super().postprocess(request)
-        # 清理分布式辅助类
+        if dist.is_initialized() and self.adapter_config:
+            self._process_subgraphs_via_dts()
+        else:
+            self._process_subgraphs_by_priority()
+
+        if self.stats_collector:
+            self.stats_collector.clear_stats()
+        self._remove_all_hooks()
         self.stats_collector.set_dist_helper(None)
         self.dist_helper = None
+        get_logger().debug("Completed smoothing, cleared statistics and hooks")
     
     def apply_smooth_algorithm(self, subgraph_obj: Any, linear_names: List[str]) -> None:
         """Apply FlexSmoothQuant algorithm"""
@@ -214,6 +225,147 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
                 hook_handle = linear_module.register_forward_pre_hook(hook_ir)
                 hook_ir.set_hook_handle(hook_handle)
         get_logger().info(f"Successfully applied FlexSmoothQuant to {subgraph_type} subgraph")
+
+    @staticmethod
+    def _dts_smooth_task(subgraph_obj, config, smooth_context, subgraph_type):
+        """DTS 任务函数：执行 smooth 算法并返回 scales"""
+        scales = flex_smooth_quant(subgraph_obj, config, smooth_context)
+        if scales is not None and isinstance(subgraph_obj, NonFusionSubgraph):
+            for linear_module in subgraph_obj.linears:
+                hook_ir = NonFusionSmoothQuantHookIR(scales)
+                hook_handle = linear_module.register_forward_pre_hook(hook_ir)
+                hook_ir.set_hook_handle(hook_handle)
+        get_logger().info(f"DTS: Successfully applied FlexSmoothQuant to {subgraph_type} subgraph")
+        return scales
+
+    @staticmethod
+    def _dts_smooth_sync_fn(record: TaskExecutionRecord, sync_ctx: TaskSyncContext):
+        """DTS 同步函数：将 owner rank 计算出的 scales 和权重修改同步到所有 rank"""
+        if not record.dependencies:
+            return
+        for dep in record.dependencies:
+            module = sync_ctx.model.get_submodule(dep)
+            for sub in module.modules():
+                if isinstance(sub, DTSMixin):
+                    sub.distributed_sync(record, sync_ctx)
+                else:
+                    from msmodelslim.utils.distributed.task_scheduler.sync import default_module_state_sync
+                    default_module_state_sync(record, sync_ctx, sub)
+
+    def _process_subgraphs_via_dts(self):
+        """通过 DTS 调度器处理所有子图"""
+        sorted_configs = sorted(
+            self.adapter_config,
+            key=lambda x: self.SUBGRAPH_PRIORITY.get(x.subgraph_type, 999)
+        )
+
+        with DistributedTaskScheduler(self.model) as scheduler:
+            for adapter_config in sorted_configs:
+                subgraph_obj, linear_names = self._build_subgraph_from_config(adapter_config)
+                if subgraph_obj is None:
+                    continue
+
+                subgraph_type = SubgraphRegistry.get_name(type(subgraph_obj))
+                config = FlexSmoothQuantConfig(
+                    alpha=self.config.alpha,
+                    beta=self.config.beta,
+                    extra_config=getattr(subgraph_obj, 'extra_config', None)
+                )
+                smooth_context = self._build_smooth_context(linear_names)
+                if smooth_context is None:
+                    get_logger().warning(
+                        "No statistics collected for %s subgraph, skipping. "
+                        "This may happen for unused MOE experts.",
+                        subgraph_type
+                    )
+                    continue
+
+                deps = self._extract_dependencies(adapter_config)
+                is_shared = any(
+                    self.dist_helper.is_shared(d) for d in deps
+                ) if self.dist_helper is not None and deps else True
+
+                scheduler.submit(
+                    fn=self._dts_smooth_task,
+                    args=(subgraph_obj, config, smooth_context, subgraph_type),
+                    dependencies=deps,
+                    sync_fn=self._dts_smooth_sync_fn if is_shared else None,
+                    parallel=is_shared,
+                )
+
+            scheduler.run()
+
+    def _build_subgraph_from_config(self, adapter_config):
+        """从 AdapterConfig 构建子图对象和 linear 名称列表"""
+        try:
+            if self._try_apply_non_fusion_smooth(adapter_config):
+                return None, None
+
+            handler_name = SubgraphRegistry.get_handler_name(adapter_config.subgraph_type)
+            if handler_name == '_apply_up_down_smooth':
+                up_name = adapter_config.mapping.source
+                up_module = self.model.get_submodule(up_name)
+                down_name = adapter_config.mapping.targets[0] if adapter_config.mapping.targets else ""
+                down_module = self.model.get_submodule(down_name) if down_name else None
+                if not up_module or not down_module:
+                    return None, None
+                return UpDownSubgraph(
+                    up_module, down_module, None,
+                    up_proj_name=up_name, down_proj_name=down_name
+                ), [down_name]
+
+            elif handler_name == '_apply_ov_smooth':
+                v_name = adapter_config.mapping.source
+                o_name = adapter_config.mapping.targets[0] if adapter_config.mapping.targets else ''
+                v_module = self.model.get_submodule(v_name)
+                o_module = self.model.get_submodule(o_name)
+                if not isinstance(v_module, nn.Linear) or not o_module:
+                    return None, None
+                num_attention_heads = self._get_num_attention_heads()
+                num_key_value_heads = self._get_num_key_value_heads()
+                return OVSubgraph(
+                    o_proj=o_module, v_proj=v_module,
+                    num_attention_heads=num_attention_heads,
+                    key_value_heads=num_key_value_heads,
+                    o_proj_name=o_name, v_proj_name=v_name,
+                ), [o_name]
+
+            elif handler_name == '_apply_norm_linear_smooth':
+                source_module = self.model.get_submodule(adapter_config.mapping.source)
+                target_modules = [self.model.get_submodule(n) for n in adapter_config.mapping.targets]
+                target_modules = [m for m in target_modules if m is not None]
+                if not source_module or not target_modules:
+                    return None, None
+                return NormLinearSubgraph(
+                    source_module, target_modules, linear_names=adapter_config.mapping.targets
+                ), adapter_config.mapping.targets
+
+            elif handler_name == '_apply_linear_linear_smooth':
+                source_name = adapter_config.mapping.source
+                source_module = self.model.get_submodule(source_name)
+                target_modules = [self.model.get_submodule(n) for n in adapter_config.mapping.targets]
+                target_modules = [m for m in target_modules if m is not None]
+                if not source_module or not target_modules:
+                    return None, None
+                return LinearLinearSubgraph(
+                    source_module, target_modules[0],
+                    linear1_name=source_name,
+                    linear2_name=adapter_config.mapping.targets[0]
+                ), [adapter_config.mapping.targets[0]]
+
+            return None, None
+        except Exception as e:
+            get_logger().warning("Failed to build subgraph from config: %s", e)
+            return None, None
+
+    def _extract_dependencies(self, adapter_config):
+        """从 AdapterConfig 提取依赖模块路径列表"""
+        deps = []
+        if adapter_config.mapping.source:
+            deps.append(adapter_config.mapping.source)
+        for target in adapter_config.mapping.targets:
+            deps.append(target)
+        return deps
 
     def _build_smooth_context(self, linear_names: List[str]) -> Optional[FlexSmoothQuantContext]:
         a_smooth_scale = None
