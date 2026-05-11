@@ -4,6 +4,10 @@ metadata:
   score: 90
   verified_model_types:
     - DeepSeek-V4-Pro
+  verified_tags:
+    DeepSeek-V4-Pro:
+      - - vLLM-Ascend
+        - Atlas_A3_Inference
   label:
     w_bit: 4
     a_bit: 8
@@ -27,18 +31,6 @@ default_w8a8_dynamic: &default_w8a8_dynamic
     scope: "per_token"
     dtype: "int8"
     symmetric: True
-    method: "minmax"
-  weight:
-    scope: "per_channel"
-    dtype: "int8"
-    symmetric: True
-    method: "minmax"
-
-default_w8a8: &default_w8a8
-  act:
-    scope: "per_tensor"
-    dtype: "int8"
-    symmetric: False
     method: "minmax"
   weight:
     scope: "per_channel"

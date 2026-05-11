@@ -4,6 +4,10 @@ metadata:
   score: 90
   verified_model_types:
     - DeepSeek-V4-Flash
+  verified_tags:
+    DeepSeek-V4-Flash:
+      - - vLLM-Ascend
+        - Atlas_A3_Inference
   label:
     w_bit: 8
     a_bit: 8
