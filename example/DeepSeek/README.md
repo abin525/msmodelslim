@@ -325,7 +325,7 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
    --model_path ${model_path} \
    --save_path ${save_path} \
    --model_type DeepSeek-V4-Pro \
-   --config_path lab_practice/deepseek_v4/deepseek_v4_pro_w8a8.yaml \
+   --quant_type w8a8 \
    --device npu:0,1,2,3 \
    --trust_remote_code True
   ```
@@ -337,7 +337,7 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
    --model_path ${model_path} \
    --save_path ${save_path} \
    --model_type DeepSeek-V4-Pro \
-   --config_path lab_practice/deepseek_v4/deepseek_v4_pro_w4a8.yaml \
+   --quant_type w4a8 \
    --device npu:0,1,2,3 \
    --trust_remote_code True
   ```

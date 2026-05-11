@@ -1,6 +1,6 @@
 apiversion: modelslim_v1
 metadata:
-  config_id: deepseek_w8a8
+  config_id: deepseek_v4_flash_w8a8
   score: 90
   verified_model_types:
     - DeepSeek-V4-Flash
