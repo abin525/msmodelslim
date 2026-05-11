@@ -29,6 +29,7 @@ from pydantic import AfterValidator, Field, model_validator
 from pydantic_core import PydanticUndefined
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.utils.distributed.task_scheduler import DistributedTaskScheduler
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.core.quantizer.linear import LinearQConfig
 from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
@@ -345,3 +346,37 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
         )
 
         return smooth_context
+
+    def _flexawqssz_worker(self, idx) -> None:
+        adapter_config = self.sorted_configs[idx-1]
+        priority = self.SUBGRAPH_PRIORITY.get(adapter_config.subgraph_type, 999)
+        module_name = adapter_config.mapping.source \
+            if adapter_config.mapping.source else adapter_config.mapping.targets[0]
+        get_logger().debug(
+            "  %d. %s (priority: %d) - %s", idx, adapter_config.subgraph_type, priority, module_name
+        )
+        self._process_single_subgraph(adapter_config)
+
+    def _process_subgraphs_by_priority(self) -> None:
+        """Process subgraphs in priority order"""
+        get_logger().debug("Starting smoothing application")
+        self.sorted_configs = sorted(
+            self.adapter_config,
+            key=lambda x: self.SUBGRAPH_PRIORITY.get(x.subgraph_type, 999)
+        )
+
+        if not self.sorted_configs:
+            get_logger().warning(f"No subgraphs to process for current layer.")
+            return
+
+        # worker = 
+        with DistributedTaskScheduler(self.model) as scheduler:
+            for idx, adapter_config in enumerate(self.sorted_configs, start=1):
+                m = adapter_config.mapping
+                scheduler.submit(fn=self._flexawqssz_worker, 
+                                 args=(idx,),
+                                 dependencies=([m.source] if m.source else []) + list(m.targets),
+                                )
+            
+            scheduler.run()
+        self.sorted_configs = None
