@@ -161,7 +161,10 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
 
         act_matrix = {}
         for name, tensors in self.act_dict.items():
-            all_acts = torch.cat(tensors, dim=0)
+            if isinstance(tensors, list):
+                all_acts = torch.cat(tensors, dim=0)
+            else:
+                all_acts = tensors
             n = all_acts.shape[0]
             idx = torch.linspace(0, n - 1, steps=min(n, self.config.max_samples)).long()
             act_matrix[name] = all_acts[idx]
