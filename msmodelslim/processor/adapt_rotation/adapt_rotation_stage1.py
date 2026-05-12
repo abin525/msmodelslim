@@ -185,7 +185,8 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             if dist.get_rank() != 0:
                 h = self.adapter.get_hidden_dim()
                 adapted_matrix = torch.empty(h, h, dtype=torch.float32)
-            # HCCL backend requires tensors on NPU
+            # NOTE: HCCL backend requires tensor on NPU; broadcast_object_list
+            # also internally triggers HCCL under torch_npu transfer_to_npu.
             adapted_matrix = adapted_matrix.npu()
             dist.broadcast(adapted_matrix, src=0)
             adapted_matrix = adapted_matrix.cpu()
