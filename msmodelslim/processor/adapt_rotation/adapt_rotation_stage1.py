@@ -21,14 +21,12 @@ from typing import List, Literal, Dict
 
 import functools
 import torch
-import torch.distributed as dist
 import torch.nn as nn
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.context import get_current_context
 from msmodelslim.processor.base import AutoSessionProcessor
-from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.processor.quarot.offline_quarot.quarot_interface import QuaRotInterface
@@ -97,7 +95,6 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
         self.adapter = adapter
         self.act_dict = defaultdict(list)
         self._stat_hooks: list = []
-        self.dist_helper = None
         if not isinstance(adapter, AdaptRotationInterface):
             raise UnsupportedError(
                 f'{adapter.__class__.__name__} does not support AdaptRotationInterface',
@@ -111,7 +108,7 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
         self.act_dict[name].append(tensor)
 
     def support_distributed(self) -> bool:
-        return True
+        return False
 
     def is_data_free(self) -> bool:
         return False
@@ -127,9 +124,6 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         """注册前向钩子，供 process 阶段前向传播时收集激活。"""
-        if dist.is_initialized():
-            self.dist_helper = DistHelper(request.module, prefix=request.name)
-
         prefix = request.name
         prefix = f"{prefix}." if prefix != "" else ""
 
@@ -155,60 +149,8 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             for h in self._stat_hooks:
                 h.remove()
             self._stat_hooks = []
-        self.dist_helper = None
-
-    def _gather_activations_across_ranks(self) -> None:
-        """Gather activations from all ranks in distributed mode.
-
-        Each rank collects activations from its own calibration shard.
-        After gathering, every rank has the union of all activations.
-        """
-        world_size = dist.get_world_size()
-        rank = dist.get_rank()
-
-        # 1. Gather the union of layer keys from all ranks
-        local_keys = set(self.act_dict.keys())
-        all_keys_sets = [None] * world_size
-        dist.all_gather_object(all_keys_sets, local_keys)
-        all_keys = set()
-        for ks in all_keys_sets:
-            all_keys.update(ks)
-        get_logger().info(
-            "AdaptRotation stage1 distributed: rank=%d/%d, local_keys=%d, union_keys=%d",
-            rank, world_size, len(local_keys), len(all_keys)
-        )
-
-        # 2. For each key, gather tensors from all ranks via CPU all_gather_object
-        merged_act_dict = defaultdict(list)
-        for key in sorted(all_keys):
-            local_tensors = self.act_dict.get(key, [])
-            if local_tensors:
-                local_cat = torch.cat(local_tensors, dim=0)  # [N_local, D]
-            else:
-                local_cat = torch.empty(0, dtype=torch.float32)
-
-            # all_gather_object handles variable shapes naturally
-            gathered = [None] * world_size
-            dist.all_gather_object(gathered, local_cat)
-
-            per_rank_tensors = []
-            for t in gathered:
-                if isinstance(t, torch.Tensor) and t.numel() > 0:
-                    per_rank_tensors.append(t)
-            if per_rank_tensors:
-                merged_act_dict[key] = torch.cat(per_rank_tensors, dim=0)
-
-        self.act_dict = merged_act_dict
-        get_logger().info(
-            "AdaptRotation stage1 distributed: gathered activations, total samples=%s",
-            {k: v.shape[0] for k, v in self.act_dict.items()}
-        )
 
     def post_run(self) -> None:
-        # If distributed, gather activations from all ranks first
-        if dist.is_initialized() and dist.get_world_size() > 1:
-            self._gather_activations_across_ranks()
-
         act_matrix = {}
         for name, tensors in self.act_dict.items():
             all_acts = torch.cat(tensors, dim=0)
@@ -225,10 +167,13 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
                 action="Check layer_type config matches model layer names. "
             )
 
-        # Run optimization only on rank 0 in distributed mode;
-        # then broadcast the result to all ranks.
+        # Run optimization only on rank 0; other ranks wait at the
+        # subsequent broadcast.  The broadcast is a tensor-level
+        # operation (no pickling overhead) so the PG timeout is
+        # unlikely to fire during the transfer itself; the waiting
+        # time is bounded by the optimizer runtime on rank 0.
         adapted_matrix = None
-        if not dist.is_initialized() or dist.get_rank() == 0:
+        if dist.get_rank() == 0:
             optimizer = HadamardOptimizer(
                 quant_dtype=self.config.quant_dtype,
                 max_samples=self.config.max_samples,
@@ -240,13 +185,20 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             )
 
         if dist.is_initialized() and dist.get_world_size() > 1:
-            adapted_list = [adapted_matrix]
-            dist.broadcast_object_list(adapted_list, src=0)
-            adapted_matrix = adapted_list[0]
+            rank = dist.get_rank()
+            # Broadcast shape first, then tensor — avoids object
+            # serialisation and lets the PG timeout protect only
+            # the actual data transfer, not the optimisation wait.
+            adapted_shape = [adapted_matrix.shape] if rank == 0 else [None]
+            dist.broadcast_object_list(adapted_shape, src=0)
+            if rank != 0:
+                adapted_matrix = torch.empty(
+                    *adapted_shape[0],
+                    dtype=torch.float32)
+            dist.broadcast(adapted_matrix, src=0)
             get_logger().info(
-                "AdaptRotation stage1 distributed: broadcast adapted_matrix shape=%s",
-                adapted_matrix.shape if adapted_matrix is not None else None
-            )
+                "AdaptRotation stage1 distributed: "
+                "broadcast adapted_matrix shape=%s done", adapted_shape[0])
 
         ctx = get_current_context()
         if ctx is None:
