@@ -6,6 +6,7 @@
 import contextlib
 import queue as py_queue
 import time
+import traceback
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
@@ -81,16 +82,33 @@ def _collective_op_guard():
 
     def _make_guard(op_name: str):
         def _guarded(*args, **kwargs):
-            raise SchemaValidateError(
+            # 捕获调用栈（跳过 guard 内部帧，保留用户任务函数调用位置）
+            stack = traceback.extract_stack()[:-1]  # 去掉本帧
+            # 从内到外找第一个不是 wave.py 内部帧的用户帧
+            caller_lines = ""
+            for frame in reversed(stack):
+                fname = frame.filename.replace("\\", "/")
+                if "_collective_op_guard" in frame.name or "wave.py" in fname:
+                    continue
+                caller_lines = (
+                    f"  File \"{frame.filename}\", line {frame.lineno}, in {frame.name}\n"
+                    f"    {frame.line}"
+                )
+                break
+
+            msg = (
                 f"DTS shared task contains illegal cross-rank collective: "
-                f"torch.distributed.{op_name}().",
-                action=(
-                    "DTS shared tasks must be independently executable by any single rank; "
-                    "they must NOT contain multi-rank synchronization (broadcast, all_gather, etc.). "
-                    "Remove the collective call from the task function, or restructure the task "
-                    "so that synchronization happens via DTS sync phase (sync_fn / DTSMixin)."
-                ),
+                f"torch.distributed.{op_name}()."
             )
+            tip = (
+                "DTS shared tasks must be independently executable by any single rank; "
+                "they must NOT contain multi-rank synchronization (broadcast, all_gather, etc.). "
+                "Remove the collective call from the task function, or restructure the task "
+                "so that synchronization happens via DTS sync phase (sync_fn / DTSMixin)."
+            )
+            if caller_lines:
+                tip += f"\n\nCall site:\n{caller_lines}"
+            raise SchemaValidateError(msg, action=tip)
         return _guarded
 
     for name in originals:
