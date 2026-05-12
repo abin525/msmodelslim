@@ -112,7 +112,7 @@ class FlexStatsCollector(StatsCollector):
     def create_hook(self, name: str, subgraph_type: str = None) -> Callable:
         def stats_hook(module: nn.Linear, input_tensor: tuple, output: Any) -> None:
             # 有的路由专家可能采集不到激活，需要跳过
-            if not input_tensor or not isinstance(input_tensor, tuple):
+            if not input_tensor or not isinstance(input_tensor, tuple) or input_tensor[0].numel() == 0:
                 get_logger().warning(f"Input tensor is empty for module {name}")
                 return
 
@@ -193,7 +193,10 @@ class FlexStatsCollector(StatsCollector):
                     action="Ensure hooks record smooth scale before sync_act_stats.",
                 )
             # 各 rank 本地 channel_max 在 CPU float 上做 MAX 规约，再写回原 dtype/设备
-            buf = sm.detach().to(dtype=torch.float32, device="cpu").contiguous()
+            buf = sm.detach().to(dtype=torch.float32).contiguous()
+            if buf.device.type == "cpu":
+                if hasattr(torch, "npu") and torch.npu.is_available():
+                    buf = buf.to(f"npu:{torch.npu.current_device()}")
             sync_base_operation(buf, op="max")
             self.act_stats[name][StatKey.STAT_KEY_SMOOTH_SCALE] = buf.to(
                 device=sm.device, dtype=sm.dtype
