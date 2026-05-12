@@ -74,17 +74,10 @@ def _collective_op_guard():
         "scatter_object",
     })
 
-    originals: Dict[str, Any] = {}
-    for name in _COLLECTIVE_OP_NAMES:
-        fn = getattr(dist, name, None)
-        if fn is not None:
-            originals[name] = fn
-
     def _make_guard(op_name: str):
         def _guarded(*args, **kwargs):
-            # 捕获调用栈（跳过 guard 内部帧，保留用户任务函数调用位置）
-            stack = traceback.extract_stack()[:-1]  # 去掉本帧
-            # 从内到外找第一个不是 wave.py 内部帧的用户帧
+            # 捕获调用栈，定位用户任务函数的调用位置
+            stack = traceback.extract_stack()[:-1]
             caller_lines = ""
             for frame in reversed(stack):
                 fname = frame.filename.replace("\\", "/")
@@ -111,13 +104,10 @@ def _collective_op_guard():
             raise SchemaValidateError(msg, action=tip)
         return _guarded
 
-    for name in originals:
-        setattr(dist, name, _make_guard(name))
-    try:
+    guards = {name: _make_guard(name) for name in _COLLECTIVE_OP_NAMES if hasattr(dist, name)}
+    from unittest.mock import patch
+    with patch.multiple(dist, **guards):
         yield
-    finally:
-        for name, original in originals.items():
-            setattr(dist, name, original)
 
 
 def _dp_tasks_executed_on_this_rank(n_tasks: int, rank: int, world_size: int, all_ranks_execute: bool) -> int:
