@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details.
 """Flex Smooth Quantization Processor (Refactored)"""
 
 from typing import Callable, Any, Literal, Annotated, List, Optional, Dict
+from tqdm import tqdm
 
 import torch.distributed as dist
 import torch.nn as nn
@@ -140,6 +141,58 @@ class FlexStatsCollector(StatsCollector):
             statis_dict[StatKey.STAT_KEY_SMOOTH_SCALE] = channel_max
 
         return stats_hook
+
+    def sync_act_stats(self, on_cpu: bool = False) -> None:
+        """
+        在各 rank 间汇总 ``act_stats[name][StatKey.TENSOR]`` 列表（原地写回）。
+        对「所有 rank 上都存在非空 TENSOR 列表」的模块名逐一做 gather，以保证 collective 对齐。
+        若某模块只在部分 rank 上有统计，则不会进入同步集合（debug 日志）；
+        需要全对齐时请保证各 rank 前向/hook 覆盖一致。
+
+        rank 0 上进度与当前模块名、tensor 条数通过 tqdm  postfix 单行刷新；
+        结束后仅打一条汇总 info 日志。
+        """
+        if not dist.is_initialized() or dist.get_world_size() <= 1:
+            return
+        world_size = dist.get_world_size()
+        my_tensor_keys = {
+            k
+            for k, st in self.act_stats.items()
+            if st.get(StatKey.TENSOR)
+        }
+        gathered_key_sets: List[Optional[set]] = [None] * world_size
+        dist.all_gather_object(gathered_key_sets, my_tensor_keys)
+        key_sets = [s for s in gathered_key_sets if s is not None]
+        if not key_sets:
+            return
+        keys_to_sync = sorted(set.intersection(*key_sets))
+        if not keys_to_sync:
+            get_logger().info(
+                "sync_act_stats: no module keys with non-empty "
+                "TENSOR on all ranks; skip gather."
+            )
+            return
+        show_bar = dist.get_rank() == 0
+        bar_desc = f"sync_act_stats (on_cpu={on_cpu})"
+        pbar = tqdm(
+            keys_to_sync,
+            desc=bar_desc,
+            disable=not show_bar,
+            unit="module",
+        )
+        for name in pbar:
+            local_tensors = self.act_stats[name][StatKey.TENSOR]
+            merged = sync_gather_tensor_lists(local_tensors, on_cpu=on_cpu)
+            self.act_stats[name][StatKey.TENSOR] = merged
+            if show_bar:
+                disp = name if len(name) <= 56 else f"{name[:53]}..."
+                pbar.set_postfix_str(f"{disp} | n={len(merged)}", refresh=True)
+        if show_bar:
+            get_logger().info(
+                "sync_act_stats (on_cpu=%s): finished %d module(s)",
+                on_cpu,
+                len(keys_to_sync),
+            )
     
     def clear_stats(self) -> None:
         super().clear_stats()
@@ -160,7 +213,7 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
 
     def support_distributed(self) -> bool:
         return True
-    
+
     def preprocess(self, request: BatchProcessRequest) -> None:
         # 在preprocess时创建DistHelper，传入prefix信息
         if dist.is_initialized():
@@ -168,6 +221,13 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
             self.stats_collector.set_dist_helper(self.dist_helper)
         
         super().preprocess(request)
+    
+    def process(self, request: BatchProcessRequest) -> None:
+        if self.is_data_free():
+            return
+
+        super().process(request)
+        self.stats_collector.sync_act_stats(on_cpu=False)
     
     def postprocess(self, request: BatchProcessRequest) -> None:
         super().postprocess(request)
