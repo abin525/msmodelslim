@@ -262,6 +262,65 @@ class TestGLM4MoeModuleFunctions(unittest.TestCase):
             gate_key = f"model.layers.{layer_idx}.mlp.gate"
             self.assertIn(gate_key, rot_pair.right_rot)
 
+    def test_glm4_moe_get_ln_fuse_map_with_mtp_then_include_mtp_mappings(self):
+        """测试glm4_moe_get_ln_fuse_map：传入num_total_layers时应包含MTP层映射"""
+        from msmodelslim.model.glm4_moe.model_adapter import glm4_moe_get_ln_fuse_map
+
+        num_total_layers = self.config.num_hidden_layers + 1  # 模拟含MTP
+        mtp_idx = num_total_layers - 1
+
+        result = glm4_moe_get_ln_fuse_map(self.config, num_total_layers)
+
+        # 验证MTP的enorm/hnorm → eh_proj映射
+        mtp_ln_key = (f"model.layers.{mtp_idx}.enorm",
+                    f"model.layers.{mtp_idx}.hnorm")
+        self.assertIn(mtp_ln_key, result)
+        self.assertIn(f"model.layers.{mtp_idx}.eh_proj", result[mtp_ln_key])
+
+        # 验证MTP的shared_head.norm → shared_head.head映射
+        shared_head_key = f"model.layers.{mtp_idx}.shared_head.norm"
+        self.assertIn(shared_head_key, result)
+        self.assertEqual(result[shared_head_key], [f"model.layers.{mtp_idx}.shared_head.head"])
+
+    def test_glm4_moe_get_rotate_map_with_mtp_then_include_mtp_rotations(self):
+        """测试glm4_moe_get_rotate_map：传入num_total_layers时应包含MTP层旋转"""
+        from msmodelslim.model.glm4_moe.model_adapter import glm4_moe_get_rotate_map
+
+        block_size = 64
+        num_total_layers = self.config.num_hidden_layers + 1
+        mtp_idx = num_total_layers - 1
+
+        pre_run, rot_pairs, rot, rot_uv = glm4_moe_get_rotate_map(
+            self.config, block_size, num_total_layers
+        )
+
+        rot_pair = rot_pairs["rot"]
+
+        # 验证MTP的embed_tokens在right_rot中
+        self.assertIn(f"model.layers.{mtp_idx}.embed_tokens", rot_pair.right_rot)
+
+        # 验证MTP的eh_proj在right_rot和left_rot中
+        self.assertIn(f"model.layers.{mtp_idx}.eh_proj", rot_pair.right_rot)
+        self.assertIn(f"model.layers.{mtp_idx}.eh_proj", rot_pair.left_rot)
+
+        # 验证MTP的shared_head.head在right_rot中
+        self.assertIn(f"model.layers.{mtp_idx}.shared_head.head", rot_pair.right_rot)
+
+    def test_get_adapter_config_for_subgraph_with_mtp_then_include_mtp_layer(self):
+        """测试get_adapter_config_for_subgraph：含MTP层时应多2个配置"""
+        with patch('msmodelslim.model.glm4_moe.model_adapter.TransformersModel.__init__', return_value=None):
+            adapter = GLM4MoeModelAdapter(
+                model_type=self.model_type,
+                model_path=self.model_path
+            )
+            adapter.config = DummyConfig()
+            adapter.config.num_hidden_layers = 4  # 3基础层 + 1 MTP层
+
+            result = adapter.get_adapter_config_for_subgraph()
+
+            # 每层2个配置，4层共8个
+            expected_configs = adapter.config.num_hidden_layers * 2
+            self.assertEqual(len(result), expected_configs)
 
 if __name__ == '__main__':
     unittest.main()
