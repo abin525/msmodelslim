@@ -314,15 +314,15 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
 
             # 获取 tensors
             if StatKey.TENSOR in stats:
-                local_tensors = stats[StatKey.TENSOR]
+                tensors = stats[StatKey.TENSOR]
             else:
-                local_tensors = None
+                tensors = None
         else:
             get_logger().warning(f"Linear name {linear_name} not in act_stats")
             return None
 
         # 检查是否成功获取到激活平滑尺度
-        if local_tensors is None:
+        if tensors is None:
             # 返回 None 而不是抛出异常，让调用者决定如何处理
             get_logger().debug(
                 "Failed to get activation tensors from linear name %s. "
@@ -331,13 +331,13 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
             )
             return None
 
-        # 多卡同步：收集所有卡的 tensor，确保 alpha/beta 搜索使用相同的数据
-        # 只有共享模块才需要进行多卡同步
-        if (local_tensors and self.dist_helper is not None and self.dist_helper.is_shared(linear_name)):
-            tensors = sync_gather_tensor_lists(local_tensors)
-        else:
-            # 单卡场景、非共享模块或空列表，直接使用本地 tensor
-            tensors = local_tensors
+        # # 多卡同步：收集所有卡的 tensor，确保 alpha/beta 搜索使用相同的数据
+        # # 只有共享模块才需要进行多卡同步
+        # if (local_tensors and self.dist_helper is not None and self.dist_helper.is_shared(linear_name)):
+        #     tensors = sync_gather_tensor_lists(local_tensors)
+        # else:
+        #     # 单卡场景、非共享模块或空列表，直接使用本地 tensor
+        #     tensors = local_tensors
 
         # 创建 FlexAWQSSZContext
         smooth_context = FlexAWQSSZContext(
