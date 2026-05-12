@@ -248,8 +248,7 @@ class _DtsSingleWaveSchedulerBase(ABC):
         t0 = time.perf_counter()
         if task.spec.fn is None:
             raise RuntimeError(f"Task {task.spec.task_id} has no fn to execute.")
-        with _collective_op_guard():
-            out = task.spec.fn(*task.spec.args, **task.spec.kwargs)
+        out = task.spec.fn(*task.spec.args, **task.spec.kwargs)
         return out, (time.perf_counter() - t0)
 
     def _run_single_rank(self, rank: int, world_size: int) -> Tuple[Dict[str, Any], Dict[str, int], Dict[str, float]]:
@@ -471,6 +470,14 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
                 "DTS parallel wave requires multi-rank environment (world_size > 1).",
                 action="Use _DtsSequentialWaveScheduler for single-rank or no-parallel semantics.",
             )
+
+    def _execute_local_task(self, task: Task, rank: int, world_size: int) -> Tuple[Any, float]:
+        t0 = time.perf_counter()
+        if task.spec.fn is None:
+            raise RuntimeError(f"Task {task.spec.task_id} has no fn to execute.")
+        with _collective_op_guard():
+            out = task.spec.fn(*task.spec.args, **task.spec.kwargs)
+        return out, (time.perf_counter() - t0)
 
     def _has_conflict(self, parallel: bool) -> bool:
         if not self._tasks:

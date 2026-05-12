@@ -28,10 +28,10 @@ DistributedTaskScheduler 集合通信检测单元测试
     - 通过 DTS 调度器执行含集合通信的任务时正确报错
 """
 
+import inspect
 import os
 import unittest
 from typing import Any, Dict, List, Tuple
-from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("TORCH_DEVICE_BACKEND_AUTOLOAD", "0")
 
@@ -46,7 +46,11 @@ from test.cases.utils.distributed.dts_distributed_spawn import (
     distributed_test,
     run_distributed_spawn,
 )
-from test.cases.utils.distributed.dts_test_internals import _TaskSpec, _DtsSequentialWaveScheduler
+from test.cases.utils.distributed.dts_test_internals import (
+    _TaskSpec,
+    _DtsMultiRankParallelWaveScheduler,
+    _DtsSequentialWaveScheduler,
+)
 
 
 class TestCollectiveOpGuardNonDistributed(unittest.TestCase):
@@ -223,67 +227,41 @@ class TestCollectiveOpGuardDistributed(unittest.TestCase):
                               fn_args=("reduce_scatter",))
 
 
-def _run_scheduler_integration_test(rank: int, world_size: int):
-    """验证 DTS 调度器在 sequential 模式下能正确捕获集合通信。"""
+def _run_parallel_scheduler_legal_task(rank: int, world_size: int):
+    """验证 parallel 调度器中合法任务正常执行。"""
     model = nn.Module()
     model.shared = nn.Linear(4, 4)
 
-    # ----- Legal task should execute normally -----
     def legal_fn():
         return torch.ones(3).sum().item()
 
-    scheduler = DistributedTaskScheduler(model, disable_parallel=True)
+    scheduler = DistributedTaskScheduler(model)
     with scheduler:
-        scheduler.submit(legal_fn)
+        scheduler.submit(legal_fn, dependencies=["shared"])
     records = scheduler.run()
-    assert records[0].result == 3.0, f"Legal task should produce correct result, got {records[0].result}"
-
-    # ----- Illegal task with broadcast should raise -----
-    def illegal_fn():
-        t = torch.ones(3)
-        dist.broadcast(t, src=0)
-        return t.sum().item()
-
-    scheduler2 = DistributedTaskScheduler(model, disable_parallel=True)
-    with scheduler2:
-        scheduler2.submit(illegal_fn)
-    try:
-        scheduler2.run()
-        raise AssertionError("Expected SchemaValidateError for illegal task with broadcast")
-    except SchemaValidateError:
-        pass  # Expected
-    except Exception as e:
-        raise AssertionError(
-            f"Expected SchemaValidateError, got {type(e).__name__}: {e}"
-        ) from e
-
-    # ----- Illegal task with all_gather should raise -----
-    def illegal_fn2():
-        t = torch.ones(3)
-        out = [torch.zeros(3) for _ in range(world_size)]
-        dist.all_gather(out, t)
-        return sum(o.sum().item() for o in out)
-
-    scheduler3 = DistributedTaskScheduler(model, disable_parallel=True)
-    with scheduler3:
-        scheduler3.submit(illegal_fn2)
-    try:
-        scheduler3.run()
-        raise AssertionError("Expected SchemaValidateError for illegal task with all_gather")
-    except SchemaValidateError:
-        pass  # Expected
-    except Exception as e:
-        raise AssertionError(
-            f"Expected SchemaValidateError, got {type(e).__name__}: {e}"
-        ) from e
+    my_result = next((r.result for r in records if r.executor_rank == rank), None)
+    if my_result is not None:
+        assert my_result == 3.0, f"Legal task should produce correct result, got {my_result}"
 
 
 class TestDTSCollectiveDetectionIntegration(unittest.TestCase):
     """DTS 调度器集合通信检测集成测试。"""
 
-    def test_scheduler_detects_collectives_in_sequential_wave(self):
-        """sequential 模式下调度器正确检测非法集合通信。"""
-        run_distributed_spawn(2, _run_scheduler_integration_test)
+    def test_parallel_scheduler_legal_task(self):
+        """parallel 调度器中合法任务正常执行。"""
+        run_distributed_spawn(2, _run_parallel_scheduler_legal_task)
+
+    def test_parallel_execute_local_task_has_guard(self):
+        """验证 _DtsMultiRankParallelWaveScheduler 的 _execute_local_task 包含 guard。"""
+        # Parallel scheduler should wrap with guard
+        parallel_source = inspect.getsource(_DtsMultiRankParallelWaveScheduler._execute_local_task)
+        self.assertIn("_collective_op_guard", parallel_source,
+                      "_DtsMultiRankParallelWaveScheduler._execute_local_task must use _collective_op_guard")
+
+        # Sequential scheduler should NOT have guard (inherits base class)
+        seq_source = inspect.getsource(_DtsSequentialWaveScheduler._execute_local_task)
+        self.assertNotIn("_collective_op_guard", seq_source,
+                         "_DtsSequentialWaveScheduler._execute_local_task must NOT use _collective_op_guard")
 
 
 if __name__ == "__main__":
