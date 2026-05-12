@@ -104,8 +104,8 @@ class LinearQuantProcessor(AutoSessionProcessor):
         if dist.is_initialized():
             self.dist_helper = DistHelper(request.module, prefix=request.name)
         self._install_quantizer(request.name, request.module)
-        # 通过 DTS 调度共享 data-free 权重量化
-        if dist.is_initialized() and self.dist_helper is not None and self.is_data_free():
+        # 通过 DTS 调度共享 data-free 权重量化（内层按 weight_quantizer 逐模块过滤）
+        if dist.is_initialized() and self.dist_helper is not None:
             self._materialize_shared_data_free_with_dts(request.name, request.module)
 
     def postprocess(self, request: BatchProcessRequest) -> None:

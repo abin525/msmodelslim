@@ -30,6 +30,7 @@ from msmodelslim.ir.api import fake_quantize, quantize, dequantize, calculate_qp
 from msmodelslim.ir.qal import QABCRegistry, QDType, QStorage, QParam, QScope, QScheme
 from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
 from msmodelslim.utils.distributed.task_scheduler import DTSMixin
+from msmodelslim.utils.distributed.task_scheduler.sync import broadcast_tensor_process_group_safe
 from msmodelslim.utils.distributed.task_scheduler.types import TaskExecutionRecord, TaskSyncContext
 from msmodelslim.utils.exception import SpecError
 from msmodelslim.utils.logging import logger_setter, get_logger
@@ -310,10 +311,10 @@ class WeightPerChannelSsz(AutoWeightQuantizer, DTSMixin):
     # ── DTSMixin: distributed_sync ──────────────────────────────────────
 
     def distributed_sync(self, record: TaskExecutionRecord, sync_ctx: TaskSyncContext) -> None:
-        """SSZ 分布式同步：owner rank broadcast 量化状态到所有 rank。"""
+        """分布式同步：owner rank broadcast 量化状态到所有 rank。"""
         if not dist.is_initialized() or sync_ctx.world_size <= 1:
             return
-        _broadcast_ssz_quantizer_state(self, record.executor_rank)
+        _broadcast_quantizer_state(self, record.executor_rank)
 
     def load_quantized_from_broadcast_tensors(
             self,
@@ -322,7 +323,7 @@ class WeightPerChannelSsz(AutoWeightQuantizer, DTSMixin):
             w_q_storage_value: torch.Tensor,
             q_storage_dtype: QDType,
     ) -> None:
-        """在非 owner rank 上重建 SSZ 量化状态（与 forward 首次量化后一致）。"""
+        """在非 owner rank 上重建量化状态（与 forward 首次量化后一致）。"""
         scheme = QScheme(
             scope=QScope(self.config.scope),
             dtype=QDType(self.config.dtype),
@@ -339,93 +340,41 @@ class WeightPerChannelSsz(AutoWeightQuantizer, DTSMixin):
             self.weight = None
 
 
-# ── SSZ broadcast 原语 ──────────────────────────────────────────────
-
-_HDR_LEN = 64
-_HDR_MAGIC = 0x53537A21  # "SSz!"
-_MAX_SHAPE_DIMS = 8
-
-_QDTYPE_TO_ID: dict = {}
-_ID_TO_QDTYPE: dict = {}
-try:
-    for _qid, _qd in enumerate([QDType.INT4, QDType.INT8, QDType.INT16, QDType.INT32, QDType.FP16, QDType.BF16]):
-        _QDTYPE_TO_ID[_qd] = _qid
-        _ID_TO_QDTYPE[_qid] = _qd
-except Exception:
-    pass
-
-_TORCH_DTYPE_TO_ID: dict = {
-    torch.float32: 0, torch.float16: 1, torch.bfloat16: 2,
-    torch.int8: 3, torch.int16: 4, torch.int32: 5, torch.int64: 6,
-}
-_ID_TO_TORCH_DTYPE: dict = {v: k for k, v in _TORCH_DTYPE_TO_ID.items()}
-
-
-def _broadcast_ssz_quantizer_state(wq: WeightPerChannelSsz, owner_rank: int) -> None:
+def _broadcast_quantizer_state(wq, owner_rank: int) -> None:
     """
-    Owner rank 已完成 SSZ forward；用 dist.broadcast（张量）同步状态，兼容 HCCL/NPU。
-    不使用 broadcast_object_list，避免与 HCCL 进程组/Store 交互异常。
+    Broadcast 权重量化器状态（scale、offset、量化权重）从 owner rank 到所有 rank。
+    使用 broadcast_object_list 传元数据，broadcast_tensor_process_group_safe 传张量。
     """
-    _log = get_logger()
     rank = dist.get_rank()
 
+    meta = [None]
     if rank == owner_rank:
         assert wq.is_quantized
-        scale = get_ext_scale(wq.w_q_param)
-        offset = get_ext_offset(wq.w_q_param)
-        stor = wq.w_q_storage.value
-        dev = stor.device
-        qstor = wq.w_q_storage.dtype
-        qid = _QDTYPE_TO_ID.get(qstor, _QDTYPE_TO_ID.get(QDType.INT8, 0))
-    else:
-        dev = wq.weight.value.device if wq.weight is not None else torch.device("cpu")
-        qid = 0
-
-    hdr = torch.zeros(_HDR_LEN, dtype=torch.long, device=dev)
-    if rank == owner_rank:
-        hdr[0] = _HDR_MAGIC
-        for i, d in enumerate(scale.shape[:_MAX_SHAPE_DIMS]):
-            hdr[1 + i] = d
-        for i, d in enumerate(offset.shape[:_MAX_SHAPE_DIMS]):
-            hdr[10 + i] = d
-        for i, d in enumerate(stor.shape[:_MAX_SHAPE_DIMS]):
-            hdr[19 + i] = d
-        hdr[28] = qid
-        hdr[29] = _TORCH_DTYPE_TO_ID.get(scale.dtype, 0)
-        hdr[30] = _TORCH_DTYPE_TO_ID.get(offset.dtype, 0)
-        hdr[31] = _TORCH_DTYPE_TO_ID.get(stor.dtype, 4)
-
-    dist.broadcast(hdr, src=owner_rank)
-
-    if int(hdr[0].item()) != _HDR_MAGIC:
-        raise RuntimeError(
-            f"SSZ broadcast header magic mismatch: got {hex(hdr[0].item())}, expected {hex(_HDR_MAGIC)}"
-        )
-
-    def _read_shape(start: int):
-        return tuple(int(hdr[start + i].item()) for i in range(_MAX_SHAPE_DIMS) if hdr[start + i].item() != 0)
-
-    shape_s = _read_shape(1)
-    shape_o = _read_shape(10)
-    shape_w = _read_shape(19)
-    qid = int(hdr[28].item())
-    dts = _ID_TO_TORCH_DTYPE.get(int(hdr[29].item()), torch.float32)
-    dto = _ID_TO_TORCH_DTYPE.get(int(hdr[30].item()), torch.float32)
-    dtw = _ID_TO_TORCH_DTYPE.get(int(hdr[31].item()), torch.float32)
+        meta[0] = {
+            "scale_shape": list(get_ext_scale(wq.w_q_param).shape),
+            "scale_dtype": str(get_ext_scale(wq.w_q_param).dtype),
+            "offset_shape": list(get_ext_offset(wq.w_q_param).shape),
+            "offset_dtype": str(get_ext_offset(wq.w_q_param).dtype),
+            "stor_shape": list(wq.w_q_storage.value.shape),
+            "stor_dtype": str(wq.w_q_storage.value.dtype),
+            "stor_qdtype": wq.w_q_storage.dtype.name,
+        }
+    dist.broadcast_object_list(meta, src=owner_rank)
 
     if rank == owner_rank:
         scale = get_ext_scale(wq.w_q_param)
         offset = get_ext_offset(wq.w_q_param)
         stor = wq.w_q_storage.value
     else:
-        scale = torch.empty(shape_s, dtype=dts, device=dev)
-        offset = torch.empty(shape_o, dtype=dto, device=dev)
-        stor = torch.empty(shape_w, dtype=dtw, device=dev)
+        m = meta[0]
+        scale = torch.empty(m["scale_shape"], dtype=getattr(torch, m["scale_dtype"].split(".")[-1]))
+        offset = torch.empty(m["offset_shape"], dtype=getattr(torch, m["offset_dtype"].split(".")[-1]))
+        stor = torch.empty(m["stor_shape"], dtype=getattr(torch, m["stor_dtype"].split(".")[-1]))
 
-    dist.broadcast(scale, src=owner_rank)
-    dist.broadcast(offset, src=owner_rank)
-    dist.broadcast(stor, src=owner_rank)
+    broadcast_tensor_process_group_safe(scale, src=owner_rank)
+    broadcast_tensor_process_group_safe(offset, src=owner_rank)
+    broadcast_tensor_process_group_safe(stor, src=owner_rank)
 
     if rank != owner_rank:
-        qdt = _ID_TO_QDTYPE.get(qid, QDType.INT8)
+        qdt = getattr(QDType, m["stor_qdtype"], QDType.INT8)
         wq.load_quantized_from_broadcast_tensors(scale, offset, stor, qdt)
