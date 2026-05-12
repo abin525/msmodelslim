@@ -29,7 +29,6 @@ import msmodelslim.ir as qir
 from msmodelslim.ir.api import fake_quantize, quantize, dequantize, calculate_qparam
 from msmodelslim.ir.qal import QABCRegistry, QDType, QStorage, QParam, QScope, QScheme
 from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
-from msmodelslim.utils.distributed.task_scheduler import DTSMixin
 from msmodelslim.utils.distributed.task_scheduler.sync import broadcast_tensor_process_group_safe
 from msmodelslim.utils.distributed.task_scheduler.types import TaskExecutionRecord, TaskSyncContext
 from msmodelslim.utils.exception import SpecError
@@ -201,7 +200,7 @@ def ssz_calculate_qparam(
     abc_type=AutoWeightQuantizer
 )
 @logger_setter(__name__)
-class WeightPerChannelSsz(AutoWeightQuantizer, DTSMixin):
+class WeightPerChannelSsz(AutoWeightQuantizer):
     """
     Per-Channel SSZ量化器
 
