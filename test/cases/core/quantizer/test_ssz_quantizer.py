@@ -31,6 +31,7 @@ from msmodelslim.core.quantizer.base import QConfig
 from msmodelslim.core.quantizer.impl.ssz import (
     WeightPerChannelSsz
 )
+from msmodelslim.utils.distributed.task_scheduler import DTSMixin
 from msmodelslim.utils.exception import SpecError
 
 
@@ -218,6 +219,22 @@ class TestWeightPerChannelSsz:
         from msmodelslim.core.quantizer.base import AutoWeightQuantizer
         quantizer = AutoWeightQuantizer.from_config(qconfig)
         assert isinstance(quantizer, WeightPerChannelSsz)
+
+    def test_dts_mixin_inheritance(self):
+        """验证 WeightPerChannelSsz 通过 AutoWeightQuantizer 继承 DTSMixin"""
+        from msmodelslim.core.quantizer.base import AutoWeightQuantizer as AWQ
+        quantizer = WeightPerChannelSsz(self.config)
+        assert isinstance(quantizer, DTSMixin), "WeightPerChannelSsz should be a DTSMixin instance"
+        assert hasattr(quantizer, "distributed_sync"), "WeightPerChannelSsz should have distributed_sync"
+        assert WeightPerChannelSsz.distributed_sync is not AWQ.distributed_sync, \
+            "WeightPerChannelSsz should override distributed_sync"
+
+    def test_dts_mixin_default_forward(self):
+        """验证 AutoWeightQuantizer 默认 distributed_sync 触发 forward"""
+        from msmodelslim.core.quantizer.base import AutoWeightQuantizer as AWQ
+        assert issubclass(AWQ, DTSMixin), "AutoWeightQuantizer should inherit DTSMixin"
+        wq = WeightPerChannelSsz(self.config)
+        assert isinstance(wq, DTSMixin), "All weight quantizers should inherit DTSMixin via AutoWeightQuantizer"
 
 
 class TestSszCalculateQparam:

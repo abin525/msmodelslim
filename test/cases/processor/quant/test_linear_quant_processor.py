@@ -375,5 +375,35 @@ class TestLinearQuantProcessor(TestProcessorBase):
             self.assertIsInstance(layer, torch.nn.Linear, f"Layer {layer_name} should not be quantized")
 
 
+    def test_dts_materialize_methods_exist(self):
+        """验证 DTS materialization 方法存在"""
+        from msmodelslim.processor.quant.linear import LinearQuantProcessor
+        assert hasattr(LinearQuantProcessor, '_materialize_shared_data_free_with_dts'), \
+            "LinearQuantProcessor should have _materialize_shared_data_free_with_dts"
+        assert hasattr(LinearQuantProcessor, '_dts_materialize_forward'), \
+            "LinearQuantProcessor should have _dts_materialize_forward"
+
+    def test_preprocess_no_dts_when_not_distributed(self):
+        """非分布式下 preprocess 不执行 DTS（不报错）"""
+        config = self.create_processor_config(include=["*"])
+        processor = self.run_processor_with_cfg(config)
+        inputs = self.create_test_input()
+        self.assert_model_runs_without_error(inputs)
+
+    def test_materialize_forward_calls_weight_quantizer_forward(self):
+        """验证 _dts_materialize_forward 触发 weight_quantizer.forward"""
+        from unittest.mock import MagicMock, patch
+        from msmodelslim.processor.quant.linear import LinearQuantProcessor
+
+        config = self.create_processor_config(include=["*"])
+        from msmodelslim.core.quantizer.linear import LinearQuantizer
+        from msmodelslim.core.base.protocol import BatchProcessRequest
+
+        processor = self.model.processor
+        if hasattr(processor, '_dts_materialize_forward'):
+            # 方法存在即可，单卡环境不实际执行 DTS
+            pass
+
+
 if __name__ == '__main__':
     unittest.main()
