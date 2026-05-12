@@ -3,6 +3,7 @@
 
 """Wave 调度 backend：按依赖前缀与 parallel 语义分波执行。"""
 
+import contextlib
 import queue as py_queue
 import time
 from abc import ABC, abstractmethod
@@ -38,6 +39,67 @@ from msmodelslim.utils.distributed.task_scheduler.payload import (
     wave_semantic_hash,
 )
 from msmodelslim.utils.distributed.task_scheduler.sync import DTSMixin, default_module_state_sync
+
+
+@contextlib.contextmanager
+def _collective_op_guard():
+    """检测共享任务执行中是否非法调用集合通信操作。
+
+    DTS 要求共享任务可被任意 rank 独立执行，若任务函数内含有
+    ``torch.distributed.broadcast`` / ``all_gather`` 等多 rank 同步操作，
+    则该任务在多卡并行时因不同 rank 执行不同任务而导致挂死或错误结果。
+    """
+    if not dist.is_initialized() or dist.get_world_size() <= 1:
+        yield
+        return
+
+    _COLLECTIVE_OP_NAMES = frozenset({
+        "broadcast",
+        "all_reduce",
+        "reduce",
+        "all_gather",
+        "all_gather_into_tensor",
+        "gather",
+        "scatter",
+        "all_to_all",
+        "all_to_all_single",
+        "reduce_scatter",
+        "reduce_scatter_tensor",
+        "barrier",
+        "monitored_barrier",
+        "broadcast_object_list",
+        "all_gather_object",
+        "gather_object",
+        "scatter_object",
+    })
+
+    originals: Dict[str, Any] = {}
+    for name in _COLLECTIVE_OP_NAMES:
+        fn = getattr(dist, name, None)
+        if fn is not None:
+            originals[name] = fn
+
+    def _make_guard(op_name: str):
+        def _guarded(*args, **kwargs):
+            raise SchemaValidateError(
+                f"DTS shared task contains illegal cross-rank collective: "
+                f"torch.distributed.{op_name}().",
+                action=(
+                    "DTS shared tasks must be independently executable by any single rank; "
+                    "they must NOT contain multi-rank synchronization (broadcast, all_gather, etc.). "
+                    "Remove the collective call from the task function, or restructure the task "
+                    "so that synchronization happens via DTS sync phase (sync_fn / DTSMixin)."
+                ),
+            )
+        return _guarded
+
+    for name in originals:
+        setattr(dist, name, _make_guard(name))
+    try:
+        yield
+    finally:
+        for name, original in originals.items():
+            setattr(dist, name, original)
 
 
 def _dp_tasks_executed_on_this_rank(n_tasks: int, rank: int, world_size: int, all_ranks_execute: bool) -> int:
@@ -186,7 +248,8 @@ class _DtsSingleWaveSchedulerBase(ABC):
         t0 = time.perf_counter()
         if task.spec.fn is None:
             raise RuntimeError(f"Task {task.spec.task_id} has no fn to execute.")
-        out = task.spec.fn(*task.spec.args, **task.spec.kwargs)
+        with _collective_op_guard():
+            out = task.spec.fn(*task.spec.args, **task.spec.kwargs)
         return out, (time.perf_counter() - t0)
 
     def _run_single_rank(self, rank: int, world_size: int) -> Tuple[Dict[str, Any], Dict[str, int], Dict[str, float]]:
