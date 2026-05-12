@@ -18,3 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+# 本模块导出 GLM4MoeModelAdapter，支持MTP层的量化和quarot
+__all__ = ['GLM4MoeModelAdapter']
+
+from .model_adapter import GLM4MoeModelAdapter
