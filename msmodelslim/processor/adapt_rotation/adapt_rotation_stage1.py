@@ -127,8 +127,7 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         """注册前向钩子，供 process 阶段前向传播时收集激活。"""
-        if dist.is_initialized():
-            self.dist_helper = DistHelper(request.module, prefix=request.name)
+        self._init_distributed(request)
 
         prefix = request.name
         prefix = f"{prefix}." if prefix != "" else ""
@@ -155,6 +154,17 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             for h in self._stat_hooks:
                 h.remove()
             self._stat_hooks = []
+        self._deinit_distributed()
+
+    # ── distributed helpers ──────────────────────────────────────────
+
+    def _init_distributed(self, request: BatchProcessRequest) -> None:
+        """Initialize distributed helper if running in multi-rank mode."""
+        if dist.is_initialized():
+            self.dist_helper = DistHelper(request.module, prefix=request.name)
+
+    def _deinit_distributed(self) -> None:
+        """Clean up distributed helper."""
         self.dist_helper = None
 
     def _gather_activations_across_ranks(self) -> None:
@@ -225,28 +235,18 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
                 action="Check layer_type config matches model layer names. "
             )
 
-        # Run optimization only on rank 0 in distributed mode;
-        # then broadcast the result to all ranks.
-        adapted_matrix = None
-        if not dist.is_initialized() or dist.get_rank() == 0:
-            optimizer = HadamardOptimizer(
-                quant_dtype=self.config.quant_dtype,
-                max_samples=self.config.max_samples,
-                steps=self.config.steps,
-            )
-            adapted_matrix = optimizer.optimize(
-                act_matrix,
-                self.rot_matrix,
-            )
-
-        if dist.is_initialized() and dist.get_world_size() > 1:
-            adapted_list = [adapted_matrix]
-            dist.broadcast_object_list(adapted_list, src=0)
-            adapted_matrix = adapted_list[0]
-            get_logger().info(
-                "AdaptRotation stage1 distributed: broadcast adapted_matrix shape=%s",
-                adapted_matrix.shape if adapted_matrix is not None else None
-            )
+        # Run optimization on every rank (all ranks share the same merged
+        # activations after _gather_activations_across_ranks, so the
+        # result is naturally identical; no broadcast needed).
+        optimizer = HadamardOptimizer(
+            quant_dtype=self.config.quant_dtype,
+            max_samples=self.config.max_samples,
+            steps=self.config.steps,
+        )
+        adapted_matrix = optimizer.optimize(
+            act_matrix,
+            self.rot_matrix,
+        )
 
         ctx = get_current_context()
         if ctx is None:
