@@ -24,6 +24,7 @@ See the Mulan PSL v2 for more details.
 from typing import Callable, Any, Literal, Annotated, List, Optional, Dict
 from tqdm import tqdm
 
+import torch
 import torch.distributed as dist
 import torch.nn as nn
 from pydantic import AfterValidator, Field, model_validator
@@ -37,7 +38,7 @@ from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.distributed.dist_ops import sync_gather_tensor_lists
-from msmodelslim.utils.distributed import DistHelper
+from msmodelslim.utils.distributed import DistHelper, sync_base_operation
 from msmodelslim.utils.validation.value import validate_normalized_value, is_string_list
 from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
 from msmodelslim.processor.anti_outlier.common.subgraph_type import NonFusionSubgraph
@@ -133,10 +134,8 @@ class FlexStatsCollector(StatsCollector):
             if name not in self.observers:
                 observer_config = MinMaxObserverConfig(dim=0, keepdim=False)
                 self.observers[name] = MsMinMaxObserver(observer_config)
-            # 根据模块是否共享决定是否同步
-            sync = self.dist_helper.is_shared(name) if self.dist_helper is not None else False
             abs_tensor = tensor.abs()
-            self.observers[name].update(abs_tensor, sync=sync)
+            self.observers[name].update(abs_tensor)
             _, channel_max = self.observers[name].get_min_max()
             statis_dict[StatKey.STAT_KEY_SMOOTH_SCALE] = channel_max
 
@@ -144,13 +143,12 @@ class FlexStatsCollector(StatsCollector):
 
     def sync_act_stats(self, on_cpu: bool = False) -> None:
         """
-        在各 rank 间汇总 ``act_stats[name][StatKey.TENSOR]`` 列表（原地写回）。
-        对「所有 rank 上都存在非空 TENSOR 列表」的模块名逐一做 gather，以保证 collective 对齐。
-        若某模块只在部分 rank 上有统计，则不会进入同步集合（debug 日志）；
-        需要全对齐时请保证各 rank 前向/hook 覆盖一致。
+        在各 rank 间汇总 ``act_stats[name][StatKey.TENSOR]`` 列表（原地写回），
+        并对 ``StatKey.STAT_KEY_SMOOTH_SCALE``（channel_max）做跨 rank **逐元素取大**
+        （``all_reduce(MAX)``），与原先在 hook 内对 observer 做 ``sync`` 时的语义一致。
 
-        rank 0 上进度与当前模块名、tensor 条数通过 tqdm  postfix 单行刷新；
-        结束后仅打一条汇总 info 日志。
+        仅处理「所有 rank 上都存在非空 TENSOR 列表」的模块名，以保证 collective 对齐。
+        rank 0 上进度通过 tqdm  postfix 单行刷新；结束后仅打一条汇总 info 日志。
         """
         if not dist.is_initialized() or dist.get_world_size() <= 1:
             return
@@ -181,9 +179,27 @@ class FlexStatsCollector(StatsCollector):
             unit="module",
         )
         for name in pbar:
+            # 同步 StatKey.TENSOR
             local_tensors = self.act_stats[name][StatKey.TENSOR]
             merged = sync_gather_tensor_lists(local_tensors, on_cpu=on_cpu)
             self.act_stats[name][StatKey.TENSOR] = merged
+
+            # 同步 StatKey.STAT_KEY_SMOOTH_SCALE
+            sm = self.act_stats[name].get(StatKey.STAT_KEY_SMOOTH_SCALE)
+            if not isinstance(sm, torch.Tensor):
+                raise SchemaValidateError(
+                    f"sync_act_stats: missing STAT_KEY_SMOOTH_SCALE for {name!r} while TENSOR is present; "
+                    "cannot run collective max across ranks.",
+                    action="Ensure hooks record smooth scale before sync_act_stats.",
+                )
+            # 各 rank 本地 channel_max 在 CPU float 上做 MAX 规约，再写回原 dtype/设备
+            buf = sm.detach().to(dtype=torch.float32, device="cpu").contiguous()
+            sync_base_operation(buf, op="max")
+            self.act_stats[name][StatKey.STAT_KEY_SMOOTH_SCALE] = buf.to(
+                device=sm.device, dtype=sm.dtype
+            )
+
+            # 更新进度条
             if show_bar:
                 disp = name if len(name) <= 56 else f"{name[:53]}..."
                 pbar.set_postfix_str(f"{disp} | n={len(merged)}", refresh=True)
