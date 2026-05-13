@@ -361,9 +361,9 @@ def _broadcast_quantizer_state(wq, owner_rank: int) -> None:
     dist.broadcast_object_list(meta, src=owner_rank)
 
     if rank == owner_rank:
-        scale = get_ext_scale(wq.w_q_param)
-        offset = get_ext_offset(wq.w_q_param)
-        stor = wq.w_q_storage.value
+        scale = get_ext_scale(wq.w_q_param).contiguous()
+        offset = get_ext_offset(wq.w_q_param).contiguous()
+        stor = wq.w_q_storage.value.contiguous()
     else:
         m = meta[0]
         scale = torch.empty(m["scale_shape"], dtype=getattr(torch, m["scale_dtype"].split(".")[-1]))
