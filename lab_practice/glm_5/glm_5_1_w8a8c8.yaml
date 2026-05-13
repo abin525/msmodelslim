@@ -38,28 +38,14 @@ spec:
   process:
     - type: "quarot"
       export_extra_info: True
+
     - type: "flex_smooth_quant"
       enable_subgraph_type:
         - 'norm-linear'
         - 'ov'
       include:
         - "*"
-    - type: "linear_quant"
-      qconfig: *default_w8a8
-      include:
-        - "*self_attn*"
-      exclude:
-        - "model.layers.78*"
-        - "*kv_b_proj"
-        - "*wk"
-        - "*weights_proj"
-    - type: "linear_quant"
-      qconfig: *default_w8a8_dynamic
-      include:
-        - "*mlp*"
-      exclude:
-        - "model.layers.78*"
-        - "*gate"
+
     - type: "fa3_quant"
       qconfig:
         dtype: "int8"
@@ -72,6 +58,33 @@ spec:
         - "model.layers.0.*"
         - "model.layers.1.*"
         - "model.layers.2.*"
+        - "model.layers.3.*"
+        - "model.layers.4.*"
+        - "model.layers.74.*"
+        - "model.layers.75.*"
+        - "model.layers.76.*"
+        - "model.layers.77.*"
+        - "model.layers.78.*"
+
+    - type: "group"
+      configs:
+        - type: "linear_quant"
+          qconfig: *default_w8a8
+          include:
+            - "*self_attn*"
+          exclude:
+            - "model.layers.78*"
+            - "*kv_b_proj"
+            - "*wk"
+            - "*weights_proj"
+        - type: "linear_quant"
+          qconfig: *default_w8a8_dynamic
+          include:
+            - "*mlp*"
+          exclude:
+            - "model.layers.78*"
+            - "*gate"
+            
   dataset: mix_calib.jsonl
   save:
     - type: "ascendv1_saver"
