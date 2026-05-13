@@ -107,7 +107,7 @@ class LinearQuantProcessor(AutoSessionProcessor):
         self._install_quantizer(request.name, request.module)
         # 通过 DTS 调度共享 data-free 权重量化（内层按 weight_quantizer 逐模块过滤）
         if dist.is_initialized() and self.dist_helper is not None:
-            self._materialize_shared_data_free_with_dts(request.name, request.module)
+            self._calibrate_shared_data_free_with_dts(request.name, request.module)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         self._deploy(request.name, request.module)
@@ -154,8 +154,8 @@ class LinearQuantProcessor(AutoSessionProcessor):
         quantizer.setup(module)
         self.model.set_submodule(full_name, quantizer)
 
-    def _materialize_shared_data_free_with_dts(self, prefix: str, module: nn.Module) -> None:
-        """通过 DTS 调度共享 data-free 权重量化器的 forward 计算。"""
+    def _calibrate_shared_data_free_with_dts(self, prefix: str, module: nn.Module) -> None:
+        """通过 DTS 调度共享 data-free 权重量化器的 calibrate 计算。"""
         candidates: List[str] = []
         for name, submodule in module.named_modules(prefix=prefix):
             if not isinstance(submodule, LinearQuantizer):
@@ -183,15 +183,15 @@ class LinearQuantProcessor(AutoSessionProcessor):
         with DistributedTaskScheduler(self.model) as dts:
             for name in candidates:
                 dts.submit(
-                    fn=self._dts_materialize_forward,
+                    fn=self._dts_calibrate_forward,
                     args=(name,),
                     dependencies=[name + ".weight_quantizer"],
                     parallel=True,
                 )
             dts.run()
 
-    def _dts_materialize_forward(self, module_name: str) -> None:
-        """在 executor rank 上执行 weight_quantizer.forward() 触发 SSZ 计算。"""
+    def _dts_calibrate_forward(self, module_name: str) -> None:
+        """在 executor rank 上执行 weight_quantizer.forward() 完成 calibrate。"""
         lq = self.model.get_submodule(module_name)
         wq = lq.weight_quantizer
         with torch.no_grad():
