@@ -342,7 +342,7 @@ class WeightPerChannelSsz(AutoWeightQuantizer):
 def _broadcast_quantizer_state(wq, owner_rank: int) -> None:
     """
     Broadcast 权重量化器状态（scale、offset、量化权重）从 owner rank 到所有 rank。
-    使用 broadcast_object_list 传元数据，broadcast_tensor_process_group_safe 传张量。
+    将三个 tensor 打包为一个连续 float32 tensor 做单次 broadcast 以减少 HCCL 启动开销。
     """
     rank = dist.get_rank()
 
@@ -351,31 +351,37 @@ def _broadcast_quantizer_state(wq, owner_rank: int) -> None:
         if not wq.is_quantized:
             raise SpecError("Cannot broadcast quantizer state: weight quantizer has not been initialized. "
                             "Call forward() first to trigger quantization.")
+
+        scale = get_ext_scale(wq.w_q_param).contiguous().flatten()
+        offset = get_ext_offset(wq.w_q_param).contiguous().flatten()
+        storage = wq.w_q_storage.value.contiguous().to(torch.float32).flatten()
+        flat = torch.cat([scale, offset, storage])
+
         meta[0] = {
+            "scale_n": scale.numel(),
+            "offset_n": offset.numel(),
+            "storage_n": storage.numel(),
             "scale_shape": list(get_ext_scale(wq.w_q_param).shape),
-            "scale_dtype": str(get_ext_scale(wq.w_q_param).dtype),
             "offset_shape": list(get_ext_offset(wq.w_q_param).shape),
-            "offset_dtype": str(get_ext_offset(wq.w_q_param).dtype),
             "storage_shape": list(wq.w_q_storage.value.shape),
-            "storage_dtype": str(wq.w_q_storage.value.dtype),
             "storage_qdtype": wq.w_q_storage.dtype.name,
         }
+
     dist.broadcast_object_list(meta, src=owner_rank)
 
     if rank == owner_rank:
-        scale = get_ext_scale(wq.w_q_param).contiguous()
-        offset = get_ext_offset(wq.w_q_param).contiguous()
-        storage = wq.w_q_storage.value.contiguous()
+        payload = flat
     else:
         m = meta[0]
-        scale = torch.empty(m["scale_shape"], dtype=getattr(torch, m["scale_dtype"].split(".")[-1]))
-        offset = torch.empty(m["offset_shape"], dtype=getattr(torch, m["offset_dtype"].split(".")[-1]))
-        storage = torch.empty(m["storage_shape"], dtype=getattr(torch, m["storage_dtype"].split(".")[-1]))
+        total = m["scale_n"] + m["offset_n"] + m["storage_n"]
+        payload = torch.empty(total, dtype=torch.float32, device="npu")
 
-    broadcast_tensor_process_group_safe(scale, src=owner_rank)
-    broadcast_tensor_process_group_safe(offset, src=owner_rank)
-    broadcast_tensor_process_group_safe(storage, src=owner_rank)
+    broadcast_tensor_process_group_safe(payload, src=owner_rank)
 
     if rank != owner_rank:
+        m = meta[0]
+        scale = payload[:m["scale_n"]].reshape(m["scale_shape"])
+        offset = payload[m["scale_n"]:m["scale_n"] + m["offset_n"]].reshape(m["offset_shape"])
+        storage = payload[m["scale_n"] + m["offset_n"]:].reshape(m["storage_shape"]).to(torch.int8)
         qdt = getattr(QDType, m["storage_qdtype"], QDType.INT8)
         wq.load_quantized_from_broadcast_tensors(scale, offset, storage, qdt)
