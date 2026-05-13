@@ -20,6 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 import torch
 from ..interface_hub import QuaRotInterface
+from msmodelslim.utils.distributed.dist_ops import _get_expert_range 
 
 
 def get_ln_fuse_map(config, num_hidden_layers=None):
@@ -45,10 +46,11 @@ def get_ln_fuse_map(config, num_hidden_layers=None):
             ]
         else:
             # routed experts
+            expert_start, expert_end = _get_expert_range(config)
             ln_linear_map[f"model.layers.{layer_idx}.post_attention_layernorm"] = [
                 f"model.layers.{layer_idx}.mlp.experts.{i}.{proj}"
                 for proj in ["gate_proj", "up_proj"]
-                for i in range(config.n_routed_experts)
+                for i in range(expert_start, expert_end)
             ]
             # shared experts
             ln_linear_map[f"model.layers.{layer_idx}.post_attention_layernorm"] += [
@@ -105,7 +107,8 @@ def get_rotate_map(config, block_size, num_hidden_layers=None):
             right_rot[f"model.layers.{layer_idx}.mlp.up_proj"] = rot
             left_rot[f"model.layers.{layer_idx}.mlp.down_proj"] = rot
         else:
-            for i in range(config.n_routed_experts):
+            expert_start, expert_end = _get_expert_range(config)
+            for i in range(expert_start, expert_end):
                 right_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
                 right_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
                 left_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
