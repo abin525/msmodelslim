@@ -19,8 +19,25 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 import torch
+import torch.distributed as dist
 from ..interface_hub import QuaRotInterface
 
+
+def _get_expert_range(config):
+    if hasattr(config, 'num_experts'):
+        expert_num = config.num_experts
+    elif hasattr(config, 'n_routed_experts') and hasattr(config, 'n_shared_experts'):
+        expert_num = config.n_routed_experts
+    else:
+        expert_num = 0
+    if expert_num == 0 or not dist.is_initialized() or dist.get_world_size() <= 1:
+        return 0, expert_num       # 单卡：返回全部 expert
+    world_size = dist.get_world_size()
+    n_local_experts = expert_num // world_size
+    rank = dist.get_rank()
+    start = rank * n_local_experts
+    end = start + n_local_experts
+    return start, end                    # 多卡：只返回本 rank 的 expert 范围
 
 def get_ln_fuse_map(config, num_hidden_layers=None):
     ln_linear_map = {}
@@ -45,10 +62,11 @@ def get_ln_fuse_map(config, num_hidden_layers=None):
             ]
         else:
             # routed experts
+            expert_start, expert_end = _get_expert_range(config)
             ln_linear_map[f"model.layers.{layer_idx}.post_attention_layernorm"] = [
                 f"model.layers.{layer_idx}.mlp.experts.{i}.{proj}"
                 for proj in ["gate_proj", "up_proj"]
-                for i in range(config.n_routed_experts)
+                for i in range(expert_start, expert_end)
             ]
             # shared experts
             ln_linear_map[f"model.layers.{layer_idx}.post_attention_layernorm"] += [
@@ -113,7 +131,8 @@ def get_rotate_map(config, block_size, num_hidden_layers=None):
             right_rot[f"model.layers.{layer_idx}.mlp.up_proj"] = rot
             left_rot[f"model.layers.{layer_idx}.mlp.down_proj"] = rot
         else:
-            for i in range(config.n_routed_experts):
+            expert_start, expert_end = _get_expert_range(config)
+            for i in range(expert_start, expert_end):
                 right_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
                 right_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
                 left_rot[f"model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
