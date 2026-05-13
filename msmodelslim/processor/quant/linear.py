@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details.
 from typing import List, Optional, Literal
 
 from pydantic import Field, ConfigDict, model_validator
+import torch
 from torch import distributed as dist
 from torch import nn
 
