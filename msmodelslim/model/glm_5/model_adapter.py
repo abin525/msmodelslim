@@ -46,6 +46,7 @@ from .mtp_quant_module import MTPLayer, wrap_mtp_decoder, remove_zero_and_shift
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, TransformersForwardBreak
 from ..common.transformers import TransformersModel
 from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, AscendV1SaveInterface
+from ..deepseek_v3.quarot import _get_expert_range
 
 
 @logger_setter("msmodelslim.model.glm_5")
@@ -191,10 +192,7 @@ class GLM5ModelAdapter(TransformersModel,
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
-        elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
-            expert_num = self.config.n_routed_experts
+        expert_start, expert_end = _get_expert_range(self.config)
 
         for layer_idx in range(self.config.num_hidden_layers):
             # OKV_b融合的映射配置：o_proj -> kv_b_proj
@@ -278,7 +276,7 @@ class GLM5ModelAdapter(TransformersModel,
                 ])
 
                 # MOE FFN 层：Routed Experts
-                for expert in range(expert_num):
+                for expert in range(expert_start, expert_end):
                     up_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.up_proj'
                     down_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.down_proj'
                     up_down_mapping_config_expert = MappingConfig(
