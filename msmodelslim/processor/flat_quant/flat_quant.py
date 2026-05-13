@@ -61,6 +61,7 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     include: List[str] = Field(default_factory=lambda: ["*"], init=True, description="包含的模块名称")
     exclude: List[str] = Field(default_factory=lambda: [], init=True, description="排除的模块名称")
     use_rollback_for_training: bool = Field(default=False, init=True, description="是否将回退策略应用于训练过程。")
+    rollback_clip_factor: bool = Field(default=False, init=False, description="回退旋转之后是否将可学习权重/激活裁剪参数一并回退。")
     strategies: List[QuantStrategyConfig] = Field(default=[], init=False, description="量化策略配置列表")
 
     seed: int = Field(default=0, init=False, description="随机种子，用于复现结果")

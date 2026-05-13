@@ -19,6 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+import os
 import torch
 import functools
 from torch import nn
@@ -100,17 +101,16 @@ class StructurePair(nn.Module):
         self._create_flatquant_linear()
         self._create_trans()
 
-    def rollback_trans(self, pair_name: str) -> None:
+    def rollback_trans(self, pair_name: str, rollback_clip_factor=False) -> None:
         """
         移除已插入的变换（trans），恢复原始结构。
         """
         pass
     
     def rollback_clip_factor(self,) -> None:
-        import os
-        rollback_lwc = os.environ.get("rollback_lwc", 'True') == 'True'
-        if not rollback_lwc:
-            return
+        """
+        回退旋转之后，是否将可学习权重/激活裁剪(lwc/lac)也一并回退
+        """
         for module_name in self.target_modules:
             module = get_module_by_name(self.model, module_name, prefix=self.prefix_name)
             if module.act_quantizer.lac:
@@ -344,7 +344,7 @@ class NormLinearPair(StructurePair):
             if self.config.diag_init == "sq_style":
                 self._init_diag_scale(diag_alpha=self.config.diag_alpha)
 
-    def rollback_trans(self, pair_name: str) -> None:
+    def rollback_trans(self, pair_name: str, rollback_clip_factor=False) -> None:
         """
         移除变换模块，恢复原始 Norm 层结构。
         """
@@ -362,8 +362,8 @@ class NormLinearPair(StructurePair):
         )
         
         self.linear_trans = None
-        # TODO: 引入额外参数，回退clip
-        self.rollback_clip_factor()
+        if rollback_clip_factor:
+            self.rollback_clip_factor()
 
 class AttnNormLinearPair(NormLinearPair):
     """
@@ -457,7 +457,7 @@ class AttnLinearLinearPair(StructurePair):
             save_trans=self.linear_trans.left_trans,
         )
 
-    def rollback_trans(self, pair_name: str) -> None:
+    def rollback_trans(self, pair_name: str, rollback_clip_factor=False) -> None:
         """
         回退变换模块的插入，恢复原始线性层结构。
         """
@@ -479,9 +479,8 @@ class AttnLinearLinearPair(StructurePair):
             save_trans=None,
         )
         self.linear_trans = None
-        self.rollback_clip_factor()
-
-                
+        if rollback_clip_factor:
+            self.rollback_clip_factor()
 
 
 class MLPNormLinearPair(NormLinearPair):
@@ -538,7 +537,7 @@ class MLPLinearLinearPair(StructurePair):
             save_trans=self.linear_trans,
         )
 
-    def rollback_trans(self, pair_name: str) -> None:
+    def rollback_trans(self, pair_name: str, rollback_clip_factor=False) -> None:
         """
         移除变换模块的插入，还原为原始线性层结构。
         """
@@ -553,4 +552,5 @@ class MLPLinearLinearPair(StructurePair):
             save_trans=None,
         )
         self.linear_trans = None
-        self.rollback_clip_factor()
+        if rollback_clip_factor:
+            self.rollback_clip_factor()
