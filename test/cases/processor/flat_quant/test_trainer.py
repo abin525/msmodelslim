@@ -99,6 +99,7 @@ class TestLayerTrainer(unittest.TestCase):
     def test_LayerTrainer_creates_chained_scheduler_when_setup_optimizer_with_warmup(self):
         """LayerTrainer-调用setup_optimizer启用warmup时-创建ChainedScheduler"""
         config = FlatQuantProcessorConfig()
+        object.__setattr__(config, 'warmup', True)
         trainer = LayerTrainer(config)
         params = [torch.randn(4, 4, requires_grad=True)]
         nsamples = 16
@@ -124,13 +125,14 @@ class TestLayerTrainer(unittest.TestCase):
         config = FlatQuantProcessorConfig()
         object.__setattr__(config, 'warmup', False)
         object.__setattr__(config, 'epochs', 5)
+        object.__setattr__(config, 'cali_bsz', 4)
         trainer = LayerTrainer(config)
         params = [torch.randn(4, 4, requires_grad=True)]
         nsamples = 16
 
         optimizer, scheduler = trainer.setup_optimizer(params, nsamples)
 
-        expected_t_max = 5 * 16
+        expected_t_max = 5 * (16//4)
         self.assertEqual(scheduler.T_max, expected_t_max)
 
     def test_LayerTrainer_scheduler_can_step_when_setup_optimizer(self):
@@ -152,6 +154,7 @@ class TestLayerTrainer(unittest.TestCase):
     def test_LayerTrainer_returns_directly_when_train_layer_no_trainable_params(self):
         """LayerTrainer-调用train_layer无可训练参数时-直接返回"""
         config = FlatQuantProcessorConfig()
+        nsamples = 2
         trainer = LayerTrainer(config)
         module = nn.Linear(32, 32)
 
@@ -167,12 +170,13 @@ class TestLayerTrainer(unittest.TestCase):
             with patch('msmodelslim.processor.flat_quant.trainer.convert_outputs_to_inputs') as mock_convert:
                 mock_convert.return_value = float_output
 
-                result = trainer.train_layer(mock_request, float_output)
+                result = trainer.train_layer(mock_request, float_output, nsamples)
                 mock_convert.assert_called_once_with(float_output)
 
     def test_LayerTrainer_trains_when_train_layer_with_trainable_params(self):
         """LayerTrainer-调用train_layer有可训练参数时-执行训练"""
         config = FlatQuantProcessorConfig()
+        nsamples = 1
         trainer = LayerTrainer(config)
         module = nn.Linear(32, 32)
 
@@ -197,7 +201,7 @@ class TestLayerTrainer(unittest.TestCase):
                     module.forward = lambda *args, **kwargs: (torch.randn(1, 32),)
 
                     try:
-                        result = trainer.train_layer(mock_request, float_output)
+                        result = trainer.train_layer(mock_request, float_output, nsamples)
                         self.assertIsNotNone(result)
                     finally:
                         module.forward = original_forward
@@ -208,6 +212,7 @@ class TestLayerTrainer(unittest.TestCase):
         object.__setattr__(config, 'epochs', 1)
         object.__setattr__(config, 'cali_bsz', 1)
         object.__setattr__(config, 'warmup', False)
+        nsamples = 1
         trainer = LayerTrainer(config)
 
         module = nn.Linear(4, 4)
@@ -238,7 +243,7 @@ class TestLayerTrainer(unittest.TestCase):
                     module.forward = mock_forward
 
                     try:
-                        result = trainer.train_layer(mock_request, float_output)
+                        result = trainer.train_layer(mock_request, float_output, nsamples)
                         self.assertIsNotNone(result)
                         mock_convert.assert_called()
                     finally:
@@ -253,13 +258,13 @@ class TestLayerTrainer(unittest.TestCase):
         trainer = LayerTrainer(config)
 
         module = nn.Linear(4, 4)
-        num_samples = 4
+        nsamples = 4
         mock_request = MagicMock()
         mock_request.module = module
         mock_request.name = "test_layer"
-        mock_request.datas = [(torch.randn(1, 4), {}) for _ in range(num_samples)]
+        mock_request.datas = [(torch.randn(1, 4), {}) for _ in range(nsamples)]
 
-        float_output = [torch.randn(1, 4) for _ in range(num_samples)]
+        float_output = [torch.randn(1, 4) for _ in range(nsamples)]
         trainable_param = torch.randn(4, 4, requires_grad=True)
 
         with patch('msmodelslim.processor.flat_quant.trainer.get_trainable_parameters') as mock_get_params:
@@ -278,7 +283,7 @@ class TestLayerTrainer(unittest.TestCase):
                     module.forward = mock_forward
 
                     try:
-                        result = trainer.train_layer(mock_request, float_output)
+                        result = trainer.train_layer(mock_request, float_output, nsamples)
                         self.assertIsNotNone(result)
                     finally:
                         module.forward = original_forward
@@ -286,6 +291,7 @@ class TestLayerTrainer(unittest.TestCase):
     def test_LayerTrainer_handles_empty_data_when_train_layer(self):
         """LayerTrainer-调用train_layer数据为空时-正确处理"""
         config = FlatQuantProcessorConfig()
+        nsamples = 4
         trainer = LayerTrainer(config)
         module = nn.Linear(4, 4)
 
@@ -301,7 +307,7 @@ class TestLayerTrainer(unittest.TestCase):
             with patch('msmodelslim.processor.flat_quant.trainer.convert_outputs_to_inputs') as mock_convert:
                 mock_convert.return_value = []
 
-                result = trainer.train_layer(mock_request, float_output)
+                result = trainer.train_layer(mock_request, float_output, nsamples)
                 mock_convert.assert_called_once_with(float_output)
 
     def test_LayerTrainer_loss_computed_correctly_when_train_layer(self):
@@ -311,7 +317,7 @@ class TestLayerTrainer(unittest.TestCase):
         object.__setattr__(config, 'cali_bsz', 1)
         object.__setattr__(config, 'warmup', False)
         trainer = LayerTrainer(config)
-
+        nsamples = 1
         module = nn.Linear(4, 4)
 
         mock_request = MagicMock()
@@ -338,7 +344,7 @@ class TestLayerTrainer(unittest.TestCase):
                     module.forward = mock_forward
 
                     try:
-                        result = trainer.train_layer(mock_request, float_output)
+                        result = trainer.train_layer(mock_request, float_output, nsamples)
                         self.assertIsNotNone(result)
                     finally:
                         module.forward = original_forward
