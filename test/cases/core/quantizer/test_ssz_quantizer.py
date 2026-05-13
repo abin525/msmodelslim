@@ -383,9 +383,9 @@ class TestWeightPerChannelSszDistributedSync:
 
     @mock.patch("msmodelslim.core.quantizer.impl.ssz.dist")
     @mock.patch("msmodelslim.core.quantizer.impl.ssz.broadcast_tensor_process_group_safe")
-    def test_broadcast_quantizer_state_sends_flat_tensor(
+    def test_broadcast_quantizer_state_sends_scale_offset_storage(
             self, mock_broadcast, mock_dist):
-        """验证 owner rank 广播一个 flat tensor（打包后）"""
+        """验证 owner rank 正确 broadcast 三个张量"""
         mock_dist.get_rank.return_value = 0  # 当前是 owner
         mock_dist.is_initialized.return_value = True
         mock_dist.get_world_size.return_value = 2
@@ -400,12 +400,14 @@ class TestWeightPerChannelSszDistributedSync:
         # 验证 broadcast_object_list 被调用（owner 传递 meta）
         mock_dist.broadcast_object_list.assert_called_once()
 
-        # 验证 broadcast_tensor_process_group_safe 只被调用 1 次（打包后的 flat tensor）
-        assert mock_broadcast.call_count == 1, \
-            "should broadcast 1 flat tensor (scale+offset+storage packed)"
+        # 验证 broadcast_tensor_process_group_safe 被调用 3 次 (scale, offset, storage)
+        assert mock_broadcast.call_count == 3, \
+            "should broadcast 3 tensors: scale, offset, storage"
 
-        # 验证调用参数：src=owner_rank
-        mock_broadcast.assert_called_with(mock.ANY, src=0)
+        # 验证调用参数：src 都是 0
+        for call_arg in mock_broadcast.call_args_list:
+            assert call_arg.kwargs.get('src') == 0, \
+                "all broadcasts should use owner_rank=0 as src"
 
     @mock.patch("msmodelslim.core.quantizer.impl.ssz.dist")
     @mock.patch("msmodelslim.core.quantizer.impl.ssz.broadcast_tensor_process_group_safe")
@@ -416,26 +418,28 @@ class TestWeightPerChannelSszDistributedSync:
         mock_dist.is_initialized.return_value = True
         mock_dist.get_world_size.return_value = 2
 
-        # 模拟 broadcast_object_list 接收到 owner 的 meta（新格式）
+        # 模拟 broadcast_object_list 接收到 owner 的 meta
         fake_meta = [{
-            "scale_n": 5,
-            "offset_n": 5,
-            "storage_n": 50,
             "scale_shape": [5],
+            "scale_dtype": "torch.float32",
             "offset_shape": [5],
+            "offset_dtype": "torch.float32",
             "storage_shape": [5, 10],
+            "storage_dtype": "torch.int8",
             "storage_qdtype": "INT8",
         }]
 
         def fake_broadcast_object_list(meta_list, src):
+            # 模拟接收: 把 fake_meta 写入 meta_list
             meta_list[0] = fake_meta[0]
 
         mock_dist.broadcast_object_list.side_effect = fake_broadcast_object_list
 
-        # 模拟 broadcast_tensor_process_group_safe 填充接收 buffer
+        # 模拟 broadcast_tensor_process_group_safe 写入接收到的张量
+        received_tensors = {}
+
         def fake_broadcast(tensor, src):
-            # 填充一些数据让 load 不报错
-            tensor.copy_(torch.randn_like(tensor))
+            received_tensors[id(tensor)] = tensor
 
         mock_broadcast.side_effect = fake_broadcast
 
@@ -458,7 +462,7 @@ class TestWeightPerChannelSszDistributedSync:
     @mock.patch("msmodelslim.core.quantizer.impl.ssz.broadcast_tensor_process_group_safe")
     def test_broadcast_quantizer_state_contiguous_tensors(
             self, mock_broadcast, mock_dist):
-        """验证 owner rank 发送的 flat tensor 是 contiguous 的"""
+        """验证 owner rank 发送的 tensor 是 contiguous 的"""
         mock_dist.get_rank.return_value = 0
         mock_dist.is_initialized.return_value = True
         mock_dist.get_world_size.return_value = 2
@@ -468,13 +472,19 @@ class TestWeightPerChannelSszDistributedSync:
         quantizer.init_weight(weight, bias=None)
         quantizer()
 
+        # 在 forward 之后，修改 storage 使其 non-contiguous（transpose）
+        quantizer.w_q_storage = QStorage(
+            quantizer.w_q_storage.dtype,
+            quantizer.w_q_storage.value.T.contiguous().T  # 通过转置创造 non-contiguous
+        )
+
         _broadcast_quantizer_state(quantizer, owner_rank=0)
 
-        # 验证发送的 tensor 是 contiguous
-        call_arg = mock_broadcast.call_args
-        t = call_arg[0][0]
-        assert t.is_contiguous(), \
-            "broadcast tensor should be contiguous, got shape=%s stride=%s" % (t.shape, t.stride())
+        # 验证发送的 tensor 都是 contiguous
+        for call_arg in mock_broadcast.call_args_list:
+            t = call_arg.args[0]
+            assert t.is_contiguous(), \
+                "broadcast tensor should be contiguous, got shape=%s stride=%s" % (t.shape, t.stride())
 
     # ── distributed_sync ──────────────────────────────────────────────
 
