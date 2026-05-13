@@ -348,32 +348,34 @@ def _broadcast_quantizer_state(wq, owner_rank: int) -> None:
 
     meta = [None]
     if rank == owner_rank:
-        assert wq.is_quantized
+        if not wq.is_quantized:
+            raise RuntimeError("Cannot broadcast quantizer state: weight quantizer has not been initialized. "
+                               "Call forward() first to trigger quantization.")
         meta[0] = {
             "scale_shape": list(get_ext_scale(wq.w_q_param).shape),
             "scale_dtype": str(get_ext_scale(wq.w_q_param).dtype),
             "offset_shape": list(get_ext_offset(wq.w_q_param).shape),
             "offset_dtype": str(get_ext_offset(wq.w_q_param).dtype),
-            "stor_shape": list(wq.w_q_storage.value.shape),
-            "stor_dtype": str(wq.w_q_storage.value.dtype),
-            "stor_qdtype": wq.w_q_storage.dtype.name,
+            "storage_shape": list(wq.w_q_storage.value.shape),
+            "storage_dtype": str(wq.w_q_storage.value.dtype),
+            "storage_qdtype": wq.w_q_storage.dtype.name,
         }
     dist.broadcast_object_list(meta, src=owner_rank)
 
     if rank == owner_rank:
         scale = get_ext_scale(wq.w_q_param).contiguous()
         offset = get_ext_offset(wq.w_q_param).contiguous()
-        stor = wq.w_q_storage.value.contiguous()
+        storage = wq.w_q_storage.value.contiguous()
     else:
         m = meta[0]
         scale = torch.empty(m["scale_shape"], dtype=getattr(torch, m["scale_dtype"].split(".")[-1]))
         offset = torch.empty(m["offset_shape"], dtype=getattr(torch, m["offset_dtype"].split(".")[-1]))
-        stor = torch.empty(m["stor_shape"], dtype=getattr(torch, m["stor_dtype"].split(".")[-1]))
+        storage = torch.empty(m["storage_shape"], dtype=getattr(torch, m["storage_dtype"].split(".")[-1]))
 
     broadcast_tensor_process_group_safe(scale, src=owner_rank)
     broadcast_tensor_process_group_safe(offset, src=owner_rank)
-    broadcast_tensor_process_group_safe(stor, src=owner_rank)
+    broadcast_tensor_process_group_safe(storage, src=owner_rank)
 
     if rank != owner_rank:
-        qdt = getattr(QDType, m["stor_qdtype"], QDType.INT8)
-        wq.load_quantized_from_broadcast_tensors(scale, offset, stor, qdt)
+        qdt = getattr(QDType, m["storage_qdtype"], QDType.INT8)
+        wq.load_quantized_from_broadcast_tensors(scale, offset, storage, qdt)

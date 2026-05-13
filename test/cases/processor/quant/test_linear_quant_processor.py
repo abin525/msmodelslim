@@ -375,7 +375,7 @@ class TestLinearQuantProcessor(TestProcessorBase):
             self.assertIsInstance(layer, torch.nn.Linear, f"Layer {layer_name} should not be quantized")
 
 
-    def test_LinearQuantProcessor_DTS校准方法_应存在(self):
+    def test_DTS_calibrate_methods_should_exist(self):
         """验证 DTS calibrate 方法存在"""
         from msmodelslim.processor.quant.linear import LinearQuantProcessor
         assert hasattr(LinearQuantProcessor, '_calibrate_shared_data_free_with_dts'), \
