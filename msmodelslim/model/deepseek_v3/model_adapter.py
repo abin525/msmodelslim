@@ -47,6 +47,7 @@ from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import json_safe_load, json_safe_dump, get_valid_read_path, MAX_READ_FILE_SIZE_32G
 from msmodelslim.utils.security.model import SafeGenerator
+from msmodelslim.utils.distributed.dist_ops import _get_expert_range
 from .convert_fp8_to_bf16 import auto_convert_module_fp8_to_bf16
 from .mtp_quant_module import remove_zero_and_shift, get_mtp_layer, wrap_mtp_decoder
 from .quarot import get_ln_fuse_map, get_rotate_map
@@ -236,10 +237,8 @@ class DeepSeekV3ModelAdapter(DefaultModelAdapter,
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
-        elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
-            expert_num = self.config.n_routed_experts
+        expert_start, expert_end = _get_expert_range(self.config)
+        
         # mtp layer does not apply smooth due to the compatible with pre-refactor
         for layer_idx in range(self.config.num_hidden_layers - 1):
             # OKV_b融合的映射配置：o_proj -> kv_b_proj
@@ -320,7 +319,7 @@ class DeepSeekV3ModelAdapter(DefaultModelAdapter,
                 ])
 
                 # MOE FFN 层：Routed Experts
-                for expert in range(expert_num):
+                for expert in range(expert_start, expert_end):
                     up_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.up_proj'
                     down_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.down_proj'
                     up_down_mapping_config_expert = MappingConfig(

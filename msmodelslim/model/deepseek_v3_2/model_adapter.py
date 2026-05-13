@@ -49,6 +49,7 @@ from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, \
                             FA3QuantAdapterInterface, FA3QuantPlaceHolder, OnlineQuaRotInterface, \
                             AttentionAnalysisInterface, AscendV1SaveInterface
+from msmodelslim.utils.distributed.dist_ops import _get_expert_range
 
 
 @logger_setter("msmodelslim.model.deepseek_v3_2")
@@ -198,10 +199,7 @@ class DeepSeekV32ModelAdapter(DefaultModelAdapter,
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
-        elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
-            expert_num = self.config.n_routed_experts
+        expert_start, expert_end = _get_expert_range(self.config)
 
         for layer_idx in range(self.config.num_hidden_layers):
             # OKV_b融合的映射配置：o_proj -> kv_b_proj
@@ -285,7 +283,7 @@ class DeepSeekV32ModelAdapter(DefaultModelAdapter,
                 ])
 
                 # MOE FFN 层：Routed Experts
-                for expert in range(expert_num):
+                for expert in range(expert_start, expert_end):
                     up_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.up_proj'
                     down_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.down_proj'
                     up_down_mapping_config_expert = MappingConfig(
@@ -537,10 +535,6 @@ class DeepSeekV32ModelAdapter(DefaultModelAdapter,
             if not should_inject(full_name):
                 continue
             
-            if name == "":
-                prefix = ""
-            else:
-                prefix = f"{name}."
             root_module.set_submodule(f'{name}.fa3_q', FA3QuantPlaceHolder(ratio=0.9999))
             root_module.set_submodule(f'{name}.fa3_k', FA3QuantPlaceHolder(ratio=0.9999))
             _wrap_indexer_forward(module)
