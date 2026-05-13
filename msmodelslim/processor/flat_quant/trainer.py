@@ -40,7 +40,7 @@ class LayerTrainer:
         optimizer = torch.optim.AdamW(trainable_params)
         scheduler_main = torch.optim.lr_scheduler.CosineAnnealingLR(
             optimizer, 
-            T_max=self.config.epochs * nsamples, 
+            T_max=self.config.epochs * (nsamples // self.config.cali_bsz),
             eta_min=self.config.flat_lr * 1e-3
         )
         if self.config.warmup:
@@ -53,9 +53,8 @@ class LayerTrainer:
         return optimizer, scheduler
 
     @torch.enable_grad()        
-    def train_layer(self, request, float_output):
+    def train_layer(self, request, float_output, nsamples):
         """训练单个层的量化参数，通过多次epoch优化损失"""
-        nsamples = len(request.datas)
         device = next(request.module.parameters()).device.type
         params, trainable_params, need_train = get_trainable_parameters(request.module, self.config.flat_lr)
         if not need_train:
@@ -63,27 +62,27 @@ class LayerTrainer:
         optimizer, scheduler = self.setup_optimizer(trainable_params, nsamples)
 
         quant_outputs = []
-        for epoch in range(self.config.epochs):
-            mse = 0
-            epoch_outputs = []
-            for j in range(nsamples // self.config.cali_bsz):
-                index = j * self.config.cali_bsz
-                
-                device_args = []
-                device_kwargs = {}
-                float_out = []
-                for i in range(index, index + self.config.cali_bsz):
-                    device_args.append(request.datas[i][0][0])
-                    float_out.append(float_output[i])
-                
-                float_out = torch.cat(float_out, dim=0)
-                device_args = move_tensors_to_device(torch.cat(device_args, dim=0)  , device)
-                device_kwargs = move_tensors_to_device(request.datas[index][1], device)   
-                
-                with self.config.traincast():
+        with self.config.traincast():
+            for epoch in range(self.config.epochs):
+                mse = 0
+                epoch_outputs = []
+                for j in range(nsamples // self.config.cali_bsz):
+                    index = j * self.config.cali_bsz
+                    
+                    device_args = []
+                    device_kwargs = {}
+                    float_out = []
+                    for i in range(index, index + self.config.cali_bsz):
+                        device_args.append(request.datas[i][0][0])
+                        float_out.append(float_output[i])
+                    
+                    float_out = torch.cat(float_out, dim=0)
+                    device_args = move_tensors_to_device(torch.cat(device_args, dim=0)  , device)
+                    device_kwargs = move_tensors_to_device(request.datas[index][1], device)   
+                    
                     quant_output = request.module(device_args, **device_kwargs)[0]
                     loss = self.loss_fn(quant_output.to(device), float_out.to(device))
-                    mse += loss.detach().cpu().item()
+                    mse += loss.detach().cpu()
                     loss = loss / loss.clone().detach()
                     optimizer.zero_grad()
                     loss.backward()
@@ -91,7 +90,7 @@ class LayerTrainer:
                     scheduler.step()
                     epoch_outputs.append(quant_output.detach().cpu())
 
-            cur_lr = optimizer.state_dict()['param_groups'][0]['lr']
-            get_logger().info(f"{request.name} epoch {epoch}, lr {cur_lr:.8f}, MSE loss: {mse:.8f}")
-            quant_outputs = epoch_outputs
+                cur_lr = optimizer.state_dict()['param_groups'][0]['lr']
+                get_logger().info(f"{request.name} epoch {epoch}, lr {cur_lr:.8f}, MSE loss: {mse:.8f}")
+                quant_outputs = epoch_outputs
         return convert_outputs_to_inputs(float_output)

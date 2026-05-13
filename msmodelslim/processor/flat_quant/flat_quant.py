@@ -70,10 +70,10 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
         default_factory=lambda: [], init=True, description="排除的模块名称"
     )
+    use_rollback_for_training: bool = Field(default=False, init=True, description="是否将回退策略应用于训练过程。")
     strategies: List[QuantStrategyConfig] = Field(default=[], init=False, description="量化策略配置列表")
 
     seed: int = Field(default=0, init=False, description="随机种子，用于复现结果")
-    diag_relu: bool = Field(default=True, init=False, description="是否启用 diag_relu 激活函数实现变换矩阵")
     amp_dtype: str = Field(default="bfloat16", init=False, description="混合精度类型，用于加速训练")
 
     a_bits: int = Field(default=4, init=False, description="校准训练时激活量化的位宽（如 4bit）")
@@ -86,18 +86,16 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     w_asym: bool = Field(default=False, init=False, description="校准训练时权重量化是否为非对称量化")
 
     epochs: int = Field(default=10, init=False, description="校准训练的总轮数")
-    nsamples: Optional[int] = Field(default=None, init=False, description="用于校准的样本数量")
+    nsamples: Optional[int] = Field(default=40, init=False, description="用于校准的样本数量")
     cali_bsz: int = Field(default=4, init=False, description="校准阶段的批次大小")
-    flat_lr: float = Field(default=1e-3, init=False, description="FlatQuant 量化训练的学习率")
+    flat_lr: float = Field(default=5e-3, init=False, description="FlatQuant 量化训练的学习率")
     add_diag: bool = Field(default=True, init=False, description="是否启用对角缩放矩阵，用于全局缩放")
     lwc: bool = Field(default=True, init=False, description="是否启用权重校准（训练权重量化参数）")
     lac: bool = Field(default=True, init=False, description="是否启用激活校准（训练激活量化参数）")
-    diag_init: str = Field(
-        default="one_style", init=False, description="对角缩放矩阵的初始化方式,支持sq_style以及one_style"
-    )
+    diag_init: str = Field(default="sq_style", init=False, description="对角缩放矩阵的初始化方式,支持sq_style以及one_style")
     diag_alpha: float = Field(default=0.3, init=False, description="对角线缩放参数，控制缩放强度")
-    warmup: bool = Field(default=True, init=False, description="是否启用训练预热机制，提升稳定性")
-    deactive_amp: bool = Field(default=True, init=False, description="是否禁用混合精度训练（用于调试）")
+    warmup: bool = Field(default=False, init=False, description="是否启用训练预热机制，提升稳定性")
+    deactive_amp: bool = Field(default=False, init=False, description="是否禁用混合精度训练（用于调试）")
     tran_type: str = Field(default="svd", init=False, description="变换矩阵实现方式：svd 表示基于 SVD 分解")
 
     @model_validator(mode='after')
@@ -174,7 +172,7 @@ class FlatQuantProcessor(AutoSessionProcessor):
     def pre_run(self) -> None:
         """模型预处理阶段：设置为评估模式，冻结参数，执行全局量化插入并清空缓存"""
         self.model.eval()
-
+        self.model.config._attn_implementation_internal = "eager"
     def preprocess(self, request: BatchProcessRequest) -> None:
         """为当前层准备训练：记录原始输出、拷贝层、应用FlatQuant结构并切换至原始模式"""
         for param in request.module.parameters():
@@ -185,16 +183,22 @@ class FlatQuantProcessor(AutoSessionProcessor):
         self.device = next(request.module.parameters()).device.type
 
         self.layer_quantizer.wrap_linear(self.device)
-        self.layer_quantizer.change_mode(ForwardMode.ORG)
-        self._run_forward_if_need(request)
-        self.float_output = [output[0] for output in request.outputs]
-        self.layer_quantizer.change_mode(ForwardMode.CALIB)
-
         self.dtype_dict = {name: param.dtype for name, param in request.module.named_parameters()}
+        
+        self._run_forward_if_need(request)
+        with torch.no_grad():
+            request.module.float()
+            
+        self.float_output = [output[0] for output in request.outputs]
+        
+        if self.config.use_rollback_for_training:
+            self._rollback_trans(request.name, request.module)
+        
+        self.layer_quantizer.change_mode(ForwardMode.CALIB)
 
     def process(self, request: BatchProcessRequest) -> None:
         """对当前层执行量化训练：切换到校准模式，使用训练器优化量化参数"""
-        self.layer_trainer.train_layer(request=request, float_output=self.float_output)
+        self.layer_trainer.train_layer(request=request, float_output=self.float_output, nsamples=self.config.nsamples)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         """恢复层数据类型，回滚仿射变换，切换至评估模式，并将层转换为IR结构"""

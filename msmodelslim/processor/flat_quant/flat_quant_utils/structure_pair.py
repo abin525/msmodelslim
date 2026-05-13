@@ -105,7 +105,21 @@ class StructurePair(nn.Module):
         移除已插入的变换（trans），恢复原始结构。
         """
         pass
-
+    
+    def rollback_clip_factor(self,) -> None:
+        import os
+        rollback_lwc = os.environ.get("rollback_lwc", 'True') == 'True'
+        if not rollback_lwc:
+            return
+        for module_name in self.target_modules:
+            module = get_module_by_name(self.model, module_name, prefix=self.prefix_name)
+            if module.act_quantizer.lac:
+                module.act_quantizer.clip_factor = None
+                module.act_quantizer.lac = False
+            if module.weight_quantizer.lwc:
+                module.weight_quantizer.clip_factor_w_max = None
+                module.weight_quantizer.clip_factor_w_min = None
+                module.weight_quantizer.lwc = False
     def change_mode(self, mod: ForwardMode) -> None:
         """
         统一切换模块运行模式（ORG/EVAL/CALIB），影响量化行为。
@@ -123,7 +137,10 @@ class StructurePair(nn.Module):
             method="change_mode",
             mod=mod,
         )
-
+        
+        if self.linear_trans is None:
+            return
+        
         if mod == ForwardMode.EVAL:
             self._reparameterize_act_diag_scale()
             self.linear_trans.to_eval_mode()
@@ -169,7 +186,6 @@ class StructurePair(nn.Module):
             pre_dim_left,
             pre_dim_right,
             add_diag=self.config.add_diag,
-            diag_relu=self.config.diag_relu,
             tran_type=self.config.tran_type,
         )
 
@@ -317,7 +333,10 @@ class NormLinearPair(StructurePair):
             mod=mod,
         )
         self.norm_module.change_mode(mod)
-
+        
+        if self.linear_trans is None:
+            return
+        
         if mod == ForwardMode.EVAL:
             self._reparameterize_act_diag_scale()
             self.linear_trans.to_eval_mode()
@@ -341,7 +360,10 @@ class NormLinearPair(StructurePair):
             weight_in_trans=None,
             save_trans=None,
         )
-
+        
+        self.linear_trans = None
+        # TODO: 引入额外参数，回退clip
+        self.rollback_clip_factor()
 
 class AttnNormLinearPair(NormLinearPair):
     """
@@ -398,7 +420,6 @@ class AttnLinearLinearPair(StructurePair):
             self.num_attention_heads,
             self.head_dim,
             add_diag=False,
-            diag_relu=self.config.diag_relu,
             tran_type=self.config.tran_type,
         )
 
@@ -457,6 +478,10 @@ class AttnLinearLinearPair(StructurePair):
             act_in_trans=None,
             save_trans=None,
         )
+        self.linear_trans = None
+        self.rollback_clip_factor()
+
+                
 
 
 class MLPNormLinearPair(NormLinearPair):
@@ -527,3 +552,5 @@ class MLPLinearLinearPair(StructurePair):
             act_in_trans=None,
             save_trans=None,
         )
+        self.linear_trans = None
+        self.rollback_clip_factor()

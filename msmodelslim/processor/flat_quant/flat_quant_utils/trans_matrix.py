@@ -82,7 +82,7 @@ class SingleTransMatrix(nn.Module):
 class SVDSingleTransMatrix(SingleTransMatrix):
     """基于 SVD 分解的可学习变换矩阵：U @ diag(S) @ V^T，使用 Cayley 变换保证正交性。"""
 
-    def __init__(self, size, direction="right", diag_relu=False):
+    def __init__(self, size, direction="right"):
         super().__init__(size, direction)
         
         # 左正交矩阵 U（左乘方向）
@@ -100,19 +100,12 @@ class SVDSingleTransMatrix(SingleTransMatrix):
         )
 
         # 对角缩放因子 S（可学习）
-        if diag_relu:
-            beta = 1
-            init_diag = torch.log(torch.exp(torch.tensor(beta)) - 1.0) / beta
-            self.linear_diag = torch.nn.Parameter(init_diag * torch.ones(size), requires_grad=True)
-            self._diag_relu = nn.Softplus(beta=beta, threshold=20)
-        else:
-            self.linear_diag = torch.nn.Parameter(torch.ones(size), requires_grad=True)
-            self._diag_relu = None
-
+        self.linear_diag = torch.nn.Parameter(torch.ones(size), requires_grad=True)
+    
     def get_diag(self):
         """获取经过激活函数处理后的对角元素（即奇异值），确保为正数。"""
-        return self._diag_relu(self.linear_diag) if self._diag_relu is not None else self.linear_diag
-
+        return self.linear_diag
+    
     def get_matrix(self, inv_t=False):
         """动态计算变换矩阵（训练模式）或从缓冲区读取（评估模式）。"""
         if not self._eval_mode:
@@ -201,11 +194,11 @@ class DiagonalTransMatrix(nn.Module):
 class GeneralMatrixTrans(nn.Module):
     """通用矩阵变换模块：L @ diag_trans(X) @ R，组合左变换、对角缩放、右变换。"""
 
-    def __init__(self, left_size, right_size, add_diag=False, diag_init_para=None, tran_type="svd", diag_relu=False):
+    def __init__(self, left_size, right_size, add_diag=False, diag_init_para=None, tran_type="svd"):
         super().__init__()
         TranMatrix = SVDSingleTransMatrix if tran_type == "svd" else InvSingleTransMatrix
-        self.left_trans = TranMatrix(left_size, direction="left", diag_relu=diag_relu)
-        self.right_trans = TranMatrix(right_size, direction="right", diag_relu=diag_relu)
+        self.left_trans = TranMatrix(left_size, direction="left")
+        self.right_trans = TranMatrix(right_size, direction="right")
         self.diag_trans = DiagonalTransMatrix(left_size * right_size, diag_init_para) if add_diag else None
 
     def forward(self, inp, inv_t=False):
