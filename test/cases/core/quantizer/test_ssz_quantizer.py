@@ -39,6 +39,7 @@ from msmodelslim.core.quantizer.impl.ssz import (
 from msmodelslim.utils.distributed.task_scheduler import DTSMixin
 from msmodelslim.utils.exception import SpecError
 from unittest import mock
+from unittest.mock import MagicMock
 
 
 def to_qconfig(q_scheme: QScheme, method: str) -> QConfig:
@@ -377,7 +378,7 @@ class TestWeightPerChannelSszDistributedSync:
         with mock.patch("msmodelslim.core.quantizer.impl.ssz.dist") as mock_dist:
             mock_dist.get_rank.return_value = 0
             mock_dist.is_initialized.return_value = True
-            with pytest.raises(RuntimeError, match="Cannot broadcast quantizer state"):
+            with pytest.raises(SpecError, match="Cannot broadcast quantizer state"):
                 _broadcast_quantizer_state(quantizer, owner_rank=0)
 
     @mock.patch("msmodelslim.core.quantizer.impl.ssz.dist")
@@ -510,6 +511,61 @@ class TestWeightPerChannelSszDistributedSync:
             record = TaskExecutionRecord(task_id="test", executor_rank=0)
             sync_ctx = TaskSyncContext(model=quantizer, rank=0, world_size=1)
             quantizer.distributed_sync(record, sync_ctx)
+
+    def test_distributed_sync_raises_spec_error_when_not_data_free(self):
+        """验证非 data-free quantizer 调用 distributed_sync 抛出 SpecError"""
+        from msmodelslim.core.quantizer.base import AutoWeightQuantizer
+
+        # 创建一个非 data-free 的假 quantizer
+        class _NotDataFreeQuantizer(AutoWeightQuantizer):
+            def is_data_free(self):
+                return False
+            def init_weight(self, weight, bias=None):
+                pass
+            def forward(self, x=None):
+                return torch.empty(0)
+            def get_q_storage(self):
+                return None
+            def get_q_param(self):
+                return None
+
+        q = _NotDataFreeQuantizer()
+        from msmodelslim.utils.distributed.task_scheduler.types import (
+            TaskExecutionRecord, TaskSyncContext
+        )
+        record = TaskExecutionRecord(task_id="test", executor_rank=0)
+        sync_ctx = TaskSyncContext(model=q, rank=0, world_size=2)
+
+        with pytest.raises(SpecError, match="data-free"):
+            q.distributed_sync(record, sync_ctx)
+
+    def test_distributed_sync_data_free_quantizer_does_not_raise(self):
+        """验证 data-free quantizer 调用 distributed_sync 不抛出异常"""
+        from msmodelslim.core.quantizer.base import AutoWeightQuantizer
+
+        class _DataFreeQuantizer(AutoWeightQuantizer):
+            def is_data_free(self):
+                return True
+            def init_weight(self, weight, bias=None):
+                self._weight = weight
+            def forward(self, x=None):
+                return torch.empty(0)
+            def get_q_storage(self):
+                return None
+            def get_q_param(self):
+                return None
+
+        q = _DataFreeQuantizer()
+        from msmodelslim.utils.distributed.task_scheduler.types import (
+            TaskExecutionRecord, TaskSyncContext
+        )
+        record = TaskExecutionRecord(task_id="test", executor_rank=0)
+        sync_ctx = TaskSyncContext(model=q, rank=0, world_size=2)
+
+        try:
+            q.distributed_sync(record, sync_ctx)
+        except SpecError:
+            pytest.fail("distributed_sync should not raise SpecError for data-free quantizers")
 
 
 class TestSszCalculateQparam:

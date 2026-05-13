@@ -27,6 +27,7 @@ from pydantic import validate_call
 from torch import nn
 from typing_extensions import Self, Optional, Dict, Any, Tuple
 
+from msmodelslim.utils.exception import SpecError
 from msmodelslim.ir.qal.qbase import QStorage, QParam, QScheme, QScope, QDType
 from msmodelslim.utils.distributed.task_scheduler import DTSMixin
 from msmodelslim.utils.distributed.task_scheduler.types import TaskExecutionRecord, TaskSyncContext
@@ -113,7 +114,13 @@ class AutoWeightQuantizer(nn.Module, DTSMixin):
         self.sync = False  # 默认不启用同步操作
 
     def distributed_sync(self, record: TaskExecutionRecord, sync_ctx: TaskSyncContext) -> None:
-        """默认分布式同步：触发 forward 在各 rank 独立重算（data-free 确定性算法无需 broadcast）。"""
+        """默认分布式同步：触发 forward 在各 rank 独立重算（仅 data-free 量化器适用）。"""
+        if not self.is_data_free():
+            raise SpecError(
+                "distributed_sync with None input requires a data-free weight quantizer. "
+                "Non-data-free quantizers require calibration data.",
+                action="Override distributed_sync in your quantizer or mark it as data-free.",
+            )
         with torch.no_grad():
             _ = self.forward(None)
 

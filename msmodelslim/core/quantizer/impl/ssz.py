@@ -349,8 +349,8 @@ def _broadcast_quantizer_state(wq, owner_rank: int) -> None:
     meta = [None]
     if rank == owner_rank:
         if not wq.is_quantized:
-            raise RuntimeError("Cannot broadcast quantizer state: weight quantizer has not been initialized. "
-                               "Call forward() first to trigger quantization.")
+            raise SpecError("Cannot broadcast quantizer state: weight quantizer has not been initialized. "
+                            "Call forward() first to trigger quantization.")
         meta[0] = {
             "scale_shape": list(get_ext_scale(wq.w_q_param).shape),
             "scale_dtype": str(get_ext_scale(wq.w_q_param).dtype),
