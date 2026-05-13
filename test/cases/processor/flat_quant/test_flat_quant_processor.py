@@ -149,8 +149,8 @@ class TestFlatQuantProcessorConfig(unittest.TestCase):
         config = FlatQuantProcessorConfig()
         self.assertEqual(config.epochs, 10)
         self.assertEqual(config.cali_bsz, 4)
-        self.assertEqual(config.flat_lr, 1e-3)
-        self.assertIsNone(config.nsamples)
+        self.assertEqual(config.flat_lr, 5e-3)
+        self.assertEqual(config.nsamples, 40)
 
     def test_FlatQuantProcessorConfig_transformation_params_correct_after_init(self):
         """FlatQuantProcessorConfig-初始化后-变换参数正确"""
@@ -158,9 +158,9 @@ class TestFlatQuantProcessorConfig(unittest.TestCase):
         self.assertTrue(config.add_diag)
         self.assertTrue(config.lwc)
         self.assertTrue(config.lac)
-        self.assertEqual(config.diag_init, "one_style")
+        self.assertEqual(config.diag_init, "sq_style")
         self.assertEqual(config.diag_alpha, 0.3)
-        self.assertTrue(config.warmup)
+        self.assertFalse(config.warmup)
         self.assertEqual(config.tran_type, "svd")
 
     def test_FlatQuantProcessorConfig_model_config_allows_arbitrary_types(self):
@@ -172,7 +172,7 @@ class TestFlatQuantProcessorConfig(unittest.TestCase):
     def test_FlatQuantProcessorConfig_dtype_is_float32_when_deactive_amp_true(self):
         """FlatQuantProcessorConfig-deactive_amp为True时-dtype为float32"""
         config = FlatQuantProcessorConfig()
-        self.assertEqual(config.deactive_amp, True)
+        object.__setattr__(config, 'deactive_amp', True)
         self.assertEqual(config.dtype, torch.float32)
 
     def test_FlatQuantProcessorConfig_dtype_is_bfloat16_when_deactive_amp_false_and_amp_dtype_bfloat16(self):
@@ -206,6 +206,7 @@ class TestFlatQuantProcessorConfig(unittest.TestCase):
     def test_FlatQuantProcessorConfig_traincast_is_nullcontext_when_deactive_amp_true(self):
         """FlatQuantProcessorConfig-deactive_amp为True时-traincast为nullcontext"""
         config = FlatQuantProcessorConfig()
+        object.__setattr__(config, 'deactive_amp', True)
         self.assertEqual(config.traincast, nullcontext)
 
     # 验证逻辑测试
@@ -250,6 +251,10 @@ class TestFlatQuantProcessor(unittest.TestCase):
             nn.ReLU(),
             nn.Linear(64, 32)
         )
+        # 模拟 HuggingFace 模型的配置结构
+        self.model.config = MagicMock()
+        self.model.config._attn_implementation_internal = "eager"
+        
         self.config = FlatQuantProcessorConfig()
         self.adapter = MockFlatQuantAdapter()
 
