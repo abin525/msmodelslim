@@ -157,7 +157,7 @@ class AscendV1Saver(AutoSaverProcessor):
     # 同比特内：W8A8 优先于 W8A8_DYNAMIC、W8A8_MIX，与 V0 一致。
     QUANT_TYPE_PRIORITY = [
         'FLOAT', 'W16A16S', 'W8A16',                           # 高比特 → 低优先级
-        'W8A8_DYNAMIC', 'W8A8_MIX', 'W8A8',                    # 8w8a，W8A8 优先于 W8A8_DYNAMIC/W8A8_MIX
+        'W8A8_DYNAMIC', 'W8A8_MIX', 'W8A8', 'W8A8S',           # 8w8a，W8A8 优先于 W8A8_DYNAMIC/W8A8_MIX
         'WFP8AFP8_DYNAMIC', 'W8A8_MXFP8',                      # 8-bit 浮点量化
         'W4A8_MXFP',                                           # 4w 浮点量化
         'W4A4_DYNAMIC', 'W4A4_MXFP4',                          # 4w4a → 高优先级
@@ -279,6 +279,33 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(prefix + ".deq_scale", "W8A8", deq_scale_to_write)
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
+
+    def on_w8a8_static_compressible(self, prefix: str, module: qir.W8A8StaticCompressibleFakeQuantLinear):
+            self.update_quant_type("W8A8S")
+    
+            with torch.device(module.weight.device):
+                input_scale, input_offset = module.input_scale, module.input_offset
+                input_scale = input_scale.unsqueeze(0) if input_scale.ndim == 0 else input_scale
+                input_offset = input_offset.unsqueeze(0) if input_offset.ndim == 0 else input_offset
+                weight_scale = module.weight_scale
+                quant_weight = module.weight
+                deq_scale = input_scale * weight_scale
+                deq_scale = deq_scale.squeeze(1) if deq_scale.ndim > 1 else deq_scale
+                fp_weight_bias = module.bias if module.bias is not None else torch.zeros(module.weight.shape[0])
+                fp_weight_bias = fp_weight_bias.unsqueeze(1) if deq_scale.ndim > 1 else fp_weight_bias
+                correction = quant_weight.to(torch.float32).sum(dim=1) * input_offset.to(torch.float32)
+                correction = correction.unsqueeze(1) if deq_scale.ndim > 1 else correction
+                quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(torch.int32)
+                deq_scale_to_write = deqscale2int64_by_dtype(
+                    deq_scale.to(torch.float32), self._global_torch_dtype_is_bf16
+                )
+                self.write_tensor(prefix + ".weight", "W8A8", quant_weight.to(torch.int8))
+                self.write_tensor(prefix + ".quant_bias", "W8A8", quant_bias.to(torch.int32))
+                self.write_tensor(prefix + ".input_scale", "W8A8", input_scale.to(torch.float32))
+                self.write_tensor(prefix + ".input_offset", "W8A8", input_offset.to(torch.float32))
+                self.write_tensor(prefix + ".deq_scale", "W8A8", deq_scale_to_write)
+                if module.bias is not None:
+                    self.write_tensor(prefix + ".bias", "W8A8", module.bias.to(torch.float32))
 
     def on_w8a16_static_per_channel(self, prefix: str, module: qir.W8A16StaticPerChannelFakeQuantLinear):
         self.update_quant_type("W8A16")

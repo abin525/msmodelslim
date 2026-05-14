@@ -29,6 +29,7 @@ __all__ = [
     "MXWeightPerBlockMinmax",
     "MXActPerBlockMinmax",
     "WeightPerChannelGPTQ",
+    "WeightPerChannelKmeans",
     "ActPerTensorNone"
 ]
 
@@ -38,3 +39,4 @@ from .impl.minmax import ActPerTokenMinmax, ActPerTensorMinmax, WeightPerChannel
 from .impl.ssz import WeightPerChannelSsz
 from .impl.gptq import WeightPerChannelGPTQ
 from .impl.none import ActPerTensorNone
+from .impl.kmeans import WeightPerChannelKmeans
