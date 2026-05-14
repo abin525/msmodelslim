@@ -131,16 +131,22 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     @computed_field
     @property
     def traincast(self) -> Union[AbstractContextManager, Callable[..., Any]]:
-        """获取用于训练的上下文管理器（自动混合精度或无）"""
         if self.deactive_amp:
             return nullcontext
+        
+        # 探测可用设备
+        if hasattr(torch, "npu") and torch.npu.is_available():
+            device_type = "npu"
+        elif torch.cuda.is_available():
+            device_type = "cuda"
         else:
-            device_type = "npu" if torch.npu.is_available() else "cuda"
-            return functools.partial(
-                torch.amp.autocast,
-                device_type=device_type,
-                dtype=self.dtype
-            )
+            device_type = "cpu"
+
+        return functools.partial(
+            torch.amp.autocast,
+            device_type=device_type,
+            dtype=self.dtype
+        )
 
     model_config = {
         "arbitrary_types_allowed": True
