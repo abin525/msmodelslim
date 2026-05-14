@@ -56,6 +56,9 @@ class W8A8DynamicPerChannelFakeQuantLinear(AutoFakeQuantLinear):
         self.weight_scale = nn.Parameter(w_q_param.ext["scale"].detach(), requires_grad=False)
         self.weight = nn.Parameter(w_q.value.detach().to(torch.int8), requires_grad=False)
         self.bias = nn.Parameter(bias.detach(), requires_grad=False) if bias is not None else None
+        self.w_q_param = w_q_param
+        self.x_q_param = x_q_param
+
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x_shape = x.shape

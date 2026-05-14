@@ -25,8 +25,9 @@ from typing_extensions import Self
 
 from msmodelslim.core.const import RunnerType
 from msmodelslim.processor.base import AutoProcessorConfigList
-from .save.saver import AutoSaverConfigList
 from ..interface import BaseQuantConfig
+from msmodelslim.processor.save.processor import QuantSaveProcessorConfigList
+
 
 
 class PriorStageConfig(BaseModel):
@@ -39,7 +40,7 @@ class ModelslimV1ServiceConfig(BaseModel):
     runner: RunnerType = RunnerType.AUTO
     prior: List[PriorStageConfig] = Field(default_factory=list, description="前置阶段列表，每阶段含 process 与 dataset")
     process: AutoProcessorConfigList = Field(default_factory=list)
-    save: AutoSaverConfigList = Field(default_factory=list)
+    save: QuantSaveProcessorConfigList = Field(default_factory=list)
     dataset: str = Field(default='mix_calib.jsonl')
 
 
