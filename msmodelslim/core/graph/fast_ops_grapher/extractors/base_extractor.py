@@ -21,6 +21,7 @@ OPERATIONS_TO_REMOVE = [
     'alias',
     'lift_fresh',
     '_to_copy',
+    'to',
 ]
 
 
