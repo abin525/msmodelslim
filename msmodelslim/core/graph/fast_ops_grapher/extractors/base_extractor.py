@@ -27,9 +27,6 @@ OPERATIONS_TO_REMOVE = [
 
 def _remove_simple_node(node: GraphNode) -> None:
     graph = node.graph
-    assert graph is not None, "Node must belong to a graph"
-
-    assert len(node.operator.inputs) == 1, "Node must have exactly one input"
 
     predecessors = node.get_predecessors()
     successors = node.get_successors()

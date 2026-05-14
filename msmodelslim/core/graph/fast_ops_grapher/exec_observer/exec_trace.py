@@ -92,7 +92,6 @@ class _ExecutionTracer:
         return self._execution_trace
 
     def record_operator(self, op: OperatorRecord):
-        assert self._execution_trace is not None, "Execution trace is not initialized."
         self._execution_trace.operators.append(op)
 
     def trace(self) -> _ExecutionTraceDispatch:
