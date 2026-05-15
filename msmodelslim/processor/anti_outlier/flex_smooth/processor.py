@@ -303,47 +303,32 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
                 "No linear modules provided while building FlexSmoothQuantContext; skipping smooth application."
             )
             return None
-        # 仅用第一个linear的激活统计信息
         linear_name = linear_names[0]
 
-        # 获取激活统计信息
         if linear_name in self.stats_collector.act_stats:
             stats = self.stats_collector.act_stats[linear_name]
 
-            # 获取 smooth_scale
             if StatKey.STAT_KEY_SMOOTH_SCALE in stats:
                 a_smooth_scale = stats[StatKey.STAT_KEY_SMOOTH_SCALE]
             else:
                 a_smooth_scale = None
 
-            # 获取 tensors
             if StatKey.TENSOR in stats:
-                local_tensors = stats[StatKey.TENSOR]
+                tensors = stats[StatKey.TENSOR]
             else:
-                local_tensors = None
+                tensors = None
         else:
             get_logger().warning(f"Linear name {linear_name} not in act_stats")
             return None
 
-        # 检查是否成功获取到激活平滑尺度
-        if a_smooth_scale is None or local_tensors is None:
-            # 返回 None 而不是抛出异常，让调用者决定如何处理
+        if a_smooth_scale is None or tensors is None:
             get_logger().debug(
                 "Failed to get activation smooth scale from linear name %s. "
                 "This may happen for unused subgraphs (e.g., unactivated MOE experts).",
                 linear_name
             )
             return None
-        
-        # 多卡同步：收集所有卡的 tensor，确保 alpha/beta 搜索使用相同的数据
-        # 只有共享模块才需要进行多卡同步
-        if (local_tensors and self.dist_helper is not None and self.dist_helper.is_shared(linear_name)):
-            tensors = sync_gather_tensor_lists(local_tensors)
-        else:
-            # 单卡场景、非共享模块或空列表，直接使用本地 tensor
-            tensors = local_tensors
-        
-        # 创建 FlexSmoothQuantContext
+
         smooth_context = FlexSmoothQuantContext(
             version=1,
             a_smooth_scale=a_smooth_scale,
@@ -351,6 +336,41 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
         )
 
         return smooth_context
+
+    def _flexsmooth_worker(self, idx) -> None:
+        adapter_config = self.sorted_configs[idx-1]
+        priority = self.SUBGRAPH_PRIORITY.get(adapter_config.subgraph_type, 999)
+        module_name = adapter_config.mapping.source \
+            if adapter_config.mapping.source else adapter_config.mapping.targets[0]
+        get_logger().debug(
+            "  %d. %s (priority: %d) - %s", idx, adapter_config.subgraph_type, priority, module_name
+        )
+        self._process_single_subgraph(adapter_config)
+
+    def _process_subgraphs_by_priority(self) -> None:
+        """Process subgraphs in priority order"""
+        get_logger().debug("Starting smoothing application")
+        self.sorted_configs = sorted(
+            self.adapter_config,
+            key=lambda x: self.SUBGRAPH_PRIORITY.get(x.subgraph_type, 999)
+        )
+
+        if not self.sorted_configs:
+            get_logger().warning(f"No subgraphs to process for current layer.")
+            return
+
+        with DistributedTaskScheduler(self.model) as scheduler:
+            for idx, adapter_config in enumerate(self.sorted_configs, start=1):
+                m = adapter_config.mapping
+                is_non_fusion = (m.source is None and m.targets)
+                scheduler.submit(
+                    fn=self._flexsmooth_worker,
+                    args=(idx,),
+                    dependencies=([m.source] if m.source else []) + list(m.targets),
+                    parallel=not is_non_fusion,
+                )
+            scheduler.run()
+        self.sorted_configs = None
 
 
 @QABCRegistry.register(dispatch_key=FlexAWQSSZProcessorConfig, abc_class=AutoSessionProcessor)
