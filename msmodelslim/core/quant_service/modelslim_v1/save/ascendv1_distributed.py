@@ -35,7 +35,7 @@ from msmodelslim import logger
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor
-from msmodelslim.utils.distributed import get_distributed_task_work_queue
+from msmodelslim.utils.distributed import DistHelper, get_distributed_task_work_queue
 from msmodelslim.utils.logging import logger_setter, get_logger
 from .ascendv1 import AscendV1Saver, AscendV1Config, ASCENDV1_DESC_JSON_NAME, copy_files, remove_quantization_config
 from .interface import AscendV1SaveInterface
@@ -155,10 +155,12 @@ class _DistIterCtx:
         self.world_size = dist.get_world_size()
         self.rank = dist.get_rank()
         self.queue = get_distributed_task_work_queue()
-        self.local_only_names: set = set()  # 由 EP 场景的子类负责填充
+        # 构造 DistHelper，通过 all_gather_object 识别本 rank 的 local_only 模块
+        self._dist_helper = DistHelper(module, prefix=prefix)
+        self.local_only_names = self._dist_helper._local_only_modules
 
     def destroy(self):
-        pass
+        self._dist_helper = None
 
 
 @QABCRegistry.register(dispatch_key=DistributedAscendV1Config, abc_class=AutoSessionProcessor)

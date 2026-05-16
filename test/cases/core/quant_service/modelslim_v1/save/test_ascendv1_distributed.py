@@ -576,12 +576,20 @@ class TestDistributedAscendV1Saver:
 
     @patch(
         'msmodelslim.core.quant_service.modelslim_v1.save.'
+        'ascendv1_distributed.DistHelper'
+    )
+    @patch(
+        'msmodelslim.core.quant_service.modelslim_v1.save.'
         'ascendv1_distributed.get_distributed_task_work_queue'
     )
     def test_iter_tasks_with_queue(
-        self, mock_get_queue, temp_dir, mock_model, mock_adapter
+        self, mock_get_queue, mock_dist_helper_cls, temp_dir, mock_model, mock_adapter
     ):
         """Test _iter_tasks distributes modules via queue across ranks."""
+        mock_dist_helper = MagicMock()
+        mock_dist_helper._local_only_modules = set()
+        mock_dist_helper_cls.return_value = mock_dist_helper
+
         mock_queue = MagicMock()
         # rank 0: 2 shared modules, rank 1: 0 modules
         mock_queue.get.side_effect = ["test.linear1", None, None]
@@ -599,12 +607,20 @@ class TestDistributedAscendV1Saver:
 
     @patch(
         'msmodelslim.core.quant_service.modelslim_v1.save.'
+        'ascendv1_distributed.DistHelper'
+    )
+    @patch(
+        'msmodelslim.core.quant_service.modelslim_v1.save.'
         'ascendv1_distributed.get_distributed_task_work_queue'
     )
     def test_iter_tasks_round_robin(
-        self, mock_get_queue, temp_dir, mock_model, mock_adapter
+        self, mock_get_queue, mock_dist_helper_cls, temp_dir, mock_model, mock_adapter
     ):
         """Test _iter_tasks falls back to round-robin when no queue."""
+        mock_dist_helper = MagicMock()
+        mock_dist_helper._local_only_modules = set()
+        mock_dist_helper_cls.return_value = mock_dist_helper
+
         mock_get_queue.return_value = None
 
         saver = TestDistributedAscendV1Saver.create_saver(
@@ -633,10 +649,18 @@ class TestDistributedAscendV1Saver:
             results = list(saver._iter_tasks("test", mock_model))
             assert len(results) == 3  # model has 3 sub-modules
 
+    @patch(
+        'msmodelslim.core.quant_service.modelslim_v1.save.'
+        'ascendv1_distributed.DistHelper'
+    )
     def test_postprocess_calls_iter_tasks(
-        self, temp_dir, mock_model, mock_adapter
+        self, mock_dist_helper_cls, temp_dir, mock_model, mock_adapter
     ):
         """Test postprocess delegates to _iter_tasks."""
+        mock_dist_helper = MagicMock()
+        mock_dist_helper._local_only_modules = set()
+        mock_dist_helper_cls.return_value = mock_dist_helper
+
         saver = TestDistributedAscendV1Saver.create_saver(
             temp_dir, mock_model, mock_adapter
         )
