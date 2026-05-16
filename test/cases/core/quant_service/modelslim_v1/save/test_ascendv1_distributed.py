@@ -505,30 +505,31 @@ class TestDistributedAscendV1Saver:
             'msmodelslim.core.quant_service.modelslim_v1.save.'
             'ascendv1_distributed'
         )
+        # _sync_save_metadata 和 merge_ranks 都会调 all_gather_object，
+        # 用 gather_all 把 obj 抄到 output_list 各位置，兼容各种类型。
+        def gather_all(output_list, obj):
+            for i in range(len(output_list)):
+                output_list[i] = obj
+
         with patch(f'{dist_path}.copy_files') as mock_copy_files, \
              patch(f'{dist_path}.remove_quantization_config'), \
              patch(f'{dist_path}.dist.barrier') as mock_barrier, \
-             patch(f'{dist_path}.dist.all_gather_object') as mock_all_gather:
+             patch(f'{dist_path}.dist.all_gather_object', side_effect=gather_all) as mock_all_gather:
             # Set up rank directories
             TestDistributedAscendV1Saver.setup_rank_directories(temp_dir)
-            
-            def set_file_counts(output_list, local_count):
-                output_list[0] = 1
-                output_list[1] = 1
-            mock_all_gather.side_effect = set_file_counts
-            
+
             saver = TestDistributedAscendV1Saver.create_saver_with_rank_dir(
                 temp_dir, mock_model, mock_adapter_with_interface
             )
-            
+
             # Mock writers
             saver.json_writer = MagicMock()
             saver.json_writer.file_name = "quant_model_description.json"
             saver.safetensors_writer = MagicMock()
             saver.safetensors_writer.save_prefix = "quant_model_weights"
-            
+
             saver.post_run()
-            
+
             # Verify merge_ranks was called (barrier is called inside merge_ranks)
             mock_barrier.assert_called()
             # Verify copy_files was mocked (not actually called to copy files)
@@ -543,14 +544,15 @@ class TestDistributedAscendV1Saver:
             'msmodelslim.core.quant_service.modelslim_v1.save.'
             'ascendv1_distributed'
         )
+
+        def gather_all(output_list, obj):
+            for i in range(len(output_list)):
+                output_list[i] = obj
+
         with patch(f'{dist_path}.copy_files'), \
              patch(f'{dist_path}.remove_quantization_config'), \
              patch(f'{dist_path}.dist.barrier'), \
-             patch(f'{dist_path}.dist.all_gather_object') as mock_all_gather:
-            def set_file_counts(output_list, local_count):
-                output_list[0] = 1
-                output_list[1] = 1
-            mock_all_gather.side_effect = set_file_counts
+             patch(f'{dist_path}.dist.all_gather_object', side_effect=gather_all) as mock_all_gather:
 
             TestDistributedAscendV1Saver.setup_rank_directories(temp_dir)
             saver = TestDistributedAscendV1Saver.create_saver_with_rank_dir(

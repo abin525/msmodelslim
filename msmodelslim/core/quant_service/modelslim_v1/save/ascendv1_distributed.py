@@ -35,7 +35,7 @@ from msmodelslim import logger
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor
-from msmodelslim.utils.distributed import DistHelper
+from msmodelslim.utils.distributed import DistHelper, get_distributed_task_work_queue
 from msmodelslim.utils.logging import logger_setter, get_logger
 from .ascendv1 import AscendV1Saver, AscendV1Config, ASCENDV1_DESC_JSON_NAME, copy_files, remove_quantization_config
 from .interface import AscendV1SaveInterface
@@ -146,6 +146,13 @@ def decorate_on_methods(cls):
     return wrapper_class()
 
 
+class _BypassFilterHelper:
+    """替换 dist_helper 用，使 save_this_rank_only 装饰器允许所有模块保存（queue 已负责分发）。"""
+    @staticmethod
+    def is_local_only(name: str) -> bool:
+        return True
+
+
 @QABCRegistry.register(dispatch_key=DistributedAscendV1Config, abc_class=AutoSessionProcessor)
 @logger_setter(prefix='msmodelslim.saver.ascend_v1_distributed')  # 4-level: msmodelslim.core.quant_service.modelslim_v1
 @decorate_on_methods  # 自动装饰所有 on_xxx 方法
@@ -158,20 +165,15 @@ class DistributedAscendV1Saver(AscendV1Saver):
     """
 
     def __init__(self, model: nn.Module, config: AscendV1Config, adapter: object, **kwargs: Dict[str, Any]):
-        # 先调用父类初始化，但需要覆盖save_directory
         super().__init__(model, config, adapter, **kwargs)
-        
-        # 覆盖父类的save_directory，使用rank特定的目录
+
         self.save_directory = self.get_rank_save_directory() if dist.is_initialized() else config.save_directory
-        
-        # 重新初始化writers，使用新的save_directory
+
         self.json_writer = JsonWriter(self.save_directory, ASCENDV1_DESC_JSON_NAME)
         self.safetensors_writer = self.get_safetensors_writer(config)
-        
-        # 分布式相关属性
+
         self.dist_helper: Optional[DistHelper] = None
         self.shared_modules_slice: Optional[List[str]] = None
-        # 初始化每个rank的文件映射列表
         if dist.is_initialized():
             self.file_mappings = [{} for _ in range(dist.get_world_size())]
         else:
@@ -185,7 +187,56 @@ class DistributedAscendV1Saver(AscendV1Saver):
             self.prepare_for_distributed(request)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
-        super().postprocess(request)
+        prefix, module = request.name, request.module
+        _convert_hookir_to_wrapper(module)
+        sub_modules = list(module.named_modules(memo=self.processed_modules, prefix=prefix))
+
+        queue = get_distributed_task_work_queue()
+        if dist.is_initialized() and queue is not None:
+            world_size = dist.get_world_size()
+            rank = dist.get_rank()
+
+            # 把层自身（第一个条目，含 layernorm 等）分给 rank 0
+            if sub_modules:
+                self._process_module_maybe_wrapper_ir(sub_modules[0][0], sub_modules[0][1])
+
+            # 子模块通过 queue 分发；保存时绕过 save_this_rank_only 装饰器
+            # （queue 已负责分发，装饰器的 shared_modules_slice 分配与之冲突）
+            # 用 True 版 is_local_only 的 helper 替换，使装饰器不过滤
+            saved_helper = getattr(self, 'dist_helper', None)
+            saved_slice = getattr(self, 'shared_modules_slice', None)
+            self.dist_helper = _BypassFilterHelper()
+            self.shared_modules_slice = []
+            child_modules = sub_modules[1:]
+            if rank == 0:
+                for name, _ in child_modules:
+                    queue.put(name)
+                for _ in range(world_size):
+                    queue.put(None)
+
+            processed = 0
+            while True:
+                try:
+                    name = queue.get(timeout=300)
+                except Exception:
+                    break
+                if name is None:
+                    break
+                sub_module = module.get_submodule(name[len(prefix) + 1:] if name.startswith(prefix) else name)
+                self._process_module_maybe_wrapper_ir(name, sub_module)
+                processed += 1
+
+            self.dist_helper = saved_helper
+            self.shared_modules_slice = saved_slice
+
+            get_logger().info(
+                "[DistributedSave] layer=%s rank=%d processed=%d/%d",
+                prefix, rank, processed, len(child_modules),
+            )
+        else:
+            for name, sub_module in sub_modules:
+                self._process_module_maybe_wrapper_ir(name, sub_module)
+
         self.cleanup_for_distributed()
 
     def prepare_for_distributed(self, request: BatchProcessRequest) -> None:
@@ -195,14 +246,107 @@ class DistributedAscendV1Saver(AscendV1Saver):
     def cleanup_for_distributed(self) -> None:
         self.dist_helper = None
 
+    def _distributed_save_submodules(self, module_names: List[str]) -> None:
+        """通过共享队列或静态轮询分发子模块保存任务。"""
+        world_size = dist.get_world_size()
+        rank = dist.get_rank()
+        queue = get_distributed_task_work_queue()
+
+        if queue is not None:
+            if rank == 0:
+                for name in module_names:
+                    queue.put(name)
+                for _ in range(world_size):
+                    queue.put(None)
+
+            get_logger().info(
+                "[DistributedSave] queue mode start: total_tasks=%d rank=%d",
+                len(module_names), rank,
+            )
+            processed = 0
+            while True:
+                try:
+                    name = queue.get(timeout=300)
+                except Exception:
+                    get_logger().warning(
+                        "[DistributedSave] queue get timeout, rank=%d processed=%d",
+                        rank, processed,
+                    )
+                    break
+                if name is None:
+                    break
+                module = self.model.get_submodule(name)
+                self._process_module_maybe_wrapper_ir(name, module)
+                processed += 1
+            get_logger().info(
+                "[DistributedSave] queue mode done: rank=%d processed=%d",
+                rank, processed,
+            )
+        else:
+            # 无共享队列 → 静态轮询
+            for idx in range(rank, len(module_names), world_size):
+                name = module_names[idx]
+                module = self.model.get_submodule(name)
+                self._process_module_maybe_wrapper_ir(name, module)
+
+    def _sync_save_metadata(self) -> None:
+        """DTS 分发后各 rank 看到部分状态，all_gather 合并。"""
+        world_size = dist.get_world_size()
+
+        gathered_types = [''] * world_size
+        dist.all_gather_object(gathered_types, self.model_quant_type)
+        for t in gathered_types:
+            if t and t in self.QUANT_TYPE_PRIORITY:
+                self.update_quant_type(t)
+
+        gathered_gs = [0] * world_size
+        dist.all_gather_object(gathered_gs, self.group_size)
+        self.group_size = max(gathered_gs)
+
+        gathered_ja = [{}] * world_size
+        dist.all_gather_object(gathered_ja, self.json_append)
+        merged = {}
+        for ja in gathered_ja:
+            merged.update(ja)
+        self.json_append = merged
+
+        gathered_qi = [None] * world_size
+        dist.all_gather_object(gathered_qi, self.quarot_info)
+        for qi in gathered_qi:
+            if qi is not None:
+                self.quarot_info = qi
+                break
+
+        gathered_opt = [{}] * world_size
+        dist.all_gather_object(gathered_opt, self.json_optional_infos)
+        merged_opt = {}
+        for opt in gathered_opt:
+            merged_opt.update(opt)
+        self.json_optional_infos = merged_opt
+
     def get_rank_save_directory(self) -> str:
         return os.path.join(self.config.save_directory, f"rank_{dist.get_rank()}")
 
     def post_run(self) -> None:
-
         _convert_hookir_to_wrapper(self.model)
-        for name, sub_module in self.model.named_modules(memo=self.processed_modules):
-            self._process_module_maybe_wrapper_ir(name, sub_module)
+
+        # 收集未被 postprocess 处理过的全局模块（权重不在 meta device 上）
+        global_modules = list(self.model.named_modules(memo=self.processed_modules))
+
+        if dist.is_initialized():
+            module_names = [name for name, _ in global_modules]
+            # post_run 也需要绕过装饰器——queue 已负责分发
+            saved_helper = getattr(self, 'dist_helper', None)
+            saved_slice = getattr(self, 'shared_modules_slice', None)
+            self.dist_helper = _BypassFilterHelper()
+            self.shared_modules_slice = []
+            self._distributed_save_submodules(module_names)
+            self.dist_helper = saved_helper
+            self.shared_modules_slice = saved_slice
+            self._sync_save_metadata()
+        else:
+            for name, sub_module in global_modules:
+                self._process_module_maybe_wrapper_ir(name, sub_module)
 
         for key, val in self.json_append.items():
             self.json_writer.write(key, val)
@@ -257,24 +401,28 @@ class DistributedAscendV1Saver(AscendV1Saver):
         
     def _merge_safetensor_files(self, file_counts):
         """合并所有rank的safetensors文件"""
+        file_name_prefix = self.safetensors_writer.save_prefix
+        total_files = sum(file_counts)
+
         for rank in range(dist.get_world_size()):
             rank_dir = os.path.join(self.config.save_directory, f"rank_{rank}")
             safetensors_files = sorted([f for f in os.listdir(rank_dir) if f.endswith('.safetensors')])
 
-            # 计算当前rank的文件偏移
             offset = sum(file_counts[:rank])
 
-            # 重命名并移动文件
             for i, file in enumerate(safetensors_files):
                 src = os.path.join(rank_dir, file)
-                # 保持原有的文件命名格式
                 if self.config.part_file_size is None:
-                    dst = os.path.join(self.config.save_directory, self.safetensors_writer.save_prefix)
+                    # 单文件模式：各 rank 各写一部分，命名带上 rank 避免覆盖
+                    # 只有单 rank 时保持原名
+                    if total_files == 1:
+                        dst = os.path.join(self.config.save_directory, file_name_prefix + ".safetensors")
+                    else:
+                        dst = os.path.join(self.config.save_directory,
+                                           f"{file_name_prefix}-rank_{rank}.safetensors")
                 else:
-                    file_name_prefix = self.safetensors_writer.save_prefix
-                    dst = os.path.join(self.config.save_directory, 
-                                       f"{file_name_prefix}-{offset + i + 1:05d}-of-{sum(file_counts):05d}.safetensors")
-                # 记录文件映射关系
+                    dst = os.path.join(self.config.save_directory,
+                                       f"{file_name_prefix}-{offset + i + 1:05d}-of-{total_files:05d}.safetensors")
                 self.file_mappings[rank][file] = os.path.basename(dst)
                 shutil.move(src, dst)
 
