@@ -178,8 +178,13 @@ class DistributedAscendV1Saver(AscendV1Saver):
         if dist.is_initialized():
             self.prepare_for_distributed(request)
 
-    def _rank_tasks(self, prefix: str, module: nn.Module):
-        """生成本 rank 应处理的 (全名, 子模块) — 用于 postprocess（queue/slice/local_only 分发）。"""
+    def _iter_tasks(self, prefix: str, module: nn.Module, memo=None):
+        """生成本 rank 应处理的 (全名, 子模块) 序列，适配单卡/多卡/queue/slice 各场景。"""
+        if not (dist.is_initialized() and self.dist_helper is not None):
+            for name, sub in module.named_modules(prefix=prefix, memo=memo):
+                yield name, sub
+            return
+
         dh = self.dist_helper
         rel_of = lambda n: n[len(prefix) + 1:] if n.startswith(prefix) and len(n) > len(prefix) else n
 
@@ -212,25 +217,11 @@ class DistributedAscendV1Saver(AscendV1Saver):
                 if name in rank_slice:
                     yield name, module.get_submodule(rel_of(name))
 
-    def _global_tasks(self):
-        """生成本 rank 应处理的 (全名, 子模块) — 用于 post_run（无分发，全部产出）。"""
-        for name, sub_module in self.model.named_modules(memo=self.processed_modules):
-            yield name, sub_module
-
     def postprocess(self, request: BatchProcessRequest) -> None:
         prefix, module = request.name, request.module
         _convert_hookir_to_wrapper(module)
-
-        # 先遍历填充 processed_modules（供 post_run memo 去重）
         list(module.named_modules(memo=self.processed_modules, prefix=prefix))
-
-        if not (dist.is_initialized() and self.dist_helper is not None):
-            for name, sub_module in module.named_modules(prefix=prefix):
-                self._process_module_maybe_wrapper_ir(name, sub_module)
-            self.cleanup_for_distributed()
-            return
-
-        for name, sub in self._rank_tasks(prefix, module):
+        for name, sub in self._iter_tasks(prefix, module, memo=self.processed_modules):
             self._process_module_maybe_wrapper_ir(name, sub)
         self.cleanup_for_distributed()
 
@@ -246,7 +237,7 @@ class DistributedAscendV1Saver(AscendV1Saver):
 
     def post_run(self) -> None:
         _convert_hookir_to_wrapper(self.model)
-        for name, sub in self._global_tasks():
+        for name, sub in self._iter_tasks('', self.model, memo=self.processed_modules):
             self._process_module_maybe_wrapper_ir(name, sub)
 
         for key, val in self.json_append.items():
