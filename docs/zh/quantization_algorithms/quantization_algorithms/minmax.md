@@ -67,6 +67,48 @@ spec:
 | `qconfig.act.method` | 激活值量化 | `"minmax"` | 指定激活值使用 MinMax 算法 |
 | `qconfig.weight.method` | 权重量化 | `"minmax"` | 指定权重使用 MinMax 算法 |
 
+### MXFP8 per-block 扩展参数 (`ext`)
+
+当 `scope` 为 `"per_block"`、`dtype` 为 `"mxfp8"` 且 `method` 为 `"minmax"` 时，可在 `qconfig.weight` 下通过 `ext` 配置 `mse_round`。实现见 [`mx_quantization.py`](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/ir/api/impl/mx_quantization.py) 与 [`MXWeightPerBlockMinmax`](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/core/quantizer/impl/minmax.py)。
+
+#### YAML 配置示例（权重 MSE 选 scale）
+
+```yaml
+spec:
+  process:
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "per_block"
+          dtype: "mxfp8"
+          symmetric: true
+          method: "minmax"
+        weight:
+          scope: "per_block"
+          dtype: "mxfp8"
+          symmetric: true
+          method: "minmax"
+          ext:
+            mse_round: true   # 见下表
+      include: ["*"]
+```
+
+#### `mse_round` 字段说明
+
+| 参数名 | 所属配置 | 类型 | 默认值 | 说明 |
+|--------|----------|------|--------|------|
+| `mse_round` | `qconfig.weight` | `bool` | `false` | 是否对 MXFP8 **权重**启用 MSE 选取共享指数 `shared_exp`。 |
+
+#### 算法说明
+
+- **默认行为**（`mse_round: false` 或未配置）：每个 block 使用 `shared_exp = floor(log2(max_val)) - emax`，仅依赖块内绝对值最大值 `max_val`。
+- **开启后**（`mse_round: true`）：在同一 block 上计算两种候选共享指数：
+  - `shared_exp_up = ceil(log2(max_val)) - emax`
+  - `shared_exp_down = floor(log2(max_val)) - emax`
+- 对两种候选分别执行完整的 MXFP8 量化与反量化，比较块内元素的均方误差（MSE），选取重建误差更小的 `shared_exp` 作为该 block 的 scale。
+- **适用条件**：`dtype` 必须为 `mxfp8`，且配置在 `qconfig.weight`；`qconfig.act` 不支持 `mse_round`（激活 per-block MX 仍为 data-free 直通）。
+- **代价与收益**：校准阶段计算量增加（每个 block 多一次量化-反量化比较），通常有利于权重 MXFP8 精度。
+
 ## FAQ
 
 ### 精度问题

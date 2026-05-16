@@ -302,6 +302,8 @@ class MXWeightPerBlockMinmax(AutoWeightQuantizer):
                 f"Invalid value for 'axes': {self.axes}. Expected int or list[int]."
             )
         self.block_size = config.dtype.mx_finfo.block_size
+        # weight.ext.mse_round: 为 True 时 MXFP8 权重量化使用 MSE 选取 shared_exp（默认 False）
+        self.mxfp8_mse_round = bool(config.ext.get('mse_round', False))
 
         self.w_q_param: Optional[QParam] = None
         self.w_q_storage: Optional[QStorage] = None
@@ -330,13 +332,18 @@ class MXWeightPerBlockMinmax(AutoWeightQuantizer):
 
         min_val, max_val = minmax_block_observer.get_min_max()
 
+        q_dtype = QDType(self.config.dtype)
+        calc_kw = {"axes": self.config.ext.get('axes')}
+        if q_dtype == QDType.MXFP8 and self.mxfp8_mse_round:
+            calc_kw["weight_for_mse"] = weight_value
+
         self.w_q_param = calculate_qparam(
             min_val=min_val,
             max_val=max_val,
-            q_dtype=QDType(self.config.dtype),
+            q_dtype=q_dtype,
             q_scope=QScope(self.config.scope),
             symmetric=self.config.symmetric,
-            axes=self.config.ext.get('axes')
+            **calc_kw,
         )
         self.w_q_param.ext['axes'] = self.axes
         self.w_q_storage = quantize(QStorage(QDType.FLOAT, weight_value), self.w_q_param)
