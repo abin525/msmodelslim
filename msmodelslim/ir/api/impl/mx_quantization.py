@@ -20,6 +20,8 @@ See the Mulan PSL v2 for more details.
 """
 #  Adapted from https://github.com/microsoft/microxcaling/blob/main/mx_ops.py
 
+from typing import Optional
+
 import torch
 
 from msmodelslim.ir.qal import QStorage
@@ -28,6 +30,49 @@ from msmodelslim.ir.qal.qregistry import QFuncRegistry
 
 FP32_EXPONENT_BIAS = 127
 FP32_MIN_NORMAL = 2 ** (-FP32_EXPONENT_BIAS + 1)
+
+
+def _mxfp8_keep_mask(shared_exp: torch.Tensor, mx_finfo) -> Optional[torch.Tensor]:
+    if mx_finfo.flush_fp32_subnorms:
+        return shared_exp > -FP32_EXPONENT_BIAS
+    return None
+
+
+def _mxfp8_shared_exp_mse(
+    weight_blocked: torch.Tensor,
+    max_val: torch.Tensor,
+    mx_finfo,
+    scheme: QScheme,
+) -> torch.Tensor:
+    """
+    在 ceil(log2(max)) 与 floor(log2(max)) 两种共享指数候选之间，
+    按块内 MSE 选择更优的 shared_exp（与 mxfp8 权重量化优化一致）。
+    """
+    from msmodelslim.ir.api.base_api import dequantize, quantize
+
+    log_arg = max_val + FP32_MIN_NORMAL * (max_val == 0).to(max_val.dtype)
+    log2v = torch.log2(log_arg)
+    shared_exp_up = torch.ceil(log2v) - mx_finfo.emax
+    shared_exp_down = torch.floor(log2v) - mx_finfo.emax
+    offset = torch.zeros_like(max_val)
+
+    def _dequant_with_scale(shared_exp: torch.Tensor) -> torch.Tensor:
+        q_param = QParam(
+            scheme=scheme,
+            ext={
+                "scale": shared_exp,
+                "offset": offset,
+                "keep_mask": _mxfp8_keep_mask(shared_exp, mx_finfo),
+            },
+        )
+        float_storage = QStorage(QDType.FLOAT, weight_blocked)
+        return dequantize(quantize(float_storage, q_param), q_param).value
+
+    dequant_up = _dequant_with_scale(shared_exp_up)
+    dequant_down = _dequant_with_scale(shared_exp_down)
+    mse_up = (weight_blocked - dequant_up).pow(2).mean(dim=-1, keepdim=True)
+    mse_down = (weight_blocked - dequant_down).pow(2).mean(dim=-1, keepdim=True)
+    return torch.where(mse_up < mse_down, shared_exp_up, shared_exp_down)
 
 
 @QFuncRegistry.register(dispatch_key=(QDType.MXFP8, QScope.PER_BLOCK, True), api_name="calculate_qparam")
@@ -40,30 +85,29 @@ def calculate_mx_qparam(
         **kwargs
 ) -> QParam:
     mx_finfo = q_dtype.mx_finfo
-    is_flush_fp32_subnorms = mx_finfo.flush_fp32_subnorms
+    # 由权重量化器在 weight.ext.mse_round=True 时传入 blocked 权重，启用 MSE 选 shared_exp
+    weight_for_mse = kwargs.get("weight_for_mse")
 
-    shared_exp = torch.floor(
-        torch.log2(max_val + FP32_MIN_NORMAL * (max_val == 0).to(max_val.dtype))
+    scheme = QScheme(
+        dtype=q_dtype,
+        scope=q_scope,
+        symmetric=symmetric,
     )
-    shared_exp = shared_exp - mx_finfo.emax
 
-    if is_flush_fp32_subnorms:
-        # 标记需要保留的 shared_exp (bool mask)，调用方可据此清零 A
-        keep_mask = (shared_exp > -FP32_EXPONENT_BIAS)
+    if weight_for_mse is not None:
+        shared_exp = _mxfp8_shared_exp_mse(weight_for_mse, max_val, mx_finfo, scheme)
     else:
-        keep_mask = None
+        shared_exp = torch.floor(torch.log2(max_val + FP32_MIN_NORMAL * (max_val == 0).to(max_val.dtype)))
+        shared_exp = shared_exp - mx_finfo.emax
 
+    keep_mask = _mxfp8_keep_mask(shared_exp, mx_finfo)
 
     scale_emax = 2 ** (mx_finfo.scale_bits - 1) - 1
     shared_exp[shared_exp > scale_emax] = float("NaN")
     shared_exp[shared_exp < -scale_emax] = -scale_emax
 
     return QParam(
-        scheme=QScheme(
-            dtype=q_dtype,
-            scope=q_scope,
-            symmetric=symmetric,
-        ),
+        scheme=scheme,
         ext={
             "scale": shared_exp,
             "offset": torch.zeros_like(shared_exp),
@@ -130,7 +174,7 @@ def _clamp_out(out, a, max_norm):
     out = torch.clamp(out, min=-max_norm, max=max_norm)
     out[a == float("Inf")] = float("Inf")
     out[a == -float("Inf")] = -float("Inf")
-    out[a == float("NaN")] = float("NaN")
+    out[torch.isnan(a)] = float("NaN")
     return out
 
 
