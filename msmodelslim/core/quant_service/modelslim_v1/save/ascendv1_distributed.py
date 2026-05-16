@@ -155,6 +155,7 @@ class _DistIterCtx:
         self.world_size = dist.get_world_size()
         self.rank = dist.get_rank()
         self.queue = get_distributed_task_work_queue()
+        self.local_only_names: set = set()  # 由 EP 场景的子类负责填充
 
     def destroy(self):
         pass
@@ -189,7 +190,7 @@ class DistributedAscendV1Saver(AscendV1Saver):
     def _iter_tasks(self, prefix: str, module: nn.Module, memo=None):
         """生成本 rank 应处理的 (全名, 子模块) 序列。"""
         # 1. 根据输入构造Helper
-        if not dist.is_initialized():
+        if not dist.is_initialized() or dist.get_world_size() == 1:
             yield from module.named_modules(prefix=prefix, memo=memo)
             return
 
@@ -198,13 +199,17 @@ class DistributedAscendV1Saver(AscendV1Saver):
         # 2. 获取全部未处理模块
         all_modules = list(module.named_modules(prefix=prefix, memo=memo))
 
-        # 3. local_only 模块（当前无 EP 场景，无 local_only 模块）
+        # 3. 过滤出未处理模块中的 local_only 模块并遍历（EP 场景下本 rank 独占的模块）
+        for name, sub in all_modules:
+            if name in ctx.local_only_names:
+                yield name, sub
 
-        # 4. shared 模块分发
+        # 4. 过滤出未处理模块中的 shared 模块并使用遍历
+        shared_items = [(n, s) for n, s in all_modules if n not in ctx.local_only_names]
         if ctx.queue is not None:
-            all_map = dict(all_modules)
+            shared_map = dict(shared_items)
             if ctx.rank == 0:
-                for name, _ in all_modules:
+                for name, _ in shared_items:
                     ctx.queue.put(name)
                 for _ in range(ctx.world_size):
                     ctx.queue.put(None)
@@ -215,9 +220,9 @@ class DistributedAscendV1Saver(AscendV1Saver):
                     break
                 if name is None:
                     break
-                yield name, all_map[name]
+                yield name, shared_map[name]
         else:
-            for idx, (name, sub) in enumerate(all_modules):
+            for idx, (name, sub) in enumerate(shared_items):
                 if idx % ctx.world_size == ctx.rank:
                     yield name, sub
 
