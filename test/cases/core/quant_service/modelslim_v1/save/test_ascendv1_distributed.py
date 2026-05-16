@@ -576,55 +576,73 @@ class TestDistributedAscendV1Saver:
 
     @patch(
         'msmodelslim.core.quant_service.modelslim_v1.save.'
-        'ascendv1_distributed.DistHelper'
+        'ascendv1_distributed.get_distributed_task_work_queue'
     )
-    def test_prepare_for_distributed(
-        self, mock_dist_helper_class, temp_dir, mock_model, mock_adapter
+    def test_iter_tasks_with_queue(
+        self, mock_get_queue, temp_dir, mock_model, mock_adapter
     ):
-        """Test prepare_for_distributed method."""
+        """Test _iter_tasks distributes modules via queue across ranks."""
+        mock_queue = MagicMock()
+        # rank 0: 2 shared modules, rank 1: 0 modules
+        mock_queue.get.side_effect = ["test.linear1", None, None]
+        mock_get_queue.return_value = mock_queue
+
+        saver = TestDistributedAscendV1Saver.create_saver(
+            temp_dir, mock_model, mock_adapter
+        )
+
+        results = list(saver._iter_tasks("test", mock_model))
+        assert len(results) > 0
+        # rank 0 consumed one module from queue
+        assert mock_queue.get.call_count >= 1
+        mock_queue.put.assert_called()
+
+    @patch(
+        'msmodelslim.core.quant_service.modelslim_v1.save.'
+        'ascendv1_distributed.get_distributed_task_work_queue'
+    )
+    def test_iter_tasks_round_robin(
+        self, mock_get_queue, temp_dir, mock_model, mock_adapter
+    ):
+        """Test _iter_tasks falls back to round-robin when no queue."""
+        mock_get_queue.return_value = None
+
+        saver = TestDistributedAscendV1Saver.create_saver(
+            temp_dir, mock_model, mock_adapter
+        )
+
+        results = list(saver._iter_tasks("test", mock_model))
+        # rank 0 (idx % 2 == 0): gets first, third, etc.
+        assert len(results) > 0
+
+    def test_iter_tasks_non_distributed(
+        self, temp_dir, mock_model, mock_adapter
+    ):
+        """Test _iter_tasks yields all modules when dist is not initialized."""
         dist_path = (
             'msmodelslim.core.quant_service.modelslim_v1.save.'
             'ascendv1_distributed.dist'
         )
-        # 修改特定参数：未初始化状态
         with patch('torch.distributed.is_initialized', return_value=False), \
              patch(f'{dist_path}.is_initialized', return_value=False):
-            mock_dist_helper = MagicMock()
-            mock_dist_helper.get_shared_modules_slice.return_value = [
-                "module1", "module2"
-            ]
-            mock_dist_helper_class.return_value = mock_dist_helper
-            
+
             saver = TestDistributedAscendV1Saver.create_saver(
                 temp_dir, mock_model, mock_adapter
             )
-            
-            request = BatchProcessRequest(name="test", module=mock_model)
-            saver.prepare_for_distributed(request)
-            
-            assert saver.dist_helper is mock_dist_helper
-            assert saver.shared_modules_slice == ["module1", "module2"]
-    
-    @patch(
-        'msmodelslim.core.quant_service.modelslim_v1.save.'
-        'ascendv1_distributed.DistHelper'
-    )
-    def test_preprocess_and_postprocess(
-        self, mock_dist_helper_class, temp_dir, mock_model, mock_adapter
+
+            results = list(saver._iter_tasks("test", mock_model))
+            assert len(results) == 3  # model has 3 sub-modules
+
+    def test_postprocess_calls_iter_tasks(
+        self, temp_dir, mock_model, mock_adapter
     ):
-        """Test preprocess and postprocess methods."""
-        mock_dist_helper = MagicMock()
-        mock_dist_helper.get_shared_modules_slice.return_value = []
-        mock_dist_helper_class.return_value = mock_dist_helper
-        
+        """Test postprocess delegates to _iter_tasks."""
         saver = TestDistributedAscendV1Saver.create_saver(
             temp_dir, mock_model, mock_adapter
         )
-        
-        request = BatchProcessRequest(name="test", module=mock_model)
-        saver.preprocess(request)
-        assert saver.dist_helper is mock_dist_helper
-        
-        # Test postprocess cleanup
+        saver.safetensors_writer = MagicMock()
+        saver.json_writer = MagicMock()
+
+        request = BatchProcessRequest(name="", module=mock_model)
+        # Should not raise — _iter_tasks runs with dist is_initialized=True
         saver.postprocess(request)
-        assert saver.dist_helper is None

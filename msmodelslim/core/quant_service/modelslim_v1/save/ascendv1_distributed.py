@@ -35,7 +35,7 @@ from msmodelslim import logger
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor
-from msmodelslim.utils.distributed import DistHelper, get_distributed_task_work_queue
+from msmodelslim.utils.distributed import get_distributed_task_work_queue
 from msmodelslim.utils.logging import logger_setter, get_logger
 from .ascendv1 import AscendV1Saver, AscendV1Config, ASCENDV1_DESC_JSON_NAME, copy_files, remove_quantization_config
 from .interface import AscendV1SaveInterface
@@ -146,6 +146,20 @@ def decorate_on_methods(cls):
     return wrapper_class()
 
 
+class _DistIterCtx:
+    """_iter_tasks 内部使用的轻量分布上下文。step 1 构造，step 5 销毁。"""
+
+    def __init__(self, prefix: str, module: nn.Module):
+        self.prefix = prefix
+        self.module = module
+        self.world_size = dist.get_world_size()
+        self.rank = dist.get_rank()
+        self.queue = get_distributed_task_work_queue()
+
+    def destroy(self):
+        pass
+
+
 @QABCRegistry.register(dispatch_key=DistributedAscendV1Config, abc_class=AutoSessionProcessor)
 @logger_setter(prefix='msmodelslim.saver.ascend_v1_distributed')  # 4-level: msmodelslim.core.quant_service.modelslim_v1
 class DistributedAscendV1Saver(AscendV1Saver):
@@ -164,8 +178,6 @@ class DistributedAscendV1Saver(AscendV1Saver):
         self.json_writer = JsonWriter(self.save_directory, ASCENDV1_DESC_JSON_NAME)
         self.safetensors_writer = self.get_safetensors_writer(config)
 
-        self.dist_helper: Optional[DistHelper] = None
-        self.shared_modules_slice: Optional[List[str]] = None
         if dist.is_initialized():
             self.file_mappings = [{} for _ in range(dist.get_world_size())]
         else:
@@ -174,63 +186,49 @@ class DistributedAscendV1Saver(AscendV1Saver):
     def support_distributed(self) -> bool:
         return True
 
-    def preprocess(self, request: BatchProcessRequest) -> None:
-        if dist.is_initialized():
-            self.prepare_for_distributed(request)
-
     def _iter_tasks(self, prefix: str, module: nn.Module, memo=None):
-        """生成本 rank 应处理的 (全名, 子模块) 序列，适配单卡/多卡/queue/slice 各场景。"""
-        if not (dist.is_initialized() and self.dist_helper is not None):
-            for name, sub in module.named_modules(prefix=prefix, memo=memo):
-                yield name, sub
+        """生成本 rank 应处理的 (全名, 子模块) 序列。"""
+        # 1. 根据输入构造Helper
+        if not dist.is_initialized():
+            yield from module.named_modules(prefix=prefix, memo=memo)
             return
 
-        dh = self.dist_helper
-        rel_of = lambda n: n[len(prefix) + 1:] if n.startswith(prefix) and len(n) > len(prefix) else n
+        ctx = _DistIterCtx(prefix, module)
 
-        # local_only: 仅本 rank 持有，直接产出
-        for name in dh._local_only_modules:
-            if name == prefix:
-                continue
-            yield name, module.get_submodule(rel_of(name))
+        # 2. 获取全部未处理模块
+        all_modules = list(module.named_modules(prefix=prefix, memo=memo))
 
-        # shared: queue 或 slice 分配
-        shared_names = [n for n in dh._shared_modules if n != prefix]
-        queue = get_distributed_task_work_queue()
-        if queue is not None:
-            if dist.get_rank() == 0:
-                for name in shared_names:
-                    queue.put(name)
-                for _ in range(dist.get_world_size()):
-                    queue.put(None)
+        # 3. local_only 模块（当前无 EP 场景，无 local_only 模块）
+
+        # 4. shared 模块分发
+        if ctx.queue is not None:
+            all_map = dict(all_modules)
+            if ctx.rank == 0:
+                for name, _ in all_modules:
+                    ctx.queue.put(name)
+                for _ in range(ctx.world_size):
+                    ctx.queue.put(None)
             while True:
                 try:
-                    name = queue.get(timeout=300)
+                    name = ctx.queue.get(timeout=300)
                 except Exception:
                     break
                 if name is None:
                     break
-                yield name, module.get_submodule(rel_of(name))
+                yield name, all_map[name]
         else:
-            rank_slice = set(dh.get_shared_modules_slice())
-            for name in shared_names:
-                if name in rank_slice:
-                    yield name, module.get_submodule(rel_of(name))
+            for idx, (name, sub) in enumerate(all_modules):
+                if idx % ctx.world_size == ctx.rank:
+                    yield name, sub
+
+        # 5. 销毁Helper
+        ctx.destroy()
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         prefix, module = request.name, request.module
         _convert_hookir_to_wrapper(module)
-        list(module.named_modules(memo=self.processed_modules, prefix=prefix))
         for name, sub in self._iter_tasks(prefix, module, memo=self.processed_modules):
             self._process_module_maybe_wrapper_ir(name, sub)
-        self.cleanup_for_distributed()
-
-    def prepare_for_distributed(self, request: BatchProcessRequest) -> None:
-        self.dist_helper = DistHelper(request.module, prefix=request.name)
-        self.shared_modules_slice = self.dist_helper.get_shared_modules_slice()
-
-    def cleanup_for_distributed(self) -> None:
-        self.dist_helper = None
 
     def get_rank_save_directory(self) -> str:
         return os.path.join(self.config.save_directory, f"rank_{dist.get_rank()}")
@@ -260,7 +258,7 @@ class DistributedAscendV1Saver(AscendV1Saver):
 
         if self.support_distributed() and dist.is_initialized():
             self.merge_ranks()
-        
+
         if dist.get_rank() != 0:
             return
 
