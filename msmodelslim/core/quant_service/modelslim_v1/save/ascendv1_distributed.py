@@ -178,26 +178,43 @@ class DistributedAscendV1Saver(AscendV1Saver):
         if dist.is_initialized():
             self.prepare_for_distributed(request)
 
-    def _rank_tasks(self, prefix: str, module: nn.Module):
-        """生成本 rank 应处理的 (全名, 子模块) 序列。"""
+    def postprocess(self, request: BatchProcessRequest) -> None:
+        prefix, module = request.name, request.module
+        _convert_hookir_to_wrapper(module)
+
+        # 用 named_modules 遍历填充 processed_modules（供 post_run memo 去重）
+        # 同时获取模块列表
+        all_modules = list(module.named_modules(
+            memo=self.processed_modules, prefix=prefix))
+
+        if not (dist.is_initialized() and self.dist_helper is not None):
+            for name, sub_module in all_modules:
+                self._process_module_maybe_wrapper_ir(name, sub_module)
+            self.cleanup_for_distributed()
+            return
+
         dh = self.dist_helper
         rel_of = lambda n: n[len(prefix) + 1:] if n.startswith(prefix) and len(n) > len(prefix) else n
 
-        # local_only 模块仅本 rank 持有，直接产出
-        for name in dh._local_only_modules:
-            if name == prefix:
-                continue  # 跳过层自身，get_submodule 无法解析
-            yield name, module.get_submodule(rel_of(name))
+        local_only_names = {n for n in dh._local_only_modules if n != prefix}
 
-        # shared 模块通过 queue 或 slice 分配
-        shared_names = [n for n in dh._shared_modules if n != prefix]  # 剔除层自身
+        # shared: queue 或 slice 分配
+        shared_names = [n for n in dh._shared_modules if n != prefix]
         queue = get_distributed_task_work_queue()
         if queue is not None:
+            world_size = dist.get_world_size()
             if dist.get_rank() == 0:
                 for name in shared_names:
                     queue.put(name)
-                for _ in range(dist.get_world_size()):
+                for _ in range(world_size):
                     queue.put(None)
+
+            # 处理 local_only（直接本 rank）
+            for name in local_only_names:
+                sub = module.get_submodule(rel_of(name))
+                self._process_module_maybe_wrapper_ir(name, sub)
+
+            # 从 queue 拉取 shared 模块
             while True:
                 try:
                     name = queue.get(timeout=300)
@@ -205,26 +222,14 @@ class DistributedAscendV1Saver(AscendV1Saver):
                     break
                 if name is None:
                     break
-                yield name, module.get_submodule(rel_of(name))
+                sub = module.get_submodule(rel_of(name))
+                self._process_module_maybe_wrapper_ir(name, sub)
         else:
             rank_slice = set(dh.get_shared_modules_slice())
-            for name in shared_names:
-                if name in rank_slice:
-                    yield name, module.get_submodule(rel_of(name))
+            for name, sub in all_modules:
+                if name in local_only_names or name in rank_slice:
+                    self._process_module_maybe_wrapper_ir(name, sub)
 
-    def postprocess(self, request: BatchProcessRequest) -> None:
-        prefix, module = request.name, request.module
-        _convert_hookir_to_wrapper(module)
-
-        if not (dist.is_initialized() and self.dist_helper is not None):
-            for name, sub_module in module.named_modules(
-                    memo=self.processed_modules, prefix=prefix):
-                self._process_module_maybe_wrapper_ir(name, sub_module)
-            self.cleanup_for_distributed()
-            return
-
-        for name, sub in self._rank_tasks(prefix, module):
-            self._process_module_maybe_wrapper_ir(name, sub)
         self.cleanup_for_distributed()
 
     def prepare_for_distributed(self, request: BatchProcessRequest) -> None:
@@ -234,63 +239,13 @@ class DistributedAscendV1Saver(AscendV1Saver):
     def cleanup_for_distributed(self) -> None:
         self.dist_helper = None
 
-    def _sync_save_metadata(self) -> None:
-        """DTS 分发后各 rank 看到部分状态，all_gather 合并。"""
-        world_size = dist.get_world_size()
-
-        gathered_types = [''] * world_size
-        dist.all_gather_object(gathered_types, self.model_quant_type)
-        for t in gathered_types:
-            if t and t in self.QUANT_TYPE_PRIORITY:
-                self.update_quant_type(t)
-
-        gathered_gs = [0] * world_size
-        dist.all_gather_object(gathered_gs, self.group_size)
-        self.group_size = max(gathered_gs)
-
-        gathered_ja = [{}] * world_size
-        dist.all_gather_object(gathered_ja, self.json_append)
-        merged = {}
-        for ja in gathered_ja:
-            merged.update(ja)
-        self.json_append = merged
-
-        gathered_qi = [None] * world_size
-        dist.all_gather_object(gathered_qi, self.quarot_info)
-        for qi in gathered_qi:
-            if qi is not None:
-                self.quarot_info = qi
-                break
-
-        gathered_opt = [{}] * world_size
-        dist.all_gather_object(gathered_opt, self.json_optional_infos)
-        merged_opt = {}
-        for opt in gathered_opt:
-            merged_opt.update(opt)
-        self.json_optional_infos = merged_opt
-
     def get_rank_save_directory(self) -> str:
         return os.path.join(self.config.save_directory, f"rank_{dist.get_rank()}")
 
     def post_run(self) -> None:
         _convert_hookir_to_wrapper(self.model)
-        # named_modules(memo=) 用模块对象去重，但 runner 替换层时创建新对象，
-        # 导致层内子模块重新出现在 global_modules 中。按前缀过滤已保存的。
-        global_modules = [
-            (n, m) for n, m in self.model.named_modules(memo=self.processed_modules)
-            if not n.startswith('model.layers.')
-        ]
-
-        if not dist.is_initialized():
-            for name, sub_module in global_modules:
-                self._process_module_maybe_wrapper_ir(name, sub_module)
-        else:
-            world_size = dist.get_world_size()
-            rank = dist.get_rank()
-            for idx, (name, sub_module) in enumerate(global_modules):
-                if idx % world_size == rank:
-                    self._process_module_maybe_wrapper_ir(name, sub_module)
-            self._sync_save_metadata()
+        for name, sub_module in self.model.named_modules(memo=self.processed_modules):
+            self._process_module_maybe_wrapper_ir(name, sub_module)
 
         for key, val in self.json_append.items():
             self.json_writer.write(key, val)
