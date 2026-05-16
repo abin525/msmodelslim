@@ -196,18 +196,16 @@ class DistributedAscendV1Saver(AscendV1Saver):
             world_size = dist.get_world_size()
             rank = dist.get_rank()
 
-            # 把层自身（第一个条目，含 layernorm 等）分给 rank 0
-            if sub_modules:
-                self._process_module_maybe_wrapper_ir(sub_modules[0][0], sub_modules[0][1])
-
-            # 子模块通过 queue 分发；保存时绕过 save_this_rank_only 装饰器
-            # （queue 已负责分发，装饰器的 shared_modules_slice 分配与之冲突）
-            # 用 True 版 is_local_only 的 helper 替换，使装饰器不过滤
+            # 绕过 save_this_rank_only 装饰器（queue 已负责分发，装饰器的
+            # shared_modules_slice 分配与之冲突）
             saved_helper = getattr(self, 'dist_helper', None)
             saved_slice = getattr(self, 'shared_modules_slice', None)
             self.dist_helper = _BypassFilterHelper()
             self.shared_modules_slice = []
-            child_modules = sub_modules[1:]
+
+            # 所有子模块（含层自身）都通过 queue 分发。层自身是容器模块，
+            # on_float_module(recurse=False) 无直接参数，处理是空操作。
+            child_modules = sub_modules  # 不跳过第一个
             if rank == 0:
                 for name, _ in child_modules:
                     queue.put(name)
