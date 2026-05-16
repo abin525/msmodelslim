@@ -114,6 +114,8 @@ spec:
           dtype: "mxfp8"
           symmetric: True
           method: "minmax"
+          ext:
+            mse_round: True   # 可选，见下方 qconfig.weight.ext 说明
       include:
         - "*"
     - type: "online_quarot"
@@ -158,6 +160,13 @@ spec:
   - `dtype`: 数据类型
   - `symmetric`: 是否对称量化，推荐True
   - `method`: 量化方法，推荐"minmax"
+  - `ext`: MXFP8 per-block 权重扩展参数（可选），字段说明如下：
+
+| 字段 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `mse_round` | `bool` | `False` | 是否启用 MXFP8 权重的 MSE 选共享指数（`shared_exp`）。<br/>为 `False` 时，默认使用`floor(log2(max))`计算 `shared_exp`；为 `True` 时，在每个 block 上对 `ceil(log2(max))` 与 `floor(log2(max))` 两种候选 `shared_exp` 各做一次量化-反量化，按块内均方误差（MSE）选取重建误差更小者。<br/>通常可提升权重 MXFP8 精度，但会增加校准阶段计算量。<br/>**仅对 `dtype: mxfp8` 且 `method: minmax` 的权重配置生效**，激活值配置不支持该字段。 |
+
+最佳实践配置 [wan2_2_w8a8f8_mxfp_t2v.yaml](../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_t2v.yaml) 中已为权重开启 `mse_round: True`。更完整的算法说明见 [MinMax：MXFP8 per-block 扩展参数](../../../docs/zh/quantization_algorithms/quantization_algorithms/minmax.md#mxfp8-per-block-扩展参数-ext)。
 
 #### 保存配置 (save)
 

@@ -142,6 +142,28 @@ $$Q = \text{clamp}(\text{round}(\frac{V}{S}) + Z, Q_{min}, Q_{max})$$
   include: [ "*mlp*" ]         # 仅包含包含 mlp 的层
 ```
 
+#### W8A8 MXFP8 per-block 配置（含权重 `mse_round`）
+
+```yaml
+- type: "linear_quant"
+  qconfig:
+    act:
+      scope: "per_block"
+      dtype: "mxfp8"
+      symmetric: true
+      method: "minmax"
+    weight:
+      scope: "per_block"
+      dtype: "mxfp8"
+      symmetric: true
+      method: "minmax"
+      ext:
+        mse_round: true    # 可选：MXFP8 权重 MSE 选 shared_exp，默认 false
+  include: ["*"]
+```
+
+`mse_round` 的详细说明见 [MinMax：MXFP8 per-block 扩展参数](minmax.md#mxfp8-per-block-扩展参数-ext)。
+
 ### YAML配置字段详解
 
 | 字段名 | 作用 | 类型 | 说明 | 示例值 |
@@ -157,10 +179,10 @@ $$Q = \text{clamp}(\text{round}(\frac{V}{S}) + Z, Q_{min}, Q_{max})$$
 
 | 参数名 | 作用 | 可选值                                       | 说明                                                                                                               | 默认值 |
 |--------|------|-------------------------------------------|------------------------------------------------------------------------------------------------------------------|--------|
-| scope | 量化范围 | `"per_tensor"`, `"per_token"`, `"pd_mix"` | per_tensor: 整个张量使用相同参数<br/>per_token: 每个token独立参数（动态量化）<br/>pd_mix: prefilling时per_token，decoding时per_tensor | `"per_tensor"` |
-| dtype | 量化数据类型 | `"int8"`, `"int4"`, `"float"` | int8: 8位整数量化<br/>int4: 4位整数量化<br/>float: 16位浮点激活（此时需设置scope为"per_tensor"，symmetric为"true"，method为"none"） | `"int8"` |
-| symmetric | 是否对称量化 | `true`, `false` | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整 | `false` |
-| method | 量化方法 | `"minmax"`, `"histogram"` | minmax: 最小最大值量化<br/>histogram: 直方图量化 | `"minmax"` |
+| scope | 量化范围 | `"per_tensor"`, `"per_token"`, `"pd_mix"`, `"per_block"` | per_tensor: 整个张量使用相同参数。<br/>per_token: 每个token独立参数（动态量化）。<br/>pd_mix: prefilling时per_token，decoding时per_tensor。<br/>per_block: 按 MX block 量化（配合 `dtype: mxfp8`）。 | `"per_tensor"` |
+| dtype | 量化数据类型 | `"int8"`, `"int4"`, `"float"`, `"mxfp8"` | int8/int4: 整数量化。<br/>float: 浮点激活（需 scope 为 per_tensor 等）。<br/>mxfp8: MX FP8 格式（需 scope 为 per_block）。 | `"int8"` |
+| symmetric | 是否对称量化 | `true`, `false` | true: 对称量化，零点为0。<br/>false: 非对称量化，零点可调整。 | `false` |
+| method | 量化方法 | `"minmax"`, `"histogram"` | minmax: 最小最大值量化。<br/>histogram: 直方图量化。 | `"minmax"` |
 
 #### qconfig.weight (权重量化配置)
 
@@ -168,10 +190,17 @@ $$Q = \text{clamp}(\text{round}(\frac{V}{S}) + Z, Q_{min}, Q_{max})$$
 
 | 参数名 | 作用 | 可选值 | 说明 | 默认值 |
 |--------|------|--------|------|--------|
-| scope | 量化范围 | `"per_tensor"`, `"per_channel"`, `"per_group"` | per_tensor: 整个张量使用相同参数<br/>per_channel: 每个通道独立参数<br/>per_group: 每个分组独立参数 | `"per_channel"` |
-| dtype | 量化数据类型 | `"int8"`, `"int4"` | 8位/4位整数量化 | `"int8"` |
-| symmetric | 是否对称量化 | `true`, `false` | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整 | `true` |
-| method | 量化方法 | `"minmax"`, `"ssz"`, `"gptq"` | minmax: 最小最大值量化<br/>ssz: ssz权重量化<br/>gptq: gptq权重量化 | `"minmax"` |
+| scope | 量化范围 | `"per_tensor"`, `"per_channel"`, `"per_group"`, `"per_block"` | per_tensor / per_channel / per_group: 常规定义<br/>per_block: MX block 粒度（配合 `dtype: mxfp8`） | `"per_channel"` |
+| dtype | 量化数据类型 | `"int8"`, `"int4"`, `"mxfp8"` | int8/int4: 整数量化。<br/>mxfp8: MX FP8（需 scope 为 per_block，method 为 minmax）。 | `"int8"` |
+| symmetric | 是否对称量化 | `true`, `false` | true: 对称量化，零点为0。<br/>false: 非对称量化，零点可调整。 | `true` |
+| method | 量化方法 | `"minmax"`, `"ssz"`, `"gptq"` | minmax: 最小最大值量化。<br/>ssz: ssz权重量化。<br/>gptq: gptq权重量化。 | `"minmax"` |
+| ext | 扩展参数 | `mse_round` | MXFP8 per-block 权重可配置 `mse_round`，详见 [MinMax MXFP8 ext](minmax.md#mxfp8-per-block-扩展参数-ext)。 | 未设置 |
+
+**`qconfig.weight.ext.mse_round`（MXFP8 权重）**
+
+| 字段 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `mse_round` | `bool` | `false` | 为 `true` 时，在每个 block 上对两种 `shared_exp` 候选（ceil和floor）做量化-反量化，按 MSE 选更优 scale；仅 `dtype: mxfp8` 权重生效。为 `false` 时，默认使用 floor 进行 `shared_exp` 计算。 |
 
 ### 层过滤机制详解
 
