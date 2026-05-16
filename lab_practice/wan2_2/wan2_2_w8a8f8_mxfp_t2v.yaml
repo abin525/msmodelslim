@@ -15,10 +15,12 @@ spec:
           dtype: "mxfp8"
           symmetric: True
           method: "minmax"
+          ext:
+            mse_round: True
       include:
         - "*"
     - type: "online_quarot"
-      include: 
+      include:
         - "*.self_attn.*"
       exclude:
         - "*blocks.0.self_attn*"
