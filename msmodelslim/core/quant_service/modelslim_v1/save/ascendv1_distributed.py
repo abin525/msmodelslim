@@ -178,43 +178,26 @@ class DistributedAscendV1Saver(AscendV1Saver):
         if dist.is_initialized():
             self.prepare_for_distributed(request)
 
-    def postprocess(self, request: BatchProcessRequest) -> None:
-        prefix, module = request.name, request.module
-        _convert_hookir_to_wrapper(module)
-
-        # 用 named_modules 遍历填充 processed_modules（供 post_run memo 去重）
-        # 同时获取模块列表
-        all_modules = list(module.named_modules(
-            memo=self.processed_modules, prefix=prefix))
-
-        if not (dist.is_initialized() and self.dist_helper is not None):
-            for name, sub_module in all_modules:
-                self._process_module_maybe_wrapper_ir(name, sub_module)
-            self.cleanup_for_distributed()
-            return
-
+    def _rank_tasks(self, prefix: str, module: nn.Module):
+        """生成本 rank 应处理的 (全名, 子模块) — 用于 postprocess（queue/slice/local_only 分发）。"""
         dh = self.dist_helper
         rel_of = lambda n: n[len(prefix) + 1:] if n.startswith(prefix) and len(n) > len(prefix) else n
 
-        local_only_names = {n for n in dh._local_only_modules if n != prefix}
+        # local_only: 仅本 rank 持有，直接产出
+        for name in dh._local_only_modules:
+            if name == prefix:
+                continue
+            yield name, module.get_submodule(rel_of(name))
 
         # shared: queue 或 slice 分配
         shared_names = [n for n in dh._shared_modules if n != prefix]
         queue = get_distributed_task_work_queue()
         if queue is not None:
-            world_size = dist.get_world_size()
             if dist.get_rank() == 0:
                 for name in shared_names:
                     queue.put(name)
-                for _ in range(world_size):
+                for _ in range(dist.get_world_size()):
                     queue.put(None)
-
-            # 处理 local_only（直接本 rank）
-            for name in local_only_names:
-                sub = module.get_submodule(rel_of(name))
-                self._process_module_maybe_wrapper_ir(name, sub)
-
-            # 从 queue 拉取 shared 模块
             while True:
                 try:
                     name = queue.get(timeout=300)
@@ -222,14 +205,33 @@ class DistributedAscendV1Saver(AscendV1Saver):
                     break
                 if name is None:
                     break
-                sub = module.get_submodule(rel_of(name))
-                self._process_module_maybe_wrapper_ir(name, sub)
+                yield name, module.get_submodule(rel_of(name))
         else:
             rank_slice = set(dh.get_shared_modules_slice())
-            for name, sub in all_modules:
-                if name in local_only_names or name in rank_slice:
-                    self._process_module_maybe_wrapper_ir(name, sub)
+            for name in shared_names:
+                if name in rank_slice:
+                    yield name, module.get_submodule(rel_of(name))
 
+    def _global_tasks(self):
+        """生成本 rank 应处理的 (全名, 子模块) — 用于 post_run（无分发，全部产出）。"""
+        for name, sub_module in self.model.named_modules(memo=self.processed_modules):
+            yield name, sub_module
+
+    def postprocess(self, request: BatchProcessRequest) -> None:
+        prefix, module = request.name, request.module
+        _convert_hookir_to_wrapper(module)
+
+        # 先遍历填充 processed_modules（供 post_run memo 去重）
+        list(module.named_modules(memo=self.processed_modules, prefix=prefix))
+
+        if not (dist.is_initialized() and self.dist_helper is not None):
+            for name, sub_module in module.named_modules(prefix=prefix):
+                self._process_module_maybe_wrapper_ir(name, sub_module)
+            self.cleanup_for_distributed()
+            return
+
+        for name, sub in self._rank_tasks(prefix, module):
+            self._process_module_maybe_wrapper_ir(name, sub)
         self.cleanup_for_distributed()
 
     def prepare_for_distributed(self, request: BatchProcessRequest) -> None:
@@ -244,8 +246,8 @@ class DistributedAscendV1Saver(AscendV1Saver):
 
     def post_run(self) -> None:
         _convert_hookir_to_wrapper(self.model)
-        for name, sub_module in self.model.named_modules(memo=self.processed_modules):
-            self._process_module_maybe_wrapper_ir(name, sub_module)
+        for name, sub in self._global_tasks():
+            self._process_module_maybe_wrapper_ir(name, sub)
 
         for key, val in self.json_append.items():
             self.json_writer.write(key, val)
@@ -300,28 +302,24 @@ class DistributedAscendV1Saver(AscendV1Saver):
         
     def _merge_safetensor_files(self, file_counts):
         """合并所有rank的safetensors文件"""
-        file_name_prefix = self.safetensors_writer.save_prefix
-        total_files = sum(file_counts)
-
         for rank in range(dist.get_world_size()):
             rank_dir = os.path.join(self.config.save_directory, f"rank_{rank}")
             safetensors_files = sorted([f for f in os.listdir(rank_dir) if f.endswith('.safetensors')])
 
+            # 计算当前rank的文件偏移
             offset = sum(file_counts[:rank])
 
+            # 重命名并移动文件
             for i, file in enumerate(safetensors_files):
                 src = os.path.join(rank_dir, file)
+                # 保持原有的文件命名格式
                 if self.config.part_file_size is None:
-                    # 单文件模式：各 rank 各写一部分，命名带上 rank 避免覆盖
-                    # 只有单 rank 时保持原名
-                    if total_files == 1:
-                        dst = os.path.join(self.config.save_directory, file_name_prefix + ".safetensors")
-                    else:
-                        dst = os.path.join(self.config.save_directory,
-                                           f"{file_name_prefix}-rank_{rank}.safetensors")
+                    dst = os.path.join(self.config.save_directory, self.safetensors_writer.save_prefix)
                 else:
+                    file_name_prefix = self.safetensors_writer.save_prefix
                     dst = os.path.join(self.config.save_directory,
-                                       f"{file_name_prefix}-{offset + i + 1:05d}-of-{total_files:05d}.safetensors")
+                                       f"{file_name_prefix}-{offset + i + 1:05d}-of-{sum(file_counts):05d}.safetensors")
+                # 记录文件映射关系
                 self.file_mappings[rank][file] = os.path.basename(dst)
                 shutil.move(src, dst)
 
