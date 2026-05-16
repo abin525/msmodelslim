@@ -154,7 +154,12 @@ class _DistIterCtx:
         self.module = module
         self.world_size = dist.get_world_size()
         self.rank = dist.get_rank()
+
+        # 多进程 queue 分发带来非确定性；设置环境变量可关闭 queue 回退到轮询
         self.queue = get_distributed_task_work_queue()
+        if os.environ.get("MSMODELSLIM_SAVE_DISABLE_QUEUE") == "1":
+            self.queue = None
+
         # 构造 DistHelper，通过 all_gather_object 识别本 rank 的 local_only 模块
         self._dist_helper = DistHelper(module, prefix=prefix)
         self.local_only_names = self._dist_helper._local_only_modules
@@ -210,6 +215,9 @@ class DistributedAscendV1Saver(AscendV1Saver):
         # 4. 过滤出未处理模块中的 shared 模块并使用遍历
         shared_items = [(n, s) for n, s in all_modules if n not in ctx.local_only_names]
         if ctx.queue is not None:
+            logger.debug("[QueueDistribute] prefix=%s shared=%d — non-deterministic, "
+                         "set MSMODELSLIM_SAVE_DISABLE_QUEUE=1 for round-robin",
+                         prefix, len(shared_items))
             shared_map = dict(shared_items)
             if ctx.rank == 0:
                 for name, _ in shared_items:
