@@ -30,6 +30,9 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import torch.multiprocessing as mp
+import torch.distributed as dist
+
 import pytest
 from torch import nn
 
@@ -45,6 +48,32 @@ from msmodelslim.core.quant_service.modelslim_v1.save.ascendv1_distributed impor
     decorate_on_methods,
 )
 from msmodelslim.core.base.protocol import BatchProcessRequest
+
+
+def _iter_tasks_mp_worker(rank, world_size, temp_dir, queue, results):
+    """Worker for multi-process _iter_tasks test."""
+    os.environ['MASTER_ADDR'] = '127.0.0.1'
+    os.environ['MASTER_PORT'] = str(29500)
+
+    dist.init_process_group(backend='gloo', world_size=world_size, rank=rank)
+    try:
+        from unittest.mock import patch, MagicMock
+
+        adapter = MagicMock()
+        adapter.model_path = temp_dir
+
+        config = DistributedAscendV1Config(save_directory=temp_dir, part_file_size=4)
+        model = SimpleModel()
+
+        with patch('msmodelslim.core.quant_service.modelslim_v1.save.'
+                   'ascendv1_distributed.get_distributed_task_work_queue',
+                   return_value=queue):
+            saver = DistributedAscendV1Saver(model, config, adapter)
+            saver.safetensors_writer = MagicMock()
+            saver.json_writer = MagicMock()
+            results[rank] = [n for n, _ in saver._iter_tasks("", model)]
+    finally:
+        dist.destroy_process_group()
 
 
 class SimpleModel(nn.Module):
@@ -648,6 +677,41 @@ class TestDistributedAscendV1Saver:
 
             results = list(saver._iter_tasks("test", mock_model))
             assert len(results) == 3  # model has 3 sub-modules
+
+    def test_iter_tasks_multiprocess(self, temp_dir):
+        """Real multi-process test: _iter_tasks distributes modules via queue across ranks."""
+        world_size = 2
+        ctx = mp.get_context("spawn")
+        queue = ctx.Queue()
+        manager = ctx.Manager()
+        results = manager.dict()
+
+        model = SimpleModel()
+        all_module_names = set(n for n, _ in model.named_modules())
+
+        processes = []
+        for rank in range(world_size):
+            p = ctx.Process(
+                target=_iter_tasks_mp_worker,
+                args=(rank, world_size, temp_dir, queue, results)
+            )
+            p.start()
+            processes.append(p)
+
+        for p in processes:
+            p.join(timeout=30)
+            assert p.exitcode == 0, f"Process {p.pid} failed with exitcode {p.exitcode}"
+
+        covered = set()
+        for rank in range(world_size):
+            rank_modules = set(results[rank])
+            assert len(rank_modules) > 0, f"Rank {rank} got no modules"
+            assert rank_modules.isdisjoint(covered), \
+                f"Rank {rank} got modules already assigned: {rank_modules & covered}"
+            covered |= rank_modules
+
+        assert covered == all_module_names, \
+            f"Missing modules: {all_module_names - covered}"
 
     @patch(
         'msmodelslim.core.quant_service.modelslim_v1.save.'

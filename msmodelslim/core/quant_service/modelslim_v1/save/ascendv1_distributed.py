@@ -186,6 +186,7 @@ class DistributedAscendV1Saver(AscendV1Saver):
         else:
             self.file_mappings = [{}]
 
+
     def support_distributed(self) -> bool:
         return True
 
