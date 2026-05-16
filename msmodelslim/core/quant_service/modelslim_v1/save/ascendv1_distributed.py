@@ -146,16 +146,8 @@ def decorate_on_methods(cls):
     return wrapper_class()
 
 
-class _BypassFilterHelper:
-    """替换 dist_helper 用，使 save_this_rank_only 装饰器允许所有模块保存（queue 已负责分发）。"""
-    @staticmethod
-    def is_local_only(name: str) -> bool:
-        return True
-
-
 @QABCRegistry.register(dispatch_key=DistributedAscendV1Config, abc_class=AutoSessionProcessor)
 @logger_setter(prefix='msmodelslim.saver.ascend_v1_distributed')  # 4-level: msmodelslim.core.quant_service.modelslim_v1
-@decorate_on_methods  # 自动装饰所有 on_xxx 方法
 class DistributedAscendV1Saver(AscendV1Saver):
     """
     支持分布式保存的 ascendV1 量化模型保存器。
@@ -186,33 +178,23 @@ class DistributedAscendV1Saver(AscendV1Saver):
         if dist.is_initialized():
             self.prepare_for_distributed(request)
 
-    def postprocess(self, request: BatchProcessRequest) -> None:
-        prefix, module = request.name, request.module
-        _convert_hookir_to_wrapper(module)
-        sub_modules = list(module.named_modules(memo=self.processed_modules, prefix=prefix))
+    def _rank_tasks(self, prefix: str, module: nn.Module):
+        """生成本 rank 应处理的 (全名, 子模块) 序列。"""
+        dh = self.dist_helper
+        rel_of = lambda n: n[len(prefix) + 1:] if n.startswith(prefix) and len(n) > len(prefix) else n
 
+        # local_only 模块仅本 rank 持有，直接产出
+        for name in dh._local_only_modules:
+            yield name, module.get_submodule(rel_of(name))
+
+        # shared 模块通过 queue 或 slice 分配
         queue = get_distributed_task_work_queue()
-        if dist.is_initialized() and queue is not None:
-            world_size = dist.get_world_size()
-            rank = dist.get_rank()
-
-            # 绕过 save_this_rank_only 装饰器（queue 已负责分发，装饰器的
-            # shared_modules_slice 分配与之冲突）
-            saved_helper = getattr(self, 'dist_helper', None)
-            saved_slice = getattr(self, 'shared_modules_slice', None)
-            self.dist_helper = _BypassFilterHelper()
-            self.shared_modules_slice = []
-
-            # 所有子模块（含层自身）都通过 queue 分发。层自身是容器模块，
-            # on_float_module(recurse=False) 无直接参数，处理是空操作。
-            child_modules = sub_modules  # 不跳过第一个
-            if rank == 0:
-                for name, _ in child_modules:
+        if queue is not None:
+            if dist.get_rank() == 0:
+                for name in dh._shared_modules:
                     queue.put(name)
-                for _ in range(world_size):
+                for _ in range(dist.get_world_size()):
                     queue.put(None)
-
-            processed = 0
             while True:
                 try:
                     name = queue.get(timeout=300)
@@ -220,21 +202,26 @@ class DistributedAscendV1Saver(AscendV1Saver):
                     break
                 if name is None:
                     break
-                sub_module = module.get_submodule(name[len(prefix) + 1:] if name.startswith(prefix) else name)
-                self._process_module_maybe_wrapper_ir(name, sub_module)
-                processed += 1
-
-            self.dist_helper = saved_helper
-            self.shared_modules_slice = saved_slice
-
-            get_logger().info(
-                "[DistributedSave] layer=%s rank=%d processed=%d/%d",
-                prefix, rank, processed, len(child_modules),
-            )
+                yield name, module.get_submodule(rel_of(name))
         else:
-            for name, sub_module in sub_modules:
-                self._process_module_maybe_wrapper_ir(name, sub_module)
+            rank_slice = set(dh.get_shared_modules_slice())
+            for name in dh._shared_modules:
+                if name in rank_slice:
+                    yield name, module.get_submodule(rel_of(name))
 
+    def postprocess(self, request: BatchProcessRequest) -> None:
+        prefix, module = request.name, request.module
+        _convert_hookir_to_wrapper(module)
+
+        if not (dist.is_initialized() and self.dist_helper is not None):
+            for name, sub_module in module.named_modules(
+                    memo=self.processed_modules, prefix=prefix):
+                self._process_module_maybe_wrapper_ir(name, sub_module)
+            self.cleanup_for_distributed()
+            return
+
+        for name, sub in self._rank_tasks(prefix, module):
+            self._process_module_maybe_wrapper_ir(name, sub)
         self.cleanup_for_distributed()
 
     def prepare_for_distributed(self, request: BatchProcessRequest) -> None:
@@ -243,49 +230,6 @@ class DistributedAscendV1Saver(AscendV1Saver):
 
     def cleanup_for_distributed(self) -> None:
         self.dist_helper = None
-
-    def _distributed_save_submodules(self, module_names: List[str]) -> None:
-        """通过共享队列或静态轮询分发子模块保存任务。"""
-        world_size = dist.get_world_size()
-        rank = dist.get_rank()
-        queue = get_distributed_task_work_queue()
-
-        if queue is not None:
-            if rank == 0:
-                for name in module_names:
-                    queue.put(name)
-                for _ in range(world_size):
-                    queue.put(None)
-
-            get_logger().info(
-                "[DistributedSave] queue mode start: total_tasks=%d rank=%d",
-                len(module_names), rank,
-            )
-            processed = 0
-            while True:
-                try:
-                    name = queue.get(timeout=300)
-                except Exception:
-                    get_logger().warning(
-                        "[DistributedSave] queue get timeout, rank=%d processed=%d",
-                        rank, processed,
-                    )
-                    break
-                if name is None:
-                    break
-                module = self.model.get_submodule(name)
-                self._process_module_maybe_wrapper_ir(name, module)
-                processed += 1
-            get_logger().info(
-                "[DistributedSave] queue mode done: rank=%d processed=%d",
-                rank, processed,
-            )
-        else:
-            # 无共享队列 → 静态轮询
-            for idx in range(rank, len(module_names), world_size):
-                name = module_names[idx]
-                module = self.model.get_submodule(name)
-                self._process_module_maybe_wrapper_ir(name, module)
 
     def _sync_save_metadata(self) -> None:
         """DTS 分发后各 rank 看到部分状态，all_gather 合并。"""
@@ -327,24 +271,18 @@ class DistributedAscendV1Saver(AscendV1Saver):
 
     def post_run(self) -> None:
         _convert_hookir_to_wrapper(self.model)
-
-        # 收集未被 postprocess 处理过的全局模块（权重不在 meta device 上）
         global_modules = list(self.model.named_modules(memo=self.processed_modules))
 
-        if dist.is_initialized():
-            module_names = [name for name, _ in global_modules]
-            # post_run 也需要绕过装饰器——queue 已负责分发
-            saved_helper = getattr(self, 'dist_helper', None)
-            saved_slice = getattr(self, 'shared_modules_slice', None)
-            self.dist_helper = _BypassFilterHelper()
-            self.shared_modules_slice = []
-            self._distributed_save_submodules(module_names)
-            self.dist_helper = saved_helper
-            self.shared_modules_slice = saved_slice
-            self._sync_save_metadata()
-        else:
+        if not dist.is_initialized():
             for name, sub_module in global_modules:
                 self._process_module_maybe_wrapper_ir(name, sub_module)
+        else:
+            world_size = dist.get_world_size()
+            rank = dist.get_rank()
+            for idx, (name, sub_module) in enumerate(global_modules):
+                if idx % world_size == rank:
+                    self._process_module_maybe_wrapper_ir(name, sub_module)
+            self._sync_save_metadata()
 
         for key, val in self.json_append.items():
             self.json_writer.write(key, val)
