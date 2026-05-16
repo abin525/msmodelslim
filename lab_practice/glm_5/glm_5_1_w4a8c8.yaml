@@ -8,7 +8,7 @@ metadata:
     w_bit: 4
     a_bit: 8
     is_sparse: False
-    kv_cache: False
+    kv_cache: True
 
 default_w4a8_dynamic: &default_w4a8_dynamic
   act:

@@ -8,7 +8,7 @@ metadata:
     w_bit: 8
     a_bit: 8
     is_sparse: False
-    kv_cache: False
+    kv_cache: True
 
 default_w8a8: &default_w8a8
   act:
