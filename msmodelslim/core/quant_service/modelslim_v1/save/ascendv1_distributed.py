@@ -185,13 +185,16 @@ class DistributedAscendV1Saver(AscendV1Saver):
 
         # local_only 模块仅本 rank 持有，直接产出
         for name in dh._local_only_modules:
+            if name == prefix:
+                continue  # 跳过层自身，get_submodule 无法解析
             yield name, module.get_submodule(rel_of(name))
 
         # shared 模块通过 queue 或 slice 分配
+        shared_names = [n for n in dh._shared_modules if n != prefix]  # 剔除层自身
         queue = get_distributed_task_work_queue()
         if queue is not None:
             if dist.get_rank() == 0:
-                for name in dh._shared_modules:
+                for name in shared_names:
                     queue.put(name)
                 for _ in range(dist.get_world_size()):
                     queue.put(None)
@@ -205,7 +208,7 @@ class DistributedAscendV1Saver(AscendV1Saver):
                 yield name, module.get_submodule(rel_of(name))
         else:
             rank_slice = set(dh.get_shared_modules_slice())
-            for name in dh._shared_modules:
+            for name in shared_names:
                 if name in rank_slice:
                     yield name, module.get_submodule(rel_of(name))
 
@@ -271,7 +274,12 @@ class DistributedAscendV1Saver(AscendV1Saver):
 
     def post_run(self) -> None:
         _convert_hookir_to_wrapper(self.model)
-        global_modules = list(self.model.named_modules(memo=self.processed_modules))
+        # named_modules(memo=) 用模块对象去重，但 runner 替换层时创建新对象，
+        # 导致层内子模块重新出现在 global_modules 中。按前缀过滤已保存的。
+        global_modules = [
+            (n, m) for n, m in self.model.named_modules(memo=self.processed_modules)
+            if not n.startswith('model.layers.')
+        ]
 
         if not dist.is_initialized():
             for name, sub_module in global_modules:
