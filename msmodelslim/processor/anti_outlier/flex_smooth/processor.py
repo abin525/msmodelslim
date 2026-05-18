@@ -359,13 +359,6 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
             get_logger().warning(f"No subgraphs to process for current layer.")
             return
 
-        world_size = dist.get_world_size() if dist.is_initialized() else 1
-        if world_size <= 1:
-            # 单卡快速路径：跳过 DTS 框架开销，直接串行执行
-            for idx, adapter_config in enumerate(self.sorted_configs, start=1):
-                self._process_single_subgraph(adapter_config)
-            return
-
         with DistributedTaskScheduler(self.model) as scheduler:
             for idx, adapter_config in enumerate(self.sorted_configs, start=1):
                 m = adapter_config.mapping
