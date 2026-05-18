@@ -359,6 +359,13 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
             get_logger().warning(f"No subgraphs to process for current layer.")
             return
 
+        world_size = dist.get_world_size() if dist.is_initialized() else 1
+        if world_size <= 1:
+            # 单卡快速路径：跳过 DTS 框架开销，直接串行执行
+            for idx, adapter_config in enumerate(self.sorted_configs, start=1):
+                self._process_single_subgraph(adapter_config)
+            return
+
         with DistributedTaskScheduler(self.model) as scheduler:
             for idx, adapter_config in enumerate(self.sorted_configs, start=1):
                 m = adapter_config.mapping
@@ -429,15 +436,6 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
                 linear_name
             )
             return None
-
-        # # 多卡同步：收集所有卡的 tensor，确保 alpha/beta 搜索使用相同的数据
-        # # 只有共享模块才需要进行多卡同步
-        # if (local_tensors and self.dist_helper is not None and self.dist_helper.is_shared(linear_name)):
-        #     tensors = sync_gather_tensor_lists(local_tensors)
-        # else:
-        #     # 单卡场景、非共享模块或空列表，直接使用本地 tensor
-        #     tensors = local_tensors
-
         # 创建 FlexAWQSSZContext
         smooth_context = FlexAWQSSZContext(
             version=1,
@@ -445,37 +443,3 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
         )
 
         return smooth_context
-
-    def _flexawqssz_worker(self, idx) -> None:
-        adapter_config = self.sorted_configs[idx-1]
-        priority = self.SUBGRAPH_PRIORITY.get(adapter_config.subgraph_type, 999)
-        module_name = adapter_config.mapping.source \
-            if adapter_config.mapping.source else adapter_config.mapping.targets[0]
-        get_logger().debug(
-            "  %d. %s (priority: %d) - %s", idx, adapter_config.subgraph_type, priority, module_name
-        )
-        self._process_single_subgraph(adapter_config)
-
-    def _process_subgraphs_by_priority(self) -> None:
-        """Process subgraphs in priority order"""
-        get_logger().debug("Starting smoothing application")
-        self.sorted_configs = sorted(
-            self.adapter_config,
-            key=lambda x: self.SUBGRAPH_PRIORITY.get(x.subgraph_type, 999)
-        )
-
-        if not self.sorted_configs:
-            get_logger().warning(f"No subgraphs to process for current layer.")
-            return
-
-        # worker = 
-        with DistributedTaskScheduler(self.model) as scheduler:
-            for idx, adapter_config in enumerate(self.sorted_configs, start=1):
-                m = adapter_config.mapping
-                scheduler.submit(fn=self._flexawqssz_worker, 
-                                 args=(idx,),
-                                 dependencies=([m.source] if m.source else []) + list(m.targets),
-                                )
-            
-            scheduler.run()
-        self.sorted_configs = None
