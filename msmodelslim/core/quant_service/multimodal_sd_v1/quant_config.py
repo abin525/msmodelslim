@@ -31,12 +31,12 @@ from typing_extensions import Self, Literal
 from torch import nn
 
 from msmodelslim.core.const import RunnerType
+from msmodelslim.processor.base import AutoProcessorConfigList
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1QuantConfig, PriorStageConfig
 from msmodelslim.core.quant_service.modelslim_v1.save.saver import AutoSaverConfigList
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception_decorator import exception_handler
-from msmodelslim.processor.base import AutoProcessorConfigList
 from .legacy_pipeline_interface import LegacyMultimodalPipelineInterface
 from .pipeline_interface import MultimodalPipelineInterface
 
@@ -55,7 +55,7 @@ class PerExpertProcessConfig(BaseModel):
     When specified in `MultimodalSDConfig.per_expert`, overrides the default
     `spec.process` for the matching expert model during quantization.
     """
-    process: Optional[List[Dict[str, Any]]] = None
+    process: Optional[AutoProcessorConfigList] = None
 
 
 # 多模态基础配置

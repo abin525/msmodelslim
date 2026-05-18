@@ -125,11 +125,15 @@ class TestPerExpertConfig:
     def test_per_expert_process_config_with_process(self):
         """PerExpertProcessConfig 接受 process 列表"""
         process_list = [
-            {"type": "linear_quant", "qconfig": {"weight": {"dtype": "mxfp8"}}},
-            {"type": "fa3_quant", "qconfig": {"dtype": "fp8_e4m3"}},
+            {"type": "smooth_quant"},
+            {"type": "load"},
         ]
         config = PerExpertProcessConfig(process=process_list)
-        assert config.process == process_list
+        # After AutoProcessorConfigList validation, items become AutoProcessorConfig objects
+        assert config.process is not None
+        assert len(config.process) == 2
+        # Verify they were properly parsed into config objects
+        assert config.process[0].type == "smooth_quant"
 
     def test_multimodal_sd_config_with_per_expert(self):
         """MultimodalSDConfig 支持 per_expert 字段"""
@@ -137,17 +141,20 @@ class TestPerExpertConfig:
             dump_config=DumpConfig(),
             per_expert={
                 "low_noise_model": {
-                    "process": [{"type": "linear_quant"}]
+                    "process": [{"type": "smooth_quant"}]
                 },
                 "high_noise_model": {
-                    "process": [{"type": "linear_quant"}, {"type": "fa3_quant"}]
+                    "process": [{"type": "smooth_quant"}, {"type": "load"}]
                 },
             }
         )
         assert config.per_expert is not None
         assert "low_noise_model" in config.per_expert
-        assert config.per_expert["low_noise_model"].process == [{"type": "linear_quant"}]
-        assert config.per_expert["high_noise_model"].process == [{"type": "linear_quant"}, {"type": "fa3_quant"}]
+        assert len(config.per_expert["low_noise_model"].process) == 1
+        assert config.per_expert["low_noise_model"].process[0].type == "smooth_quant"
+        assert len(config.per_expert["high_noise_model"].process) == 2
+        assert config.per_expert["high_noise_model"].process[0].type == "smooth_quant"
+        assert config.per_expert["high_noise_model"].process[1].type == "load"
 
     def test_multimodal_sd_config_per_expert_optional(self):
         """per_expert 为可选字段，不设置时默认为 None"""
@@ -162,7 +169,7 @@ class TestPerExpertConfig:
                 "per_expert": {
                     "low_noise_model": {
                         "process": [
-                            {"type": "linear_quant", "qconfig": {"weight": {"dtype": "int8"}}}
+                            {"type": "smooth_quant", "alpha": 0.8}
                         ]
                     }
                 }
@@ -172,14 +179,13 @@ class TestPerExpertConfig:
         per_expert = config.multimodal_sd_config.per_expert
         assert per_expert is not None
         assert "low_noise_model" in per_expert
-        assert per_expert["low_noise_model"].process[0]["type"] == "linear_quant"
-        assert per_expert["low_noise_model"].process[0]["qconfig"]["weight"]["dtype"] == "int8"
+        assert per_expert["low_noise_model"].process[0].type == "smooth_quant"
 
     def test_per_expert_non_expert_not_interferes_extra_params(self):
         """per_expert 不影响 extra_params 中 model_config 的传递"""
         config = MultimodalSDConfig(
             dump_config=DumpConfig(),
-            per_expert={"low_noise_model": {"process": [{"type": "linear_quant"}]}},
+            per_expert={"low_noise_model": {"process": [{"type": "smooth_quant"}]}},
             model_config={"task": "t2v-A14B", "prompt": "test"}
         )
         assert "model_config" in config.extra_params
