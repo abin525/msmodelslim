@@ -140,7 +140,7 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             dist.all_gather_object(gathered, cat)
             parts = [t for t in gathered if isinstance(t, torch.Tensor) and t.numel() > 0]
             if parts:
-                merged[key] = torch.cat(parts, dim=0)
+                merged[key] = [torch.cat(parts, dim=0)]
         self.act_dict = merged
 
     # ---- end distributed helpers ----------------------------------------
@@ -209,9 +209,11 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             max_samples=self.config.max_samples,
             steps=self.config.steps,
         )
+        npu_device = torch.device(f"npu:{torch.npu.current_device()}")
         adapted_matrix = optimizer.optimize(
             act_matrix,
             self.rot_matrix,
+            device=npu_device,
         )
 
         ctx = get_current_context()
