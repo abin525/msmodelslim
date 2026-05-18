@@ -37,7 +37,7 @@ from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
-from msmodelslim.utils.distributed.dist_helper import DistHelper, is_rank_zero
+from msmodelslim.utils.distributed.dist_helper import DistHelper
 from .interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 
 
@@ -64,14 +64,14 @@ class FA3QuantProcessorConfig(AutoProcessorConfig):
 class _FA3PerHeadObserver(nn.Module):
     """监测器：复用 MsMinMaxObserver 的按维度统计，得到 per-head min/max。"""
 
-    def __init__(self, ratio: float = 1.0, dist_helper: Optional[DistHelper] = None, name: str = ""):
+    def __init__(self, ratio: float = 1.0, name: str = ""):
         super().__init__()
         self._observer = RecallWindowObserver(
             RecallWindowObserverConfig(
                 ratio=ratio,
                 dim=-1,
                 keepdim=True))
-        self._dist_helper = dist_helper
+        self._dist_helper = None
         self._name = name
 
     @property
@@ -81,7 +81,7 @@ class _FA3PerHeadObserver(nn.Module):
     @property
     def max_val(self) -> Optional[torch.Tensor]:
         return self._observer.get_max()
-
+    
     @torch.no_grad()
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # 对 (B, H, S, D) 按 [0, 2, 3] 归约，保留 H 维；keepdim=True 得到形如 (1, H, 1, 1)
@@ -91,73 +91,9 @@ class _FA3PerHeadObserver(nn.Module):
         self._observer.update(samples, sync=sync)
         return x
 
-    def sync_stats_across_ranks(self) -> None:
-        """
-        对 shared 模块的统计量执行跨卡 all_reduce 同步。
-
-        min 取所有卡的最小值，max 取所有卡的最大值，
-        以确保量化范围覆盖所有卡的数据。
-        """
-        if self._dist_helper is None or not self._dist_helper.is_shared(self._name):
-            return
-
-        if not dist.is_initialized():
-            return
-
-        min_v = self._observer.get_min()
-        max_v = self._observer.get_max()
-
-        if min_v is None or max_v is None:
-            return
-
-        # all_reduce 是求和操作，min 需要取负后求和再取负
-        # max 直接求和（取平均）即可
-        world_size = dist.get_world_size()
-        if world_size <= 1:
-            return
-
-        # 对 min 取 all_reduce min
-        dist.all_reduce(min_v, op=dist.ReduceOp.MIN)
-        # 对 max 取 all_reduce max
-        dist.all_reduce(max_v, op=dist.ReduceOp.MAX)
-
-        # 将同步后的值写回 observer
-        self._observer.set_min_max(min_v, max_v)
-
-
-def _sync_qparam_across_ranks(min_v: torch.Tensor, max_v: torch.Tensor) -> tuple:
-    """
-    跨卡同步量化统计量并计算 qparam。
-
-    对所有 rank 的 min 取 MIN op，对 max 取 MAX op，
-    然后用同步后的统计量计算 qparam。
-
-    由于 calculate_qparam 是纯函数，所有 rank 用相同输入会得到相同输出，
-    因此无需广播 qparam 结果。
-
-    Args:
-        min_v: 本卡采集的 min 值，形状 (H,)
-        max_v: 本卡采集的 max 值，形状 (H,)
-
-    Returns:
-        tuple: (同步后的 min, 同步后的 max)
-    """
-    if not dist.is_initialized():
-        return min_v, max_v
-
-    world_size = dist.get_world_size()
-    if world_size == 1:
-        return min_v, max_v
-
-    # 克隆以避免修改原始数据
-    min_sync = min_v.clone()
-    max_sync = max_v.clone()
-
-    # 对 min 取所有卡的最小值，对 max 取所有卡的最大值
-    dist.all_reduce(min_sync, op=dist.ReduceOp.MIN)
-    dist.all_reduce(max_sync, op=dist.ReduceOp.MAX)
-
-    return min_sync, max_sync
+    def set_dist_helper(self, dist_helper:DistHelper):
+        """设置分布式辅助类"""
+        self._dist_helper = dist_helper
 
 
 @QABCRegistry.register(dispatch_key=FA3QuantProcessorConfig, abc_class=AutoSessionProcessor)
@@ -188,11 +124,8 @@ class FA3QuantProcessor(AutoSessionProcessor):
         return True
 
     def preprocess(self, request: BatchProcessRequest) -> None:
-        if dist.is_initialized():
-            self.dist_helper = DistHelper(request.module, prefix=request.name)
-            get_logger().info(f"FA3QuantProcessor initialized with DistHelper for {request.name}")
-
         # 1) 调用适配器接口注入占位模块（如果提供）
+        # 期望适配器实现方法：install_fa3_placeholders(module, should_inject) -> None
         try:
             self.adapter.inject_fa3_placeholders(
                 request.name,
@@ -204,34 +137,29 @@ class FA3QuantProcessor(AutoSessionProcessor):
 
         # 2) 将占位模块替换为监测器
         for name, submodule in request.module.named_modules(prefix=request.name):
-            if isinstance(submodule, FA3QuantPlaceHolder):
-                observer = _FA3PerHeadObserver(
-                    ratio=submodule.get_ratio(),
-                    dist_helper=self.dist_helper,
-                    name=name
-                )
-                self.model.set_submodule(name, observer)
+            if not isinstance(submodule, FA3QuantPlaceHolder):
+                continue
+
+            observer = _FA3PerHeadObserver(
+                ratio=submodule.get_ratio(),
+                name=name
+            )
+            self.model.set_submodule(name, observer)
+
+        # 3) 设置分布式辅助类
+        if dist.is_initialized():
+            self.dist_helper = DistHelper(request.module, prefix=request.name)
+            for _, submodule in request.module.named_modules(prefix=request.name):
+                if not isinstance(submodule, _FA3PerHeadObserver):
+                    continue
+                submodule.set_dist_helper(self.dist_helper)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         qconfig = self.config.qconfig
-
-        if dist.is_initialized():
-            world_size = dist.get_world_size()
-            if is_rank_zero():
-                get_logger().info(
-                    f"FA3 multi-card postprocess: {world_size} cards, "
-                    f"scope={qconfig.scope}"
-                )
-
         # 遍历所有 observer，先同步统计量，再创建 IR
         for name, submodule in request.module.named_modules(prefix=request.name):
             if not isinstance(submodule, _FA3PerHeadObserver):
                 continue
-
-            # 关键修改1：对 shared 模块执行跨卡 all_reduce 同步
-            if dist.is_initialized() and self.dist_helper is not None:
-                if self.dist_helper.is_shared(name):
-                    submodule.sync_stats_across_ranks()
 
             if qconfig.scope == QScope.PER_HEAD:
                 # per-head 需要从 observer 获取统计数据
@@ -244,13 +172,9 @@ class FA3QuantProcessor(AutoSessionProcessor):
                 min_v = submodule.min_val.squeeze()
                 max_v = submodule.max_val.squeeze()
 
-                # 关键修改2：使用 all_reduce 同步后的统计量计算 qparam
-                # 由于 calculate_qparam 是纯函数，所有 rank 用相同输入得到相同输出
-                min_v_sync, max_v_sync = _sync_qparam_across_ranks(min_v, max_v)
-
                 q_param = calculate_qparam(
-                    min_val=min_v_sync,
-                    max_val=max_v_sync,
+                    min_val=min_v,
+                    max_val=max_v,
                     q_dtype=qconfig.dtype,
                     q_scope=qconfig.scope,
                     symmetric=qconfig.symmetric,
@@ -260,6 +184,7 @@ class FA3QuantProcessor(AutoSessionProcessor):
 
             # per-token 不需要 observer，直接创建 IR
             elif qconfig.scope == QScope.PER_TOKEN:
+                # 创建空的QParam，per-token在forward中动态计算
                 from msmodelslim.ir.qal import QParam, QScheme
                 q_param = QParam(scheme=self.config.qconfig.to_scheme())
                 ir = FakeQuantActivationPerToken(q_param)
