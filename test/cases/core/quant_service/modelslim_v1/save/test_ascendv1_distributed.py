@@ -531,8 +531,8 @@ class TestDistributedAscendV1Saver:
             'msmodelslim.core.quant_service.modelslim_v1.save.'
             'ascendv1_distributed'
         )
-        # _sync_save_metadata 和 merge_ranks 都会调 all_gather_object，
-        # 用 gather_all 把 obj 抄到 output_list 各位置，兼容各种类型。
+        # merge_ranks 会调 all_gather_object，
+        # 用 gather_all 把 obj 抄到 output_list 各位置。
         def gather_all(output_list, obj):
             for i in range(len(output_list)):
                 output_list[i] = obj
