@@ -49,11 +49,21 @@ class DumpConfig(BaseModel):
     dump_data_dir: str = Field(default="")
 
 
+class PerExpertProcessConfig(BaseModel):
+    """Per-expert quantization processor override.
+
+    When specified in `MultimodalSDConfig.per_expert`, overrides the default
+    `spec.process` for the matching expert model during quantization.
+    """
+    process: Optional[List[Dict[str, Any]]] = None
+
+
 # 多模态基础配置
 class MultimodalSDConfig(BaseModel):
     dump_config: DumpConfig
     # 推理参数
     inference_config: Optional[Dict[str, Any]] = Field(default=None)
+    per_expert: Optional[Dict[str, PerExpertProcessConfig]] = None
     # 允许接收未定义的额外参数（迁移期旧字段 model_config 等可落在 model_extra）
     model_config = {"extra": "allow"}
 
