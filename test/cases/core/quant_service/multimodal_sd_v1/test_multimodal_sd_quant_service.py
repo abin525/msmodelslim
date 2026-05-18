@@ -61,6 +61,7 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
             capture_mode='args', dump_data_dir="/tmp/test_dump", enable_dump=True
         )
         # 处理/保存配置（2个实例，覆盖多配置场景）
+        self.mock_quant_spec.multimodal_sd_config.per_expert = None
         self.mock_quant_spec.process = [Mock(), Mock()]
         self.mock_quant_spec.save = [Mock(), Mock()]
         self.mock_quant_spec.runner = "layer_wise"
