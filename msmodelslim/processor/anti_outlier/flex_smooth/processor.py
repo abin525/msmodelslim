@@ -241,14 +241,9 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
         
         super().preprocess(request)
     
-    def process(self, request: BatchProcessRequest) -> None:
-        if self.is_data_free():
-            return
-
-        super().process(request)
-        self.stats_collector.sync_act_stats(on_cpu=False)
-    
     def postprocess(self, request: BatchProcessRequest) -> None:
+        # 同步激活统计信息，必须在super().postprocess(request)清理资源之前执行
+        self.stats_collector.sync_act_stats(on_cpu=False)
         super().postprocess(request)
         # 清理分布式辅助类
         self.stats_collector.set_dist_helper(None)
