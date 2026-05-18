@@ -215,9 +215,6 @@ class DistributedAscendV1Saver(AscendV1Saver):
         # 4. 过滤出未处理模块中的 shared 模块并使用遍历
         shared_items = [(n, s) for n, s in all_modules if n not in ctx.local_only_names]
         if ctx.queue is not None:
-            logger.debug("[QueueDistribute] prefix=%s shared=%d — non-deterministic, "
-                         "set MSMODELSLIM_SAVE_DISABLE_QUEUE for round-robin",
-                         prefix, len(shared_items))
             shared_map = dict(shared_items)
             if ctx.rank == 0:
                 for name, _ in shared_items:
