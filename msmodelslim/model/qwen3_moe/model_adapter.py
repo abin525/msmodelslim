@@ -81,8 +81,6 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
         for layer_idx in range(self.config.num_hidden_layers):
             # Norm-Linear融合的映射配置：输入层归一化到QKV投影
             norm_linear_mapping_config = MappingConfig(
@@ -112,19 +110,6 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
                     }
                 ),
             ])
-
-            # up-down 子图
-            for expert in range(expert_num):
-                up_down_mapping_config = MappingConfig(
-                        source=f"model.layers.{layer_idx}.mlp.experts.{expert}.up_proj",  # 上投影层
-                        targets=[f"model.layers.{layer_idx}.mlp.experts.{expert}.down_proj"]  # 下投影层
-                    )
-                adapter_config.extend([
-                    AdapterConfig(
-                        subgraph_type="up-down",
-                        mapping=up_down_mapping_config
-                    )
-                ])
 
         return adapter_config
 
