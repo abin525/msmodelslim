@@ -213,6 +213,10 @@ class AutoSaverProcessor(AutoSessionProcessor):
     def on_w4a8_mx_dynamic_per_block(self, prefix: str, module: qir.W4A8MXDynamicPerBlockFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w4a8_mx_dynamic_per_block method for {self.__class__.__name__}")
+    
+    def on_w4a4_mx_dynamic_dual_scale(self, prefix: str, module: qir.W4A4MXDynamicDualScaleFakeQuantLinear):
+        raise NotImplementedError(
+            f"You should implement the on_w4a4_mx_dynamic_dual_scale method for {self.__class__.__name__}")
 
     def on_w4a8_dynamic(self, prefix: str, module: qir.W4A8DynamicFakeQuantLinear):
         raise NotImplementedError(f"You should implement the on_w4a8_dynamic method for {self.__class__.__name__}")
