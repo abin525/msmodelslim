@@ -213,7 +213,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
             
             # Find available port in main process.
             # 认领制：自己设置的 MASTER_PORT 在 spawn 后清理，避免污染多阶段量化的后续 mp.spawn 调用；
-            # 外部预设的 MASTER_PORT（如 torchrun 启动）则保留。
+            # 外部预设的 MASTER_PORT（通过环境变量传入）则保留。
             _port_set_by_us = False
             if 'MASTER_PORT' not in os.environ:
                 master_port = find_free_port()
