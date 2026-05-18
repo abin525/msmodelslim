@@ -410,14 +410,6 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
             )
             return None
 
-        # # 多卡同步：收集所有卡的 tensor，确保 alpha/beta 搜索使用相同的数据
-        # # 只有共享模块才需要进行多卡同步
-        # if (local_tensors and self.dist_helper is not None and self.dist_helper.is_shared(linear_name)):
-        #     tensors = sync_gather_tensor_lists(local_tensors)
-        # else:
-        #     # 单卡场景、非共享模块或空列表，直接使用本地 tensor
-        #     tensors = local_tensors
-
         # 创建 FlexAWQSSZContext
         smooth_context = FlexAWQSSZContext(
             version=1,
@@ -448,7 +440,6 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
             get_logger().warning(f"No subgraphs to process for current layer.")
             return
 
-        # worker = 
         with DistributedTaskScheduler(self.model) as scheduler:
             for idx, adapter_config in enumerate(self.sorted_configs, start=1):
                 m = adapter_config.mapping
