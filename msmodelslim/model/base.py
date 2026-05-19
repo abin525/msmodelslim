@@ -22,8 +22,7 @@ See the Mulan PSL v2 for more details.
 from pathlib import Path
 from typing import Dict
 
-from .interface import IModelAdapterLoader
-from .interface_hub import IModel
+from .interface import IModel, IModelAdapterLoader
 from msmodelslim.utils.dependency_check import (
     DependencyChecker,
     get_require_packages_from_target,
