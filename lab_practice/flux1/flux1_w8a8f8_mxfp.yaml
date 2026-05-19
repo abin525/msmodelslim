@@ -1,4 +1,16 @@
 apiversion: multimodal_sd_modelslim_v1
+metadata:
+  config_id: flux1_w8a8f8_mxfp
+  score: 90
+  verified_tags:
+    FLUX.1-dev:
+      - - MindIE-SD
+        - Atlas_350
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: True
 
 default_w8a8_dynamic: &default_w8a8_dynamic
   act:
