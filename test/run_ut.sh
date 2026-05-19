@@ -75,6 +75,7 @@ code_dir=${rootdir}/msmodelslim,${rootdir}/ascend_utils
 cp ${rootdir}/lab_calib     ${rootdir}/msmodelslim/ -rf
 cp ${rootdir}/lab_practice  ${rootdir}/msmodelslim/ -rf
 cp ${rootdir}/config        ${rootdir}/msmodelslim/ -rf
+chmod 640 ${rootdir}/msmodelslim/config/config.ini ${rootdir}/msmodelslim/config/__init__.py
 
 case "${1:-}" in
     --modelslim_v1)
