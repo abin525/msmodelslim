@@ -18,14 +18,12 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-"""
-msmodelslim.processor.adapt_rotation.adapt_rotation_stage1 模块的单元测试
-"""
+# msmodelslim.processor.adapt_rotation.adapt_rotation_stage1 模块的单元测试
 import unittest
 from unittest.mock import MagicMock, patch
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.processor.adapt_rotation.adapt_rotation_stage1 import (

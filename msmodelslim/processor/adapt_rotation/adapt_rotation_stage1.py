@@ -22,7 +22,7 @@ from typing import List, Literal, Dict
 import functools
 import torch
 import torch.distributed as dist
-import torch.nn as nn
+from torch import nn
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -98,6 +98,7 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
         self.act_dict = defaultdict(list)
         self._stat_hooks: list = []
         self.dist_helper = None
+        self.rot_matrix = None
         if not isinstance(adapter, AdaptRotationInterface):
             raise UnsupportedError(
                 f'{adapter.__class__.__name__} does not support AdaptRotationInterface',
@@ -223,22 +224,22 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
                 "AdaptRotation stage1 requires context to store adapted_matrix for stage2, but get_current_context() returned None.",
                 action="Ensure AdaptRotation stage1 runs within quant_service prior stage (ContextManager).",
             )
-        ns = ctx["adapt_rotation"]
+        ns = ctx.get("adapt_rotation")
         adapted_matrix_cpu = adapted_matrix.cpu() if hasattr(adapted_matrix, "cpu") else adapted_matrix
         ns.state["adapted_matrix"] = adapted_matrix_cpu
 
     def _fuse_norm(self, fused_map: Dict[str, str]):
         for key, value in fused_map.items():
-            get_logger().debug(f"start to fuse layer norm and linear: {key} and {value}")
+            get_logger().debug("start to fuse layer norm and linear: %s and %s", key, value)
             layernorms = []
-            if isinstance(key, list) or isinstance(key, tuple):
+            if isinstance(key, (list, tuple)):
                 for k in key:
                     layernorms.append(self.model.get_submodule(k))
             else:
                 layernorms.append(self.model.get_submodule(key))
             linears = []
 
-            if isinstance(value, list) or isinstance(value, tuple):
+            if isinstance(value, (list, tuple)):
                 for v in value:
                     linears.append(self.model.get_submodule(v))
             else:
@@ -250,4 +251,4 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
                     "fuse layer norm and linear error!",
                     action=f"Please check the {key} and {value} size!",
                 ) from e
-            get_logger().debug(f"successfully fuse layer norm and linear: {key} and {value}")
+            get_logger().debug("successfully fuse layer norm and linear: %s and %s", key, value)

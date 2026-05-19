@@ -176,7 +176,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 self.generated_schedule(process_unit, data_recorder)
             
         except Exception as e:
-            get_logger().error(f"Error in rank {rank}: {e}")
+            get_logger().error("Error in rank %s: %s", rank, e)
             raise
         finally:
             clear_distributed_task_work_queue()
@@ -219,7 +219,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 master_port = find_free_port()
                 os.environ['MASTER_PORT'] = str(master_port)
                 _port_set_by_us = True
-                get_logger().info(f"Main process: Using port {master_port} for distributed quantization")
+                get_logger().info("Main process: Using port %s for distributed quantization", master_port)
             else:
                 master_port = int(os.environ['MASTER_PORT'])
                 get_logger().info(
@@ -248,7 +248,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
                     os.environ.pop('MASTER_PORT', None)
             return None
         except Exception as e:
-            get_logger().error(f"Failed to start distributed execution: {e}")
+            get_logger().error("Failed to start distributed execution: %s", e)
             raise
 
     def add_processor(self, processor_cfg: AutoProcessorConfig, append: bool = True):
