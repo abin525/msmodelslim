@@ -24,6 +24,10 @@
 
 ## 🔥 最新消息
 
+### 🗓️ 2026年5月
+
+- msModelSlim 支持 Kimi-K2.6 W4A8 量化
+
 ### 🗓️ 2026年4月
 
 - msModelSlim 支持 DeepSeek-V4-Flash W8A8 量化
