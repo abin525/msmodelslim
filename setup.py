@@ -46,6 +46,20 @@ for group, models in config.items("ModelAdapter"):
     for model in model_list:
         model_adapter_plugins.append(f"{model}={entry_point}")
 
+model_loader_plugins = []
+if config.has_section("ModelLoader") and config.has_section("ModelLoaderEntryPoints"):
+    loader_entry_section = config["ModelLoaderEntryPoints"]
+    for group, models in config.items("ModelLoader"):
+        model_list = [m.strip() for m in models.split(",")]
+        if group in loader_entry_section:
+            entry_point = loader_entry_section[group]
+        else:
+            logging.warning(f"ModelLoader group '{group}' has no entry point defined in ModelLoaderEntryPoints")
+            continue
+
+        for model in model_list:
+            model_loader_plugins.append(f"{model}={entry_point}")
+
 # 从 config.ini 读取插件配置
 plugin_entry_points = {}
 for section_name in config.sections():
@@ -103,6 +117,7 @@ setup(
             'msmodelslim=msmodelslim.cli.__main__:main'
         ],
         "msmodelslim.model_adapter.plugins": model_adapter_plugins,
+        "msmodelslim.model_loader.plugins": model_loader_plugins,
         **plugin_entry_points,  # 从 config.ini 读取的插件配置（含 quant_service、tuning_strategy、evaluation 等）
     },
 )

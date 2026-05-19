@@ -158,3 +158,14 @@ def require_packages(requirements: Dict[str, str]):
 def get_require_packages(target_class):
     require_pkgs = getattr(target_class, "_require_packages", {})
     return require_pkgs
+
+
+def get_require_packages_from_target(target):
+    """
+    Read dependencies declared by @require_packages from either
+    a class object or an instance object.
+    """
+    require_pkgs = getattr(target, "_require_packages", {})
+    if not isinstance(require_pkgs, dict):
+        return {}
+    return require_pkgs

@@ -44,6 +44,7 @@ SECTION_MODEL_ADAPTER = "ModelAdapter"
 SECTION_MODEL_ADAPTER_DEPENDENCIES = "ModelAdapterDependencies"
 
 MODEL_ADAPTER_ENTRY_POINTS = "msmodelslim.model_adapter.plugins"
+MODEL_LOADER_ENTRY_POINTS = "msmodelslim.model_loader.plugins"
 
 
 class URLs(BaseModel):

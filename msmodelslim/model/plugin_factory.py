@@ -23,10 +23,9 @@ from importlib.metadata import entry_points
 from pathlib import Path
 
 from msmodelslim.model.interface import IModel, IModelFactory
-from msmodelslim.utils.config import msmodelslim_config
+from msmodelslim.model.loader_factory import ModelAdapterLoaderFactory
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
-from msmodelslim.utils.dependency_check import DependencyChecker, get_require_packages
 
 MODEL_ADAPTER_ENTRY_POINTS = "msmodelslim.model_adapter.plugins"
 
@@ -50,16 +49,6 @@ class PluginModelFactory(IModelFactory):
             )
         return cls._model_map
 
-    @classmethod
-    def _check_plugin_require_packages(cls, model_type: str, adapter_class: type):
-        plugin_name = f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}"
-
-        if plugin_name in msmodelslim_config.model_adapter_dependencies:
-            DependencyChecker.set_plugin(plugin_name,
-                                         msmodelslim_config.model_adapter_dependencies[plugin_name])
-        DependencyChecker.set_plugin(plugin_name, get_require_packages(adapter_class))
-        DependencyChecker.check_plugin(plugin_name)
-
     def create(
             self,
             model_type: str,
@@ -81,9 +70,15 @@ class PluginModelFactory(IModelFactory):
                     f"Registered adapters: {list(model_map.keys())}"
                 )
 
-        adapter_class = model_map[model_type].load()
-
-        self._check_plugin_require_packages(model_type, adapter_class)
+        loader = ModelAdapterLoaderFactory.create(model_type)
+        loader.precheck(
+            model_type=model_type,
+            model_path=model_path,
+        )
+        adapter_class = loader.load_adapter_class(
+            model_type=model_type,
+            model_path=model_path,
+        )
 
         adapter_instance = adapter_class(
             model_type=model_name,

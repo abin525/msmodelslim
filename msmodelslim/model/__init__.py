@@ -18,7 +18,14 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-__all__ = ["PluginModelFactory", "IModel", "IModelFactory"]
+__all__ = [
+    "PluginModelFactory",
+    "IModel",
+    "IModelFactory",
+    "IModelAdapterLoader",
+    "BaseModelAdapterLoader",
+]
 
 from .plugin_factory import PluginModelFactory
-from .interface import IModel, IModelFactory
+from .interface import IModel, IModelFactory, IModelAdapterLoader
+from .base import BaseModelAdapterLoader
