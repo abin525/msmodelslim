@@ -118,11 +118,11 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
 
     # ---- distributed helpers --------------------------------------------
 
-    def _init_distributed(self, request: BatchProcessRequest) -> None:
+    def _setup_dist_helper(self, request: BatchProcessRequest) -> None:
         if dist.is_initialized():
             self.dist_helper = DistHelper(request.module, prefix=request.name)
 
-    def _deinit_distributed(self) -> None:
+    def _teardown_dist_helper(self) -> None:
         self.dist_helper = None
 
     def _gather_activations_across_ranks(self) -> None:
@@ -131,11 +131,12 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
         dist.all_gather_object(keys, set(self.act_dict.keys()))
         all_keys = set()
         for k in keys:
-            all_keys.update(k)
+            if k:
+                all_keys.update(k)
         merged = defaultdict(list)
         for key in sorted(all_keys):
             local = self.act_dict.get(key, [])
-            cat = torch.cat(local, dim=0) if local else torch.empty(0, dtype=torch.float32)
+            cat = torch.cat(local, dim=0) if local else torch.empty(0)
             gathered = [None] * ws
             dist.all_gather_object(gathered, cat)
             parts = [t for t in gathered if isinstance(t, torch.Tensor) and t.numel() > 0]
@@ -156,7 +157,7 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         """注册前向钩子，供 process 阶段前向传播时收集激活。"""
-        self._init_distributed(request)
+        self._setup_dist_helper(request)
         prefix = request.name
         prefix = f"{prefix}." if prefix != "" else ""
 
@@ -182,7 +183,7 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             for h in self._stat_hooks:
                 h.remove()
             self._stat_hooks = []
-        self._deinit_distributed()
+        self._teardown_dist_helper()
 
     def post_run(self) -> None:
         if dist.is_initialized() and dist.get_world_size() > 1:

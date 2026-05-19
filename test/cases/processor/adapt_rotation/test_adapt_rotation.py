@@ -117,7 +117,7 @@ class TestAdaptRotationProcessor(unittest.TestCase):
         """测试各方法均委托给内部处理器"""
         mock_request = MagicMock()
         cases = [
-            ("support_distributed", False, lambda p, m: (p.support_distributed(), m.support_distributed), None),
+            ("support_distributed", True, lambda p, m: (p.support_distributed(), m.support_distributed), None),
             ("is_data_free", False, lambda p, m: (p.is_data_free(), m.is_data_free), None),
             ("preprocess", None, lambda p, m: (p.preprocess(mock_request), m.preprocess), mock_request),
             ("postprocess", None, lambda p, m: (p.postprocess(mock_request), m.postprocess), mock_request),

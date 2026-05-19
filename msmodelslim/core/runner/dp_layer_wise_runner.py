@@ -211,9 +211,9 @@ class DPLayerWiseRunner(LayerWiseRunner):
             # Set multiprocessing start method
             mp.set_start_method('spawn', force=True)
             
-            # Find available port in main process.
-            # 认领制：自己设置的 MASTER_PORT 在 spawn 后清理，避免污染多阶段量化的后续 mp.spawn 调用；
-            # 外部预设的 MASTER_PORT（通过环境变量传入）则保留。
+            # Ownership principle: if we set MASTER_PORT ourselves, clean it after spawn
+            # to avoid contaminating subsequent mp.spawn calls in multi-stage quantization.
+            # If MASTER_PORT was preset externally (e.g. via env), leave it intact.
             _port_set_by_us = False
             if 'MASTER_PORT' not in os.environ:
                 master_port = find_free_port()
@@ -225,25 +225,27 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 get_logger().info(
                     f"Main process: Using existing MASTER_PORT {master_port} for distributed quantization"
                 )
-            
+
             shared_ctx = get_current_context()
 
-            # 进程间共享任务队列：在 spawn 前由父进程创建，并通过全局注入在各 rank 侧使用。
+            # Cross-process shared task queue: created by parent process before spawn,
+            # injected globally for access by all ranks.
             ctx = mp.get_context("spawn")
             work_queue = ctx.Queue()
             get_logger().info("Distributed task shared queue enabled (spawn ctx.Queue()).")
             get_logger().debug("Parent created distributed task queue: type=%s", type(work_queue).__name__)
 
-            # Start distributed execution
-            mp.spawn(
-                self.distributed_worker,
-                args=(world_size, device_indices, model, calib_data, device, master_port, shared_ctx, work_queue),
-                nprocs=world_size,
-                join=True
-            )
-            # 自己设置的 MASTER_PORT 用完即清理，避免污染后续 mp.spawn 调用
-            if _port_set_by_us:
-                os.environ.pop('MASTER_PORT', None)
+            try:
+                # Start distributed execution
+                mp.spawn(
+                    self.distributed_worker,
+                    args=(world_size, device_indices, model, calib_data, device, master_port, shared_ctx, work_queue),
+                    nprocs=world_size,
+                    join=True
+                )
+            finally:
+                if _port_set_by_us:
+                    os.environ.pop('MASTER_PORT', None)
             return None
         except Exception as e:
             get_logger().error(f"Failed to start distributed execution: {e}")
