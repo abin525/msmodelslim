@@ -117,7 +117,7 @@ def invoke_test(config_name: str, model_save_path: str, device: str = 'cpu', off
         ) as mock_entry_points, patch(
                 "msmodelslim.core.quant_service.modelslim_v1.save.ascendv1.copy_files"
         ) as mock_copy_files, patch(
-                "msmodelslim.model.plugin_factory.DependencyChecker.check_plugin"
+                "msmodelslim.model.default.default_loader.DependencyChecker.check_plugin"
         ) as mock_check_plugin):
 
             mock_entry_points.return_value.select.return_value = [fake_ep]
