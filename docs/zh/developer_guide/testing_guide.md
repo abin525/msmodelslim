@@ -6,7 +6,11 @@
 
 良好的测试覆盖是保障 msModelSlim 质量的关键。本指南将帮助您了解测试用例的组织结构、编写规范以及提交流程，确保您提交的测试用例能够被正确执行和验收。
 
-## 环境准备与依赖安装
+## 环境要求
+
+### 操作系统
+
+msModelSlim 的单元测试目前仅支持 **Linux** 系统，不支持 Windows 或 macOS。请确保您在 Linux 环境下运行测试。
 
 ### Python版本要求
 
@@ -48,7 +52,7 @@ pip install transformers==4.51.0
 
 msModelSlim 的测试用例位于项目根目录的 [`test/`](https://gitcode.com/Ascend/msmodelslim/tree/master/test) 目录下，采用以下组织结构：
 
-```
+```text
 test/
 ├── cases/                  # 单元测试用例目录
 │   ├── app/                # 应用层测试
@@ -88,7 +92,7 @@ bash run_ut.sh --help
 
 modelslim_v1 测试模块的典型测试结果：
 
-```
+```text
 app:     2 failed, 55 passed
 core:    19 failed, 373 passed, 14 skipped
 ir:      2 failed, 71 passed
@@ -101,10 +105,7 @@ utils:   565 passed
 
 提交测试用例时，请遵循以下规范：
 
-1. **PR标题**：使用 `[Test]` 前缀
-   ```
-   [Test] Add W8A8 quantization test for Qwen3 model
-   ```
+1. **PR标题**：使用 `[Test]` 前缀，例如：`[Test] Add W8A8 quantization test for Qwen3 model`
 
 2. **目录结构**：测试用例目录结构清晰，遵循上述命名规范
 
@@ -112,12 +113,11 @@ utils:   565 passed
 
 4. **自测验证**：提交前在本地执行测试，确保测试用例可正常运行
 
-5. **覆盖率要求**：测试用例需要满足覆盖率要求，要求如下
+5. **覆盖率要求**：测试用例需要满足覆盖率要求，要求如下：
 
 | 类别 | 覆盖率 |
 | --- | --- |
 | 行覆盖率 | 80.0% |
 | 分支覆盖率 | 60.0% |
-
 
 参考完整提交流程请查阅：[Contributing指南 - 构建与测试](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/CONTRIBUTING/#%E6%9E%84%E5%BB%BA%E4%B8%8E%E6%B5%8B%E8%AF%95)
