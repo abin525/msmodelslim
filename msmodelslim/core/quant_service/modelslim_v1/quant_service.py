@@ -42,31 +42,6 @@ class ModelslimV1QuantServiceConfig(QuantServiceConfig):
     """modelslim_v1 量化服务配置，用于插件选择与 QuantService 初始化。"""
     apiversion: Literal["modelslim_v1"] = "modelslim_v1"
 
-def auto_extract_no_split_modules(model):
-    """
-    通过遍历模型中的 ModuleList，自动识别不应被拆分的层类名
-    """
-    no_split = set()
-    
-    # 遍历所有模块，寻找包含重复层定义的列表（如 model.layers）
-    for name, module in model.named_modules():
-        if isinstance(module, torch.nn.ModuleList):
-            # 获取 ModuleList 里的第一个子模块示例
-            if len(module) > 0:
-                layer_example = module[0]
-                # 记录该层的类名 (例如 Qwen2DecoderLayer)
-                no_split.add(layer_example.__class__.__name__)
-                
-                # 进一步递归提取该层内部的关键组件
-                for child_name, child_module in layer_example.named_children():
-                    child_class = child_module.__class__.__name__
-                    # 过滤逻辑：保留包含关键架构特征的类名
-                    # 这样可以涵盖 MLP, Attention, RMSNorm 以及可能的量化层 (如 QuantLinear)
-                    keywords = ["MLP", "Layer", "Block", "Attention", "RMSNorm", "Rotary"]
-                    if any(kw in child_class for kw in keywords):
-                        no_split.add(child_class)
-    
-    return list(no_split)
 
 @logger_setter(
     prefix='msmodelslim.core.quant_service.modelslim_v1')  # 4-level: msmodelslim.core.quant_service.modelslim_v1
