@@ -2,8 +2,12 @@ apiversion: modelslim_v1
 metadata:
   config_id: glm_5_1_w8a8c8
   score: 90
-  verified_model_types:
-    - GLM-5.1
+  verified_tags:
+    GLM-5.1:
+      - - vLLM_Ascend
+        - Atlas_A2_Inference
+      - - vLLM_Ascend
+        - Atlas_A3_Inference
   label:
     w_bit: 8
     a_bit: 8
@@ -73,7 +77,7 @@ spec:
           include:
             - "*self_attn*"
           exclude:
-            - "model.layers.78*"
+            - "model.layers.78.*"
             - "*kv_b_proj"
             - "*wk"
             - "*weights_proj"
@@ -82,7 +86,7 @@ spec:
           include:
             - "*mlp*"
           exclude:
-            - "model.layers.78*"
+            - "model.layers.78.*"
             - "*gate"
             
   dataset: mix_calib.jsonl
