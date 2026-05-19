@@ -6,6 +6,44 @@
 
 良好的测试覆盖是保障 msModelSlim 质量的关键。本指南将帮助您了解测试用例的组织结构、编写规范以及提交流程，确保您提交的测试用例能够被正确执行和验收。
 
+## 环境准备与依赖安装
+
+### Python版本要求
+
+msModelSlim 推荐使用 Python 3.10 环境进行测试，建议使用 conda 创建独立的虚拟环境：
+
+```bash
+# 创建Python 3.10环境
+conda create -n ut_py310 python=3.10
+conda activate ut_py310
+
+# 确认Python版本
+python --version  # 应显示 Python 3.10.x
+```
+
+### 必需依赖
+
+运行单元测试需要安装以下依赖包：
+
+```bash
+pip install pytest
+pip install coverage
+pip install torch==2.1.0
+pip install easydict==1.13
+pip install einops
+pip install "pydantic>=2.10.1"
+pip install wcmatch
+pip install scipy
+pip install pygtrie
+pip install accelerate
+pip install requests
+pip install pyyaml
+pip install numpy==1.26.4
+pip install transformers==4.51.0
+```
+
+**注意**：numpy 建议使用 1.26.4 版本以避免与 torch 2.1.0 产生兼容性问题。
+
 ## 测试目录结构
 
 msModelSlim 的测试用例位于项目根目录的 [`test/`](https://gitcode.com/Ascend/msmodelslim/tree/master/test) 目录下，采用以下组织结构：
@@ -46,6 +84,19 @@ bash run_ut.sh --modelslim_v1
 bash run_ut.sh --help
 ```
 
+### 典型测试输出
+
+modelslim_v1 测试模块的典型测试结果：
+
+```
+app:     2 failed, 55 passed
+core:    19 failed, 373 passed, 14 skipped
+ir:      2 failed, 71 passed
+infra:   156 passed
+processor: 648 passed, 5 skipped
+utils:   565 passed
+```
+
 ## Pull Request 提交
 
 提交测试用例时，请遵循以下规范：
@@ -60,5 +111,13 @@ bash run_ut.sh --help
 3. **文档更新**：如测试用例涉及新功能，建议同步更新相关文档
 
 4. **自测验证**：提交前在本地执行测试，确保测试用例可正常运行
+
+5. **覆盖率要求**：测试用例需要满足覆盖率要求，要求如下
+
+| 类别 | 覆盖率 |
+| --- | --- |
+| 行覆盖率 | 80.0% |
+| 分支覆盖率 | 60.0% |
+
 
 参考完整提交流程请查阅：[Contributing指南 - 构建与测试](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/CONTRIBUTING/#%E6%9E%84%E5%BB%BA%E4%B8%8E%E6%B5%8B%E8%AF%95)
