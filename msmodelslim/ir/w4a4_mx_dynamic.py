@@ -167,7 +167,6 @@ class W4A4MXDynamicDualScaleFakeQuantLinear(AutoFakeQuantLinear):
         dual_scale_axes = [a + 1 for a in axes_] if self.x_dual_block_size > 0 else axes_
         self.x_minmax_block_observer.update(x, shared_exp_axes=dual_scale_axes)
         dual_block_min_val, dual_block_max_val = self.x_minmax_block_observer.get_min_max()
-        # dual_scale_x = FP4_MAX_NORMAL / dual_block_max_val
         dual_scale_x = dual_block_max_val / FP4_MAX_NORMAL
         x_dualscaled = x.to(torch.float32) / dual_scale_x
         x_dualscaled = undo_reshape_to_blocks(x_dualscaled, padded_shape, orig_shape, self.x_target_axes)
@@ -200,7 +199,6 @@ class W4A4MXDynamicDualScaleFakeQuantLinear(AutoFakeQuantLinear):
         # wei de_quant - dual_scale
         weight_dualscaled_q_dq, axes_, orig_shape, padded_shape = reshape_to_blocks(weight_dualscaled_q_dq, self.w_target_axes, self.w_dual_block_size)
         weight_q_dq = weight_dualscaled_q_dq.to(torch.float32) * self.weight_dual_scale
-        # weight_q_dq = weight_dualscaled_q_dq.to(torch.float32) / self.weight_dual_scale
         weight_q_dq = undo_reshape_to_blocks(weight_q_dq, padded_shape, orig_shape, self.w_target_axes)
         
         return F.linear(x_q_dq, weight_q_dq, self.bias)
