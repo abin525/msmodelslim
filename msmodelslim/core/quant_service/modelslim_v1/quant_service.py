@@ -42,6 +42,31 @@ class ModelslimV1QuantServiceConfig(QuantServiceConfig):
     """modelslim_v1 量化服务配置，用于插件选择与 QuantService 初始化。"""
     apiversion: Literal["modelslim_v1"] = "modelslim_v1"
 
+def auto_extract_no_split_modules(model):
+    """
+    通过遍历模型中的 ModuleList，自动识别不应被拆分的层类名
+    """
+    no_split = set()
+    
+    # 遍历所有模块，寻找包含重复层定义的列表（如 model.layers）
+    for name, module in model.named_modules():
+        if isinstance(module, torch.nn.ModuleList):
+            # 获取 ModuleList 里的第一个子模块示例
+            if len(module) > 0:
+                layer_example = module[0]
+                # 记录该层的类名 (例如 Qwen2DecoderLayer)
+                no_split.add(layer_example.__class__.__name__)
+                
+                # 进一步递归提取该层内部的关键组件
+                for child_name, child_module in layer_example.named_children():
+                    child_class = child_module.__class__.__name__
+                    # 过滤逻辑：保留包含关键架构特征的类名
+                    # 这样可以涵盖 MLP, Attention, RMSNorm 以及可能的量化层 (如 QuantLinear)
+                    keywords = ["MLP", "Layer", "Block", "Attention", "RMSNorm", "Rotary"]
+                    if any(kw in child_class for kw in keywords):
+                        no_split.add(child_class)
+    
+    return list(no_split)
 
 @logger_setter(
     prefix='msmodelslim.core.quant_service.modelslim_v1')  # 4-level: msmodelslim.core.quant_service.modelslim_v1
@@ -142,63 +167,172 @@ class ModelslimV1QuantService(IQuantService):
             # 如果使用npu进行量化需开启二进制编译，避免在线编译算子
             torch.npu.set_compile_mode(jit_compile=False)
 
+        get_logger().info(f"==========QUANTIZATION: Prepare Dataset==========")
+        dataset = self.dataset_loader.get_dataset_by_name(quant_config.spec.dataset)
+        get_logger().info(f"prepare dataset from {quant_config.spec.dataset} success")
+
+        final_process_cfg = quant_config.spec.process
         if save_path is not None:
             get_logger().info(f"==========QUANTIZATION: Prepare Persistence==========")
             for save_cfg in quant_config.spec.save:
                 save_cfg.set_save_directory(save_path)
+
+            # 注册处理器
+            final_process_cfg += quant_config.spec.save
             get_logger().info(f"prepare Persistence to {save_path} success")
 
+        get_logger().info(f"==========QUANTIZATION: Run Quantization==========")
+        # 选择 runner
         runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices)
-        ctx = self.context_factory.create(is_distributed=(runner_type == RunnerType.DP_LAYER_WISE))
-
-        def _create_runner():
-            if runner_type == RunnerType.MODEL_WISE:
-                return PPRunner(adapter=model_adapter)
-            if runner_type == RunnerType.LAYER_WISE:
-                return LayerWiseRunner(adapter=model_adapter)
-            if runner_type == RunnerType.DP_LAYER_WISE:
-                from msmodelslim.core.runner.dp_layer_wise_runner import DPLayerWiseRunner
-                return DPLayerWiseRunner(adapter=model_adapter)
+        if runner_type == RunnerType.MODEL_WISE:
+            runner = PPRunner(adapter=model_adapter)
+        elif runner_type == RunnerType.LAYER_WISE:
+            runner = LayerWiseRunner(adapter=model_adapter, offload_device="cpu")
+        else:
             raise UnsupportedError("Invalid runner type",
                                    action="Please use RunnerType.MODEL_WISE or RunnerType.LAYER_WISE")
 
-        with ContextManager(ctx):
-            # 前置阶段：每阶段独立 process + dataset，结果通过 get_current_context() 传递到主阶段
-            for idx, prior_stage in enumerate(quant_config.spec.prior):
-                get_logger().info("==========QUANTIZATION: Prior Stage %s/%s==========", idx + 1, len(quant_config.spec.prior))
-                prior_dataset_name = prior_stage.dataset if prior_stage.dataset else quant_config.spec.dataset
-                if prior_stage.dataset:
-                    get_logger().info("Prior stage dataset specified, using dataset: %s", prior_dataset_name)
-                else:
-                    get_logger().info("Prior stage dataset not provided, fallback to spec.dataset: %s", prior_dataset_name)
-                prior_dataset = self.dataset_loader.get_dataset_by_name(prior_dataset_name)
-                get_logger().info("prepare dataset from %s success", prior_dataset_name)
-                runner = _create_runner()
-                for process_cfg in prior_stage.process:
-                    runner.add_processor(processor_cfg=process_cfg)
-                runner.run(calib_data=prior_dataset, device=device, device_indices=device_indices)
+        get_logger().info(f"Create runner {runner_type} success")
 
-            # 主阶段：process + save，使用 spec.dataset（可读取 prior 写入的 context）
-            get_logger().info(f"==========QUANTIZATION: Run Quantization==========")
-            dataset = self.dataset_loader.get_dataset_by_name(quant_config.spec.dataset)
-            get_logger().info(f"prepare dataset from {quant_config.spec.dataset} success")
-            get_logger().info(f"Create runner {runner_type} success")
-            runner = _create_runner()
-            for process_cfg in quant_config.spec.process:
-                runner.add_processor(processor_cfg=process_cfg)
-            if save_path is not None:
-                for save_cfg in quant_config.spec.save:
-                    runner.add_processor(processor_cfg=save_cfg)
-            runner.run(calib_data=dataset, device=device, device_indices=device_indices)
+        for process_cfg in final_process_cfg:
+            runner.add_processor(processor_cfg=process_cfg)
+        model = model_adapter.init_model(device=DeviceType.CPU)
+        runner.run(model=model, calib_data=dataset, device=device)
         get_logger().info(f"==========QUANTIZATION: END==========")
+        import accelerate
+        # max_memory = self._get_max_memory(0.8)
+        # max_memory = {0: "60GiB", 1: "60GiB", 2: "60GiB", 3: "60GiB", 4: "60GiB", 5: "60GiB", 6: "60GiB",
+        #               7: "60GiB", 8: "60GiB", 9: "60GiB", 10: "60GiB", 11: "60GiB", 12: "60GiB", 13: "60GiB"}
+        # max_memory={0: "100GiB", 1: "100GiB",2:"100GiB",3: "100GiB",4: "100GiB", 5: "100GiB",6:"100GiB",7: "100GiB"}
+        # max_memory={0: "100GiB", 1: "100GiB",2:"100GiB",3: "100GiB"}
+        no_split = ["Qwen3DecoderLayer", "Qwen3MLP", "Qwen3RMSNorm", "Qwen3RotaryEmbedding"]
+        # no_split = auto_extract_no_split_modules(model)
+        device_map = accelerate.infer_auto_device_map(model, no_split_module_classes=no_split)#, max_memory=max_memory,)
+        # device_map = accelerate.infer_auto_device_map(model, no_split_module_classes=no_split, max_memory=max_memory,)
+        breakpoint()
+        dispatch_model = accelerate.dispatch_model(model, device_map=device_map)
+        get_logger().info(f"==========model dispatched successfully==========")
+        input_text = "以下是中国关于计算机网络考试的单项选择题，请选出其中的正确答案。\n在802.3标准中，发送帧之前需要____\nA. 等待冲突\nB. 等待令牌\nC. 监听介质\nD. 接受一个帧\n答案: "
+        inputs = model_adapter.tokenizer(input_text, return_tensors='pt').to(dispatch_model.device)
+        """
+        from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig,AutoConfig
+        tokenizer = AutoTokenizer.from_pretrained(model, use_fast=True, add_eos_token=True, trust_remote_code=False)
+        inputs = tokenizer(input_text, return_tensors='pt').to(model.device)
+        outputs = dispatch_model.generate(**inputs,max_new_tokens=100,use_cache=True,pad_token_id=model_adapter.tokenizer.eos_token_id)
+        """
+        from msmodelslim.ir.qal import QStorage
+        import lm_eval
+        from lm_eval.models.huggingface import HFLM
+        import ast
+        with QStorage.set_value_float_type(dispatch_model.config.torch_dtype):
+            breakpoint()
+            outputs = dispatch_model.generate(**inputs, max_length=150)
+            output_text = model_adapter.tokenizer.decode(outputs[0].tolist())
+            breakpoint()
+            get_logger().info(f"Output text: {output_text}")
+            hflm = HFLM(pretrained=dispatch_model, tokenizer=model_adapter.tokenizer, batch_size=4)
+            # tasks = ['boolq', 'piqa', 'hellaswag', 'arc_easy', 'arc_challenge', 'winogrande', 'lambada_openai', 'mmlu']
+            tasks = ['mmlu']
+            results = lm_eval.simple_evaluate(hflm, tasks=tasks, batch_size=4, log_samples=True,
+                                              confirm_run_unsafe_code=True, num_fewshot=0)
+            scores = results['results']
+            get_logger().info(f"\n{model}")
+            get_logger().info(f"Baseline HFLM scores: {scores}")
+            # breakpoint()
+            import os
+            import json
+            
+            output_path = os.environ.get("res_dir", "/home/y00937175/results/qwen3-32b-flatquant-debug.json")
+            # output_path = "/home/l00814573/qwen3-32b-flatquant-mmlu_original.json"
+            os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
-        # Save context if persistence is provided
-        if self.debug_info_persistence is not None:
-            get_logger().info(f"==========SAVE DEBUG INFO==========")
-            try:
-                self.debug_info_persistence.save_from_context(ctx=ctx)
-            except Exception as e:
-                get_logger().warning(f"Failed to save debug info: {e}")
+            with open(output_path, 'w', encoding='utf-8') as f:
+                output = {
+                    "model": str(model),
+                    "results": results["results"],  # 各任务的指标
+                    # "samples": results.get("samples"),  # 样本详情（如果开启了 log_samples）
+                    # "config": str(results.get("config")),  # 评估配置
+                }
+                json.dump(output, f, indent=2, ensure_ascii=False)
+    # def quant_process(self,
+    #                   quant_config: ModelslimV1QuantConfig,
+    #                   model_adapter: PipelineInterface,
+    #                   save_path: Optional[Path],
+    #                   device: DeviceType = DeviceType.NPU,
+    #                   device_indices: Optional[List[int]] = None,
+    #                   ):
+    #     # clear quant_model_path before quantization
+    #     if save_path and save_path.exists():
+    #         # 仅清理 safetensors 文件，保留其他文件与目录
+    #         for item in save_path.iterdir():
+    #             if item.is_file() and item.suffix == ".safetensors":
+    #                 item.unlink()
+    #         get_logger().info("Cleared safetensors under save_path: %s", save_path)
+
+    #     common_seed = 42
+    #     seed_all(seed=common_seed, mode=True)
+
+    #     if device == DeviceType.NPU:
+    #         # 如果使用npu进行量化需开启二进制编译，避免在线编译算子
+    #         torch.npu.set_compile_mode(jit_compile=False)
+
+    #     if save_path is not None:
+    #         get_logger().info(f"==========QUANTIZATION: Prepare Persistence==========")
+    #         for save_cfg in quant_config.spec.save:
+    #             save_cfg.set_save_directory(save_path)
+    #         get_logger().info(f"prepare Persistence to {save_path} success")
+
+    #     runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices)
+    #     ctx = self.context_factory.create(is_distributed=(runner_type == RunnerType.DP_LAYER_WISE))
+
+    #     def _create_runner():
+    #         if runner_type == RunnerType.MODEL_WISE:
+    #             return PPRunner(adapter=model_adapter)
+    #         if runner_type == RunnerType.LAYER_WISE:
+    #             return LayerWiseRunner(adapter=model_adapter)
+    #         if runner_type == RunnerType.DP_LAYER_WISE:
+    #             from msmodelslim.core.runner.dp_layer_wise_runner import DPLayerWiseRunner
+    #             return DPLayerWiseRunner(adapter=model_adapter)
+    #         raise UnsupportedError("Invalid runner type",
+    #                                action="Please use RunnerType.MODEL_WISE or RunnerType.LAYER_WISE")
+
+    #     with ContextManager(ctx):
+    #         # 前置阶段：每阶段独立 process + dataset，结果通过 get_current_context() 传递到主阶段
+    #         for idx, prior_stage in enumerate(quant_config.spec.prior):
+    #             get_logger().info("==========QUANTIZATION: Prior Stage %s/%s==========", idx + 1, len(quant_config.spec.prior))
+    #             prior_dataset_name = prior_stage.dataset if prior_stage.dataset else quant_config.spec.dataset
+    #             if prior_stage.dataset:
+    #                 get_logger().info("Prior stage dataset specified, using dataset: %s", prior_dataset_name)
+    #             else:
+    #                 get_logger().info("Prior stage dataset not provided, fallback to spec.dataset: %s", prior_dataset_name)
+    #             prior_dataset = self.dataset_loader.get_dataset_by_name(prior_dataset_name)
+    #             get_logger().info("prepare dataset from %s success", prior_dataset_name)
+    #             runner = _create_runner()
+    #             for process_cfg in prior_stage.process:
+    #                 runner.add_processor(processor_cfg=process_cfg)
+    #             runner.run(calib_data=prior_dataset, device=device, device_indices=device_indices)
+
+    #         # 主阶段：process + save，使用 spec.dataset（可读取 prior 写入的 context）
+    #         get_logger().info(f"==========QUANTIZATION: Run Quantization==========")
+    #         dataset = self.dataset_loader.get_dataset_by_name(quant_config.spec.dataset)
+    #         get_logger().info(f"prepare dataset from {quant_config.spec.dataset} success")
+    #         get_logger().info(f"Create runner {runner_type} success")
+    #         runner = _create_runner()
+    #         for process_cfg in quant_config.spec.process:
+    #             runner.add_processor(processor_cfg=process_cfg)
+    #         if save_path is not None:
+    #             for save_cfg in quant_config.spec.save:
+    #                 runner.add_processor(processor_cfg=save_cfg)
+    #         runner.run(calib_data=dataset, device=device, device_indices=device_indices)
+    #     get_logger().info(f"==========QUANTIZATION: END==========")
+
+    #     # Save context if persistence is provided
+    #     if self.debug_info_persistence is not None:
+    #         get_logger().info(f"==========SAVE DEBUG INFO==========")
+    #         try:
+    #             self.debug_info_persistence.save_from_context(ctx=ctx)
+    #         except Exception as e:
+    #             get_logger().warning(f"Failed to save debug info: {e}")
 
 
 def get_plugin():
