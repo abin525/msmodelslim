@@ -6,7 +6,7 @@ Kimi-K2.5 是月之暗面（Moonshot AI）研发的原生多模态模型。基�
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/getting_started/install_guide.md)。
+- 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../../../docs/zh/getting_started/install_guide.md)》。
 - 对于Kimi K2.5系列模型，由于模型参数量较大，请先完成“运行前必检”（[Kimi K2.5运行前必检](#运行前必检)）。
 - 由于模型量化（Model Quantization）对显存要求较高，请确保在单卡显存不低于64G的环境下执行。
 - 需安装 `compressed-tensors`（用于加载原生量化模型）：
@@ -21,8 +21,9 @@ Kimi-K2.5 是月之暗面（Moonshot AI）研发的原生多模态模型。基�
 |------|-------------|---------|----------------|---------|
 | Kimi-K2.5 | [Kimi-K2.5](https://huggingface.co/moonshotai/Kimi-K2.5) | W4A8 量化 | vLLM Ascend | [W4A8 量化](#Kimi-K2.5-w4a8) |
 
-> [!note] 说明
-> 点击量化命令列中的链接可跳转到对应的具体量化命令。
+> [!note]
+>
+> 单击量化命令列中的链接可跳转到对应的具体量化命令。
 
 ## 使用示例
 
@@ -44,13 +45,15 @@ msmodelslim quant \
 
 ### <span id="运行前必检">运行前必检</span>
 
-Kimi K2.5模型采用混合专家（MoE）架构，参数量较大且存在需要手动适配的点，为了避免浪费时间，还请在运行脚本前，请根据以下必检项对相关内容进行更改。
+Kimi K2.5模型采用混合专家（MoE）架构，参数量较大且存在需要手动适配的点，为了避免浪费时间，还请在运行脚本前，根据以下必检项对相关内容进行更改。
 
-1、昇腾（Ascend）不支持`@torch.compile(dynamic=True)`，运行时需要注释掉权重文件夹中相关modeling文件中的部分代码：
+1、昇腾（Ascend）不支持`@torch.compile(dynamic=True)`，运行时需要注释掉权重文件夹中相关modeling文件中的部分代码，具体位置见[**图1 需要注释的代码**](#需要注释的代码)：
+
+**图1 需要注释的代码**<a id="需要注释的代码"></a>
 
 ![img_1.png](img_1.png)
 
-2、原始权重文件`modeling_kimi_k25.py`中存在代码错误，需检查修改，修改参考如下：
+2、原始权重文件`modeling_kimi_k25.py`中存在代码错误，具体错误位置见[**图2 原始权重文件**](#原始权重文件)，需检查修改，替换代码参考如下：
 
 ```python
 self.blocks = nn.ModuleList([
@@ -61,6 +64,6 @@ self.blocks = nn.ModuleList([
 ])
 ```
 
-原始文件：
+**图2 原始权重文件**<a id="原始权重文件"></a>
 
 ![img_2.png](img_2.png)
