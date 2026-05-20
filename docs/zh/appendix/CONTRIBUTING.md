@@ -118,12 +118,10 @@ git push --force-with-lease origin your-branch-name
 
 ## 单元测试指南
 
-如果您需要为 msModelSlim 编写和运行单元测试，请参阅详细的[测试用例贡献指南](../developer_guide/testing_guide.md)。该指南涵盖了：
+如果您需要运行 msModelSlim 单元测试，请参阅详细的[开发者测试指南](../developer_guide/testing_guide.md)。该指南涵盖了：
 
 - 环境准备与依赖安装
-- 测试目录结构说明
 - 运行 modelslim_v1 模块测试
-- 测试覆盖率要求
 
 # 感谢
 
