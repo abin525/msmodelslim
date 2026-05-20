@@ -176,7 +176,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 self.generated_schedule(process_unit, data_recorder)
             
         except Exception as e:
-            get_logger().error(f"Error in rank {rank}: {e}")
+            get_logger().error("Error in rank %s: %s", rank, e)
             raise
         finally:
             clear_distributed_task_work_queue()
@@ -211,35 +211,44 @@ class DPLayerWiseRunner(LayerWiseRunner):
             # Set multiprocessing start method
             mp.set_start_method('spawn', force=True)
             
-            # Find available port in main process
+            # Ownership principle: if we set MASTER_PORT ourselves, clean it after spawn
+            # to avoid contaminating subsequent mp.spawn calls in multi-stage quantization.
+            # If MASTER_PORT was preset externally (e.g. via env), leave it intact.
+            _port_set_by_us = False
             if 'MASTER_PORT' not in os.environ:
                 master_port = find_free_port()
                 os.environ['MASTER_PORT'] = str(master_port)
-                get_logger().info(f"Main process: Using port {master_port} for distributed quantization")
+                _port_set_by_us = True
+                get_logger().info("Main process: Using port %s for distributed quantization", master_port)
             else:
                 master_port = int(os.environ['MASTER_PORT'])
                 get_logger().info(
                     f"Main process: Using existing MASTER_PORT {master_port} for distributed quantization"
                 )
-            
+
             shared_ctx = get_current_context()
 
-            # 进程间共享任务队列：在 spawn 前由父进程创建，并通过全局注入在各 rank 侧使用。
+            # Cross-process shared task queue: created by parent process before spawn,
+            # injected globally for access by all ranks.
             ctx = mp.get_context("spawn")
             work_queue = ctx.Queue()
             get_logger().info("Distributed task shared queue enabled (spawn ctx.Queue()).")
             get_logger().debug("Parent created distributed task queue: type=%s", type(work_queue).__name__)
 
-            # Start distributed execution
-            mp.spawn(
-                self.distributed_worker,
-                args=(world_size, device_indices, model, calib_data, device, master_port, shared_ctx, work_queue),
-                nprocs=world_size,
-                join=True
-            )
+            try:
+                # Start distributed execution
+                mp.spawn(
+                    self.distributed_worker,
+                    args=(world_size, device_indices, model, calib_data, device, master_port, shared_ctx, work_queue),
+                    nprocs=world_size,
+                    join=True
+                )
+            finally:
+                if _port_set_by_us:
+                    os.environ.pop('MASTER_PORT', None)
             return None
         except Exception as e:
-            get_logger().error(f"Failed to start distributed execution: {e}")
+            get_logger().error("Failed to start distributed execution: %s", e)
             raise
 
     def add_processor(self, processor_cfg: AutoProcessorConfig, append: bool = True):
