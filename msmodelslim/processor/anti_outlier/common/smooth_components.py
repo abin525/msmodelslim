@@ -91,6 +91,13 @@ class StatsCollector(ABC):
     def clear_stats(self) -> None:
         self.act_stats.clear()
 
+    def sync_act_stats(self, on_cpu: bool = False) -> None:
+        """跨 rank 合并 ``act_stats`` 中的激活张量等；默认无操作。
+
+        需要分布式 gather 的子类（如 :class:`FlexStatsCollector`）应覆盖此方法。
+        """
+        pass
+
 
 class SubgraphRegistry:
     SUBGRAPH_TO_NAME = {

@@ -22,20 +22,23 @@ See the Mulan PSL v2 for more details.
 """Flex Smooth Quantization Processor (Refactored)"""
 
 from typing import Callable, Any, Literal, Annotated, List, Optional, Dict
+from tqdm import tqdm
 
+import torch
 import torch.distributed as dist
 import torch.nn as nn
 from pydantic import AfterValidator, Field, model_validator
 from pydantic_core import PydanticUndefined
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.utils.distributed.task_scheduler import DistributedTaskScheduler
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.core.quantizer.linear import LinearQConfig
 from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.distributed.dist_ops import sync_gather_tensor_lists
-from msmodelslim.utils.distributed import DistHelper
+from msmodelslim.utils.distributed import DistHelper, sync_base_operation
 from msmodelslim.utils.validation.value import validate_normalized_value, is_string_list
 from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
 from msmodelslim.processor.anti_outlier.common.subgraph_type import NonFusionSubgraph
@@ -109,7 +112,7 @@ class FlexStatsCollector(StatsCollector):
     def create_hook(self, name: str, subgraph_type: str = None) -> Callable:
         def stats_hook(module: nn.Linear, input_tensor: tuple, output: Any) -> None:
             # 有的路由专家可能采集不到激活，需要跳过
-            if not input_tensor or not isinstance(input_tensor, tuple):
+            if not input_tensor or not isinstance(input_tensor, tuple) or input_tensor[0].numel() == 0:
                 get_logger().warning(f"Input tensor is empty for module {name}")
                 return
 
@@ -131,14 +134,84 @@ class FlexStatsCollector(StatsCollector):
             if name not in self.observers:
                 observer_config = MinMaxObserverConfig(dim=0, keepdim=False)
                 self.observers[name] = MsMinMaxObserver(observer_config)
-            # 根据模块是否共享决定是否同步
-            sync = self.dist_helper.is_shared(name) if self.dist_helper is not None else False
             abs_tensor = tensor.abs()
-            self.observers[name].update(abs_tensor, sync=sync)
+            self.observers[name].update(abs_tensor)
             _, channel_max = self.observers[name].get_min_max()
             statis_dict[StatKey.STAT_KEY_SMOOTH_SCALE] = channel_max
 
         return stats_hook
+
+    def sync_act_stats(self, on_cpu: bool = False) -> None:
+        """
+        在各 rank 间汇总 ``act_stats[name][StatKey.TENSOR]`` 列表（原地写回），
+        并对 ``StatKey.STAT_KEY_SMOOTH_SCALE``（channel_max）做跨 rank **逐元素取大**
+        （``all_reduce(MAX)``），与原先在 hook 内对 observer 做 ``sync`` 时的语义一致。
+
+        仅处理「所有 rank 上都存在非空 TENSOR 列表」的模块名，以保证 collective 对齐。
+        rank 0 上进度通过 tqdm  postfix 单行刷新；结束后仅打一条汇总 info 日志。
+        """
+        if not dist.is_initialized() or dist.get_world_size() <= 1:
+            return
+        world_size = dist.get_world_size()
+        my_tensor_keys = {
+            k
+            for k, st in self.act_stats.items()
+            if st.get(StatKey.TENSOR)
+        }
+        gathered_key_sets: List[Optional[set]] = [None] * world_size
+        dist.all_gather_object(gathered_key_sets, my_tensor_keys)
+        key_sets = [s for s in gathered_key_sets if s is not None]
+        if not key_sets:
+            return
+        keys_to_sync = sorted(set.intersection(*key_sets))
+        if not keys_to_sync:
+            get_logger().info(
+                "sync_act_stats: no module keys with non-empty "
+                "TENSOR on all ranks; skip gather."
+            )
+            return
+        show_bar = dist.get_rank() == 0
+        bar_desc = f"sync_act_stats (on_cpu={on_cpu})"
+        pbar = tqdm(
+            keys_to_sync,
+            desc=bar_desc,
+            disable=not show_bar,
+            unit="module",
+        )
+        for name in pbar:
+            # 同步 StatKey.TENSOR
+            local_tensors = self.act_stats[name][StatKey.TENSOR]
+            merged = sync_gather_tensor_lists(local_tensors, on_cpu=on_cpu)
+            self.act_stats[name][StatKey.TENSOR] = merged
+
+            # 同步 StatKey.STAT_KEY_SMOOTH_SCALE
+            sm = self.act_stats[name].get(StatKey.STAT_KEY_SMOOTH_SCALE)
+            if not isinstance(sm, torch.Tensor):
+                raise SchemaValidateError(
+                    f"sync_act_stats: missing STAT_KEY_SMOOTH_SCALE for {name!r} while TENSOR is present; "
+                    "cannot run collective max across ranks.",
+                    action="Ensure hooks record smooth scale before sync_act_stats.",
+                )
+            # 各 rank 本地 channel_max 在 CPU float 上做 MAX 规约，再写回原 dtype/设备
+            buf = sm.detach().to(dtype=torch.float32).contiguous()
+            if buf.device.type == "cpu":
+                if hasattr(torch, "npu") and torch.npu.is_available():
+                    buf = buf.to(f"npu:{torch.npu.current_device()}")
+            sync_base_operation(buf, op="max")
+            self.act_stats[name][StatKey.STAT_KEY_SMOOTH_SCALE] = buf.to(
+                device=sm.device, dtype=sm.dtype
+            )
+
+            # 更新进度条
+            if show_bar:
+                disp = name if len(name) <= 56 else f"{name[:53]}..."
+                pbar.set_postfix_str(f"{disp} | n={len(merged)}", refresh=True)
+        if show_bar:
+            get_logger().info(
+                "sync_act_stats (on_cpu=%s): finished %d module(s)",
+                on_cpu,
+                len(keys_to_sync),
+            )
     
     def clear_stats(self) -> None:
         super().clear_stats()
@@ -157,6 +230,25 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
         # 初始化分布式辅助类（延迟到preprocess时创建，因为需要prefix信息）
         self.dist_helper = None
 
+    def support_distributed(self) -> bool:
+        return True
+
+    def preprocess(self, request: BatchProcessRequest) -> None:
+        # 在preprocess时创建DistHelper，传入prefix信息
+        if dist.is_initialized():
+            self.dist_helper = DistHelper(request.module, prefix=request.name)
+            self.stats_collector.set_dist_helper(self.dist_helper)
+        
+        super().preprocess(request)
+    
+    def postprocess(self, request: BatchProcessRequest) -> None:
+        # 同步激活统计信息，必须在super().postprocess(request)清理资源之前执行
+        self.stats_collector.sync_act_stats(on_cpu=False)
+        super().postprocess(request)
+        # 清理分布式辅助类
+        self.stats_collector.set_dist_helper(None)
+        self.dist_helper = None
+
     def _validate_adapter_interface(self, adapter: object) -> None:
         """Validate that the adapter implements FlexSmoothQuantInterface."""
         if not isinstance(adapter, FlexSmoothQuantInterface):
@@ -173,23 +265,6 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
 @logger_setter(prefix="msmodelslim.processor.flex_smooth_quant")
 class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
     """FlexSmoothQuant Processor"""
-
-    def support_distributed(self) -> bool:
-        return True
-    
-    def preprocess(self, request: BatchProcessRequest) -> None:
-        # 在preprocess时创建DistHelper，传入prefix信息
-        if dist.is_initialized():
-            self.dist_helper = DistHelper(request.module, prefix=request.name)
-            self.stats_collector.set_dist_helper(self.dist_helper)
-        
-        super().preprocess(request)
-    
-    def postprocess(self, request: BatchProcessRequest) -> None:
-        super().postprocess(request)
-        # 清理分布式辅助类
-        self.stats_collector.set_dist_helper(None)
-        self.dist_helper = None
     
     def apply_smooth_algorithm(self, subgraph_obj: Any, linear_names: List[str]) -> None:
         """Apply FlexSmoothQuant algorithm"""
@@ -329,6 +404,7 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
                 linear_name
             )
             return None
+
         # 创建 FlexAWQSSZContext
         smooth_context = FlexAWQSSZContext(
             version=1,
@@ -336,3 +412,38 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
         )
 
         return smooth_context
+
+    def _flexawqssz_worker(self, idx) -> None:
+        adapter_config = self.sorted_configs[idx-1]
+        priority = self.SUBGRAPH_PRIORITY.get(adapter_config.subgraph_type, 999)
+        module_name = adapter_config.mapping.source \
+            if adapter_config.mapping.source else adapter_config.mapping.targets[0]
+        get_logger().debug(
+            "  %d. %s (priority: %d) - %s", idx, adapter_config.subgraph_type, priority, module_name
+        )
+        self._process_single_subgraph(adapter_config)
+
+    def _process_subgraphs_by_priority(self) -> None:
+        """Process subgraphs in priority order"""
+        get_logger().debug("Starting smoothing application")
+        self.sorted_configs = sorted(
+            self.adapter_config,
+            key=lambda x: self.SUBGRAPH_PRIORITY.get(x.subgraph_type, 999)
+        )
+
+        if not self.sorted_configs:
+            get_logger().warning(f"No subgraphs to process for current layer.")
+            return
+
+        with DistributedTaskScheduler(self.model) as scheduler:
+            for idx, adapter_config in enumerate(self.sorted_configs, start=1):
+                m = adapter_config.mapping
+                is_non_fusion = (m.source is None and m.targets is not None)
+                scheduler.submit(fn=self._flexawqssz_worker, 
+                                 args=(idx,),
+                                 dependencies=([m.source] if m.source else []) + list(m.targets),
+                                 parallel=not is_non_fusion
+                                )
+            
+            scheduler.run()
+        self.sorted_configs = None
