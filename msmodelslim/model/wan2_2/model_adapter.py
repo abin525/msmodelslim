@@ -43,7 +43,8 @@ from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
-from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface
+from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface, IterSmoothInterface
+from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
 
 MAX_RECURSION_DEPTH = 20
 
@@ -83,6 +84,7 @@ class Wan2Point2Adapter(BaseModelAdapter,
                         MultimodalSDPipelineInterface,
                         FA3QuantAdapterInterface,
                         OnlineQuaRotInterface,
+                        IterSmoothInterface,
                         ):
     def __init__(self,
                  model_type: str,
@@ -171,6 +173,65 @@ class Wan2Point2Adapter(BaseModelAdapter,
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
 
+    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
+        adapter_config = []
+        task = self.model_args.task
+        task_config = TASK_CONFIGS[task]
+
+        from wan.configs import WAN_CONFIGS
+        num_layers = WAN_CONFIGS[task].num_layers
+
+        for i in range(num_layers):
+            # self_attn QKV (non-fusion: subgraph_fusion NormLinearSubgraphFusion.apply_fusion
+            # calls apply_smooth_scale_shift(subgraph.norm, ...) which crashes on
+            # WanLayerNorm with elementwise_affine=False → weight=None)
+            adapter_config.append(AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=None,
+                    targets=[f"blocks.{i}.self_attn.q",
+                             f"blocks.{i}.self_attn.k",
+                             f"blocks.{i}.self_attn.v"]
+                )))
+            # self_attn.v -> self_attn.o
+            adapter_config.append(AdapterConfig(
+                subgraph_type="ov",
+                mapping=MappingConfig(
+                    source=f"blocks.{i}.self_attn.v",
+                    targets=[f"blocks.{i}.self_attn.o"]
+                )))
+            # ffn.0 (non-fusion: same WanLayerNorm weight=None issue)
+            adapter_config.append(AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=None,
+                    targets=[f"blocks.{i}.ffn.0"]
+                )))
+            # ffn.2 (non-fusion: no norm source)
+            adapter_config.append(AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=None,
+                    targets=[f"blocks.{i}.ffn.2"]
+                )))
+            # cross_attn QKV (non-fusion: same WanLayerNorm weight=None issue)
+            adapter_config.append(AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=None,
+                    targets=[f"blocks.{i}.cross_attn.q",
+                             f"blocks.{i}.cross_attn.k",
+                             f"blocks.{i}.cross_attn.v"]
+                )))
+            # cross_attn.v -> cross_attn.o
+            adapter_config.append(AdapterConfig(
+                subgraph_type="ov",
+                mapping=MappingConfig(
+                    source=f"blocks.{i}.cross_attn.v",
+                    targets=[f"blocks.{i}.cross_attn.o"]
+                )))
+        return adapter_config
+
     def run_calib_inference(self):
         from wan.configs import SIZE_CONFIGS, MAX_AREA_CONFIGS
         from PIL import Image
@@ -240,6 +301,18 @@ class Wan2Point2Adapter(BaseModelAdapter,
 
         no_sync_low_noise = getattr(self.low_noise_model, 'no_sync', noop_no_sync)
         no_sync_high_noise = getattr(self.high_noise_model, 'no_sync', noop_no_sync)
+
+        # 遍历所有子模块，将非blocks部分移至npu
+        for name, module in self.transformer.named_modules():
+            # 最大的一层，不处理
+            if not name:
+                continue
+            # 处理非blocks模块：确保在npu上
+            if not name.startswith('blocks'):
+                module.to('npu')
+            # 处理blocks模块：确保在cpu上
+            else:
+                module.to('cpu')
 
         with (
                 amp.autocast(dtype=self.model_args.param_dtype),
