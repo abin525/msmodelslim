@@ -1,4 +1,5 @@
 """
+Copyright (c) 2025 Samsung Electronics Co., Ltd.
 Copyright (c) Microsoft Corporation.
 Copyright (c) 2025 Huawei Technologies Co.,Ltd.
 Licensed under the MIT License.
