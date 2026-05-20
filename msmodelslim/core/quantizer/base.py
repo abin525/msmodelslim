@@ -119,7 +119,8 @@ class AutoWeightQuantizer(nn.Module, DTSMixin):
             raise SpecError(
                 "distributed_sync with None input requires a data-free weight quantizer. "
                 "Non-data-free quantizers require calibration data.",
-                action="Override distributed_sync in your quantizer or mark it as data-free.",
+                action="distributed_sync with None is only supported for data-free quantizers. "
+                        "Non-data-free quantizers must provide calibration data via the normal forward path.",
             )
         with torch.no_grad():
             _ = self.forward(None)
