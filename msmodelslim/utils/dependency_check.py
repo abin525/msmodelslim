@@ -157,6 +157,4 @@ def require_packages(requirements: Dict[str, str]):
 
 def get_require_packages(target_class):
     require_pkgs = getattr(target_class, "_require_packages", {})
-    if not isinstance(require_pkgs, dict):
-        return {}
     return require_pkgs
