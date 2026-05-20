@@ -147,10 +147,9 @@ class LinearQuantProcessor(AutoSessionProcessor):
         """
         quantizer = LinearQuantizer(self.config.qconfig)
 
-        # 判断是否需要启用同步操作（仅 data-free 量化器适用）
+        # 判断是否需要启用同步操作
         if self.dist_helper is not None and self.dist_helper.is_shared(full_name):
-            if quantizer.weight_quantizer.is_data_free():
-                quantizer.enable_sync()
+            quantizer.enable_sync()
 
         quantizer.setup(module)
         self.model.set_submodule(full_name, quantizer)
