@@ -50,7 +50,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from ..interface_hub import (
     ModelInfoInterface,
-    LegacyMultimodalPipelineInterface,
+    MultimodalSDPipelineInterface,
     OnlineQuaRotInterface,
     IterSmoothInterface,
 )
@@ -87,7 +87,7 @@ TASK_CONFIGS = {
 class Wan2Point2Adapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    LegacyMultimodalPipelineInterface,
+    MultimodalSDPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
     IterSmoothInterface,
@@ -129,6 +129,18 @@ class Wan2Point2Adapter(
         ]
 
         first_block_input = None
+
+        # Convert inputs to match model dtype (autocast broken on Ascend, explicit cast needed)
+        def _cast_recursive(x):
+            if isinstance(x, torch.Tensor):
+                return x.to(dtype=self.model_args.param_dtype)
+            if isinstance(x, (list, tuple)):
+                return type(x)(_cast_recursive(v) for v in x)
+            if isinstance(x, dict):
+                return {k: _cast_recursive(v) for k, v in x.items()}
+            return x
+
+        inputs = _cast_recursive(inputs)
 
         def break_hook(module: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
             nonlocal first_block_input
@@ -179,6 +191,63 @@ class Wan2Point2Adapter(
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
+
+    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
+        adapter_config = []
+        task = self.model_args.task
+        task_config = TASK_CONFIGS[task]
+
+        from wan.configs import WAN_CONFIGS
+        num_layers = WAN_CONFIGS[task].num_layers
+
+        for i in range(num_layers):
+            # norm1 -> self_attn.[q, k, v]
+            adapter_config.append(AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=f"blocks.{i}.norm1",
+                    targets=[f"blocks.{i}.self_attn.q",
+                             f"blocks.{i}.self_attn.k",
+                             f"blocks.{i}.self_attn.v"]
+                )))
+            # self_attn.v -> self_attn.o
+            adapter_config.append(AdapterConfig(
+                subgraph_type="ov",
+                mapping=MappingConfig(
+                    source=f"blocks.{i}.self_attn.v",
+                    targets=[f"blocks.{i}.self_attn.o"]
+                )))
+            # norm2 -> ffn.0 (norm-linear)
+            adapter_config.append(AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=f"blocks.{i}.norm2",
+                    targets=[f"blocks.{i}.ffn.0"]
+                )))
+            # ffn.2 (non-fusion, source=None)
+            adapter_config.append(AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=None,
+                    targets=[f"blocks.{i}.ffn.2"]
+                )))
+            # norm3 -> cross_attn.[q, k, v]
+            adapter_config.append(AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=f"blocks.{i}.norm3",
+                    targets=[f"blocks.{i}.cross_attn.q",
+                             f"blocks.{i}.cross_attn.k",
+                             f"blocks.{i}.cross_attn.v"]
+                )))
+            # cross_attn.v -> cross_attn.o
+            adapter_config.append(AdapterConfig(
+                subgraph_type="ov",
+                mapping=MappingConfig(
+                    source=f"blocks.{i}.cross_attn.v",
+                    targets=[f"blocks.{i}.cross_attn.o"]
+                )))
+        return adapter_config
 
     def run_calib_inference(self):
         from wan.configs import SIZE_CONFIGS, MAX_AREA_CONFIGS

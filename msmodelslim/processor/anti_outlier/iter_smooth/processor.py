@@ -259,9 +259,8 @@ class IterSmoothProcessor(BaseSmoothProcessor):
                 hidden_size = norm_module.weight.shape[-1]
                 need_bias = not self.config.symmetric or hasattr(norm_module, 'bias')
 
-                norm_bias = RMSNormBias(hidden_size) if need_bias else RMSNorm(hidden_size)
+                norm_bias = RMSNormBias(hidden_size, dtype=norm_module.weight.dtype) if need_bias else RMSNorm(hidden_size)
                 norm_bias.weight.data.copy_(norm_module.weight.data)
-                norm_bias.weight.data = norm_bias.weight.data.type(norm_module.weight.data.dtype)
                 if hasattr(norm_module, 'bias') and norm_module.bias is not None:
                     norm_bias.bias.data.copy_(norm_module.bias.data)
                     norm_bias.bias.data = norm_bias.bias.data.type(norm_module.weight.data.dtype)

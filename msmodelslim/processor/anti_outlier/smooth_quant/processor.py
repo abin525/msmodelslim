@@ -181,9 +181,8 @@ class SmoothQuantProcessor(BaseSmoothProcessor):
                 if not hasattr(norm_module, 'weight'):
                     get_logger().warning("Norm module %s does not have weight attribute", norm_name)
                     continue
-                norm_bias = RMSNormBias(norm_module.weight.shape[-1])
+                norm_bias = RMSNormBias(norm_module.weight.shape[-1], dtype=norm_module.weight.dtype)
                 norm_bias.weight.data.copy_(norm_module.weight.data)
-                norm_bias.weight.data = norm_bias.weight.data.type(norm_module.weight.data.dtype)
                 if hasattr(norm_module, 'bias') and norm_module.bias is not None:
                     norm_bias.bias.data.copy_(norm_module.bias.data)
                     norm_bias.bias.data = norm_bias.bias.data.type(norm_module.weight.data.dtype)
