@@ -116,6 +116,15 @@ git push --force-with-lease origin your-branch-name
 <br/>
 > 警告：切勿对共享或受保护的分支执行强制推送。
 
+## 单元测试指南
+
+如果您需要为 msModelSlim 编写和运行单元测试，请参阅详细的[测试用例贡献指南](../developer_guide/testing_guide.md)。该指南涵盖了：
+
+- 环境准备与依赖安装
+- 测试目录结构说明
+- 运行 modelslim_v1 模块测试
+- 测试覆盖率要求
+
 # 感谢
 
 我们感谢您对 MindStudio ModelSlim 的贡献。您的每一份努力，都让这个项目变得更强大、更易用。祝您创造愉快，编程开心！
