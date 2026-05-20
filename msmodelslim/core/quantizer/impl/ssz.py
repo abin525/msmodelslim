@@ -32,7 +32,7 @@ from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
 from msmodelslim.utils.distributed.task_scheduler.sync import broadcast_tensor_process_group_safe
 from msmodelslim.utils.distributed.task_scheduler.types import TaskExecutionRecord, TaskSyncContext
 from msmodelslim.utils.exception import SpecError
-from msmodelslim.utils.logging import logger_setter, get_logger
+from msmodelslim.utils.logging import logger_setter
 from ..base import AutoWeightQuantizer, QConfig
 
 SCALE_SEARCH_ITER_NUM = 50
