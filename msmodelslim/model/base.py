@@ -20,14 +20,8 @@ See the Mulan PSL v2 for more details.
 """
 
 from pathlib import Path
-from typing import Dict
 
-from .interface import IModel, IModelAdapterLoader
-from msmodelslim.utils.dependency_check import (
-    DependencyChecker,
-    get_require_packages,
-)
-from msmodelslim.utils.exception import VersionError
+from .interface import IModel
 
 
 class BaseModelAdapter(IModel):
@@ -61,34 +55,3 @@ class BaseModelAdapter(IModel):
     def trust_remote_code(self, trust_remote_code: bool):
         self._trust_remote_code = trust_remote_code
 
-
-MODEL_ADAPTER_ENTRY_POINTS = "msmodelslim.model_adapter.plugins"
-
-
-class BaseModelAdapterLoader(IModelAdapterLoader):
-    """
-    Common helper base for model adapter loaders.
-    Subclasses still implement lifecycle methods:
-      - precheck(model_type, model_path)
-      - load_adapter_class(model_type, model_path)
-    """
-
-    @staticmethod
-    def plugin_name(model_type: str) -> str:
-        return f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}"
-
-    def get_loader_requirements(self) -> Dict[str, str]:
-        return get_require_packages(self)
-
-    @staticmethod
-    def check_requirements(
-            plugin_name: str,
-            requirements: Dict[str, str],
-    ) -> None:
-        DependencyChecker.set_plugin(plugin_name, requirements)
-        try:
-            DependencyChecker.check_plugin(plugin_name)
-        except VersionError as exc:
-            raise VersionError(
-                f"Dependency check failed for plugin '{plugin_name}': {exc}"
-            ) from exc

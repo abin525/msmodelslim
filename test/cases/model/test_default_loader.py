@@ -42,10 +42,10 @@ def test_precheck_should_merge_metadata_and_config_with_config_priority():
         "accelerate": ">=0.30",
     }
 
-    with patch("msmodelslim.model.default.default_loader.msmodelslim_config",
+    with patch("msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
                SimpleNamespace(model_adapter_dependencies={plugin_name: config_requirements})):
-        with patch("msmodelslim.model.default.default_loader.DependencyChecker.set_plugin") as mock_set_plugin:
-            with patch("msmodelslim.model.default.default_loader.DependencyChecker.check_plugin"):
+        with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.set_plugin") as mock_set_plugin:
+            with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin"):
                 loader.precheck(
                     model_type="GLM-4.5-w8a8",
                     model_path=Path("/tmp/path"),
@@ -60,10 +60,10 @@ def test_precheck_should_merge_metadata_and_config_with_config_priority():
 def test_precheck_should_fallback_when_metadata_missing():
     loader = DefaultModelAdapterLoader()
 
-    with patch("msmodelslim.model.default.default_loader.msmodelslim_config",
+    with patch("msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
                SimpleNamespace(model_adapter_dependencies={})):
-        with patch("msmodelslim.model.default.default_loader.DependencyChecker.set_plugin") as mock_set_plugin:
-            with patch("msmodelslim.model.default.default_loader.DependencyChecker.check_plugin"):
+        with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.set_plugin") as mock_set_plugin:
+            with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin"):
                 loader.precheck(
                     model_type="fallback-model",
                     model_path=Path("/tmp/path"),
@@ -84,10 +84,10 @@ def test_load_adapter_class_should_keep_post_import_decorator_check():
 
     adapter_entry_point.load.return_value = DummyAdapter
 
-    with patch("msmodelslim.model.default.default_loader.entry_points") as mock_entry_points:
+    with patch("msmodelslim.model.plugin_factory.base_loader.entry_points") as mock_entry_points:
         mock_entry_points.return_value.select.return_value = EntryPoints([adapter_entry_point])
-        with patch("msmodelslim.model.default.default_loader.DependencyChecker.set_plugin") as mock_set_plugin:
-            with patch("msmodelslim.model.default.default_loader.DependencyChecker.check_plugin"):
+        with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.set_plugin") as mock_set_plugin:
+            with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin"):
                 adapter_class = loader.load_adapter_class(
                     model_type="test-model",
                     model_path=Path("/tmp/path"),
@@ -105,10 +105,10 @@ def test_precheck_should_support_loader_class_decorator_requirements():
 
     loader = DecoratedLoader()
 
-    with patch("msmodelslim.model.default.default_loader.msmodelslim_config",
+    with patch("msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
                SimpleNamespace(model_adapter_dependencies={})):
-        with patch("msmodelslim.model.default.default_loader.DependencyChecker.set_plugin") as mock_set_plugin:
-            with patch("msmodelslim.model.default.default_loader.DependencyChecker.check_plugin"):
+        with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.set_plugin") as mock_set_plugin:
+            with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin"):
                 loader.precheck(
                     model_type="external-decorated-loader",
                     model_path=Path("/tmp/path"),
@@ -123,9 +123,9 @@ def test_precheck_should_wrap_dependency_error_when_dependency_check_fails():
     loader = DefaultModelAdapterLoader()
     loader._require_packages = {"numpy": ">=1.26"}
 
-    with patch("msmodelslim.model.default.default_loader.msmodelslim_config",
+    with patch("msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
                SimpleNamespace(model_adapter_dependencies={})):
-        with patch("msmodelslim.model.default.default_loader.DependencyChecker.check_plugin",
+        with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin",
                    side_effect=VersionError("dependency mismatch")):
             with pytest.raises(VersionError, match="Dependency check failed for plugin"):
                 loader.precheck(
@@ -134,7 +134,7 @@ def test_precheck_should_wrap_dependency_error_when_dependency_check_fails():
                 )
 
 
-@patch("msmodelslim.model.default.default_loader.entry_points")
+@patch("msmodelslim.model.plugin_factory.base_loader.entry_points")
 def test_load_adapter_class_should_raise_when_entry_point_missing(mock_entry_points):
     loader = DefaultModelAdapterLoader()
     mock_entry_points.return_value.select.return_value = EntryPoints([])

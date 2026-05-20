@@ -22,10 +22,11 @@ __all__ = [
     "PluginModelFactory",
     "IModel",
     "IModelFactory",
-    "IModelAdapterLoader",
+    "AdapterLoaderInterface",
     "BaseModelAdapterLoader",
 ]
 
 from .plugin_factory import PluginModelFactory
-from .interface import IModel, IModelFactory, IModelAdapterLoader
-from .base import BaseModelAdapterLoader
+from .interface import IModel, IModelFactory
+from .plugin_factory.loader_interface import AdapterLoaderInterface
+from .plugin_factory.base_loader import BaseModelAdapterLoader

@@ -53,21 +53,3 @@ class IModelFactory(ABC):
                trust_remote_code: bool = False,
                ) -> IModel:
         ...
-
-
-class IModelAdapterLoader(ABC):
-    @abstractmethod
-    def precheck(
-            self,
-            model_type: str,
-            model_path: Path,
-    ) -> None:
-        ...
-
-    @abstractmethod
-    def load_adapter_class(
-            self,
-            model_type: str,
-            model_path: Path,
-    ) -> type:
-        ...

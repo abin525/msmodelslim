@@ -22,7 +22,7 @@ import sys
 from importlib.metadata import entry_points
 
 from msmodelslim.model.default.default_loader import DefaultModelAdapterLoader
-from msmodelslim.model.interface import IModelAdapterLoader
+from msmodelslim.model.plugin_factory.loader_interface import AdapterLoaderInterface
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 
@@ -48,7 +48,7 @@ class ModelAdapterLoaderFactory:
         return cls._loader_map
 
     @classmethod
-    def create(cls, model_type: str) -> IModelAdapterLoader:
+    def create(cls, model_type: str) -> AdapterLoaderInterface:
         loader_map = cls._get_loader_map()
         selected_loader = model_type
 
@@ -62,10 +62,10 @@ class ModelAdapterLoaderFactory:
         loader_obj = loader_map[selected_loader].load()
         if isinstance(loader_obj, type):
             return loader_obj()
-        if isinstance(loader_obj, IModelAdapterLoader):
+        if isinstance(loader_obj, AdapterLoaderInterface):
             return loader_obj
 
         raise UnsupportedError(
-            f"Loader '{selected_loader}' must resolve to an IModelAdapterLoader "
+            f"Loader '{selected_loader}' must resolve to an AdapterLoaderInterface "
             f"class or instance, but got {type(loader_obj)}."
         )

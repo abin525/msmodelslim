@@ -23,7 +23,7 @@ from importlib.metadata import entry_points
 from pathlib import Path
 
 from msmodelslim.model.interface import IModel, IModelFactory
-from msmodelslim.model.loader_factory import ModelAdapterLoaderFactory
+from msmodelslim.model.plugin_factory.loader_factory import ModelAdapterLoaderFactory
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 

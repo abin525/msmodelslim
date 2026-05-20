@@ -24,7 +24,7 @@ from importlib.metadata import EntryPoints, EntryPoint
 import pytest
 
 from msmodelslim.model.plugin_factory import PluginModelFactory, DEFAULT
-from msmodelslim.model.loader_factory import ModelAdapterLoaderFactory
+from msmodelslim.model.plugin_factory.loader_factory import ModelAdapterLoaderFactory
 from msmodelslim.utils.exception import UnsupportedError, VersionError
 
 
@@ -42,10 +42,10 @@ def make_entry_point(name):
     return ep
 
 
-@patch("msmodelslim.model.default.default_loader.DependencyChecker.check_plugin")
-@patch("msmodelslim.model.default.default_loader.entry_points")
-@patch("msmodelslim.model.loader_factory.entry_points")
-@patch("msmodelslim.model.plugin_factory.entry_points")
+@patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin")
+@patch("msmodelslim.model.plugin_factory.base_loader.entry_points")
+@patch("msmodelslim.model.plugin_factory.loader_factory.entry_points")
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
 def test_create_valid_model(
         mock_plugin_entry_points, mock_loader_entry_points, mock_default_loader_entry_points, mock_check_plugin):
     mock_check_plugin.return_value = None
@@ -64,11 +64,11 @@ def test_create_valid_model(
     assert model.model_type == "deepseek"
 
 
-@patch("msmodelslim.model.loader_factory.entry_points")
-@patch("msmodelslim.model.plugin_factory.entry_points")
-@patch("msmodelslim.model.plugin_factory.get_logger")
-@patch("msmodelslim.model.default.default_loader.DependencyChecker.check_plugin")
-@patch("msmodelslim.model.default.default_loader.entry_points")
+@patch("msmodelslim.model.plugin_factory.loader_factory.entry_points")
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.get_logger")
+@patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin")
+@patch("msmodelslim.model.plugin_factory.base_loader.entry_points")
 def test_create_fallback_default(
         mock_default_loader_entry_points, mock_check_plugin, mock_logger,
         mock_adapter_entry_points, mock_loader_entry_points):
@@ -88,7 +88,7 @@ def test_create_fallback_default(
     assert model.model_type == "not_exist"
 
 
-@patch("msmodelslim.model.plugin_factory.entry_points")
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
 def test_no_adapter_registered_should_raise(mock_entry_points):
     # No adapters at all
     PluginModelFactory._model_map = None
@@ -100,10 +100,10 @@ def test_no_adapter_registered_should_raise(mock_entry_points):
         PluginModelFactory().create("not_exist", Path("/tmp/path"))
 
 
-@patch("msmodelslim.model.default.default_loader.DependencyChecker.check_plugin")
-@patch("msmodelslim.model.default.default_loader.entry_points")
-@patch("msmodelslim.model.loader_factory.entry_points")
-@patch("msmodelslim.model.plugin_factory.entry_points")
+@patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin")
+@patch("msmodelslim.model.plugin_factory.base_loader.entry_points")
+@patch("msmodelslim.model.plugin_factory.loader_factory.entry_points")
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
 def test_precheck_should_happen_before_adapter_import(
         mock_adapter_entry_points, mock_loader_entry_points, mock_default_loader_entry_points, mock_check_plugin):
     PluginModelFactory._model_map = None
