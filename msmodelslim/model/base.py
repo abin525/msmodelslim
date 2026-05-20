@@ -25,7 +25,7 @@ from typing import Dict
 from .interface import IModel, IModelAdapterLoader
 from msmodelslim.utils.dependency_check import (
     DependencyChecker,
-    get_require_packages_from_target,
+    get_require_packages,
 )
 from msmodelslim.utils.exception import VersionError
 
@@ -78,7 +78,7 @@ class BaseModelAdapterLoader(IModelAdapterLoader):
         return f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}"
 
     def get_loader_requirements(self) -> Dict[str, str]:
-        return get_require_packages_from_target(self)
+        return get_require_packages(self)
 
     @staticmethod
     def check_requirements_with_source(
