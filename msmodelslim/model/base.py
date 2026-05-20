@@ -81,15 +81,14 @@ class BaseModelAdapterLoader(IModelAdapterLoader):
         return get_require_packages(self)
 
     @staticmethod
-    def check_requirements_with_source(
+    def check_requirements(
             plugin_name: str,
             requirements: Dict[str, str],
-            source: str,
     ) -> None:
         DependencyChecker.set_plugin(plugin_name, requirements)
         try:
             DependencyChecker.check_plugin(plugin_name)
         except VersionError as exc:
             raise VersionError(
-                f"Dependency check failed from '{source}' for plugin '{plugin_name}': {exc}"
+                f"Dependency check failed for plugin '{plugin_name}': {exc}"
             ) from exc

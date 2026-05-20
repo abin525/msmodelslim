@@ -119,7 +119,7 @@ def test_precheck_should_support_loader_class_decorator_requirements():
     assert requirements == {"numpy": ">=1.26"}
 
 
-def test_precheck_should_annotate_source_when_dependency_check_fails():
+def test_precheck_should_wrap_dependency_error_when_dependency_check_fails():
     loader = DefaultModelAdapterLoader()
     loader._require_packages = {"numpy": ">=1.26"}
 
@@ -127,7 +127,7 @@ def test_precheck_should_annotate_source_when_dependency_check_fails():
                SimpleNamespace(model_adapter_dependencies={})):
         with patch("msmodelslim.model.default.default_loader.DependencyChecker.check_plugin",
                    side_effect=VersionError("dependency mismatch")):
-            with pytest.raises(VersionError, match="config_or_loader_decorator"):
+            with pytest.raises(VersionError, match="Dependency check failed for plugin"):
                 loader.precheck(
                     model_type="test-model",
                     model_path=Path("/tmp/path"),

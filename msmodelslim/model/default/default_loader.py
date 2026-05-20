@@ -36,17 +36,16 @@ MODEL_ADAPTER_ENTRY_POINTS = "msmodelslim.model_adapter.plugins"
 
 class DefaultModelAdapterLoader(BaseModelAdapterLoader):
     @staticmethod
-    def check_requirements_with_source(
+    def check_requirements(
             plugin_name: str,
             requirements: Dict[str, str],
-            source: str,
     ) -> None:
         DependencyChecker.set_plugin(plugin_name, requirements)
         try:
             DependencyChecker.check_plugin(plugin_name)
         except VersionError as exc:
             raise VersionError(
-                f"Dependency check failed from '{source}' for plugin '{plugin_name}': {exc}"
+                f"Dependency check failed for plugin '{plugin_name}': {exc}"
             ) from exc
 
     @staticmethod
@@ -87,10 +86,9 @@ class DefaultModelAdapterLoader(BaseModelAdapterLoader):
         merged_requirements = dict(loader_requirements)
         merged_requirements.update(config_requirements)
 
-        self.check_requirements_with_source(
+        self.check_requirements(
             plugin_name=plugin_name,
             requirements=merged_requirements,
-            source="config_or_loader_decorator",
         )
 
     def load_adapter_class(
@@ -102,9 +100,8 @@ class DefaultModelAdapterLoader(BaseModelAdapterLoader):
         adapter_entry_point = self._resolve_adapter_entry_point(model_type)
         adapter_class = adapter_entry_point.load()
         plugin_name = self.plugin_name(model_type)
-        self.check_requirements_with_source(
+        self.check_requirements(
             plugin_name=plugin_name,
             requirements=get_require_packages(adapter_class),
-            source="adapter_decorator",
         )
         return adapter_class
