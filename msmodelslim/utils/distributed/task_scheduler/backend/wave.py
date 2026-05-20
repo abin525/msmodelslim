@@ -589,7 +589,7 @@ class _DtsMultiRankParallelWaveScheduler(_DtsSingleWaveSchedulerBase):
         queue_str = "shared" if queue is not None else "static_rr"
         speedup = float(total_exec_s) / t_run_wall_s if t_run_wall_s > 0 and total_exec_s > 0 else 0.0
         _log.info(
-            DTS_USER_LOG_PREFIX + "DTS summary: tasks=%d world_size=%d rank=%d my_tasks=%d exec_s=%.4f my_exec_s=%.4f sync_s=%.4f my_sync_s=%.4f t_run_wall_s=%.4f speedup=%.4f queue=%s",
+            DTS_USER_LOG_PREFIX + "Summary: tasks=%d world_size=%d rank=%d my_tasks=%d exec_s=%.4f my_exec_s=%.4f sync_s=%.4f my_sync_s=%.4f t_run_wall_s=%.4f speedup=%.4f queue=%s",
             n_tasks, world_size, rank, my_tasks,
             total_exec_s, my_exec_s, total_sync_s, my_sync_s, t_run_wall_s, speedup, queue_str,
         )
@@ -664,7 +664,7 @@ class _DtsSequentialWaveScheduler(_DtsSingleWaveSchedulerBase):
         my_tasks = len(records)
         mode = "single-rank" if world_size == 1 else "no-parallel"
         _log.info(
-            DTS_USER_LOG_PREFIX + "DTS summary: tasks=%d world_size=%d rank=%d my_tasks=%d exec_s=%.4f my_exec_s=%.4f sync_s=%.4f my_sync_s=%.4f t_run_wall_s=%.4f mode=%s",
+            DTS_USER_LOG_PREFIX + "Summary: tasks=%d world_size=%d rank=%d my_tasks=%d exec_s=%.4f my_exec_s=%.4f sync_s=%.4f my_sync_s=%.4f t_run_wall_s=%.4f mode=%s",
             len(self._tasks), world_size, rank, my_tasks,
             total_exec_s, total_exec_s, total_sync_s, total_sync_s, t_run_wall_s, mode,
         )
