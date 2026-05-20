@@ -155,10 +155,7 @@ class _DistIterCtx:
         self.world_size = dist.get_world_size()
         self.rank = dist.get_rank()
 
-        # 多进程 queue 分发带来非确定性；设置环境变量可关闭 queue 回退到轮询
         self.queue = get_distributed_task_work_queue()
-        if "MSMODELSLIM_SAVE_DISABLE_QUEUE" in os.environ:
-            self.queue = None
 
         # 构造 DistHelper，通过 all_gather_object 识别本 rank 的 local_only 模块
         self._dist_helper = DistHelper(module, prefix=prefix)
@@ -212,27 +209,22 @@ class DistributedAscendV1Saver(AscendV1Saver):
             if name in ctx.local_only_names:
                 yield name, sub
 
-        # 4. 过滤出未处理模块中的 shared 模块并使用遍历
+        # 4. 过滤出未处理模块中的 shared 模块并通过 queue 动态分发
         shared_items = [(n, s) for n, s in all_modules if n not in ctx.local_only_names]
-        if ctx.queue is not None:
-            shared_map = dict(shared_items)
-            if ctx.rank == 0:
-                for name, _ in shared_items:
-                    ctx.queue.put(name)
-                for _ in range(ctx.world_size):
-                    ctx.queue.put(None)
-            while True:
-                try:
-                    name = ctx.queue.get(timeout=300)
-                except Exception:
-                    break
-                if name is None:
-                    break
-                yield name, shared_map[name]
-        else:
-            for idx, (name, sub) in enumerate(shared_items):
-                if idx % ctx.world_size == ctx.rank:
-                    yield name, sub
+        shared_map = dict(shared_items)
+        if ctx.rank == 0:
+            for name, _ in shared_items:
+                ctx.queue.put(name)
+            for _ in range(ctx.world_size):
+                ctx.queue.put(None)
+        while True:
+            try:
+                name = ctx.queue.get(timeout=300)
+            except Exception:
+                break
+            if name is None:
+                break
+            yield name, shared_map[name]
 
         # 5. 销毁Helper
         ctx.destroy()
