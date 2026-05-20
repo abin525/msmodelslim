@@ -3,6 +3,7 @@
 
 """DTS 稳定门面：``with`` / ``submit`` / ``run``；具体调度由 backend 实现。"""
 
+import os
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from torch import nn
@@ -11,11 +12,19 @@ from msmodelslim.utils.distributed.task_scheduler.backend.base import DTSBackend
 from msmodelslim.utils.distributed.task_scheduler.backend.wave import WaveDTSBackend
 from msmodelslim.utils.distributed.task_scheduler.types import TaskExecutionRecord, TaskSyncContext
 
+_ENV_DTS_DISABLE_PARALLEL = "MSMODELSLIM_DTS_DISABLE_PARALLEL"
+
 
 class DistributedTaskScheduler:
     """分波调度（默认 wave backend）；依赖/前缀与 parallel 语义冲突则新开波次。"""
 
     _global_disable_parallel: bool = False
+
+    @classmethod
+    def _init_from_env(cls) -> None:
+        """环境变量存在即视为 True（无论值是什么）。"""
+        if _ENV_DTS_DISABLE_PARALLEL in os.environ:
+            cls._global_disable_parallel = True
 
     @classmethod
     def set_global_disable_parallel(cls, val: bool) -> None:
@@ -72,3 +81,7 @@ class DistributedTaskScheduler:
 
     def run(self) -> List[TaskExecutionRecord]:
         return self._backend.run()
+
+
+# 模块导入时自动从环境变量初始化全局开关
+DistributedTaskScheduler._init_from_env()
