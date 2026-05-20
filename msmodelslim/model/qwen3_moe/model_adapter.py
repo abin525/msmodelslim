@@ -116,8 +116,8 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
             # up-down 子图
             for expert in range(expert_num):
                 up_down_mapping_config = MappingConfig(
-                        source=f"model.layers.{layer_idx}.mlp.experts.{expert}.up_proj",  # 上投影层
-                        targets=[f"model.layers.{layer_idx}.mlp.experts.{expert}.down_proj"]  # 下投影层
+                        source=f"model.layers.{layer_idx}.mlp.experts.{expert}.up_proj",
+                        targets=[f"model.layers.{layer_idx}.mlp.experts.{expert}.down_proj"]
                     )
                 adapter_config.extend([
                     AdapterConfig(
