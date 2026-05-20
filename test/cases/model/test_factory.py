@@ -24,6 +24,7 @@ from importlib.metadata import EntryPoints, EntryPoint
 import pytest
 
 from msmodelslim.model.plugin_factory import PluginModelFactory, DEFAULT
+from msmodelslim.model.plugin_factory.loader_interface import AdapterLoaderInterface
 from msmodelslim.utils.exception import UnsupportedError, VersionError
 
 
@@ -41,43 +42,44 @@ def make_entry_point(name):
     return ep
 
 
-@patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin")
-@patch("msmodelslim.model.plugin_factory.base_loader.entry_points")
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.check_plugin")
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.set_plugin")
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
 def test_create_valid_model(
-        mock_plugin_entry_points, mock_default_loader_entry_points, mock_check_plugin):
+        mock_plugin_entry_points, mock_set_plugin, mock_check_plugin):
     mock_check_plugin.return_value = None
     PluginModelFactory._model_map = None
     ep = make_entry_point("deepseek")
     eps = EntryPoints([ep])
     mock_plugin_entry_points.return_value.select.return_value = eps
-    mock_default_loader_entry_points.return_value.select.return_value = eps
 
     model = PluginModelFactory().create("deepseek", Path("/tmp/path"))
 
     ep.load.assert_called_once()
+    mock_set_plugin.assert_called_once()
+    mock_check_plugin.assert_called_once()
     assert isinstance(model, DummyAdapter)
     assert model.model_type == "deepseek"
 
 
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.get_logger")
-@patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin")
-@patch("msmodelslim.model.plugin_factory.base_loader.entry_points")
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.check_plugin")
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.set_plugin")
 def test_create_fallback_default(
-        mock_default_loader_entry_points, mock_check_plugin, mock_logger,
+        mock_set_plugin, mock_check_plugin, mock_logger,
         mock_adapter_entry_points):
     # Only default exists
     PluginModelFactory._model_map = None
     ep_default = make_entry_point(DEFAULT)
     eps = EntryPoints([ep_default])
     mock_adapter_entry_points.return_value.select.return_value = eps
-    mock_default_loader_entry_points.return_value.select.return_value = eps
     mock_check_plugin.return_value = None
 
     model = PluginModelFactory().create("not_exist", Path("/tmp/path"))
 
     mock_logger().warning.assert_called_once()
+    mock_set_plugin.assert_called_once()
     assert model.model_type == "not_exist"
 
 
@@ -92,20 +94,37 @@ def test_no_adapter_registered_should_raise(mock_entry_points):
         PluginModelFactory().create("not_exist", Path("/tmp/path"))
 
 
-@patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin")
-@patch("msmodelslim.model.plugin_factory.base_loader.entry_points")
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.check_plugin")
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
-def test_precheck_should_happen_before_adapter_import(
-        mock_adapter_entry_points, mock_default_loader_entry_points, mock_check_plugin):
+def test_adapter_entrypoint_should_load_before_dependency_check(
+        mock_adapter_entry_points, mock_check_plugin):
     PluginModelFactory._model_map = None
 
     ep_adapter = make_entry_point("deepseek")
-    ep_adapter.load.side_effect = RuntimeError("adapter import should not happen")
     mock_adapter_entry_points.return_value.select.return_value = EntryPoints([ep_adapter])
-    mock_default_loader_entry_points.return_value.select.return_value = EntryPoints([ep_adapter])
     mock_check_plugin.side_effect = VersionError("dependency mismatch")
 
     with pytest.raises(VersionError):
         PluginModelFactory().create("deepseek", Path("/tmp/path"))
 
-    ep_adapter.load.assert_not_called()
+    ep_adapter.load.assert_called_once()
+
+
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
+def test_create_loader_entrypoint_should_use_loader_flow(mock_adapter_entry_points):
+    PluginModelFactory._model_map = None
+
+    class DummyLoader(AdapterLoaderInterface):
+        def precheck(self, model_type: str, model_path: Path) -> None:
+            return None
+
+        def load_adapter_class(self, model_type: str, model_path: Path):
+            return DummyAdapter
+
+    ep_loader = Mock(spec=EntryPoint)
+    ep_loader.name = "loader-model"
+    ep_loader.load.return_value = DummyLoader
+    mock_adapter_entry_points.return_value.select.return_value = EntryPoints([ep_loader])
+
+    model = PluginModelFactory().create("loader-model", Path("/tmp/path"))
+    assert isinstance(model, DummyAdapter)
