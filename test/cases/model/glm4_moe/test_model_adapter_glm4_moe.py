@@ -97,7 +97,17 @@ class TestGLM4MoeModelAdapter(unittest.TestCase):
             )
             adapter.config = DummyConfig()
 
-            mock_model = nn.Linear(10, 10)
+            # 模拟一个具有完整模型结构的对象，包含 model.layers (nn.ModuleList)
+            class MockDecoderLayer(nn.Module):
+                def __init__(self, *args, **kwargs):
+                    super().__init__()
+                def forward(self, x):
+                    return x
+
+            mock_layer = MockDecoderLayer()
+            mock_model = MagicMock(spec=nn.Module)
+            mock_model.model = MagicMock(spec=nn.Module)
+            mock_model.model.layers = nn.ModuleList([mock_layer])
             adapter._load_model = MagicMock(return_value=mock_model)
 
             result = adapter.init_model(device=DeviceType.NPU)
