@@ -115,15 +115,12 @@ def invoke_test(config_name: str, model_save_path: str, device: str = 'cpu', off
         with (patch(
                 "msmodelslim.model.plugin_factory.plugin_model_factory.entry_points"
         ) as mock_entry_points, patch(
-                "msmodelslim.model.plugin_factory.base_loader.entry_points"
-        ) as mock_default_loader_entry_points, patch(
                 "msmodelslim.core.quant_service.modelslim_v1.save.ascendv1.copy_files"
         ) as mock_copy_files, patch(
                 "msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin"
         ) as mock_check_plugin):
 
             mock_entry_points.return_value.select.return_value = [fake_ep]
-            mock_default_loader_entry_points.return_value.select.return_value = [fake_ep]
             mock_check_plugin.return_value = None
 
             # 获取原始的quantize方法
