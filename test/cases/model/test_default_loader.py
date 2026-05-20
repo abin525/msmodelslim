@@ -21,7 +21,6 @@ See the Mulan PSL v2 for more details.
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from importlib.metadata import EntryPoints
 
 import pytest
 
@@ -76,16 +75,13 @@ def test_precheck_should_fallback_when_metadata_missing():
 
 def test_load_adapter_class_should_keep_post_import_decorator_check():
     loader = DefaultModelAdapterLoader()
-    adapter_entry_point = Mock()
-    adapter_entry_point.name = "test-model"
+    loader.ADAPTER_CLASS_PATH = "fake.module:DummyAdapter"
 
     class DummyAdapter:
         _require_packages = {"einops": ">=0.8.0"}
 
-    adapter_entry_point.load.return_value = DummyAdapter
-
-    with patch("msmodelslim.model.plugin_factory.base_loader.entry_points") as mock_entry_points:
-        mock_entry_points.return_value.select.return_value = EntryPoints([adapter_entry_point])
+    with patch("msmodelslim.model.plugin_factory.base_loader.import_module") as mock_import_module:
+        mock_import_module.return_value = SimpleNamespace(DummyAdapter=DummyAdapter)
         with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.set_plugin") as mock_set_plugin:
             with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin"):
                 adapter_class = loader.load_adapter_class(
@@ -134,12 +130,11 @@ def test_precheck_should_wrap_dependency_error_when_dependency_check_fails():
                 )
 
 
-@patch("msmodelslim.model.plugin_factory.base_loader.entry_points")
-def test_load_adapter_class_should_raise_when_entry_point_missing(mock_entry_points):
+def test_load_adapter_class_should_raise_when_adapter_path_not_configured():
     loader = DefaultModelAdapterLoader()
-    mock_entry_points.return_value.select.return_value = EntryPoints([])
+    loader.ADAPTER_CLASS_PATH = ""
 
-    with pytest.raises(UnsupportedError, match="No adapter entry point found"):
+    with pytest.raises(UnsupportedError, match="must define ADAPTER_CLASS_PATH"):
         loader.load_adapter_class(
             model_type="missing-model",
             model_path=Path("/tmp/path"),

@@ -22,8 +22,10 @@ import sys
 from importlib.metadata import entry_points
 from pathlib import Path
 
+from msmodelslim.model.default.default_loader import DefaultModelAdapterLoader
 from msmodelslim.model.interface import IModel, IModelFactory
-from msmodelslim.model.plugin_factory.loader_factory import ModelAdapterLoaderFactory
+from msmodelslim.model.plugin_factory.loader_interface import AdapterLoaderInterface
+from msmodelslim.utils.dependency_check import get_require_packages
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 
@@ -49,6 +51,14 @@ class PluginModelFactory(IModelFactory):
             )
         return cls._model_map
 
+    @staticmethod
+    def _is_loader_entry_point(adapter_entry_point) -> bool:
+        value = str(getattr(adapter_entry_point, "value", ""))
+        if ":" not in value:
+            return False
+        symbol = value.rsplit(":", 1)[-1]
+        return symbol.lower().endswith("loader")
+
     def create(
             self,
             model_type: str,
@@ -69,16 +79,34 @@ class PluginModelFactory(IModelFactory):
                     f"No adapter found for '{model_type}' and no default adapter registered. "
                     f"Registered adapters: {list(model_map.keys())}"
                 )
+        adapter_entry_point = model_map[model_type]
 
-        loader = ModelAdapterLoaderFactory.create(model_type)
-        loader.precheck(
-            model_type=model_type,
-            model_path=model_path,
-        )
-        adapter_class = loader.load_adapter_class(
-            model_type=model_type,
-            model_path=model_path,
-        )
+        if self._is_loader_entry_point(adapter_entry_point):
+            loader_obj = adapter_entry_point.load()
+            if isinstance(loader_obj, type):
+                loader = loader_obj()
+            elif isinstance(loader_obj, AdapterLoaderInterface):
+                loader = loader_obj
+            else:
+                raise UnsupportedError(
+                    f"Entry point '{model_type}' is marked as loader but resolves to "
+                    f"{type(loader_obj)}."
+                )
+            if not isinstance(loader, AdapterLoaderInterface):
+                raise UnsupportedError(
+                    f"Loader '{model_type}' must implement AdapterLoaderInterface, "
+                    f"but got {type(loader)}."
+                )
+            loader.precheck(model_type=model_type, model_path=model_path)
+            adapter_class = loader.load_adapter_class(model_type=model_type, model_path=model_path)
+        else:
+            loader = DefaultModelAdapterLoader()
+            loader.precheck(model_type=model_type, model_path=model_path)
+            adapter_class = adapter_entry_point.load()
+            loader.check_requirements(
+                plugin_name=loader.plugin_name(model_type),
+                requirements=get_require_packages(adapter_class),
+            )
 
         adapter_instance = adapter_class(
             model_type=model_name,

@@ -18,8 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-import sys
-from importlib.metadata import entry_points
+from importlib import import_module
 from pathlib import Path
 from typing import Dict
 
@@ -35,12 +34,7 @@ MODEL_ADAPTER_ENTRY_POINTS = "msmodelslim.model_adapter.plugins"
 
 
 class BaseModelAdapterLoader(AdapterLoaderInterface):
-    """
-    Common helper base for model adapter loaders.
-    Subclasses still implement lifecycle methods:
-      - precheck(model_type, model_path)
-      - load_adapter_class(model_type, model_path)
-    """
+    ADAPTER_CLASS_PATH = ""
 
     @staticmethod
     def plugin_name(model_type: str) -> str:
@@ -61,23 +55,6 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
             raise VersionError(
                 f"Dependency check failed for plugin '{plugin_name}': {exc}"
             ) from exc
-
-    @staticmethod
-    def _get_adapter_map() -> dict:
-        if sys.version_info >= (3, 10):
-            eps = entry_points().select(group=MODEL_ADAPTER_ENTRY_POINTS)
-        else:
-            eps = entry_points().get(MODEL_ADAPTER_ENTRY_POINTS, [])
-        return {ep.name: ep for ep in eps}
-
-    def _resolve_adapter_entry_point(self, model_type: str):
-        adapter_map = self._get_adapter_map()
-        if model_type not in adapter_map:
-            raise UnsupportedError(
-                f"No adapter entry point found for '{model_type}'. "
-                f"Registered adapters: {list(adapter_map.keys())}"
-            )
-        return adapter_map[model_type]
 
     def precheck(
             self,
@@ -111,11 +88,17 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
             model_path: Path,
     ) -> type:
         del model_path
-        adapter_entry_point = self._resolve_adapter_entry_point(model_type)
-        adapter_class = adapter_entry_point.load()
-        plugin_name = self.plugin_name(model_type)
+        if ":" not in self.ADAPTER_CLASS_PATH:
+            raise UnsupportedError(
+                f"Loader '{type(self).__name__}' must define ADAPTER_CLASS_PATH in "
+                f"'module.path:ClassName' format."
+            )
+        module_path, class_name = self.ADAPTER_CLASS_PATH.split(":", 1)
+        adapter_module = import_module(module_path)
+        adapter_class = getattr(adapter_module, class_name)
         self.check_requirements(
-            plugin_name=plugin_name,
+            plugin_name=self.plugin_name(model_type),
             requirements=get_require_packages(adapter_class),
         )
         return adapter_class
+
