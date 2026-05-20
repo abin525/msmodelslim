@@ -90,7 +90,7 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 ext=processor_cfg.ext
             )
             get_logger().info(
-                f"Converted AscendV1Config to DistributedAscendV1Config for distributed saving"
+                "Converted AscendV1Config to DistributedAscendV1Config for distributed saving"
             )
             return distributed_cfg
         
@@ -134,8 +134,8 @@ class DPLayerWiseRunner(LayerWiseRunner):
                     )
 
                 get_logger().info(
-                    f"Rank {rank}/{world_size} initialized on device {actual_device_idx} "
-                    f"(device index {actual_device_idx}) with backend {self.backend}"
+                    "Rank %s/%s initialized on device %s (device index %s) with backend %s",
+                    rank, world_size, actual_device_idx, actual_device_idx, self.backend)
                 )
 
                 # Initialize model in distributed environment
@@ -204,7 +204,8 @@ class DPLayerWiseRunner(LayerWiseRunner):
         world_size = len(device_indices)
 
         get_logger().info(
-            f"Starting distributed execution with {world_size} devices: {device_indices}. "
+            "Starting distributed execution with %s devices: %s. ",
+            world_size, device_indices,
         )
 
         try:
@@ -223,7 +224,8 @@ class DPLayerWiseRunner(LayerWiseRunner):
             else:
                 master_port = int(os.environ['MASTER_PORT'])
                 get_logger().info(
-                    f"Main process: Using existing MASTER_PORT {master_port} for distributed quantization"
+                    "Main process: Using existing MASTER_PORT %s for distributed quantization",
+                    master_port)
                 )
 
             shared_ctx = get_current_context()
