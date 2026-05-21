@@ -24,6 +24,7 @@ from pathlib import Path
 
 from msmodelslim.model.interface import IModel, IModelFactory
 from msmodelslim.model.plugin_factory.loader_interface import AdapterLoaderInterface
+from msmodelslim.utils.config import msmodelslim_config
 from msmodelslim.utils.dependency_check import DependencyChecker, get_require_packages
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
@@ -87,6 +88,11 @@ class PluginModelFactory(IModelFactory):
         elif isinstance(loaded_obj, type):
             adapter_class = loaded_obj
             plugin_name = self._plugin_name(model_type)
+            if plugin_name in msmodelslim_config.model_adapter_dependencies:
+                DependencyChecker.set_plugin(
+                    plugin_name,
+                    msmodelslim_config.model_adapter_dependencies[plugin_name]
+                )
             DependencyChecker.set_plugin(plugin_name, get_require_packages(adapter_class))
             DependencyChecker.check_plugin(plugin_name)
         else:

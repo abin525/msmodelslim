@@ -36,10 +36,6 @@ MODEL_ADAPTER_ENTRY_POINTS = "msmodelslim.model_adapter.plugins"
 class BaseModelAdapterLoader(AdapterLoaderInterface):
     ADAPTER_CLASS_PATH = ""
 
-    @staticmethod
-    def plugin_name(model_type: str) -> str:
-        return f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}"
-
     def get_loader_requirements(self) -> Dict[str, str]:
         return get_require_packages(self)
 
@@ -62,7 +58,7 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
             model_path: Path,
     ) -> None:
         del model_path
-        plugin_name = self.plugin_name(model_type)
+        plugin_name = f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}"
 
         dependency_map = getattr(msmodelslim_config, "model_adapter_dependencies", {})
         if not isinstance(dependency_map, dict):
@@ -97,7 +93,7 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
         adapter_module = import_module(module_path)
         adapter_class = getattr(adapter_module, class_name)
         self.check_requirements(
-            plugin_name=self.plugin_name(model_type),
+            plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}",
             requirements=get_require_packages(adapter_class),
         )
         return adapter_class
