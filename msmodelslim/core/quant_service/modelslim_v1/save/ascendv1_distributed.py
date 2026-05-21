@@ -209,22 +209,29 @@ class DistributedAscendV1Saver(AscendV1Saver):
             if name in ctx.local_only_names:
                 yield name, sub
 
-        # 4. 过滤出未处理模块中的 shared 模块并通过 queue 动态分发
+        # 4. 过滤出未处理模块中的 shared 模块并分发
         shared_items = [(n, s) for n, s in all_modules if n not in ctx.local_only_names]
-        shared_map = dict(shared_items)
-        if ctx.rank == 0:
-            for name, _ in shared_items:
-                ctx.queue.put(name)
-            for _ in range(ctx.world_size):
-                ctx.queue.put(None)
-        while True:
-            try:
-                name = ctx.queue.get(timeout=300)
-            except Exception:
-                break
-            if name is None:
-                break
-            yield name, shared_map[name]
+        if ctx.queue is not None:
+            # 动态分发（默认）：通过 queue 抢任务
+            shared_map = dict(shared_items)
+            if ctx.rank == 0:
+                for name, _ in shared_items:
+                    ctx.queue.put(name)
+                for _ in range(ctx.world_size):
+                    ctx.queue.put(None)
+            while True:
+                try:
+                    name = ctx.queue.get(timeout=300)
+                except Exception:
+                    break
+                if name is None:
+                    break
+                yield name, shared_map[name]
+        else:
+            # 静态轮询（无共享 queue 时的 fallback）
+            for idx, (name, sub) in enumerate(shared_items):
+                if idx % ctx.world_size == ctx.rank:
+                    yield name, sub
 
         # 5. 销毁Helper
         ctx.destroy()
