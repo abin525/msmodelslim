@@ -31,7 +31,7 @@ from msmodelslim.utils.logging import logger_setter
 from msmodelslim.ir import mxfp4_per_block_sym, mxfp4_dual_scale_sym
 from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserverConfig
 
-from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks, FP4_MAX_NORMAL
+from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
 
 
 @QABCRegistry.multi_register(
