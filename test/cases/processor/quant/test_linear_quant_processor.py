@@ -399,10 +399,9 @@ class TestLinearQuantProcessor(TestProcessorBase):
         from msmodelslim.core.quantizer.linear import LinearQuantizer
         from msmodelslim.core.base.protocol import BatchProcessRequest
 
-        processor = self.model.processor
-        if hasattr(processor, '_dts_calibrate_forward'):
-            # 方法存在即可，单卡环境不实际执行 DTS
-            pass
+        # 验证方法存在于 LinearQuantProcessor 类上
+        assert hasattr(LinearQuantProcessor, '_dts_calibrate_forward'), \
+            "LinearQuantProcessor should have _dts_calibrate_forward"
 
 
 if __name__ == '__main__':
