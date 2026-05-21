@@ -57,7 +57,9 @@ __all__ = [
     'FlatQuantProcessorConfig', 
     'FlatQuantProcessor',
     "AWQProcessorConfig",
-    "AWQProcessor"
+    "AWQProcessor",
+    "PValuesQuantProcessorConfig",
+    "PValuesQuantProcessor",
 ]
 
 from .analysis import (
@@ -90,3 +92,4 @@ from .adapt_rotation import AdaptRotationProcessor, AdaptRotationProcessorConfig
 from .sparse.float_sparse import FloatSparseProcessorConfig, FloatSparseProcessor
 from .flat_quant import FlatQuantProcessorConfig, FlatQuantProcessor
 from .anti_outlier import AWQProcessor, AWQProcessorConfig
+from .pvalues import PValuesQuantProcessor, PValuesQuantProcessorConfig

@@ -490,6 +490,12 @@ class AscendV1Saver(AutoSaverProcessor):
         self.json_append['kv_cache_type'] = "C8"
         self.json_append['kv_quant_type'] = "C8"
 
+    def on_pvalues(self, prefix: str, module: qir.PValuesQuant):
+        prefix_list = prefix.split(".")
+        prefix_no_last = '.'.join(prefix_list[:-1])
+        self.write_tensor(f'{prefix_no_last}.self_attn.p_scale', 'F8', module.scale)
+        self.write_tensor(f'{prefix_no_last}.self_attn.p_offset', 'F8', module.offset)
+
     def on_w16a16s(self, prefix: str, module: qir.W16A16sLinear):
         self.update_quant_type("W16A16S")
 

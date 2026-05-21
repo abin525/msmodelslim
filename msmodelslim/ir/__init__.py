@@ -39,6 +39,8 @@ __all__ = [
     "W4A8DynamicFakeQuantLinear",
     "WFP8AFP8DynamicPerChannelFakeQuantLinear",
     "FakeQuantDynamicCache",
+    "AutoPValuesQuant",
+    "PValuesQuant",
     "QuarotOnlineRotationInfo",
     "QuarotOfflineRotationInfo",
     "QuarotOnlineHeadRotationWrapper",
@@ -86,7 +88,8 @@ from .activation import FakeQuantActivationPerHead
 from .activation_dynamic import FakeQuantActivationPerToken
 from .api.api_main import *
 from .attention import FakeQuantDynamicCache
-from .auto import AutoFakeQuantLinear, AutoFakeQuantActivation, AutoFakeQuantDynamicCache
+from .pvalues import PValuesQuant
+from .auto import AutoFakeQuantLinear, AutoFakeQuantActivation, AutoFakeQuantDynamicCache, AutoPValuesQuant
 from .const import int8_per_tensor_sym, int8_per_channel_sym, int8_per_token_sym, int8_per_group_sym, \
     int8_per_group_asym, int8_per_tensor_asym, int8_per_token_asym, int8_per_channel_asym, int4_per_channel_sym, \
     int8_per_tensor_asym, int8_per_token_asym, int8_per_channel_asym, int4_per_tensor_sym, int4_per_channel_sym, \
