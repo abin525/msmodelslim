@@ -10,7 +10,7 @@
 
 msModelSlim 的单元测试目前仅支持 **Linux** 系统，不支持 Windows 或 macOS。请确保您在 Linux 环境下运行测试。
 
-### Python版本要求
+### Python版本
 
 msModelSlim 推荐使用 Python 3.10 环境进行测试，建议使用 conda 创建独立的虚拟环境：
 
@@ -23,7 +23,7 @@ conda activate ut_py310
 python --version  # 应显示 Python 3.10.x
 ```
 
-### 必需依赖
+### 必须依赖
 
 运行单元测试需要安装以下依赖包：
 
@@ -44,7 +44,7 @@ pip install numpy==1.26.4
 pip install transformers==4.51.0
 ```
 
-> [!Note] 说明
+> [!NOTE]
 >
 > numpy 建议使用 1.26.4 版本以避免与 torch 2.1.0 产生兼容性问题。
 
@@ -68,7 +68,7 @@ bash run_ut.sh --modelslim_v1
 bash run_ut.sh --help
 ```
 
-### 典型测试输出
+### 输出典型测试
 
 运行 `bash run_ut.sh --modelslim_v1` 后，每个模块会显示测试进度和最终结果。输出格式示例如下：
 
@@ -93,6 +93,6 @@ cases/core/context/test_base_context.py .................    [  4%]
 ===== 392 passed, 14 skipped, 4 warnings in 18.30s =====
 ```
 
-> [!NOTE] 说明
+> [!NOTE]
 >
 > 测试完成后会看到每个模块的统计信息，格式为 `X passed, Y skipped, Z warnings`。
