@@ -48,7 +48,6 @@ pip install transformers==4.51.0
 >
 > numpy 建议使用 1.26.4 版本以避免与 torch 2.1.0 产生兼容性问题。
 
-
 ## 单元测试执行
 
 ### 执行用例
