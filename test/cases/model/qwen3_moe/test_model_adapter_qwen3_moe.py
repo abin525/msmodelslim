@@ -35,6 +35,7 @@ class DummyConfig:
     def __init__(self):
         self.num_hidden_layers = 3
         self.hidden_size = 4096
+        self.num_experts = 4
 
 
 class TestQwen3MoeModelAdapter(unittest.TestCase):
@@ -202,7 +203,7 @@ class TestQwen3MoeModelAdapter(unittest.TestCase):
             self.assertIsInstance(result, list)
 
             # 每层应该有2个配置（Norm-Linear融合 + OV融合）
-            expected_configs = adapter.config.num_hidden_layers * 2
+            expected_configs = adapter.config.num_hidden_layers * (2 + adapter.config.num_experts)
             self.assertEqual(len(result), expected_configs)
 
             # 验证第一个配置的类型
