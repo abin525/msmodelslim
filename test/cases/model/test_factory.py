@@ -118,8 +118,8 @@ def test_create_loader_entrypoint_should_use_loader_flow(mock_adapter_entry_poin
         def precheck(self, model_type: str, model_path: Path) -> None:
             return None
 
-        def load_adapter_class(self, model_type: str, model_path: Path):
-            return DummyAdapter
+        def load(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
+            return DummyAdapter(model_type, model_path, trust_remote_code)
 
     ep_loader = Mock(spec=EntryPoint)
     ep_loader.name = "loader-model"
@@ -128,3 +128,4 @@ def test_create_loader_entrypoint_should_use_loader_flow(mock_adapter_entry_poin
 
     model = PluginModelFactory().create("loader-model", Path("/tmp/path"))
     assert isinstance(model, DummyAdapter)
+    assert model.model_type == "loader-model"

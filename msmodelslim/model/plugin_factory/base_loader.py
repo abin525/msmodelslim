@@ -78,12 +78,12 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
             requirements=merged_requirements,
         )
 
-    def load_adapter_class(
+    def load(
             self,
             model_type: str,
             model_path: Path,
-    ) -> type:
-        del model_path
+            trust_remote_code: bool = False,
+    ):
         if ":" not in self.ADAPTER_CLASS_PATH:
             raise UnsupportedError(
                 f"Loader '{type(self).__name__}' must define ADAPTER_CLASS_PATH in "
@@ -96,5 +96,9 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
             plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}",
             requirements=get_require_packages(adapter_class),
         )
-        return adapter_class
+        return adapter_class(
+            model_type=model_type,
+            model_path=model_path,
+            trust_remote_code=trust_remote_code,
+        )
 

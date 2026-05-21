@@ -73,23 +73,32 @@ def test_precheck_should_fallback_when_metadata_missing():
     assert requirements == {}
 
 
-def test_load_adapter_class_should_keep_post_import_decorator_check():
+def test_load_should_keep_post_import_decorator_check():
     loader = DefaultModelAdapterLoader()
     loader.ADAPTER_CLASS_PATH = "fake.module:DummyAdapter"
 
     class DummyAdapter:
+        def __init__(self, model_type, model_path, trust_remote_code):
+            self.model_type = model_type
+            self.model_path = model_path
+            self.trust_remote_code = trust_remote_code
+
         _require_packages = {"einops": ">=0.8.0"}
 
     with patch("msmodelslim.model.plugin_factory.base_loader.import_module") as mock_import_module:
         mock_import_module.return_value = SimpleNamespace(DummyAdapter=DummyAdapter)
         with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.set_plugin") as mock_set_plugin:
             with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin"):
-                adapter_class = loader.load_adapter_class(
+                adapter_instance = loader.load(
                     model_type="test-model",
                     model_path=Path("/tmp/path"),
+                    trust_remote_code=True,
                 )
 
-    assert adapter_class is DummyAdapter
+    assert isinstance(adapter_instance, DummyAdapter)
+    assert adapter_instance.model_type == "test-model"
+    assert adapter_instance.model_path == Path("/tmp/path")
+    assert adapter_instance.trust_remote_code is True
     plugin_name, requirements = mock_set_plugin.call_args[0]
     assert plugin_name == "msmodelslim.model_adapter.plugins:test-model"
     assert requirements == {"einops": ">=0.8.0"}
@@ -130,12 +139,12 @@ def test_precheck_should_wrap_dependency_error_when_dependency_check_fails():
                 )
 
 
-def test_load_adapter_class_should_raise_when_adapter_path_not_configured():
+def test_load_should_raise_when_adapter_path_not_configured():
     loader = DefaultModelAdapterLoader()
     loader.ADAPTER_CLASS_PATH = ""
 
     with pytest.raises(UnsupportedError, match="must define ADAPTER_CLASS_PATH"):
-        loader.load_adapter_class(
+        loader.load(
             model_type="missing-model",
             model_path=Path("/tmp/path"),
         )

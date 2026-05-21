@@ -84,7 +84,11 @@ class PluginModelFactory(IModelFactory):
         if isinstance(loaded_obj, AdapterLoaderInterface):
             loader = loaded_obj
             loader.precheck(model_type=model_type, model_path=model_path)
-            adapter_class = loader.load_adapter_class(model_type=model_type, model_path=model_path)
+            return loader.load(
+                model_type=model_name,
+                model_path=model_path,
+                trust_remote_code=trust_remote_code,
+            )
         elif isinstance(loaded_obj, type):
             adapter_class = loaded_obj
             plugin_name = self._plugin_name(model_type)

@@ -32,9 +32,10 @@ class AdapterLoaderInterface(ABC):
         ...
 
     @abstractmethod
-    def load_adapter_class(
+    def load(
             self,
             model_type: str,
             model_path: Path,
-    ) -> type:
+            trust_remote_code: bool = False,
+    ):
         ...
