@@ -229,14 +229,14 @@ class Wan2Point2Adapter(
                     source=f"blocks.{i}.self_attn.v",
                     targets=[f"blocks.{i}.self_attn.o"]
                 )))
-            # norm2 -> ffn.0 (norm-linear)
+            # norm2 -> ffn.0
             adapter_config.append(AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
                     source=f"blocks.{i}.norm2",
                     targets=[f"blocks.{i}.ffn.0"]
                 )))
-            # ffn.2 (non-fusion, source=None)
+            # ffn.2 (non-fusion only, source=None → skip _replace_norm_modules)
             adapter_config.append(AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
