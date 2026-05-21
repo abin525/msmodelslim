@@ -213,11 +213,11 @@ class Wan2Point2Adapter(
         num_layers = WAN_CONFIGS[task].num_layers
 
         for i in range(num_layers):
-            # norm1 -> self_attn.[q, k, v]
+            # self_attn QKV (non-fusion: WanLayerNorm has elementwise_affine=False → weight=None)
             adapter_config.append(AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
-                    source=f"blocks.{i}.norm1",
+                    source=None,
                     targets=[f"blocks.{i}.self_attn.q",
                              f"blocks.{i}.self_attn.k",
                              f"blocks.{i}.self_attn.v"]
@@ -229,25 +229,25 @@ class Wan2Point2Adapter(
                     source=f"blocks.{i}.self_attn.v",
                     targets=[f"blocks.{i}.self_attn.o"]
                 )))
-            # norm2 -> ffn.0
+            # ffn.0 (non-fusion: WanLayerNorm has elementwise_affine=False → weight=None)
             adapter_config.append(AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
-                    source=f"blocks.{i}.norm2",
+                    source=None,
                     targets=[f"blocks.{i}.ffn.0"]
                 )))
-            # ffn.2 (non-fusion only, source=None → skip _replace_norm_modules)
+            # ffn.2 (non-fusion: no norm source)
             adapter_config.append(AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
                     source=None,
                     targets=[f"blocks.{i}.ffn.2"]
                 )))
-            # norm3 -> cross_attn.[q, k, v]
+            # cross_attn QKV (non-fusion: WanLayerNorm has elementwise_affine=False → weight=None)
             adapter_config.append(AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
-                    source=f"blocks.{i}.norm3",
+                    source=None,
                     targets=[f"blocks.{i}.cross_attn.q",
                              f"blocks.{i}.cross_attn.k",
                              f"blocks.{i}.cross_attn.v"]
@@ -326,24 +326,7 @@ class Wan2Point2Adapter(
 
     def apply_quantization(self, process_model_func):
         from contextlib import contextmanager
-
-        # Monkey-patch torch.amp.autocast to redirect 'cuda' → 'npu'.
-        # The WanModel forward hardcodes torch.amp.autocast('cuda', ...)
-        # around time_embedding and attention blocks.  On Ascend, 'cuda'
-        # autocast is disabled (CUDA not available), so F.linear receives
-        # float32 inputs (from sinusoidal_embedding_1d) with bf16 weights.
-        _orig_autocast = torch.amp.autocast
-        def _npu_autocast(device_type, *args, **kwargs):
-            if device_type == 'cuda':
-                device_type = 'npu'
-            return _orig_autocast(device_type, *args, **kwargs)
-        torch.amp.autocast = _npu_autocast
-
-        # Force both experts to consistent dtype after IterSmooth norm replacement
-        param_dtype = self.model_args.param_dtype
-        for expert in (self.low_noise_model, self.high_noise_model):
-            if expert is not None:
-                expert.to(dtype=param_dtype)
+        import torch.cuda.amp as amp
 
         @contextmanager
         def noop_no_sync():
@@ -352,16 +335,25 @@ class Wan2Point2Adapter(
         no_sync_low_noise = getattr(self.low_noise_model, 'no_sync', noop_no_sync)
         no_sync_high_noise = getattr(self.high_noise_model, 'no_sync', noop_no_sync)
 
-        try:
-            with (
-                    torch.amp.autocast('npu', dtype=param_dtype),
-                    torch.no_grad(),
-                    no_sync_low_noise(),
-                    no_sync_high_noise(),
-            ):
-                process_model_func()
-        finally:
-            torch.amp.autocast = _orig_autocast
+        # 遍历所有子模块，将非blocks部分移至npu
+        for name, module in self.transformer.named_modules():
+            # 最大的一层，不处理
+            if not name:
+                continue
+            # 处理非blocks模块：确保在npu上
+            if not name.startswith('blocks'):
+                module.to('npu')
+            # 处理blocks模块：确保在cpu上
+            else:
+                module.to('cpu')
+
+        with (
+                amp.autocast(dtype=self.model_args.param_dtype),
+                torch.no_grad(),
+                no_sync_low_noise(),
+                no_sync_high_noise(),
+        ):
+            process_model_func()
 
     def load_pipeline(self):
         self._load_pipeline()
