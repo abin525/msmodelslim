@@ -41,6 +41,7 @@ from msmodelslim.utils.security.path import get_valid_read_path
 def get_dataset_dir():
     cur_dir = os.path.dirname(os.path.abspath(__file__))
     lab_calib_dir = os.path.abspath(os.path.join(cur_dir, '../../lab_calib'))
+    lab_calib_dir = os.path.realpath(lab_calib_dir)
     lab_calib_dir = get_valid_read_path(lab_calib_dir, is_dir=True)
     return Path(lab_calib_dir)
 
