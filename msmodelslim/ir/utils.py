@@ -1,5 +1,4 @@
 """
-Copyright (c) 2025 Samsung Electronics Co., Ltd.
 Copyright (c) Microsoft Corporation.
 Copyright (c) 2025 Huawei Technologies Co.,Ltd.
 Licensed under the MIT License.
@@ -28,8 +27,6 @@ Internal Methods:
 
 import torch
 from msmodelslim.utils.exception import SchemaValidateError
-
-FP4_MAX_NORMAL = 6.0
 
 
 def reshape_to_blocks(a, axes, block_size):

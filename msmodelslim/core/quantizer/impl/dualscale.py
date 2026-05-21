@@ -4,7 +4,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -28,8 +28,10 @@ from msmodelslim.ir.qal import QABCRegistry, QDType, QStorage, QParam, QScope, Q
 from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError
 from msmodelslim.utils.logging import logger_setter
 from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserverConfig
-from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks, FP4_MAX_NORMAL
+from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
 from ..base import AutoActQuantizer, AutoWeightQuantizer, QConfig
+
+MXFP4_MAX_NORMAL = 6.0
 
 
 @QABCRegistry.multi_register(
@@ -53,14 +55,14 @@ class MXWeightDualScaleMinmax(AutoWeightQuantizer):
             ext={"axes": self.axes}
         )
         self.inner_quantizer = AutoWeightQuantizer.from_config(self.inner_quant_config)
-        
+
         if not isinstance(self.axes, (int, list)):
             raise SchemaValidateError(
                 f"Invalid value for 'axes': {self.axes}. Expected int or list[int]."
             )
 
         self.dual_block_size = self.config.ext['dual_block_size']
-        
+
         self.w_q_param = QParam(
             scheme=QScheme(
                 dtype=config.dtype,
@@ -81,19 +83,23 @@ class MXWeightDualScaleMinmax(AutoWeightQuantizer):
     def forward(self, x: Optional[torch.Tensor] = None) -> torch.Tensor:
         inner_dequant_value = self.inner_quantizer(x)
         dual_scale = self.get_q_param().ext.get('dual_scale', None)
-        if dual_scale is None:
-            raise UnexpectedError(f"dual_scale 不该为None，请检查错误")
+        axes_ = self.w_q_param.ext['axes']
 
-        weight_value, axes_, orig_shape, padded_shape = reshape_to_blocks(weight_value, axes, self.dual_block_size)
+        if dual_scale is None:
+            raise UnexpectedError(
+                f"The parameter 'dual_scale' cannot be None.",
+                action="Please ensure that 'dual_scale' is correctly initialized or passed."
+            )
+
+        inner_dequant_value, axes_, orig_shape, padded_shape = reshape_to_blocks(inner_dequant_value, axes_, self.dual_block_size)
         dual_scale_dequant_value = inner_dequant_value.to(torch.float32) * dual_scale
-        dual_scale_dequant_value = undo_reshape_to_blocks(dual_scale_dequant_value, padded_shape, orig_shape, self.target_axes)
+        dual_scale_dequant_value = undo_reshape_to_blocks(dual_scale_dequant_value, padded_shape, orig_shape, axes_)
         return dual_scale_dequant_value
 
-    @validate_call(config=dict(arbitrary_types_allowed=True))
     def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
         """ 计算逻辑相比普通mxfp， 只是多了一个指定维度，32位的共享scale， mxfp4 之前 A/scale """
         weight_value = weight.value.detach()
-        
+
         target_axes = self.axes
         target_axes = [target_axes] if isinstance(target_axes, int) else target_axes
         self.target_axes = [x + weight_value.ndim if x < 0 else x for x in target_axes]
@@ -101,7 +107,7 @@ class MXWeightDualScaleMinmax(AutoWeightQuantizer):
         dual_scale_axes = [x + 1 for x in axes_] if self.dual_block_size > 0 else axes_
         self.minmax_block_observer.update(weight_value.to(torch.float32), sync=self.sync, shared_exp_axes=dual_scale_axes)
         dual_block_min_val, dual_block_max_val = self.minmax_block_observer.get_min_max()
-        dual_scale = dual_block_max_val / FP4_MAX_NORMAL
+        dual_scale = dual_block_max_val / MXFP4_MAX_NORMAL
         dual_scale_weight_value = weight_value.to(torch.float32) / dual_scale
         dual_scale_weight_value = undo_reshape_to_blocks(dual_scale_weight_value, padded_shape, orig_shape, self.target_axes)
 
@@ -114,14 +120,19 @@ class MXWeightDualScaleMinmax(AutoWeightQuantizer):
 
     def get_q_storage(self) -> QStorage:
         if not self.w_q_storage:
-            self.init_weight()
+            raise UnexpectedError(
+                f"The parameter 'self.w_q_storage' cannot be None.",
+                action="Please execute 'self.init_weight' first to initialize the quantization parameters."
+            )
         return self.w_q_storage
 
     def get_q_param(self) -> QParam:
         if not self.w_q_param:
-            self.init_weight()
+            raise UnexpectedError(
+                f"The parameter 'self.w_q_param' cannot be None.",
+                action="Please execute 'self.init_weight' first to initialize the quantization parameters."
+            )
         return self.w_q_param
-
 
 @QABCRegistry.multi_register(
     dispatch_key=[
