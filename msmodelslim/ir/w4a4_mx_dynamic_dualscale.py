@@ -41,40 +41,45 @@ from msmodelslim.core.quantizer.impl.dualscale import MXFP4_MAX_NORMAL
 ========================================================================================
 
 本算法实现了基于 MXFP4 (Microscaling Formats) 的 W4A4 两级缩放动态量化线性层。
-其核心思想是通过“外层大块 (Dual Block)配合高精度scale”与“内层小块 (Inner Block)配合E8M0类型scale”两级缩放因子共同控制精度，
-以降低低比特（4-bit）量化带来的精度损失。
+其核心思想是通过“外层大块 (Dual Block) 配合高精度 scale”与“内层小块 (Inner Block) 
+配合 E8M0 类型 scale”两级缩放因子共同控制精度，以降低低比特（4-bit）量化带来的精度损失。
 
-数学计算公式如下：
+计算逻辑与核心公式如下：
 
 1. 激活值 (Activation) 的动态量化与反量化 (Fake Quantization):
    ---------------------------------------------------------------------------------
    a) 外层缩放 (Dual Scale):
-      将输入 X 按照 `x_dual_block_size` 划分，计算每个大块的最大绝对值，得到外层尺度 $S_{dual\_x}$:
-      $$X_{dualscaled} = \frac{X}{S_{dual\_x}}, \quad 
-      S_{dual\_x} = \frac{\max(|X_{block}|)}{{MXFP4\_MAX\_NORMAL}}$$
+      将输入 X 按照 x_dual_block_size 划分，计算每个大块的最大绝对值，得到外层尺度 S_dual_x:
+      
+      S_dual_x = max(abs(X_block)) / MXFP4_MAX_NORMAL
+      X_dualscaled = X / S_dual_x
       
    b) 内层量化与反量化 (Inner Quant-Dequant):
-      将 $X_{dualscaled}$ 进一步按 `x_inner_block_size` 划分，计算内层尺度并转换为目标低比特格式：
-      $$X_{q\_dq\_inner} = \text{fake\_quantize}(X_{dualscaled}, S_{inner\_x})$$
+      将 X_dualscaled 进一步按 x_inner_block_size 划分，计算内层尺度并转换为目标低比特格式：
+      
+      X_q_dq_inner = fake_quantize(X_dualscaled, S_inner_x)
       
    c) 外层恢复 (Dual Scale Dequantization):
-      $$X_{q\_dq} = X_{q\_dq\_inner} \times S_{dual\_x}$$
+      X_q_dq = X_q_dq_inner * S_dual_x
 
 2. 权重 (Weight) 的静态反量化 (Dequantization):
    ---------------------------------------------------------------------------------
    权重在初始化时已完成了量化存储，前向传播时仅进行两级反量化恢复至高精度：
    
    a) 内层反量化 (Inner Dequantization):
-      根据内层参数 `inner_w_q_param` 恢复基础缩放：
-      $$W_{dualscaled\_q\_dq} = \text{dequantize}(W_{quantized}, S_{inner\_w})$$
+      根据内层参数 inner_w_q_param 恢复基础缩放：
+      
+      W_dualscaled_q_dq = dequantize(W_quantized, S_inner_w)
       
    b) 外层反量化 (Dual Scale Dequantization):
-      乘以模型初始化时固化的外层权重尺度 `weight_dual_scale` ($S_{dual\_w}$):
-      $$W_{q\_dq} = W_{dualscaled\_q\_dq} \times S_{dual\_w}$$
+      乘以模型初始化时固化的外层权重尺度 weight_dual_scale (S_dual_w):
+      
+      W_q_dq = W_dualscaled_q_dq * S_dual_w
 
-3. 矩阵乘法矩阵 (Linear Inverted):
+3. 矩阵乘法计算 (Linear Matrix Multiply):
    ---------------------------------------------------------------------------------
-   $$\text{Output} = X_{q\_dq} \cdot W_{q\_dq}^T + \text{bias}$$
+   Output = X_q_dq @ (W_q_dq.T) + bias
+   (注: @ 表示矩阵乘法，.T 表示转置)
 ========================================================================================
 """
 
