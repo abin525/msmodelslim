@@ -130,17 +130,29 @@ class Wan2Point2Adapter(
 
         first_block_input = None
 
-        # Convert inputs to match model dtype (autocast broken on Ascend, explicit cast needed)
-        def _cast_recursive(x):
+        # Cast all float tensors in inputs to model dtype as safety net for
+        # autocast('cuda') being disabled on Ascend.  Keep int64 timesteps
+        # as-is since they encode the diffusion noise schedule.
+        def _to_model_dtype(x):
             if isinstance(x, torch.Tensor):
-                return x.to(dtype=self.model_args.param_dtype)
+                return x.to(dtype=self.model_args.param_dtype) if x.is_floating_point() else x
             if isinstance(x, (list, tuple)):
-                return type(x)(_cast_recursive(v) for v in x)
+                return type(x)(_to_model_dtype(v) for v in x)
             if isinstance(x, dict):
-                return {k: _cast_recursive(v) for k, v in x.items()}
+                return {k: _to_model_dtype(v) for k, v in x.items()}
             return x
+        inputs = _to_model_dtype(inputs)
 
-        inputs = _cast_recursive(inputs)
+        # Convert time embedding modules to float32 to match the output of
+        # sinusoidal_embedding_1d (which runs in pure float32). Leave
+        # patch_embedding in bf16 since calibration inputs are already bf16.
+        # This works around Ascend autocast limitations: autocast('cuda') is
+        # disabled and autocast('npu') misfires on addmm for bf16 linear layers
+        # receiving float32 inputs.
+        for attr in ('time_embedding', 'time_projection'):
+            mod = getattr(model, attr, None)
+            if mod is not None:
+                mod.to(dtype=torch.float32)
 
         def break_hook(module: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
             nonlocal first_block_input
@@ -314,7 +326,24 @@ class Wan2Point2Adapter(
 
     def apply_quantization(self, process_model_func):
         from contextlib import contextmanager
-        import torch.cuda.amp as amp
+
+        # Monkey-patch torch.amp.autocast to redirect 'cuda' → 'npu'.
+        # The WanModel forward hardcodes torch.amp.autocast('cuda', ...)
+        # around time_embedding and attention blocks.  On Ascend, 'cuda'
+        # autocast is disabled (CUDA not available), so F.linear receives
+        # float32 inputs (from sinusoidal_embedding_1d) with bf16 weights.
+        _orig_autocast = torch.amp.autocast
+        def _npu_autocast(device_type, *args, **kwargs):
+            if device_type == 'cuda':
+                device_type = 'npu'
+            return _orig_autocast(device_type, *args, **kwargs)
+        torch.amp.autocast = _npu_autocast
+
+        # Force both experts to consistent dtype after IterSmooth norm replacement
+        param_dtype = self.model_args.param_dtype
+        for expert in (self.low_noise_model, self.high_noise_model):
+            if expert is not None:
+                expert.to(dtype=param_dtype)
 
         @contextmanager
         def noop_no_sync():
@@ -323,25 +352,16 @@ class Wan2Point2Adapter(
         no_sync_low_noise = getattr(self.low_noise_model, 'no_sync', noop_no_sync)
         no_sync_high_noise = getattr(self.high_noise_model, 'no_sync', noop_no_sync)
 
-        # 遍历所有子模块，将非blocks部分移至npu
-        for name, module in self.transformer.named_modules():
-            # 最大的一层，不处理
-            if not name:
-                continue
-            # 处理非blocks模块：确保在npu上
-            if not name.startswith('blocks'):
-                module.to('npu')
-            # 处理blocks模块：确保在cpu上
-            else:
-                module.to('cpu')
-
-        with (
-            amp.autocast(dtype=self.model_args.param_dtype),
-            torch.no_grad(),
-            no_sync_low_noise(),
-            no_sync_high_noise(),
-        ):
-            process_model_func()
+        try:
+            with (
+                    torch.amp.autocast('npu', dtype=param_dtype),
+                    torch.no_grad(),
+                    no_sync_low_noise(),
+                    no_sync_high_noise(),
+            ):
+                process_model_func()
+        finally:
+            torch.amp.autocast = _orig_autocast
 
     def load_pipeline(self):
         self._load_pipeline()
