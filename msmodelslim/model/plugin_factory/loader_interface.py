@@ -20,6 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 from abc import ABC, abstractmethod
 from pathlib import Path
+from msmodelslim.model.interface import IModel
 
 
 class AdapterLoaderInterface(ABC):
@@ -37,5 +38,5 @@ class AdapterLoaderInterface(ABC):
             model_type: str,
             model_path: Path,
             trust_remote_code: bool = False,
-    ):
+    ) -> IModel:
         ...
