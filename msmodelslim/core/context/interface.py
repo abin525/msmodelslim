@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 from abc import ABC, abstractmethod
 from typing import Any, Iterable, Optional
 from typing import Any, Iterable
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 
 
 NAMESPACE_VALUE_WHITELIST = (
@@ -98,7 +98,7 @@ class INamespace(ABC):
         """Return string representation."""
 
 
-class IContext(ABC):
+class IContext(ABC, Mapping):
     """Abstract interface for context (manages multiple namespaces)."""
 
     @abstractmethod
