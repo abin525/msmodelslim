@@ -213,7 +213,9 @@ class Wan2Point2Adapter(
         num_layers = WAN_CONFIGS[task].num_layers
 
         for i in range(num_layers):
-            # self_attn QKV (non-fusion: WanLayerNorm has elementwise_affine=False → weight=None)
+            # self_attn QKV (non-fusion: subgraph_fusion NormLinearSubgraphFusion.apply_fusion
+            # calls apply_smooth_scale_shift(subgraph.norm, ...) which crashes on
+            # WanLayerNorm with elementwise_affine=False → weight=None)
             adapter_config.append(AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
@@ -229,7 +231,7 @@ class Wan2Point2Adapter(
                     source=f"blocks.{i}.self_attn.v",
                     targets=[f"blocks.{i}.self_attn.o"]
                 )))
-            # ffn.0 (non-fusion: WanLayerNorm has elementwise_affine=False → weight=None)
+            # ffn.0 (non-fusion: same WanLayerNorm weight=None issue)
             adapter_config.append(AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
@@ -243,7 +245,7 @@ class Wan2Point2Adapter(
                     source=None,
                     targets=[f"blocks.{i}.ffn.2"]
                 )))
-            # cross_attn QKV (non-fusion: WanLayerNorm has elementwise_affine=False → weight=None)
+            # cross_attn QKV (non-fusion: same WanLayerNorm weight=None issue)
             adapter_config.append(AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
