@@ -24,7 +24,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from msmodelslim.model.default.default_loader import DefaultModelAdapterLoader
+from msmodelslim.model.plugin_factory.base_loader import BaseModelAdapterLoader as DefaultModelAdapterLoader
 from msmodelslim.utils.exception import UnsupportedError, VersionError
 
 
