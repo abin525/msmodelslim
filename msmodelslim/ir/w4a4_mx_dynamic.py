@@ -28,7 +28,7 @@ from msmodelslim.ir.qal import QABCRegistry, QScope, QScheme,  QParam, QStorage,
 from msmodelslim.ir import AutoFakeQuantLinear
 from msmodelslim.utils.logging import logger_setter
 
-from msmodelslim.ir import mxfp4_per_block_sym, mxfp4_dual_scale_sym
+from msmodelslim.ir import mxfp4_per_block_sym
 from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserverConfig
 
 from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
