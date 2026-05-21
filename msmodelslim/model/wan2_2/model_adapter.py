@@ -130,30 +130,6 @@ class Wan2Point2Adapter(
 
         first_block_input = None
 
-        # Cast all float tensors in inputs to model dtype as safety net for
-        # autocast('cuda') being disabled on Ascend.  Keep int64 timesteps
-        # as-is since they encode the diffusion noise schedule.
-        def _to_model_dtype(x):
-            if isinstance(x, torch.Tensor):
-                return x.to(dtype=self.model_args.param_dtype) if x.is_floating_point() else x
-            if isinstance(x, (list, tuple)):
-                return type(x)(_to_model_dtype(v) for v in x)
-            if isinstance(x, dict):
-                return {k: _to_model_dtype(v) for k, v in x.items()}
-            return x
-        inputs = _to_model_dtype(inputs)
-
-        # Convert time embedding modules to float32 to match the output of
-        # sinusoidal_embedding_1d (which runs in pure float32). Leave
-        # patch_embedding in bf16 since calibration inputs are already bf16.
-        # This works around Ascend autocast limitations: autocast('cuda') is
-        # disabled and autocast('npu') misfires on addmm for bf16 linear layers
-        # receiving float32 inputs.
-        for attr in ('time_embedding', 'time_projection'):
-            mod = getattr(model, attr, None)
-            if mod is not None:
-                mod.to(dtype=torch.float32)
-
         def break_hook(module: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
             nonlocal first_block_input
             first_block_input = (
