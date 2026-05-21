@@ -211,11 +211,14 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             max_samples=self.config.max_samples,
             steps=self.config.steps,
         )
-        npu_device = torch.device(f"npu:{torch.npu.current_device()}")
+        if getattr(torch, 'npu', None) is not None and torch.npu.is_available():
+            device = torch.device(f"npu:{torch.npu.current_device()}")
+        else:
+            device = torch.device("cpu")
         adapted_matrix = optimizer.optimize(
             act_matrix,
             self.rot_matrix,
-            device=npu_device,
+            device=device,
         )
 
         ctx = get_current_context()
