@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 import logging
 import os
+import shutil
 from configparser import ConfigParser
 
 from setuptools import setup, find_packages
@@ -34,12 +35,17 @@ def _ensure_data_symlinks():
     for d in ('config', 'lab_practice', 'lab_calib'):
         link = os.path.join(ms_dir, d)
         target = os.path.join(pkg_dir, d)
-        if os.path.islink(link):
-            if os.readlink(link) != os.path.relpath(target, ms_dir):
-                os.unlink(link)
+        try:
+            if os.path.islink(link):
+                if os.readlink(link) != os.path.relpath(target, ms_dir):
+                    os.unlink(link)
+                    os.symlink(os.path.relpath(target, ms_dir), link)
+            elif not os.path.exists(link):
                 os.symlink(os.path.relpath(target, ms_dir), link)
-        elif not os.path.exists(link):
-            os.symlink(os.path.relpath(target, ms_dir), link)
+        except OSError:
+            # Windows 可能无符号链接权限，降级为目录拷贝
+            if os.path.exists(target) and not os.path.exists(link):
+                shutil.copytree(target, link)
 
 
 class _DevelopWithSymlinks(_develop):
