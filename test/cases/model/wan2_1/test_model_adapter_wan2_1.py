@@ -157,9 +157,9 @@ class TestLoadPipeline:
             Wan2Point1Adapter._load_pipeline(mock_self)
 
     @staticmethod
-    def test_load_pipeline_execution_order(mock_self):
-        """测试load_pipeline调用内部方法的次数和顺序"""
-        Wan2Point1Adapter.load_pipeline(mock_self)
+    def test_init_model_loads_pipeline_and_cache(mock_self):
+        """测试init_model绑定加载pipeline与cache初始化"""
+        Wan2Point1Adapter.init_model(mock_self)
         assert mock_self._load_pipeline.call_count == 1
         assert mock_self._setup_cache.call_count == 1
         assert mock_self.method_calls == [call._load_pipeline(), call._setup_cache()]
@@ -589,10 +589,9 @@ class TestApplyQuantization:
         """创建模拟的回调函数"""
         return Mock()
 
-    def test_apply_quantization_with_no_sync(self, mock_self, process_func):
-        """测试当存在no_sync方法时的上下文管理"""
+    def test_quantization_context_with_no_sync(self, mock_self, process_func):
+        """测试当存在no_sync方法时的量化上下文"""
 
-        # 创建完整的no_sync上下文管理器
         class MockNoSync:
             @staticmethod
             def __enter__():
@@ -603,7 +602,8 @@ class TestApplyQuantization:
                 return False
 
         mock_self.no_sync = Mock(return_value=MockNoSync())
-        Wan2Point1Adapter.apply_quantization(mock_self, process_func)
+        with Wan2Point1Adapter.quantization_context(mock_self, None):
+            process_func()
         mock_self.no_sync.assert_called_once()
         process_func.assert_called_once()
 

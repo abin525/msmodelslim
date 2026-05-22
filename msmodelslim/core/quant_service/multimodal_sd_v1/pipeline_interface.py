@@ -20,6 +20,8 @@ See the Mulan PSL v2 for more details.
 """
 
 from abc import abstractmethod
+from contextlib import AbstractContextManager
+from typing import Any
 
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.utils.exception import ToDoError
@@ -32,27 +34,24 @@ class MultimodalPipelineInterface(PipelineInterface):
     """
 
     @abstractmethod
-    def run_calib_inference(self):
-        raise ToDoError(f"This model does not support run_calib_inference.",
-                        action="Please implement run_calib_inference for your model.")
+    def inference_dump_calib_data(self, dataset: Any = None, inference_config: Any = None):
+        raise ToDoError(
+            "This model does not support inference_dump_calib_data.",
+            action="Please implement inference_dump_calib_data for your model."
+        )
 
     @abstractmethod
-    def apply_quantization(self, quant_model_func):
+    def quantization_context(self) -> AbstractContextManager:
         """
-        应用模型量化的抽象方法，子类需实现具体逻辑
+        量化运行上下文（autocast、no_grad、no_sync、设备布置等）。
 
-        参数:
-            quant_model_func: 量化函数（即api中的quant_model函数）
-            quant_config: 量化配置对象
-            calib_data: 校准数据
+        当前专家模型与推理参数由量化服务在调用前写入 adapter（如 transformer、model_args），
+        子类从 self 读取即可，无需额外入参。
         """
-        raise ToDoError(f"This model does not support apply_quantization.",
-                        action="Please implement apply_quantization for your model.")
-
-    @abstractmethod
-    def load_pipeline(self):
-        raise ToDoError(f"This model does not support load_pipeline.",
-                        action="Please implement load_pipeline for your model.")
+        raise ToDoError(
+            "This model does not support quantization_context.",
+            action="Please implement quantization_context for your model.",
+        )
 
     @abstractmethod
     def set_model_args(self, override_model_config: object):
