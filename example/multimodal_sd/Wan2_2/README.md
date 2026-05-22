@@ -37,61 +37,51 @@ Wan2.2模型基于Transformer架构，msmodelslim支持对其中Transformer部�
 
 ### <span id="wan22-t2v-fa3w8a8动态量化">Wan2.2-T2V-A14B FA3+W8A8动态量化</span>
 
-#### 使用config_path参数指定配置文件进行一键量化
+#### 使用quant_type参数进行一键量化
+
+W8A8(MXFP8)+FA3(FP8动态)
 
 ```bash
 msmodelslim quant \
     --model_path /path/to/wan2_2_t2v_float_weights \
     --save_path /path/to/wan2_2_t2v_quantized_weights \
     --device npu \
-    --model_type Wan2_2 \
-    --config_path /lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_t2v.yaml \
+    --model_type Wan2.2-T2V-A14B \
+    --quant_type w8a8f8 \
     --trust_remote_code True
 ```
 
 ### <span id="wan22-i2v-fa3w8a8动态量化">Wan2.2-I2V-A14B FA3+W8A8动态量化</span>
 
-#### 使用config_path参数指定配置文件进行一键量化
+#### 使用quant_type参数进行一键量化
+
+W8A8(MXFP8)+FA3(FP8动态)
 
 ```bash
 msmodelslim quant \
     --model_path /path/to/wan2_2_i2v_float_weights \
     --save_path /path/to/wan2_2_i2v_quantized_weights \
     --device npu \
-    --model_type Wan2_2 \
-    --config_path /lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_i2v.yaml \
+    --model_type Wan2.2-I2V-A14B \
+    --quant_type w8a8f8 \
     --trust_remote_code True
 ```
 
 ### <span id="wan22-ti2v-fa3w8a8动态量化">Wan2.2-TI2V-5B FA3+W8A8动态量化</span>
 
-#### 使用config_path参数指定配置文件进行一键量化
+#### 使用quant_type参数进行一键量化
+
+W8A8(MXFP8)+FA3(FP8动态)
 
 ```bash
 msmodelslim quant \
     --model_path /path/to/wan2_2_ti2v_float_weights \
     --save_path /path/to/wan2_2_ti2v_quantized_weights \
     --device npu \
-    --model_type Wan2_2 \
-    --config_path /lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_ti2v.yaml \
+    --model_type Wan2.2-TI2V-5B \
+    --quant_type w8a8f8 \
     --trust_remote_code True
-```
-
-### 一键量化命令参数说明
-
-一键量化参数基本说明可参考：[一键量化参数说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#参数说明)
-
-针对Wan2.2模型，有不同的限制：
-
-|参数名称|解释|是否可选| 范围                                                                                    |
-|--------|--------|--------|---------------------------------------------------------------------------------------|
-|model_path|Wan2.2浮点权重目录|必选| 类型：Str                                                                                |
-|save_path|Wan2.2量化权重保存路径|必选| 类型：Str                                                                                |
-|device|量化设备|必选| 1. 类型：Str <br>2. 仅支持"npu"                                     |
-|model_type|模型名称|必选| 1. 类型：Str <br>2. 大小写敏感，需要配置为"Wan2_2"                                         |
-|config_path|指定配置路径|与"quant_type"二选一| 1. 类型：Str <br>2. 配置文件格式为yaml <br>3. 当前只支持最佳实践库中已验证的配置[wan2_2_w8a8f8_mxfp_t2v.yaml](../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_t2v.yaml)、[wan2_2_w8a8f8_mxfp_i2v.yaml](../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_i2v.yaml)、[wan2_2_w8a8f8_mxfp_ti2v.yaml](../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_ti2v.yaml)，若自定义配置，msmodelslim不为量化结果负责 <br> |
-|quant_type|量化类型|与"config_path"二选一| 1. 类型：Str <br>2. 当前Wan2.2模型仅支持config_path
-|trust_remote_code|是否信任自定义代码|可选| 1. 类型：Bool，默认值：False <br>2. 指定`trust_remote_code=True`让修改后的自定义代码文件能够正确地被加载(请确保所加载的自定义代码文件来源可靠，避免潜在的安全风险)。                           |
+```                           |
 
 ## 配置文件说明
 
