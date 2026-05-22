@@ -94,7 +94,7 @@ class QuantServiceProxy(IQuantService):
         )
 
     def _dataset_loader_for_apiversion(self, apiversion: str) -> DatasetLoaderInfra:
-        """按 apiversion 选择数据集加载器：VLM 用 vlm_dataset_loader，其余用 dataset_loader。"""
-        if apiversion == 'multimodal_vlm_modelslim_v1':
+        """按 apiversion 选择数据集加载器：VLM/SD 用 vlm_dataset_loader，其余用 dataset_loader。"""
+        if apiversion in {'multimodal_vlm_modelslim_v1', 'multimodal_sd_modelslim_v1'}:
             return self.vlm_dataset_loader
         return self.dataset_loader

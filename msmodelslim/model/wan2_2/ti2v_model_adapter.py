@@ -1,0 +1,126 @@
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+Copyright 2024-2025 The Alibaba Wan Team Authors. All rights reserved.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+
+import logging
+from typing import Any, Dict, List, Literal
+
+import torch.nn as nn
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from msmodelslim.core.const import DeviceType
+from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
+from msmodelslim.utils.exception import SchemaValidateError
+
+from .base_model_adapter import Wan2_2BaseModelAdapter
+
+
+class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
+    """Wan2.2 text-image-to-video model adapter (Wan2.2-TI2V-5B)."""
+
+    scene_task = "ti2v-5B"
+
+    class Wan2_2TI2VInferenceConfig(BaseModel):
+        size: str | None = None
+        frame_num: int | None = None
+        sample_shift: float | None = None
+        sample_solver: Literal["unipc", "dpm++"] | None = None
+        sample_steps: int | None = None
+        sample_guide_scale: float | None = None
+        base_seed: int | None = None
+        offload_model: bool | None = None
+        task: str | None = None
+        convert_model_dtype: bool | None = None
+
+    def validate_calib_samples(self, samples: List[VlmCalibSample]) -> List[VlmCalibSample]:
+        for idx, sample in enumerate(samples):
+            if not isinstance(sample.text, str) or not sample.text.strip():
+                raise SchemaValidateError(
+                    f"wan2_2 ti2v sample[{idx}] requires non-empty text",
+                    action="Provide text in dataset entries.",
+                )
+            if not isinstance(sample.image, str) or not sample.image.strip():
+                raise SchemaValidateError(
+                    f"wan2_2 ti2v sample[{idx}] requires image",
+                    action="Provide image path in dataset entries for TI2V calibration.",
+                )
+        return samples
+
+    def _normalize_inference_config(self, override_model_config: object) -> Dict[str, Any]:
+        raw = override_model_config or {}
+        if not isinstance(raw, dict):
+            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
+        if "task" in raw and raw["task"] != self.scene_task:
+            raise SchemaValidateError(
+                f"task {raw['task']!r} does not match this adapter "
+                f"(expected {self.scene_task!r}). "
+                "Use model_type Wan2.2-TI2V-5B instead of setting task in YAML.",
+            )
+        try:
+            cfg = self.Wan2_2TI2VInferenceConfig.model_validate(raw)
+        except ValidationError as e:
+            raise SchemaValidateError(
+                f"invalid inference_config for {self.model_type}: {e}",
+            ) from e
+        return cfg.model_dump(exclude_none=True)
+
+    def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:
+        _ = device
+        self._load_pipeline()
+        return {"": self.transformer}
+
+    def quantization_context(self):
+        # 单 DiT：仅包装 transformer
+        return self._quantization_context_with_no_sync(self.transformer)
+
+    def _generate_video(self, prompt, image_path, inference_config) -> None:
+        from wan.configs import SIZE_CONFIGS, MAX_AREA_CONFIGS
+        from PIL import Image
+        img = Image.open(image_path).convert("RGB")
+        self.wan_ti2v.generate(
+            prompt,
+            img,
+            size=SIZE_CONFIGS[inference_config.size],
+            max_area=MAX_AREA_CONFIGS[inference_config.size],
+            frame_num=inference_config.frame_num,
+            shift=inference_config.sample_shift,
+            sample_solver=inference_config.sample_solver,
+            sampling_steps=inference_config.sample_steps,
+            guide_scale=inference_config.sample_guide_scale,
+            seed=inference_config.base_seed,
+            offload_model=inference_config.offload_model,
+        )
+
+    def _build_wan_pipeline(self, args, cfg, device, rank) -> None:
+        import wan
+
+        logging.info("Creating WanTI2V pipeline.")
+        self.wan_ti2v = wan.WanTI2V(
+            config=cfg,
+            checkpoint_dir=args.ckpt_dir,
+            quant_dit_path=args.quant_dit_path,
+            device_id=device,
+            rank=rank,
+            t5_cpu=args.t5_cpu,
+            convert_model_dtype=args.convert_model_dtype,
+        )
+
+        self.transformer = self.wan_ti2v.model

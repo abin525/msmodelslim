@@ -27,6 +27,7 @@ from typing import Dict, Any, Generator, Tuple, Optional
 from tqdm import tqdm
 import torch
 from torch import nn, distributed as dist
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -47,6 +48,20 @@ class FLUX1ModelAdapter(BaseModelAdapter,
                             FA3QuantAdapterInterface,
                             OnlineQuaRotInterface,
                             ):
+    class InferenceConfig(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        batch_size: int | None = None
+        num_inference_steps: int | None = None
+        prompt: str | None = None
+        guidance_scale: float | None = None
+        num_images_per_prompt: int | None = None
+        height: int | None = None
+        width: int | None = None
+        seed: int | None = None
+        save_path: str | None = None
+        save_path_suffix: str | None = None
+
     def __init__(self,
                 model_type:str,
                 model_path: Path,
@@ -64,22 +79,22 @@ class FLUX1ModelAdapter(BaseModelAdapter,
         """
         update model_args with override_model_config from yaml
         """
+        raw = override_model_config or {}
+        if not isinstance(raw, dict):
+            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
+        if "task" in raw:
+            raise SchemaValidateError("inference_config must not contain task for flux1.")
+        try:
+            override = self.InferenceConfig.model_validate(raw).model_dump(exclude_none=True)
+        except ValidationError as e:
+            raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
+
         self.model_args.model_path = self.model_path 
 
-        missing_attrs = []
-        for key in override_model_config.keys():
+        for key in override.keys():
             if not hasattr(self.model_args, key):
-                missing_attrs.append(key)
-        
-        if missing_attrs:
-            available = [a for a in dir(self.model_args)]
-            raise SchemaValidateError(
-                f"illegal config attributes: {missing_attrs}. \n"
-                f"supported config attributes: {available}"
-            )
-        
-        for key in override_model_config.keys():
-            setattr(self.model_args, key, override_model_config[key])
+                raise SchemaValidateError(f"inference_config field {key!r} is not supported by parser args")
+            setattr(self.model_args, key, override[key])
 
         parser = self._get_parser()
         argv = [] 
@@ -99,6 +114,7 @@ class FLUX1ModelAdapter(BaseModelAdapter,
         """
         Initialize model on CPU
         """
+        self._load_pipeline()
         return {'': self.transformer}
     
     def get_model_pedigree(self):
@@ -176,18 +192,34 @@ class FLUX1ModelAdapter(BaseModelAdapter,
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         return generated_decoder_layer_visit_func_with_keyword(model, keyword="transformerblock")
 
-    def run_calib_inference(self):
+    def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
+        _ = inference_config
         device = self.model.device
         stream = torch.npu.Stream() 
         args = self.model_args
-        for _ in tqdm(range(1), desc='Dump calib data by float model inference'):
+        if dataset is None:
+            samples = [None]
+        elif isinstance(dataset, (list, tuple)):
+            samples = list(dataset) if dataset else [None]
+        else:
+            samples = [dataset]
+
+        for sample in tqdm(samples, desc='Dump calib data by float model inference'):
+            prompt = args.prompt
+            if isinstance(sample, str):
+                prompt = sample
+            elif isinstance(sample, dict):
+                prompt = sample.get("text", sample.get("prompt", prompt))
+            elif sample is not None:
+                prompt = getattr(sample, "text", prompt)
+
             torch.manual_seed(args.seed)
             torch.npu.manual_seed(args.seed)
             torch.npu.manual_seed_all(args.seed)
             generator = torch.Generator(device=device).manual_seed(args.seed)
             begin = time.time()
             img = self.model(
-                prompt=args.prompt,
+                prompt=prompt,
                 height=args.height,
                 width=args.width,
                 num_inference_steps=args.num_inference_steps,
@@ -198,26 +230,21 @@ class FLUX1ModelAdapter(BaseModelAdapter,
             end = time.time()
             get_logger().info(f"It took {end - begin: .4f}s to generate images for calibration")
 
-    def apply_quantization(self, process_model_func):
+    def quantization_context(self):
         from contextlib import contextmanager
         import torch.cuda.amp as amp
 
         @contextmanager
-        def noop_no_sync():
-            yield
+        def _ctx():
+            @contextmanager
+            def noop_no_sync():
+                yield
 
-        # 延迟梯度同步
-        no_sync_all_block = getattr(self, 'no_sync', noop_no_sync)
-        with (
-                amp.autocast(dtype=torch.bfloat16),
-                torch.no_grad(),
-                no_sync_all_block()
+            no_sync_all_block = getattr(self, 'no_sync', noop_no_sync)
+            with amp.autocast(dtype=torch.bfloat16), torch.no_grad(), no_sync_all_block():
+                yield
 
-        ):
-            process_model_func()
-
-    def load_pipeline(self):
-        self._load_pipeline()
+        return _ctx()
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass

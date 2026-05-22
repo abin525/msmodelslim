@@ -107,6 +107,8 @@ class Wan2Point2Adapter(BaseModelAdapter,
         return dataset
 
     def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:
+        _ = device
+        self._load_pipeline()
         if "ti2v" in self.model_args.task:
             return {'': self.transformer}
         else:
@@ -171,7 +173,9 @@ class Wan2Point2Adapter(BaseModelAdapter,
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
 
-    def run_calib_inference(self):
+    def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
+        _ = dataset
+        _ = inference_config
         from wan.configs import SIZE_CONFIGS, MAX_AREA_CONFIGS
         from PIL import Image
         stream = torch.npu.Stream()
@@ -230,27 +234,22 @@ class Wan2Point2Adapter(BaseModelAdapter,
             end = time.time()
             logging.info(f"Generating video used time {end - begin: .4f}s")
 
-    def apply_quantization(self, process_model_func):
+    def quantization_context(self):
         from contextlib import contextmanager
         import torch.cuda.amp as amp
 
         @contextmanager
-        def noop_no_sync():
-            yield
+        def _ctx():
+            @contextmanager
+            def noop_no_sync():
+                yield
 
-        no_sync_low_noise = getattr(self.low_noise_model, 'no_sync', noop_no_sync)
-        no_sync_high_noise = getattr(self.high_noise_model, 'no_sync', noop_no_sync)
+            no_sync_low_noise = getattr(self.low_noise_model, 'no_sync', noop_no_sync)
+            no_sync_high_noise = getattr(self.high_noise_model, 'no_sync', noop_no_sync)
+            with amp.autocast(dtype=self.model_args.param_dtype), torch.no_grad(), no_sync_low_noise(), no_sync_high_noise():
+                yield
 
-        with (
-                amp.autocast(dtype=self.model_args.param_dtype),
-                torch.no_grad(),
-                no_sync_low_noise(),
-                no_sync_high_noise(),
-        ):
-            process_model_func()
-
-    def load_pipeline(self):
-        self._load_pipeline()
+        return _ctx()
 
     def set_model_args(self, override_model_config: object):
         """

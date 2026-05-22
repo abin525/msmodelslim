@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 # pylint: disable=duplicate-code
 
 from dataclasses import dataclass
-from typing import Dict, Any, Union, List
+from typing import Dict, Any, Union, Optional, List
 from pathlib import Path
 
 from pydantic import BaseModel, Field, model_validator
@@ -49,7 +49,9 @@ class DumpConfig(BaseModel):
 # 多模态基础配置
 class MultimodalSDConfig(BaseModel):
     dump_config: DumpConfig
-    # 允许接收未定义的额外参数
+    # 推理参数
+    inference_config: Optional[Dict[str, Any]] = Field(default=None)
+    # 允许接收未定义的额外参数（迁移期旧字段 model_config 等可落在 model_extra）
     model_config = {"extra": "allow"}
 
     # 可选：将额外参数转换为字典属性，方便访问

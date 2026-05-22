@@ -184,8 +184,8 @@ class TestLoadPipeline:
             Wan2Point2Adapter._load_pipeline(mock_self)
 
     @staticmethod
-    def test_load_pipeline_execution_order(mock_self):
-        Wan2Point2Adapter.load_pipeline(mock_self)
+    def test_init_model_loads_pipeline(mock_self):
+        Wan2Point2Adapter.init_model(mock_self)
         assert mock_self._load_pipeline.call_count == 1
 
     @pytest.fixture
@@ -930,9 +930,9 @@ class TestSetModelArgs:
         return Override
 
 
-class TestApplyQuantization:
+class TestQuantizationContext:
     @staticmethod
-    def test_apply_quantization_with_no_sync(mock_self, process_func):
+    def test_quantization_context_with_no_sync(mock_self, process_func):
         mock_self.low_noise_model.no_sync = MagicMock()
         mock_self.high_noise_model.no_sync = MagicMock()
 
@@ -941,8 +941,9 @@ class TestApplyQuantization:
         mock_self.high_noise_model.no_sync.return_value = mock_context
 
         mock_self.model_args.param_dtype = torch.float16
-        with patch('torch.cuda.amp.autocast') as mock_autocast:
-            Wan2Point2Adapter.apply_quantization(mock_self, process_func)
+        with patch('torch.cuda.amp.autocast'):
+            with Wan2Point2Adapter.quantization_context(mock_self, None):
+                process_func()
 
         mock_self.low_noise_model.no_sync.assert_called_once()
         mock_self.high_noise_model.no_sync.assert_called_once()
@@ -960,8 +961,9 @@ class TestApplyQuantization:
             ('blocks.0', module_block),
             ('norm', module_norm)
         ]
-        mock.low_moise_model = transformer
-        mock.high_moise_model = transformer
+        mock.low_noise_model = transformer
+        mock.high_noise_model = transformer
+        mock.model_args = Mock(param_dtype=torch.float16)
         return mock
 
     @pytest.fixture
