@@ -116,7 +116,7 @@ class YamlTuningHistory(TuningHistoryInfra):
         Append a history record to the database.
         """
         practice_id = practice.metadata.config_id
-        practice_md5 = calculate_md5(practice)
+        practice_md5 = calculate_md5(practice.for_md5())
         
         # Append to history index
         with _get_modifiable_history_index(self._database_history.history_index_file_path) as history_index:

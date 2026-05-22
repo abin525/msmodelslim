@@ -128,7 +128,7 @@ class YamlTuningAccuracy(TuningAccuracyInfra):
         practice and evaluation_config form a composite key.
         """
         evaluation_md5 = calculate_md5(evaluation_config)
-        practice_md5 = calculate_md5(practice)
+        practice_md5 = calculate_md5(practice.for_md5())
         composite_key = f"{evaluation_md5}-{practice_md5}"
         
         if composite_key not in self._accuracy_cache:
@@ -145,7 +145,7 @@ class YamlTuningAccuracy(TuningAccuracyInfra):
         If the record already exists, it will be overwritten.
         """
         evaluation_md5 = calculate_md5(evaluation_config)
-        practice_md5 = calculate_md5(practice)
+        practice_md5 = calculate_md5(practice.for_md5())
         composite_key = f"{evaluation_md5}-{practice_md5}"
         
         with _get_modifiable_accuracy_cache(self._accuracy_file_path) as accuracy_cache:

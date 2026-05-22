@@ -59,6 +59,10 @@ class Metadata(BaseModel):
 class PracticeConfig(BaseQuantConfig):
     metadata: Metadata = Field(default_factory=Metadata) # metadata of the quantization config
 
+    def for_md5(self) -> BaseQuantConfig:
+        """前处理：不含 metadata，供 ``calculate_md5`` 计算 practice 内容指纹。"""
+        return BaseQuantConfig(apiversion=self.apiversion, spec=self.spec)
+
     def extract_quant_config(self) -> BaseQuantConfig:
         return self
 

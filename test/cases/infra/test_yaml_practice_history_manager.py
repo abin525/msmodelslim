@@ -75,7 +75,7 @@ class TestYamlTuningHistory:
         
         assert len(history._history_index.records) == 1  # 校验历史索引记录数为1
         assert history._history_index.records[0].practice_id == "test_config"  # 校验practice_id正确
-        practice_md5 = calculate_md5(practice)
+        practice_md5 = calculate_md5(practice.for_md5())
         assert history._history_index.records[0].md5 == practice_md5  # 校验md5正确
     
     def test_append_history_accumulate_records_when_same_practice_id(self, tmp_path: Path):
@@ -164,17 +164,17 @@ class TestCalculateMd5:
         """测试计算相同和不同配置的MD5值"""
         practice1 = create_test_practice_config("test_config")
         practice2 = create_test_practice_config("test_config")
-        md5_1 = calculate_md5(practice1)
-        md5_2 = calculate_md5(practice2)
+        md5_1 = calculate_md5(practice1.for_md5())
+        md5_2 = calculate_md5(practice2.for_md5())
         assert md5_1 == md5_2  # 校验相同配置MD5值相同
         
         practice3 = create_test_practice_config("config1")
         practice4 = create_test_practice_config("config2")
-        md5_3 = calculate_md5(practice3)
-        md5_4 = calculate_md5(practice4)
-        assert md5_3 != md5_4  # 校验不同配置MD5值不同
+        md5_3 = calculate_md5(practice3.for_md5())
+        md5_4 = calculate_md5(practice4.for_md5())
+        assert md5_3 == md5_4  # 仅 metadata.config_id 不同时 MD5 相同
         
-        md5_5 = calculate_md5(practice1)
+        md5_5 = calculate_md5(practice1.for_md5())
         assert md5_1 == md5_5  # 校验MD5计算是确定性的
 
 

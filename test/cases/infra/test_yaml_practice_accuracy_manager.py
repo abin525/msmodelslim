@@ -124,7 +124,7 @@ class TestYamlTuningAccuracy:
         assert accuracy.get_accuracy_count() == 1  # 校验新增记录时缓存数量为1
         
         evaluation_md5 = calculate_md5(evaluation_config)
-        practice_md5 = calculate_md5(practice)
+        practice_md5 = calculate_md5(practice.for_md5())
         composite_key = f"{evaluation_md5}-{practice_md5}"
         assert composite_key in accuracy._accuracy_cache  # 校验复合键存在
         
@@ -159,7 +159,7 @@ class TestYamlTuningAccuracy:
         accuracy.append_accuracy(practice, evaluation_config, evaluate_result)
         
         evaluation_md5 = calculate_md5(evaluation_config)
-        practice_md5 = calculate_md5(practice)
+        practice_md5 = calculate_md5(practice.for_md5())
         composite_key = f"{evaluation_md5}-{practice_md5}"
         assert composite_key in accuracy._accuracy_cache  # 校验复合键存在于缓存
         assert len(composite_key.split("-")) == 2  # 校验复合键格式包含两部分
