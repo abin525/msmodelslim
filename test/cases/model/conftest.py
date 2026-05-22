@@ -41,11 +41,22 @@ mock_kia_library()
 mock_security_library()
 
 
-# fixup: mock_init_config / mock_kia_library may create torch.npu as a Mock whose
-# current_device() returns a Mock instead of int. QuaRotInterface.get_rotate_command()
-# reads current_device() to build an NPU device string, so it must return a valid int.
-if hasattr(torch, 'npu'):
+# fixup: ensure torch.npu (if accessed by any test) has valid current_device
+# and is_available, preventing Mock objects from leaking into torch.device().
+if not hasattr(torch, 'npu'):
+    # 在 torch 上动态注册一个 mock npu 模块，避免 hasattr + is_available 路径
+    # 被不可控的 MagicMock 污染后传入 torch.device()。
+    class _NpuMock:
+        def is_available(self):
+            return False
+
+        def current_device(self):
+            return 0
+
+    torch.npu = _NpuMock()  # type: ignore[attr-defined]
+else:
     torch.npu.current_device = MagicMock(return_value=0)
+    torch.npu.is_available = MagicMock(return_value=False)
 
 # 记录 wcmatch 的原始状态，用于 pytest_unconfigure 中清理
 _wcmatch_original = None
