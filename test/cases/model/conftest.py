@@ -43,6 +43,9 @@ mock_security_library()
 
 # fixup: ensure torch.npu (if accessed by any test) has valid current_device
 # and is_available, preventing Mock objects from leaking into torch.device().
+# Use unittest.mock.patch.object for robust patching even with C extension modules.
+import unittest.mock as _mock
+
 if not hasattr(torch, 'npu'):
     # 在 torch 上动态注册一个 mock npu 模块，避免 hasattr + is_available 路径
     # 被不可控的 MagicMock 污染后传入 torch.device()。
@@ -55,8 +58,8 @@ if not hasattr(torch, 'npu'):
 
     torch.npu = _NpuMock()  # type: ignore[attr-defined]
 else:
-    torch.npu.current_device = MagicMock(return_value=0)
-    torch.npu.is_available = MagicMock(return_value=False)
+    _mock.patch.object(torch.npu, 'current_device', return_value=0).start()
+    _mock.patch.object(torch.npu, 'is_available', return_value=False).start()
 
 # 记录 wcmatch 的原始状态，用于 pytest_unconfigure 中清理
 _wcmatch_original = None
