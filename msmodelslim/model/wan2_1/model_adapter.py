@@ -32,6 +32,7 @@ from typing import Optional, Dict, Any, Tuple, Generator, List
 import torch
 from torch import nn, distributed as dist
 from tqdm import tqdm
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
@@ -81,6 +82,22 @@ class Wan2Point1Adapter(BaseModelAdapter,
                         ModelInfoInterface,
                         MultimodalSDPipelineInterface,
                         ):
+    class InferenceConfig(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        task: str | None = None
+        size: str | None = None
+        frame_num: int | None = None
+        sample_shift: float | None = None
+        sample_solver: str | None = None
+        sample_steps: int | None = None
+        sample_guide_scale: float | None = None
+        base_seed: int | None = None
+        offload_model: bool | None = None
+        prompt: str | None = None
+        image: str | None = None
+        quant_dit_path: str | None = None
+
     def __init__(self,
                  model_type: str,
                  model_path: Path,
@@ -102,6 +119,9 @@ class Wan2Point1Adapter(BaseModelAdapter,
         return dataset
 
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
+        _ = device
+        self._load_pipeline()
+        self._setup_cache()
         return {'': self.transformer}
 
     def generate_model_forward(self, model: torch.nn.Module,
@@ -163,23 +183,39 @@ class Wan2Point1Adapter(BaseModelAdapter,
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
 
-    def run_calib_inference(self):
+    def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
+        _ = inference_config
         """运行校准推理"""
         from wan.configs import SIZE_CONFIGS
         stream = torch.npu.Stream()
         args = self.model_args
 
         self.wan_t2v.model.to('npu')
+        if dataset is None:
+            samples = [None]
+        elif isinstance(dataset, (list, tuple)):
+            samples = list(dataset) if dataset else [None]
+        else:
+            samples = [dataset]
+
         # Start sampling
-        for _ in tqdm(range(1), desc='Dump calib data by float model inference'):
+        for sample in tqdm(samples, desc='Dump calib data by float model inference'):
             # set seed
             torch.manual_seed(args.base_seed)
             torch.npu.manual_seed(args.base_seed)
             torch.npu.manual_seed_all(args.base_seed)
 
+            sample_prompt = args.prompt
+            if isinstance(sample, str):
+                sample_prompt = sample
+            elif isinstance(sample, dict):
+                sample_prompt = sample.get("text", sample.get("prompt", sample_prompt))
+            elif sample is not None:
+                sample_prompt = getattr(sample, "text", sample_prompt)
+
             begin = time.time()
             video = self.wan_t2v.generate(
-                self.model_args.prompt,
+                sample_prompt,
                 size=SIZE_CONFIGS[args.size],
                 frame_num=args.frame_num,
                 shift=args.sample_shift,
@@ -192,41 +228,45 @@ class Wan2Point1Adapter(BaseModelAdapter,
             end = time.time()
             logging.info(f"Generating video used time {end - begin: .4f}s")
 
-    def apply_quantization(self, process_model_func):
+    def quantization_context(self):
         from contextlib import contextmanager
         import torch.cuda.amp as amp
 
         @contextmanager
-        def noop_no_sync():
-            yield
+        def _ctx():
+            @contextmanager
+            def noop_no_sync():
+                yield
 
-        no_sync = getattr(self, 'no_sync', noop_no_sync)
+            no_sync = getattr(self, 'no_sync', noop_no_sync)
+            for name, module in self.transformer.named_modules():
+                if not name.startswith('blocks'):
+                    module.to('npu')
+                else:
+                    module.to('cpu')
+            with amp.autocast(dtype=torch.bfloat16), torch.no_grad(), no_sync():
+                yield
 
-        # 遍历所有子模块，将非blocks部分移至npu
-        for name, module in self.transformer.named_modules():
-            # 处理非blocks模块：确保在npu上
-            if not name.startswith('blocks'):
-                module.to('npu')
-            # 处理blocks模块：确保在cpu上
-            else:
-                module.to('cpu')
-        with amp.autocast(dtype=torch.bfloat16), torch.no_grad(), no_sync():
-            process_model_func()
-
-    def load_pipeline(self):
-        self._load_pipeline()
-        self._setup_cache()
+        return _ctx()
 
     def set_model_args(self, override_model_config: object):
         """
         将 override_model_config 的属性更新到 model_args
         :param override_model_config: 来自 YAML 的配置对象
         """
+        raw = override_model_config or {}
+        if not isinstance(raw, dict):
+            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
+        try:
+            override = self.InferenceConfig.model_validate(raw).model_dump(exclude_none=True)
+        except ValidationError as e:
+            raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
+
         # 模型路径
         self.model_args.ckpt_dir = self.model_path
 
         missing_attrs = []
-        for key in override_model_config.keys():
+        for key in override.keys():
             if not hasattr(self.model_args, key):
                 missing_attrs.append(key)
 
@@ -238,8 +278,8 @@ class Wan2Point1Adapter(BaseModelAdapter,
             )
 
         # 执行更新
-        for key in override_model_config.keys():
-            setattr(self.model_args, key, override_model_config[key])
+        for key in override.keys():
+            setattr(self.model_args, key, override[key])
 
         # 验证参数配置
         self._validate_args(self.model_args)

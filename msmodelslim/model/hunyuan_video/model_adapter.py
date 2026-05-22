@@ -33,6 +33,7 @@ from typing import Optional, Dict, Any, Tuple, Generator, List, Callable
 import torch
 from torch import nn, distributed as dist
 from tqdm import tqdm
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -55,6 +56,24 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                           FA3QuantAdapterInterface,
                           OnlineQuaRotInterface,
                           ):
+    class InferenceConfig(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        prompt: str | None = None
+        video_size: str | None = None
+        video_length: int | None = None
+        infer_steps: int | None = None
+        cfg_scale: float | None = None
+        embedded_cfg_scale: float | None = None
+        flow_shift: float | None = None
+        batch_size: int | None = None
+        num_videos: int | None = None
+        seed: int | None = None
+        neg_prompt: str | None = None
+        save_path: str | None = None
+        save_path_suffix: str | None = None
+        quant_desc_path: str | None = None
+
     def __init__(self,
                  model_type: str,
                  model_path: Path,
@@ -76,6 +95,9 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         return dataset
     
     def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:
+        _ = device
+        self._load_pipeline()
+        self._setup_cache()
         return {'': self.transformer}
     
     def generate_model_forward(self, model: torch.nn.Module,
@@ -133,16 +155,30 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
 
-    def run_calib_inference(self):
+    def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
+        _ = inference_config
         """运行校准推理"""
         stream = torch.npu.Stream()
         args = self.model_args
-        prompt = self.model_args.prompt
+        if dataset is None:
+            samples = [None]
+        elif isinstance(dataset, (list, tuple)):
+            samples = list(dataset) if dataset else [None]
+        else:
+            samples = [dataset]
         # Start sampling
-        for _ in tqdm(range(1), desc='Dump calib data by float model inference'):
+        for sample in tqdm(samples, desc='Dump calib data by float model inference'):
+            prompt = args.prompt
+            if isinstance(sample, str):
+                prompt = sample
+            elif isinstance(sample, dict):
+                prompt = sample.get("text", sample.get("prompt", prompt))
+            elif sample is not None:
+                prompt = getattr(sample, "text", prompt)
+
             begin = time.time()
             outputs = self.hunyuan_video_sampler.predict(
-            prompt=prompt, 
+            prompt=prompt,
             height=args.video_size[0],
             width=args.video_size[1],
             video_length=args.video_length,
@@ -159,29 +195,38 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         end = time.time()
         logging.info(f"Generating video used time {end - begin: .4f}s")
 
-    def apply_quantization(self, process_model_func):
+    def quantization_context(self):
         from contextlib import contextmanager
         import torch.cuda.amp as amp
 
         @contextmanager
-        def noop_no_sync():
-            yield
+        def _ctx():
+            @contextmanager
+            def noop_no_sync():
+                yield
 
-        no_sync = getattr(self, 'no_sync', noop_no_sync)
+            no_sync = getattr(self, 'no_sync', noop_no_sync)
+            for name, module in self.transformer.named_modules():
+                if 'blocks' not in name:
+                    module.to('npu')
+                else:
+                    module.to('cpu')
+            with amp.autocast(dtype=torch.bfloat16), torch.no_grad(), no_sync():
+                yield
 
-        for name, module in self.transformer.named_modules():
-            if 'blocks' not in name:
-                module.to('npu')
-            else:
-                module.to('cpu')
-        with amp.autocast(dtype=torch.bfloat16), torch.no_grad(), no_sync():
-            process_model_func()
-
-    def load_pipeline(self):
-        self._load_pipeline()
-        self._setup_cache()
+        return _ctx()
 
     def set_model_args(self, override_model_config: object):
+        raw = override_model_config or {}
+        if not isinstance(raw, dict):
+            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
+        if "task" in raw:
+            raise SchemaValidateError("inference_config must not contain task for hunyuan_video.")
+        try:
+            override = self.InferenceConfig.model_validate(raw).model_dump(exclude_none=True)
+        except ValidationError as e:
+            raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
+
         self.model_args.model_base = self.model_path
         self.model_args.dit_weight = os.path.join(self.model_args.model_base, 
             "hunyuan-video-t2v-720p",
@@ -200,7 +245,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         )
 
         missing_attrs = []
-        for key in override_model_config.keys():
+        for key in override.keys():
             if not hasattr(self.model_args, key):
                 missing_attrs.append(key)
 
@@ -211,8 +256,8 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                 f"supported config attributes: {available}"
             )
         
-        for key in override_model_config.keys():
-            setattr(self.model_args, key, override_model_config[key])
+        for key in override.keys():
+            setattr(self.model_args, key, override[key])
 
         parser = self._get_parser()
         argv = []

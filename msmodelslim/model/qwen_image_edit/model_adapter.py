@@ -35,6 +35,7 @@ from importlib import import_module
 import torch
 import torch.nn.functional as F
 from torch import nn, distributed as dist
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -65,6 +66,23 @@ class QwenImageEditModelAdapter(
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
+    class InferenceConfig(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        torch_dtype: str | None = None
+        device: str | None = None
+        device_id: int | None = None
+        img_paths: str | None = None
+        prompt_file: str | None = None
+        negative_prompt_file: str | None = None
+        num_inference_steps: int | None = None
+        true_cfg_scale: float | None = None
+        guidance_scale: float | None = None
+        seed: int | None = None
+        num_images_per_prompt: int | None = None
+        output_dir: str | None = None
+        quant_desc_path: str | None = None
+
     def __init__(
         self,
         model_type: str,
@@ -88,6 +106,8 @@ class QwenImageEditModelAdapter(
         return dataset
 
     def init_model(self, device: DeviceType = DeviceType.CPU) -> Dict[str, nn.Module]:
+        _ = device
+        self._load_pipeline()
         return {"": self.transformer}
 
     def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
@@ -162,35 +182,47 @@ class QwenImageEditModelAdapter(
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         return generated_decoder_layer_visit_func_with_keyword(model, keyword=TRANSFORMER_BLOCK_KEYWORD)
 
-    def run_calib_inference(self) -> None:
+    def inference_dump_calib_data(self, dataset=None, inference_config: Any = None) -> None:
+        _ = inference_config
         """当前不做推理校准。若需启用校准，请在 model_config 中提供 img_paths、prompt_file，并在此方法内实现一次 pipeline 前向以 dump 校准数据。"""
         pass
 
-    def apply_quantization(self, quant_model_func) -> None:
+    def quantization_context(self):
         from contextlib import contextmanager
         from torch.cuda import amp
 
         @contextmanager
-        def noop_no_sync():
-            yield
+        def _ctx():
+            @contextmanager
+            def noop_no_sync():
+                yield
 
-        no_sync = getattr(self, 'no_sync', noop_no_sync)
-        with amp.autocast(dtype=torch.bfloat16), torch.no_grad(), no_sync():
-            quant_model_func()
+            no_sync = getattr(self, 'no_sync', noop_no_sync)
+            with amp.autocast(dtype=torch.bfloat16), torch.no_grad(), no_sync():
+                yield
 
-    def load_pipeline(self) -> None:
-        self._load_pipeline()
+        return _ctx()
 
     def set_model_args(self, override_model_config: object) -> None:
+        raw = override_model_config or {}
+        if not isinstance(raw, dict):
+            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
+        if "task" in raw:
+            raise SchemaValidateError("inference_config must not contain task for qwen_image_edit.")
+        try:
+            override = self.InferenceConfig.model_validate(raw).model_dump(exclude_none=True)
+        except ValidationError as e:
+            raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
+
         self.model_args.model_path = str(self.model_path)
-        missing = [k for k in override_model_config if not hasattr(self.model_args, k)]
+        missing = [k for k in override if not hasattr(self.model_args, k)]
         if missing:
             raise SchemaValidateError(
                 f"Invalid config attributes: {missing}. "
                 f"Supported: {[a for a in dir(self.model_args) if not a.startswith('_')]}"
             )
-        for key in override_model_config:
-            setattr(self.model_args, key, override_model_config[key])
+        for key in override:
+            setattr(self.model_args, key, override[key])
         parser = self._get_parser()
         argv = []
         for key, val in vars(self.model_args).items():

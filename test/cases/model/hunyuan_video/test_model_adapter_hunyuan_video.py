@@ -294,12 +294,12 @@ class TestLoadPipeline:
             HunyuanVideoModelAdapter._load_pipeline(mock_self)
 
     @staticmethod
-    def test_load_pipeline_integration(mock_self):
-        """测试load_pipeline完整流程"""
+    def test_init_model_loads_pipeline_and_cache(mock_self):
+        """测试init_model绑定加载pipeline与cache"""
         mock_self._load_pipeline = Mock()
         mock_self._setup_cache = Mock()
 
-        HunyuanVideoModelAdapter.load_pipeline(mock_self)
+        HunyuanVideoModelAdapter.init_model(mock_self)
 
         mock_self._load_pipeline.assert_called_once()
         mock_self._setup_cache.assert_called_once()
@@ -589,12 +589,11 @@ class TestRunCalibInference:
             yield
 
 # ------------------------------ 量化应用测试 ------------------------------
-class TestApplyQuantization:
+class TestQuantizationContext:
     @staticmethod
-    def test_apply_quantization_success(mock_self, process_func):
-        """测试量化应用成功"""
+    def test_quantization_context_success(mock_self, process_func):
+        """测试量化上下文成功"""
 
-        # 模拟no_sync方法
         class MockNoSync:
             def __enter__(self):
                 return self
@@ -604,9 +603,9 @@ class TestApplyQuantization:
 
         mock_self.no_sync = Mock(return_value=MockNoSync())
 
-        HunyuanVideoModelAdapter.apply_quantization(mock_self, process_func)
+        with HunyuanVideoModelAdapter.quantization_context(mock_self, None):
+            process_func()
 
-        # 验证设备移动
         mock_self.transformer.named_modules.assert_called_once()
         process_func.assert_called_once()
 

@@ -20,6 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 
 import functools
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock, call
 
@@ -49,6 +50,7 @@ class TestQuantProcessComplete:
     def setup_method(self, tmp_path):
         # 基础服务与核心依赖
         self.dataset_loader = Mock()
+        self.dataset_loader.get_dataset_by_name.return_value = ["sample1", "sample2"]
 
         # 1. 简化配置层级：用MagicMock自动支持属性访问
         self.mock_quant_spec = MagicMock()
@@ -61,6 +63,7 @@ class TestQuantProcessComplete:
         self.mock_quant_spec.process = [Mock(), Mock()]
         self.mock_quant_spec.save = [Mock(), Mock()]
         self.mock_quant_spec.runner = "layer_wise"
+        self.mock_quant_spec.dataset = "test_dataset"
 
         # 2. 只保留BaseQuantConfig的spec（推荐，符合实际类型约束）
         self.quant_config = Mock(spec=BaseQuantConfig)
@@ -85,6 +88,8 @@ class TestQuantProcessComplete:
         self.model_adapter.model_args = Mock()
         self.model_adapter.model_args.task_config = ''
         self.model_adapter.transformer = Mock()
+        self.model_adapter.handle_dataset.return_value = ["handled_sample"]
+        self.model_adapter.quantization_context.return_value = nullcontext()
 
         # 3. 测试固定参数
         self.save_path = Path("/tmp/test_save")
@@ -152,7 +157,8 @@ class TestQuantProcessComplete:
         # 3. 核心步骤验证（按执行顺序）
         # 模型配置与加载
         self.model_adapter.set_model_args.assert_called_once_with("test_config")
-        self.model_adapter.load_pipeline.assert_called_once()
+        self.dataset_loader.get_dataset_by_name.assert_called_once_with("test_dataset")
+        self.model_adapter.handle_dataset.assert_called_once_with(["sample1", "sample2"], DeviceType.CPU)
         # 数据加载与设备转换（路径用 Path 规范化，避免 Windows/Unix 分隔符差异）
         expected_pth_list = {'model1': Path('/tmp/test_dump/calib_data_mock_model1.pth'),
                              'model2': Path('/tmp/test_dump/calib_data_mock_model2.pth')}
@@ -161,7 +167,12 @@ class TestQuantProcessComplete:
         call_kw = mock_load_cache.call_args[1]
         actual_pth_list = {k: Path(v).as_posix() for k, v in call_kw["pth_file_path_list"].items()}
         assert actual_pth_list == {k: Path(v).as_posix() for k, v in expected_pth_list.items()}
-        assert call_kw["generate_func"] == self.model_adapter.run_calib_inference
+        assert isinstance(call_kw["generate_func"], functools.partial)
+        assert call_kw["generate_func"].func == self.model_adapter.inference_dump_calib_data
+        assert call_kw["generate_func"].keywords == {
+            "dataset": ["handled_sample"],
+            "inference_config": "test_config",
+        }
         assert call_kw["models"] == model
         assert call_kw["dump_config"] == self.mock_quant_spec.multimodal_sd_config.dump_config
         mock_to_device.assert_called_once_with("raw_calib_data", self.device.value)
@@ -177,12 +188,19 @@ class TestQuantProcessComplete:
             [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process],
             any_order=False
         )
-        # 量化应用（验证partial函数参数）
-        partial_func = self.model_adapter.apply_quantization.call_args[0][0]
-        assert isinstance(partial_func, functools.partial)
-        assert partial_func.func == mock_runner.run
-        assert partial_func.keywords == {"calib_data": "/tmp/test_dump/calib_data_mock_model2.pth",
-                                         "device": self.device, "model": self.mock_model2}
+        # 量化上下文与 runner.run 参数
+        self.model_adapter.quantization_context.assert_any_call(self.mock_model1, "test_config")
+        self.model_adapter.quantization_context.assert_any_call(self.mock_model2, "test_config")
+        mock_runner.run.assert_any_call(
+            calib_data="/test/dump/calib_data_mock_model1.pth",
+            device=self.device,
+            model=self.mock_model1,
+        )
+        mock_runner.run.assert_called_with(
+            calib_data="/test/dump/calib_data_mock_model2.pth",
+            device=self.device,
+            model=self.mock_model2,
+        )
 
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.to_device")
@@ -204,7 +222,8 @@ class TestQuantProcessComplete:
         # 3. 核心步骤验证（按执行顺序）
         # 模型配置与加载
         self.model_adapter.set_model_args.assert_called_once_with("test_config")
-        self.model_adapter.load_pipeline.assert_called_once()
+        self.dataset_loader.get_dataset_by_name.assert_called_once_with("test_dataset")
+        self.model_adapter.handle_dataset.assert_called_once_with(["sample1", "sample2"], DeviceType.CPU)
         # 数据加载与设备转换（路径用 Path 规范化，避免 Windows/Unix 分隔符差异）
         expected_pth_list = {'': Path('/tmp/test_dump/calib_data__.pth')}
         model = {'': self.mock_model1}
@@ -212,7 +231,12 @@ class TestQuantProcessComplete:
         call_kw = mock_load_cache.call_args[1]
         actual_pth_list = {k: Path(v).as_posix() for k, v in call_kw["pth_file_path_list"].items()}
         assert actual_pth_list == {k: Path(v).as_posix() for k, v in expected_pth_list.items()}
-        assert call_kw["generate_func"] == self.model_adapter.run_calib_inference
+        assert isinstance(call_kw["generate_func"], functools.partial)
+        assert call_kw["generate_func"].func == self.model_adapter.inference_dump_calib_data
+        assert call_kw["generate_func"].keywords == {
+            "dataset": ["handled_sample"],
+            "inference_config": "test_config",
+        }
         assert call_kw["models"] == model
         assert call_kw["dump_config"] == self.mock_quant_spec.multimodal_sd_config.dump_config
         mock_to_device.assert_called_once_with("raw_calib_data", self.device.value)
@@ -227,12 +251,13 @@ class TestQuantProcessComplete:
             [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process],
             any_order=False
         )
-        # 量化应用（验证partial函数参数）
-        partial_func = self.model_adapter.apply_quantization.call_args[0][0]
-        assert isinstance(partial_func, functools.partial)
-        assert partial_func.func == mock_runner.run
-        assert partial_func.keywords == {"calib_data": "/tmp/test_dump/calib_data__.pth",
-                                         "device": self.device, "model": self.mock_model1}
+        # 量化上下文与 runner.run 参数
+        self.model_adapter.quantization_context.assert_called_once_with(self.mock_model1, "test_config")
+        mock_runner.run.assert_called_once_with(
+            calib_data="/test/dump/calib_data__.pth",
+            device=self.device,
+            model=self.mock_model1,
+        )
 
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.get_logger")
@@ -306,6 +331,8 @@ class TestQuantProcessComplete:
             self.service.quant_process(self.quant_config, self.model_adapter, self.save_path, self.device)
 
         mock_load_cache.assert_not_called()
+        self.dataset_loader.get_dataset_by_name.assert_not_called()
+        self.model_adapter.handle_dataset.assert_not_called()
         mock_input.assert_called_once()
         assert len(captured_config) == 1
         assert captured_config[0].calib_data == {"": None}
@@ -328,3 +355,5 @@ class TestQuantProcessComplete:
 
         assert "enable_dump" in str(excinfo.value) or "dump" in str(excinfo.value).lower()
         mock_load_cache.assert_not_called()
+        self.dataset_loader.get_dataset_by_name.assert_not_called()
+        self.model_adapter.handle_dataset.assert_not_called()

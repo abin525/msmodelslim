@@ -136,14 +136,12 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                     runner.add_processor(processor_cfg=process_cfg)
 
                 try:
-                    model_adapter.apply_quantization(
-                        functools.partial(
-                            runner.run,
+                    with model_adapter.quantization_context():
+                        runner.run(
                             calib_data=calib_data[expert_name],
                             device=device,
                             model=expert_model,
                         )
-                    )
                     get_logger().info(
                         f"========== {expert_name} quantized, save to {expert_save_path} =========="
                     )
@@ -171,15 +169,21 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                       model_adapter: MultimodalPipelineInterface,
                       save_path: Optional[Path], device: DeviceType = DeviceType.NPU):
 
-        model_adapter.set_model_args(quant_config.spec.multimodal_sd_config.model_extra['model_config'])
-        model_adapter.load_pipeline()
-
-        get_logger().info(f"==========QUANTIZATION: Prepare Dataset==========")
+        model_extra = quant_config.spec.multimodal_sd_config.model_extra or {}
+        if "inference_config" in model_extra:  # 新增inference_config字段
+            override_model_config = model_extra["inference_config"]
+        else:  # 当前继续兼容model_config字段
+            override_model_config = model_extra.get("model_config", {})
+        model_adapter.set_model_args(override_model_config)
 
         models = model_adapter.init_model(device)
 
         dump_config = quant_config.spec.multimodal_sd_config.dump_config
         if dump_config.enable_dump:
+            get_logger().info(f"==========QUANTIZATION: Prepare Dataset==========")
+            dataset_name = quant_config.spec.dataset
+            raw_dataset = self.dataset_loader.get_dataset_by_name(dataset_name)
+            calib_dataset = model_adapter.handle_dataset(raw_dataset)
             config_dump_data_dir = dump_config.dump_data_dir
             if config_dump_data_dir:
                 base_dir = config_dump_data_dir
@@ -193,7 +197,11 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
 
             calib_data = load_cached_data_for_models(
                 pth_file_path_list=pth_file_path_list,
-                generate_func=model_adapter.run_calib_inference,
+                generate_func=functools.partial(
+                    model_adapter.inference_dump_calib_data,
+                    dataset=calib_dataset,
+                    inference_config=override_model_config,
+                ),
                 models=models,
                 dump_config=dump_config
             )
