@@ -224,7 +224,7 @@ class TestDtsPerformanceExecVsSync(unittest.TestCase):
         summary_calls = [
             c
             for c in mock_log.info.call_args_list
-            if c.args and "DTS summary" in c.args[0]
+            if c.args and "Summary" in c.args[0]
         ]
         self.assertEqual(len(summary_calls), 1)
         # 单卡串行：最后一个格式化参数为 mode 值 "single-rank"
@@ -306,7 +306,7 @@ class TestDtsPerformanceGuidanceLogContract(unittest.TestCase):
         info_text = self._joined_messages(mock_log, "info")
         self.assertIn(DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX, debug_text)
         self.assertNotIn(DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX, debug_text)
-        self.assertIn("DTS summary", info_text)
+        self.assertIn("Summary", info_text)
         self.assertIn("speedup=0.9091", info_text)
 
     def test_multirank_parallel_wave_warns_when_sync_dominates(self):
@@ -322,7 +322,7 @@ class TestDtsPerformanceGuidanceLogContract(unittest.TestCase):
         info_text = self._joined_messages(mock_log, "info")
         self.assertIn(DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX, debug_text)
         self.assertIn(DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX, debug_text)
-        self.assertIn("DTS summary", info_text)
+        self.assertIn("Summary", info_text)
 
     def test_multirank_parallel_wave_skips_speedup_when_zero_exec(self):
         """无可统计执行耗时：summary 中 speedup=0，不触发「不适合并行」。"""
@@ -337,7 +337,7 @@ class TestDtsPerformanceGuidanceLogContract(unittest.TestCase):
         info_text = self._joined_messages(mock_log, "info")
         self.assertNotIn(DTS_PERF_LOG_RUN_TIME_SUMMARY_PREFIX, debug_text)
         self.assertNotIn(DTS_PERF_LOG_NOT_SUITABLE_FOR_PARALLEL_PREFIX, debug_text)
-        self.assertIn("DTS summary", info_text)
+        self.assertIn("Summary", info_text)
         self.assertIn("speedup=0.0000", info_text)
 
 
