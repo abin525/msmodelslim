@@ -41,22 +41,24 @@ mock_kia_library()
 mock_security_library()
 
 
-# fixup: ensure torch.npu (if accessed by any test) has valid current_device
-# and is_available, preventing Mock objects from leaking into torch.device().
-if not hasattr(torch, 'npu'):
-    # 在 torch 上动态注册一个 mock npu 模块，避免 hasattr + is_available 路径
-    # 被不可控的 MagicMock 污染后传入 torch.device()。
-    class _NpuMock:
-        def is_available(self):
-            return False
+# fixup: replace torch.npu with a clean stub. Some tests (e.g. flux1)
+# overwrite torch.npu with a bare Mock and don't clean up, causing
+# subsequent tests to see Mock-tainted current_device(). An autouse
+# fixture ensures the stub is restored before every test.
+class _NpuStub:
+    """Safe NPU stub — not a Mock, so no auto-created child mocks."""
+    def is_available(self):
+        return False
 
-        def current_device(self):
-            return 0
+    def current_device(self):
+        return 0
 
-    torch.npu = _NpuMock()  # type: ignore[attr-defined]
-else:
-    torch.npu.current_device = MagicMock(return_value=0)
-    torch.npu.is_available = MagicMock(return_value=False)
+
+@pytest.fixture(autouse=True)
+def _reset_npu_stub():
+    """Restore torch.npu stub before each test, preventing cross-test Mock leakage."""
+    torch.npu = _NpuStub()  # type: ignore[attr-defined]
+    yield
 
 # 记录 wcmatch 的原始状态，用于 pytest_unconfigure 中清理
 _wcmatch_original = None
