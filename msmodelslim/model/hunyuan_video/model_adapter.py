@@ -56,23 +56,8 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                           FA3QuantAdapterInterface,
                           OnlineQuaRotInterface,
                           ):
-    class InferenceConfig(BaseModel):
-        model_config = ConfigDict(extra="forbid")
-
-        prompt: str | None = None
-        video_size: str | None = None
-        video_length: int | None = None
-        infer_steps: int | None = None
-        cfg_scale: float | None = None
-        embedded_cfg_scale: float | None = None
-        flow_shift: float | None = None
-        batch_size: int | None = None
-        num_videos: int | None = None
-        seed: int | None = None
-        neg_prompt: str | None = None
-        save_path: str | None = None
-        save_path_suffix: str | None = None
-        quant_desc_path: str | None = None
+    class HunyuanVideoInferenceConfig(BaseModel):
+        model_config = ConfigDict(extra="allow")
 
     def __init__(self,
                  model_type: str,
@@ -216,16 +201,19 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
 
         return _ctx()
 
-    def set_model_args(self, override_model_config: object):
-        raw = override_model_config or {}
+    def build_inference_config(self, raw_config: object) -> HunyuanVideoInferenceConfig:
+        raw = raw_config or {}
         if not isinstance(raw, dict):
             raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
         if "task" in raw:
             raise SchemaValidateError("inference_config must not contain task for hunyuan_video.")
         try:
-            override = self.InferenceConfig.model_validate(raw).model_dump(exclude_none=True)
+            return self.HunyuanVideoInferenceConfig.model_validate(raw)
         except ValidationError as e:
             raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
+
+    def configure_runtime(self, inference_config: HunyuanVideoInferenceConfig) -> None:
+        override = inference_config.model_dump(exclude_none=True)
 
         self.model_args.model_base = self.model_path
         self.model_args.dit_weight = os.path.join(self.model_args.model_base, 

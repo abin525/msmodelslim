@@ -54,7 +54,9 @@ class TestQuantProcessComplete:
         # 1. 简化配置层级：用MagicMock自动支持属性访问
         self.mock_quant_spec = MagicMock()
         # 量化配置核心属性
-        self.mock_quant_spec.multimodal_sd_config.model_extra = {"model_config": "test_config"}
+        self.mock_quant_spec.multimodal_sd_config.resolve_inference_raw = Mock(
+            return_value={"size": "1280*720"},
+        )
         self.mock_quant_spec.multimodal_sd_config.dump_config = MagicMock(
             capture_mode='args', dump_data_dir="/tmp/test_dump", enable_dump=True
         )
@@ -89,6 +91,7 @@ class TestQuantProcessComplete:
         self.model_adapter.transformer = Mock()
         self.model_adapter.handle_dataset.return_value = ["handled_sample"]
         self.model_adapter.quantization_context.return_value = nullcontext()
+        self.model_adapter.build_inference_config.return_value = "test_config"
 
         # 3. 测试固定参数
         self.save_path = Path("/tmp/test_save")
@@ -155,9 +158,11 @@ class TestQuantProcessComplete:
 
         # 3. 核心步骤验证（按执行顺序）
         # 模型配置与加载
-        self.model_adapter.set_model_args.assert_called_once_with("test_config")
+        self.mock_quant_spec.multimodal_sd_config.resolve_inference_raw.assert_called_once()
+        self.model_adapter.build_inference_config.assert_called_once()
+        self.model_adapter.configure_runtime.assert_called_once()
         self.dataset_loader.get_dataset_by_name.assert_called_once_with("test_dataset")
-        self.model_adapter.handle_dataset.assert_called_once_with(["sample1", "sample2"], DeviceType.CPU)
+        self.model_adapter.handle_dataset.assert_called_once_with(["sample1", "sample2"])
         # 数据加载与设备转换（路径用 Path 规范化，避免 Windows/Unix 分隔符差异）
         expected_pth_list = {'model1': Path('/tmp/test_dump/calib_data_mock_model1.pth'),
                              'model2': Path('/tmp/test_dump/calib_data_mock_model2.pth')}
@@ -220,9 +225,11 @@ class TestQuantProcessComplete:
 
         # 3. 核心步骤验证（按执行顺序）
         # 模型配置与加载
-        self.model_adapter.set_model_args.assert_called_once_with("test_config")
+        self.mock_quant_spec.multimodal_sd_config.resolve_inference_raw.assert_called_once()
+        self.model_adapter.build_inference_config.assert_called_once()
+        self.model_adapter.configure_runtime.assert_called_once()
         self.dataset_loader.get_dataset_by_name.assert_called_once_with("test_dataset")
-        self.model_adapter.handle_dataset.assert_called_once_with(["sample1", "sample2"], DeviceType.CPU)
+        self.model_adapter.handle_dataset.assert_called_once_with(["sample1", "sample2"])
         # 数据加载与设备转换（路径用 Path 规范化，避免 Windows/Unix 分隔符差异）
         expected_pth_list = {'': Path('/tmp/test_dump/calib_data__.pth')}
         model = {'': self.mock_model1}

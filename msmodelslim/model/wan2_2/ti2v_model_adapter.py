@@ -64,8 +64,8 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
                 )
         return samples
 
-    def _normalize_inference_config(self, override_model_config: object) -> Dict[str, Any]:
-        raw = override_model_config or {}
+    def build_inference_config(self, raw_config: object) -> Wan2_2TI2VInferenceConfig:
+        raw = raw_config or {}
         if not isinstance(raw, dict):
             raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
         if "task" in raw and raw["task"] != self.scene_task:
@@ -75,12 +75,11 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
                 "Use model_type Wan2.2-TI2V-5B instead of setting task in YAML.",
             )
         try:
-            cfg = self.Wan2_2TI2VInferenceConfig.model_validate(raw)
+            return self.Wan2_2TI2VInferenceConfig.model_validate(raw)
         except ValidationError as e:
             raise SchemaValidateError(
                 f"invalid inference_config for {self.model_type}: {e}",
             ) from e
-        return cfg.model_dump(exclude_none=True)
 
     def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:
         _ = device

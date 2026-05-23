@@ -204,22 +204,13 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             f"{type(self).__name__} must implement _build_wan_pipeline() for its Wan2.2 task.",
         )
 
-    def _normalize_inference_config(self, override_model_config: object) -> Dict[str, Any]:
-        """
-        Normalize/validate multimodal_sd_config.inference_config.
-        Concrete scene adapters must provide their own schema.
-        """
-        raise NotImplementedError(
-            f"{type(self).__name__} must implement _normalize_inference_config() with scene inference schema.",
-        )
-
     @contextmanager
     def _quantization_context_with_no_sync(self, *dit_models: nn.Module):
         """
         Wan2.2 量化运行时上下文（子类 quantization_context 直接 return 本生成器即可）。
 
         包含三层包装：
-        1. amp.autocast(param_dtype) — 与 set_model_args 写入的推理 dtype 一致；
+        1. amp.autocast(param_dtype) — 与 configure_runtime 写入的推理 dtype 一致；
         2. torch.no_grad — 校准量化不做反向；
         3. 各 DiT 的 no_sync() — 分布式训练时推迟梯度同步；单卡或未实现时用 nullcontext 等价跳过。
 
@@ -245,17 +236,12 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 stack.enter_context(getattr(m, "no_sync", nullcontext)())
             yield
 
-    def set_model_args(self, override_model_config: object):
+    def configure_runtime(self, inference_config: Any) -> None:
         """
-        将 override_model_config 的属性更新到 model_args
-        :param override_model_config: 来自 YAML 的配置对象
-
-        参数解析委托给 Wan2.2 推理仓的 generate.py::_parse_args()（与命令行行为一致）。
-        本方法负责：合法字段白名单、与 model_path/scene_task 对齐、再解析得到最终 args。
+        将场景 InferenceConfig 落到 model_args（委托 Wan2.2 generate._parse_args 做推理侧校验）。
         """
         from wan.configs import WAN_CONFIGS
-        # 先按场景 InferenceConfig 结构体做 schema 过滤（extra=forbid）。
-        override = self._normalize_inference_config(override_model_config)
+        override = inference_config
 
         # 先解析一份「当前场景」基准 args；其字段集合即 generate 支持的全部合法键。
         base_args = self._parse_args_from_generate(self._build_default_generate_cli())
