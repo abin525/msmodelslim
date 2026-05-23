@@ -66,22 +66,8 @@ class QwenImageEditModelAdapter(
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
-    class InferenceConfig(BaseModel):
-        model_config = ConfigDict(extra="forbid")
-
-        torch_dtype: str | None = None
-        device: str | None = None
-        device_id: int | None = None
-        img_paths: str | None = None
-        prompt_file: str | None = None
-        negative_prompt_file: str | None = None
-        num_inference_steps: int | None = None
-        true_cfg_scale: float | None = None
-        guidance_scale: float | None = None
-        seed: int | None = None
-        num_images_per_prompt: int | None = None
-        output_dir: str | None = None
-        quant_desc_path: str | None = None
+    class QwenImageEditInferenceConfig(BaseModel):
+        model_config = ConfigDict(extra="allow")
 
     def __init__(
         self,
@@ -203,16 +189,19 @@ class QwenImageEditModelAdapter(
 
         return _ctx()
 
-    def set_model_args(self, override_model_config: object) -> None:
-        raw = override_model_config or {}
+    def build_inference_config(self, raw_config: object) -> QwenImageEditInferenceConfig:
+        raw = raw_config or {}
         if not isinstance(raw, dict):
             raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
         if "task" in raw:
             raise SchemaValidateError("inference_config must not contain task for qwen_image_edit.")
         try:
-            override = self.InferenceConfig.model_validate(raw).model_dump(exclude_none=True)
+            return self.QwenImageEditInferenceConfig.model_validate(raw)
         except ValidationError as e:
             raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
+
+    def configure_runtime(self, inference_config: QwenImageEditInferenceConfig) -> None:
+        override = inference_config.model_dump(exclude_none=True)
 
         self.model_args.model_path = str(self.model_path)
         missing = [k for k in override if not hasattr(self.model_args, k)]

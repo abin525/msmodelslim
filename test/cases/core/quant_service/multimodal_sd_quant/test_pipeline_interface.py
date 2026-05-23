@@ -59,7 +59,10 @@ class FullImplementedBase(MultimodalPipelineInterface):
     def quantization_context(self):
         return nullcontext()
 
-    def set_model_args(self, override_model_config):
+    def build_inference_config(self, raw_config=None):
+        return raw_config or {}
+
+    def configure_runtime(self, inference_config=None):
         pass
 
 
@@ -96,15 +99,49 @@ class TestMultimodalPipelineExceptions:
 
         assert "This model does not support quantization_context." in str(exc_info.value)
 
-    def test_set_model_args_throws_todo_error(self):
-        """测试set_model_args未实现时的异常"""
+    def test_build_inference_config_throws_todo_error(self):
+        """测试build_inference_config未实现时的异常"""
 
         class TestSubclass(FullImplementedBase):
-            def set_model_args(self, override_model_config):
-                super(FullImplementedBase, self).set_model_args(override_model_config)
+            def build_inference_config(self, raw_config=None):
+                super(FullImplementedBase, self).build_inference_config(raw_config)
 
         instance = TestSubclass()
         with pytest.raises(ToDoError) as exc_info:
-            instance.set_model_args(None)
+            instance.build_inference_config({})
 
-        assert "This model does not support set_model_args." in str(exc_info.value)
+        assert "This model does not support build_inference_config." in str(exc_info.value)
+
+    def test_configure_runtime_throws_todo_error(self):
+        """测试configure_runtime未实现时的异常"""
+
+        class TestSubclass(FullImplementedBase):
+            def configure_runtime(self, inference_config=None):
+                super(FullImplementedBase, self).configure_runtime(inference_config)
+
+        instance = TestSubclass()
+        with pytest.raises(ToDoError) as exc_info:
+            instance.configure_runtime({})
+
+        assert "This model does not support configure_runtime." in str(exc_info.value)
+
+    def test_set_model_args_compat_wrapper(self):
+        """迁移期 set_model_args 应调用 build + configure"""
+
+        class TestSubclass(FullImplementedBase):
+            def __init__(self):
+                self.build_called = False
+                self.configure_called = False
+
+            def build_inference_config(self, raw_config=None):
+                self.build_called = True
+                return {"built": True}
+
+            def configure_runtime(self, inference_config=None):
+                self.configure_called = True
+                assert inference_config == {"built": True}
+
+        instance = TestSubclass()
+        instance.set_model_args({"size": "720p"})
+        assert instance.build_called
+        assert instance.configure_called

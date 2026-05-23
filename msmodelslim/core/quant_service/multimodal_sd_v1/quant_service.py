@@ -169,12 +169,10 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                       model_adapter: MultimodalPipelineInterface,
                       save_path: Optional[Path], device: DeviceType = DeviceType.NPU):
 
-        model_extra = quant_config.spec.multimodal_sd_config.model_extra or {}
-        if "inference_config" in model_extra:  # 新增inference_config字段
-            override_model_config = model_extra["inference_config"]
-        else:  # 当前继续兼容model_config字段
-            override_model_config = model_extra.get("model_config", {})
-        model_adapter.set_model_args(override_model_config)
+        sd_config = quant_config.spec.multimodal_sd_config
+        raw_inference_config = sd_config.resolve_inference_raw()
+        inference_config = model_adapter.build_inference_config(raw_inference_config)
+        model_adapter.configure_runtime(inference_config)
 
         models = model_adapter.init_model(device)
 
@@ -200,7 +198,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                 generate_func=functools.partial(
                     model_adapter.inference_dump_calib_data,
                     dataset=calib_dataset,
-                    inference_config=override_model_config,
+                    inference_config=inference_config,
                 ),
                 models=models,
                 dump_config=dump_config

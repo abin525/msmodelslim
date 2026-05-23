@@ -82,21 +82,8 @@ class Wan2Point1Adapter(BaseModelAdapter,
                         ModelInfoInterface,
                         MultimodalSDPipelineInterface,
                         ):
-    class InferenceConfig(BaseModel):
-        model_config = ConfigDict(extra="forbid")
-
-        task: str | None = None
-        size: str | None = None
-        frame_num: int | None = None
-        sample_shift: float | None = None
-        sample_solver: str | None = None
-        sample_steps: int | None = None
-        sample_guide_scale: float | None = None
-        base_seed: int | None = None
-        offload_model: bool | None = None
-        prompt: str | None = None
-        image: str | None = None
-        quant_dit_path: str | None = None
+    class Wan2Point1InferenceConfig(BaseModel):
+        model_config = ConfigDict(extra="allow")
 
     def __init__(self,
                  model_type: str,
@@ -249,20 +236,18 @@ class Wan2Point1Adapter(BaseModelAdapter,
 
         return _ctx()
 
-    def set_model_args(self, override_model_config: object):
-        """
-        将 override_model_config 的属性更新到 model_args
-        :param override_model_config: 来自 YAML 的配置对象
-        """
-        raw = override_model_config or {}
+    def build_inference_config(self, raw_config: object) -> Wan2Point1InferenceConfig:
+        raw = raw_config or {}
         if not isinstance(raw, dict):
             raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
         try:
-            override = self.InferenceConfig.model_validate(raw).model_dump(exclude_none=True)
+            return self.Wan2Point1InferenceConfig.model_validate(raw)
         except ValidationError as e:
             raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
 
-        # 模型路径
+    def configure_runtime(self, inference_config: Wan2Point1InferenceConfig) -> None:
+        override = inference_config.model_dump(exclude_none=True)
+
         self.model_args.ckpt_dir = self.model_path
 
         missing_attrs = []

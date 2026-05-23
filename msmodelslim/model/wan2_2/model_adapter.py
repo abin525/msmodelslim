@@ -31,6 +31,7 @@ from typing import Optional, Dict, Any, Tuple, Generator, List, Callable
 from importlib import import_module
 
 import torch
+from pydantic import BaseModel, ConfigDict, ValidationError
 from torch import nn, distributed as dist
 from tqdm import tqdm
 
@@ -87,6 +88,13 @@ class Wan2Point2Adapter(BaseModelAdapter,
                         OnlineQuaRotInterface,
                         IterSmoothInterface,
                         ):
+    
+    class Wan2Point2InferenceConfig(BaseModel):
+        """Legacy Wan2.2 合并适配器：允许 generate parser 支持的扩展字段。"""
+
+        model_config = ConfigDict(extra="allow")
+    
+    
     def __init__(self,
                  model_type: str,
                  model_path: Path,
@@ -266,15 +274,22 @@ class Wan2Point2Adapter(BaseModelAdapter,
 
         return _ctx()
 
-    def set_model_args(self, override_model_config: object):
-        """
-        将 override_model_config 的属性更新到 model_args
-        :param override_model_config: 来自 YAML 的配置对象
-        """
+    def build_inference_config(self, raw_config: object) -> Wan2Point2InferenceConfig:
+        raw = raw_config or {}
+        if not isinstance(raw, dict):
+            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
+        try:
+            return self.Wan2Point2InferenceConfig.model_validate(raw)
+        except ValidationError as e:
+            raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
+
+    def configure_runtime(self, inference_config: Wan2Point2InferenceConfig) -> None:
+        override = inference_config.model_dump(exclude_none=True)
+
         self.model_args.ckpt_dir = self.model_path
 
         missing_attrs = []
-        for key in override_model_config.keys():
+        for key in override.keys():
             if not hasattr(self.model_args, key):
                 missing_attrs.append(key)
 
@@ -285,8 +300,8 @@ class Wan2Point2Adapter(BaseModelAdapter,
                 f"supported config attributes: {available}"
             )
 
-        for key in override_model_config.keys():
-            setattr(self.model_args, key, override_model_config[key])
+        for key in override.keys():
+            setattr(self.model_args, key, override[key])
 
         parser = self._get_parser()
         argv = []
