@@ -1,0 +1,256 @@
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+
+import sys
+import types
+import unittest
+from unittest.mock import patch, Mock
+
+import torch
+import torch.nn as nn
+
+import msmodelslim.model.deepseek_v4.model as mod
+
+
+class DummyArgs:
+    def __init__(self):
+        self.max_batch_size = 2
+        self.max_seq_len = 8
+        self.dtype = 'bf16'
+        self.scale_fmt = 'ue8m0'
+        self.vocab_size = 16
+        self.dim = 16
+        self.moe_inter_dim = 8
+        self.num_hidden_layers = 1
+        self.n_hash_layers = 0
+        self.n_heads = 1
+        self.n_routed_experts = 2
+        self.n_shared_experts = 1
+        self.n_activated_experts = 1
+        self.score_func = 'softmax'
+        self.route_scale = 1.0
+        self.swiglu_limit = 0.0
+        self.q_lora_rank = 8
+        self.head_dim = 8
+        self.rope_head_dim = 4
+        self.norm_eps = 1e-6
+        self.o_groups = 1
+        self.o_lora_rank = 8
+        self.window_size = 2
+        self.compress_ratios = (1,)
+        self.compress_rope_theta = 10000.0
+        self.original_seq_len = 16
+        self.rope_theta = 10000.0
+        self.rope_factor = 1.0
+        self.beta_fast = 32
+        self.beta_slow = 1
+        self.index_n_heads = 1
+        self.index_head_dim = 4
+        self.index_topk = 1
+        self.hc_mult = 2
+        self.hc_sinkhorn_iters = 2
+        self.hc_eps = 1e-6
+
+
+class TestDeepSeekV4Model(unittest.TestCase):
+    def setUp(self):
+        torch.manual_seed(0)
+
+    def test_model_args_defaults(self):
+        args = mod.ModelArgs()
+        self.assertEqual(args.max_batch_size, 4)
+        self.assertEqual(args.dtype, 'bf16')
+        self.assertEqual(args.vocab_size, 129280)
+        self.assertEqual(args.num_hidden_layers, 43)
+
+    def test_parallel_embedding_forward_cpu(self):
+        args = DummyArgs()
+        embedding = mod.ParallelEmbedding(args.vocab_size, args.dim)
+        input_ids = torch.randint(0, args.vocab_size, (1, 2), dtype=torch.long)
+        out = embedding(input_ids)
+        self.assertEqual(out.shape, (1, 2, args.dim))
+
+    def test_parallel_embedding_world_size_greater_than_one(self):
+        args = DummyArgs()
+        args.vocab_size = 4
+        with patch.object(mod, 'world_size', 2), patch.object(mod, 'rank', 1), patch.object(mod.dist, 'all_reduce') as mock_all_reduce:
+            embedding = mod.ParallelEmbedding(args.vocab_size, args.dim)
+            input_ids = torch.tensor([[2, 3]], dtype=torch.long)
+            out = embedding(input_ids)
+            self.assertEqual(out.shape, (1, 2, args.dim))
+            mock_all_reduce.assert_called_once()
+
+    def test_linear_function(self):
+        x = torch.randn(2, 3, 4)
+        weight = torch.randn(5, 4)
+        bias = torch.randn(5)
+        out = mod.linear(x, weight, bias)
+        self.assertEqual(out.shape, (2, 3, 5))
+
+    def test_rmsnorm_forward(self):
+        norm = mod.RMSNorm(8, eps=1e-6)
+        x = torch.randn(1, 2, 8)
+        out = norm(x)
+        self.assertEqual(out.shape, x.shape)
+
+    def test_precompute_freqs_cis(self):
+        freqs = mod.precompute_freqs_cis(4, 3, 16, 1000.0, 1.0, 1, 1)
+        self.assertEqual(freqs.shape, (3, 2))
+        self.assertTrue(torch.is_complex(freqs))
+
+    def test_apply_rotary_emb_and_inverse(self):
+        x = torch.randn(1, 2, 4)
+        freqs = mod.precompute_freqs_cis(2, 2, 16, 1000.0, 1.0, 1, 1)
+        y = x.clone()
+        out = mod.apply_rotary_emb(y, freqs)
+        self.assertEqual(out.shape, x.shape)
+        inv = mod.apply_rotary_emb(out, freqs, inverse=True)
+        self.assertEqual(inv.shape, x.shape)
+
+    def test_rotate_activation_uses_hadamard_transform(self):
+        x = torch.randn(1, 2, 4)
+        with patch.object(mod, 'hadamard_transform_ref', return_value=torch.zeros_like(x)) as mock_hadamard:
+            out = mod.rotate_activation(x)
+            self.assertEqual(out.shape, x.shape)
+            mock_hadamard.assert_called_once()
+
+    def test_get_window_topk_idxs_branches(self):
+        out0 = mod.get_window_topk_idxs(4, 1, 3, 0)
+        self.assertEqual(out0.shape, (1, 4, 3))
+        out1 = mod.get_window_topk_idxs(4, 1, 3, 2)
+        self.assertEqual(out1.shape, (1, 4, 3))
+        out2 = mod.get_window_topk_idxs(4, 1, 3, 4)
+        self.assertEqual(out2.shape, (1, 4, 3))
+
+    def test_get_compress_topk_idxs_start_pos_zero(self):
+        out = mod.get_compress_topk_idxs(2, 1, 4, 0, 0)
+        self.assertEqual(out.shape, (1, 2, 2))
+
+    def test_get_compress_topk_idxs_start_pos_positive(self):
+        out = mod.get_compress_topk_idxs(2, 1, 4, 2, 1)
+        self.assertEqual(out.shape, (1, 1, 2))
+
+    def test_compressor_overlap_transform(self):
+        args = DummyArgs()
+        args.compress_ratio = 4
+        compressor = mod.Compressor(args, compress_ratio=4, head_dim=8, rotate=False)
+        tensor = torch.randn(1, 2, 4, 8)
+        out = compressor.overlap_transform(tensor, value=-1.0)
+        self.assertEqual(out.shape, (1, 2, 8, 8))
+        self.assertTrue(torch.all(out[:, :, 4:, :] == 0))
+
+    def test_compressor_forward_no_compress(self):
+        args = DummyArgs()
+        args.compress_ratio = 4
+        compressor = mod.Compressor(args, compress_ratio=4, head_dim=8, rotate=False)
+        compressor.kv_cache = torch.zeros(1, 1, 8)
+        x = torch.randn(1, 3, args.dim)
+        freqs = mod.precompute_freqs_cis(args.rope_head_dim, x.size(1), args.original_seq_len, args.compress_rope_theta, args.rope_factor, args.beta_fast, args.beta_slow)
+        out = compressor(x, 0, freqs)
+        self.assertIsNone(out)
+
+    def test_compressor_forward_compress(self):
+        args = DummyArgs()
+        args.compress_ratio = 4
+        compressor = mod.Compressor(args, compress_ratio=4, head_dim=8, rotate=True)
+        compressor.kv_cache = torch.zeros(1, 1, 8)
+        x = torch.randn(1, 4, args.dim)
+        freqs = mod.precompute_freqs_cis(args.rope_head_dim, x.size(1), args.original_seq_len, args.compress_rope_theta, args.rope_factor, args.beta_fast, args.beta_slow)
+        with patch.object(mod, 'rotate_activation', return_value=torch.zeros(1, 1, 8)):
+            out = compressor(x, 0, freqs)
+        self.assertIsNotNone(out)
+
+    def test_indexer_forward(self):
+        args = DummyArgs()
+        args.compress_ratio = 4
+        args.index_topk = 1
+        indexer = mod.Indexer(args, compress_ratio=4)
+        indexer.compressor.kv_cache = indexer.kv_cache
+        x = torch.randn(1, 4, args.dim)
+        qr = torch.randn(1, 4, args.q_lora_rank)
+        freqs = mod.precompute_freqs_cis(args.rope_head_dim, x.size(1), args.original_seq_len, args.compress_rope_theta, args.rope_factor, args.beta_fast, args.beta_slow)
+        out = indexer(x, qr, 0, freqs, 0)
+        self.assertEqual(out.ndim, 3)
+
+    def test_gate_forward_softmax(self):
+        args = DummyArgs()
+        gate = mod.Gate(0, args)
+        x = torch.randn(1, 1, args.dim)
+        input_ids = torch.tensor([[0]])
+        weights, indices = gate(x, input_ids)
+        self.assertEqual(weights.shape[-1], args.n_activated_experts)
+        self.assertEqual(indices.shape[-1], args.n_activated_experts)
+
+    def test_expert_forward(self):
+        expert = mod.Expert(8, 16, swiglu_limit=1.0)
+        x = torch.randn(1, 1, 8)
+        out = expert(x)
+        self.assertEqual(out.shape, (1, 1, 8))
+
+    def test_moe_forward(self):
+        args = DummyArgs()
+        args.compress_ratios = (1,)
+        moe = mod.MoE(0, args)
+        x = torch.randn(1, 1, args.dim)
+        input_ids = torch.zeros(1, 1, dtype=torch.long)
+        out = moe(x, input_ids)
+        self.assertEqual(out.shape, x.shape)
+
+    def test_block_forward(self):
+        args = DummyArgs()
+        args.compress_ratios = (1,)
+        block = mod.Block(0, args)
+        x = torch.randn(1, 1, args.dim * args.hc_mult)
+        input_ids = torch.zeros(1, 1, dtype=torch.long)
+        out = block(x, 0, input_ids)
+        self.assertEqual(out.shape, x.shape)
+
+    def test_transformer_forward(self):
+        args = DummyArgs()
+        args.num_hidden_layers = 1
+        args.compress_ratios = (1,)
+        args.vocab_size = 8
+        transformer = mod.Transformer(args)
+        input_ids = torch.randint(0, args.vocab_size, (1, 2), dtype=torch.long)
+        out = transformer(input_ids)
+        self.assertEqual(out.shape, (1, args.vocab_size))
+
+    def test_deepseek_model_forward(self):
+        args = DummyArgs()
+        args.num_hidden_layers = 1
+        args.compress_ratios = (1,)
+        args.vocab_size = 8
+        model = mod.DeepSeekModel(args)
+        input_ids = torch.randint(0, args.vocab_size, (1, 2), dtype=torch.long)
+        out = model(input_ids)
+        self.assertEqual(out.shape, (1, args.vocab_size))
+
+    def test_hadamard_transform_ref_with_fake_scipy(self):
+        x = torch.randn(1, 1, 4)
+        fake_scipy = types.ModuleType('scipy')
+        fake_linalg = types.ModuleType('scipy.linalg')
+        def fake_hadamard(n):
+            return torch.eye(n, dtype=torch.float32).numpy()
+        fake_linalg.hadamard = fake_hadamard
+        fake_scipy.linalg = fake_linalg
+        with patch.dict(sys.modules, {'scipy': fake_scipy, 'scipy.linalg': fake_linalg}):
+            out = mod.hadamard_transform_ref(x, scale=1.0)
+            self.assertEqual(out.shape, x.shape)
