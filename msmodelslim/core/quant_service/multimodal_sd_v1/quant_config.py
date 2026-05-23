@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 # pylint: disable=duplicate-code
 
+import logging
 from dataclasses import dataclass
 from typing import Dict, Any, Union, Optional, List
 from pathlib import Path
@@ -58,6 +59,38 @@ class MultimodalSDConfig(BaseModel):
     @property
     def extra_params(self) -> Dict[str, Any]:
         return self.model_extra or {}
+
+    def resolve_inference_raw(self) -> Dict[str, Any]:
+        """
+        解析 YAML 中的推理配置字典。
+
+        优先 multimodal_sd_config.inference_config；
+        兼容 model_extra / 旧字段 model_config（告警）。
+        """
+        if self.inference_config is not None:
+            if not isinstance(self.inference_config, dict):
+                raise SchemaValidateError(
+                    f"inference_config must be dict, got {type(self.inference_config)}",
+                )
+            return self.inference_config
+
+        extra = self.model_extra or {}
+        if "inference_config" in extra:
+            raw = extra["inference_config"]
+            if not isinstance(raw, dict):
+                raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
+            return raw
+
+        if "model_config" in extra:
+            logging.warning(
+                "multimodal_sd_config.model_config is deprecated; use inference_config instead.",
+            )
+            raw = extra["model_config"]
+            if not isinstance(raw, dict):
+                raise SchemaValidateError(f"model_config must be dict, got {type(raw)}")
+            return raw
+
+        return {}
 
 
 class MultimodalSDServiceConfig(BaseModel):

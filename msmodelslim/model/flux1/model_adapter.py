@@ -48,19 +48,8 @@ class FLUX1ModelAdapter(BaseModelAdapter,
                             FA3QuantAdapterInterface,
                             OnlineQuaRotInterface,
                             ):
-    class InferenceConfig(BaseModel):
-        model_config = ConfigDict(extra="forbid")
-
-        batch_size: int | None = None
-        num_inference_steps: int | None = None
-        prompt: str | None = None
-        guidance_scale: float | None = None
-        num_images_per_prompt: int | None = None
-        height: int | None = None
-        width: int | None = None
-        seed: int | None = None
-        save_path: str | None = None
-        save_path_suffix: str | None = None
+    class Flux1InferenceConfig(BaseModel):
+        model_config = ConfigDict(extra="allow")
 
     def __init__(self,
                 model_type:str,
@@ -75,21 +64,21 @@ class FLUX1ModelAdapter(BaseModelAdapter,
 
         self._get_default_model_args()
 
-    def set_model_args(self, override_model_config: object):
-        """
-        update model_args with override_model_config from yaml
-        """
-        raw = override_model_config or {}
+    def build_inference_config(self, raw_config: object) -> Flux1InferenceConfig:
+        raw = raw_config or {}
         if not isinstance(raw, dict):
             raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
         if "task" in raw:
             raise SchemaValidateError("inference_config must not contain task for flux1.")
         try:
-            override = self.InferenceConfig.model_validate(raw).model_dump(exclude_none=True)
+            return self.Flux1InferenceConfig.model_validate(raw)
         except ValidationError as e:
             raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
 
-        self.model_args.model_path = self.model_path 
+    def configure_runtime(self, inference_config: Flux1InferenceConfig) -> None:
+        override = inference_config.model_dump(exclude_none=True)
+
+        self.model_args.model_path = self.model_path
 
         for key in override.keys():
             if not hasattr(self.model_args, key):
