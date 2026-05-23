@@ -1,10 +1,9 @@
-#!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -30,8 +29,8 @@ import torch
 from safetensors import safe_open
 from torch import nn
 from tqdm import tqdm
-from transformers import AutoProcessor, AutoTokenizer, AutoModel
-from transformers.masking_utils import create_causal_mask
+from transformers import AutoTokenizer, AutoModel
+from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -42,12 +41,14 @@ from msmodelslim.model.interface_hub import (
     FlexSmoothQuantInterface,
     ModelSlimPipelineInterfaceV1,
     ModelInfoInterface,
+    LayerWiseOffloadOptionalInterface,
 )
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
 from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
+from msmodelslim.model.internvl3_5.internvl_utils import load_image
 
 
 @logger_setter()
@@ -58,6 +59,7 @@ class InternVL35ModelAdapter(
     FlexSmoothQuantInterface,
     IterSmoothInterface,
     QuaRotInterface,
+    LayerWiseOffloadOptionalInterface,
 ):
     
     def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
@@ -71,90 +73,87 @@ class InternVL35ModelAdapter(
     
     def get_model_type(self) -> str:
         return self.model_type
+
+    def get_layer_wise_offload_device(self):
+        """Return preferred offload device for layer-wise runner."""
+        return "meta"
     
     def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
-        try:
-            self._processor = AutoProcessor.from_pretrained(
-                self.model_path,
-                trust_remote_code=self.trust_remote_code,
-                local_files_only=True,
-            )
-            get_logger().info("Loaded AutoProcessor for InternVL3.5")
-        except Exception as e:
-            get_logger().warning(f"AutoProcessor load failed: {e}, falling back to tokenizer")
-            self._processor = None
-            self._tokenizer = AutoTokenizer.from_pretrained(
-                self.model_path,
-                trust_remote_code=self.trust_remote_code,
-                local_files_only=True,
-            )
-        
-        if self._tokenizer is None:
-            try:
-                self._tokenizer = AutoTokenizer.from_pretrained(
-                    self.model_path,
-                    trust_remote_code=self.trust_remote_code,
-                    local_files_only=True,
-                )
-            except Exception as e:
-                get_logger().warning(f"Failed to load tokenizer for vision-text fusion: {e}")
-        
-        if self._tokenizer is not None and self._img_context_token_id is None:
-            self._img_context_token_id = self._tokenizer.convert_tokens_to_ids('<IMG_CONTEXT>')
-            get_logger().info(f"Set img_context_token_id = {self._img_context_token_id} for vision-text fusion")
-        
+        self._processor = None
+        self._tokenizer = AutoTokenizer.from_pretrained(
+            self.model_path,
+            trust_remote_code=self.trust_remote_code,
+            local_files_only=True,
+            fix_mistral_regex=True,
+        )
+        get_logger().info("Loaded tokenizer for InternVL3.5")
+
+        IMG_START_TOKEN = '<img>'
+        IMG_END_TOKEN = '</img>'
+        IMG_CONTEXT_TOKEN = '<IMG_CONTEXT>'
+
+        self._img_context_token_id = self._tokenizer.convert_tokens_to_ids(IMG_CONTEXT_TOKEN)
+        get_logger().info(f"Set img_context_token_id = {self._img_context_token_id} for vision-text fusion")
+
+        eos_token_id = self._tokenizer.convert_tokens_to_ids('<|im_end|>')
+        get_logger().info(f"EOS token id: {eos_token_id}")
+
+        image_size = self.config.force_image_size or self.config.vision_config.image_size
+
         processed_data = []
         for item in tqdm(dataset, desc="Processing InternVL3.5 calibration dataset"):
             text = item.text
             image_path = getattr(item, 'image', None)
-            
-            if self._processor is not None:
-                messages = [{
-                    "role": "user",
-                    "content": [
-                        {"type": "image", "image": str(image_path)} if image_path else {"type": "text", "text": text},
-                        {"type": "text", "text": text}
-                    ]
-                }]
-                
-                inputs = self._processor(
-                    messages=messages,
-                    return_tensors="pt"
-                )
-                
-                processed_item = self._collect_inputs_to_device(
-                    inputs,
-                    device,
-                    keys=['input_ids', 'attention_mask', 'pixel_values'],
-                    defaults={}
-                )
-                processed_item['image_flags'] = torch.tensor([[1]], dtype=torch.long).to(device) if image_path else torch.tensor([[0]], dtype=torch.long).to(device)
+            pixel_values = None
+
+            if image_path:
+                image_path = get_valid_read_path(image_path)
+                pixel_values = load_image(str(image_path), input_size=image_size, max_num=12)
+                num_patches = pixel_values.shape[0]
+                query = '<|im_start|>system\n你是书生·万象，英文名是InternVL，是由上海人工智能实验室、清华大学及多家合作单位联合开发的多模态大语言模型。<|im_end|>' + \
+                    '<|im_start|>user\n<image>\n' + text + '<|im_end|><|im_start|>assistant\n'
             else:
-                img_start_token = '<img>'
-                img_end_token = '</img>'
-                img_context_token = '<IMG_CONTEXT>'
-                
-                num_patches = 1 if image_path else 0
-                image_tokens = img_start_token + img_context_token * self.num_image_token * num_patches + img_end_token
-                
-                query = text
-                if image_path:
-                    query = image_tokens + '\n' + query
-                
-                model_inputs = self._tokenizer(query, return_tensors='pt', padding=True)
-                
-                processed_item = {
-                    'input_ids': model_inputs['input_ids'].to(device),
-                    'attention_mask': model_inputs['attention_mask'].to(device),
-                    'pixel_values': torch.zeros(1, 3, 448, 448, dtype=torch.float32).to(device) if image_path else None,
-                    'image_flags': torch.tensor([[1 if image_path else 0]], dtype=torch.long).to(device),
-                }
-                
-                if image_path and self._tokenizer:
-                    self._img_context_token_id = self._tokenizer.convert_tokens_to_ids(img_context_token)
-            
+                num_patches = 1
+                query = '<|im_start|>system\n你是书生·万象，英文名是InternVL，是由上海人工智能实验室、清华大学及多家合作单位联合开发的多模态大语言模型。<|im_end|>' + \
+                    '<|im_start|>user\n' + text + '<|im_end|><|im_start|>assistant\n'
+
+            if '<image>' in query:
+                image_tokens = (
+                    IMG_START_TOKEN
+                    + IMG_CONTEXT_TOKEN * self.num_image_token * num_patches
+                    + IMG_END_TOKEN
+                )
+                query = query.replace('<image>', image_tokens, 1)
+
+            self._tokenizer.padding_side = 'left'
+            model_inputs = self._tokenizer(query, return_tensors='pt', padding=True)
+
+            processed_item = self._collect_inputs_to_device(
+                model_inputs,
+                device,
+                keys=["input_ids", "attention_mask"],
+                defaults={},
+            )
+
+            if pixel_values is not None:
+                processed_item['pixel_values'] = pixel_values.to(device)
+                processed_item['image_flags'] = torch.tensor(
+                    [[1] * pixel_values.shape[0]], dtype=torch.long
+                ).to(device)
+            else:
+                processed_item['pixel_values'] = None
+                processed_item['image_flags'] = torch.tensor([[0]], dtype=torch.long).to(device)
+
+            generation_config = {
+                'max_new_tokens': 1024,
+                'do_sample': False,
+                'eos_token_id': eos_token_id,
+            }
+            processed_item['generation_config'] = generation_config
+
             processed_data.append(processed_item)
-        
+        # print(f'processed_data: {processed_data}')
+
         get_logger().info(f"Processed {len(processed_data)} samples for InternVL3.5")
         return processed_data
     
@@ -198,6 +197,15 @@ class InternVL35ModelAdapter(
         if missing:
             get_logger().warning("Missing keys after load_state_dict: %s", missing)
 
+        # CRITICAL: Copy llm_config attention heads to model.config for OV smoothing
+        # BaseSmoothProcessor._apply_standard_ov_smooth() reads from model.config
+        if hasattr(model.config.llm_config, "num_attention_heads"):
+            model.config.num_attention_heads = model.config.llm_config.num_attention_heads
+            get_logger().info(f"Set model.config.num_attention_heads = {model.config.num_attention_heads}")
+        if hasattr(model.config.llm_config, "num_key_value_heads"):
+            model.config.num_key_value_heads = model.config.llm_config.num_key_value_heads
+            get_logger().info(f"Set model.config.num_key_value_heads = {model.config.num_key_value_heads}")
+
         get_logger().info(f"Model initialized with {origin_layers} layers (1 loaded, others will be loaded on-demand)")
 
         return model
@@ -224,6 +232,7 @@ class InternVL35ModelAdapter(
             sample = inputs
         
         pixel_values = sample.get('pixel_values')
+        vit_embeds = None
         
         if pixel_values is not None:
             model_dtype = next(model.vision_model.parameters()).dtype
@@ -235,17 +244,10 @@ class InternVL35ModelAdapter(
                 kwargs={'output_hidden_states': False, 'return_dict': True}
             )
             vit_embeds = vit_embeds['last_hidden_state'] if isinstance(vit_embeds, dict) else vit_embeds.last_hidden_state
-        else:
-            vit_embeds = yield ProcessRequest(
-                name="vision_model",
-                module=model.vision_model,
-                args=(),
-                kwargs={}
-            )
-            vit_embeds = None
-        
+
         input_ids = sample['input_ids']
         attention_mask = sample['attention_mask']
+        position_ids = sample.get('position_ids', None)
         
         B, N = input_ids.shape
         input_embeds = model.language_model.get_input_embeddings()(input_ids)
@@ -266,7 +268,7 @@ class InternVL35ModelAdapter(
 
             image_flags = sample.get('image_flags')
             if image_flags is not None:
-                image_flags = image_flags.squeeze(-1)
+                image_flags = image_flags.view(-1)
                 vit_embeds = vit_embeds[image_flags == 1]
 
             vit_embeds = vit_embeds.reshape(-1, C)
@@ -284,8 +286,9 @@ class InternVL35ModelAdapter(
         hidden_states = input_embeds
 
         cache_position = torch.arange(input_embeds.shape[1], device=input_embeds.device)
-        position_ids = cache_position.unsqueeze(0).expand(input_embeds.shape[0], -1)
-        position_embeddings = model.language_model.model.rotary_emb(input_embeds, position_ids)
+        if position_ids is None:
+            position_ids = cache_position.unsqueeze(0).expand(input_embeds.shape[0], -1)
+        position_embeddings = model.language_model.model.rotary_emb(hidden_states, position_ids)
 
         causal_mask = create_causal_mask(
             config=model.config.llm_config,
@@ -296,7 +299,7 @@ class InternVL35ModelAdapter(
             position_ids=position_ids,
         )
         
-        for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
+        for _, (name, layer) in enumerate(self.generate_decoder_layer(model)):
             layer_outputs = yield ProcessRequest(
                 name=name,
                 module=layer,
@@ -310,6 +313,36 @@ class InternVL35ModelAdapter(
                 }
             )
             hidden_states = layer_outputs[0] if isinstance(layer_outputs, tuple) else layer_outputs
+
+        # mask_kwargs = {
+        #     "config": model.language_model.model.config,
+        #     "input_embeds": hidden_states,
+        #     "attention_mask": attention_mask,
+        #     "cache_position": cache_position,
+        #     "past_key_values": None,
+        #     "position_ids": position_ids,
+        # }
+        # causal_mask_mapping = {
+        #     "full_attention": create_causal_mask(**mask_kwargs),
+        # }
+        # if getattr(model.language_model.model, 'has_sliding_layers', False):
+        #     causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(**mask_kwargs)
+        
+
+        # for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
+        #     layer_outputs = yield ProcessRequest(
+        #         name=name,
+        #         module=layer,
+        #         args=(hidden_states,),
+        #         kwargs={
+        #             'attention_mask': causal_mask_mapping[layer.attention_type],
+        #             'position_ids': position_ids,
+        #             'position_embeddings': position_embeddings,
+        #             'cache_position': cache_position,
+        #             'use_cache': False,
+        #         }
+        #     )
+        #     hidden_states = layer_outputs[0] if isinstance(layer_outputs, tuple) else layer_outputs
     
     def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
         num_layers = self.config.llm_config.num_hidden_layers
@@ -342,6 +375,8 @@ class InternVL35ModelAdapter(
             )
             
             state_dict = self._get_state_dict(decoder, prefix=name)
+            model_dtype = getattr(self, "_model_torch_dtype", None) or next(model.parameters()).dtype
+            state_dict = {k: v.to(model_dtype) for k, v in state_dict.items()}
             decoder.load_state_dict(state_dict)
             decoder.eval()
             
@@ -403,8 +438,8 @@ class InternVL35ModelAdapter(
         for layer_idx in range(num_layers):
             input_layernorm_mapping = MappingConfig(
                 source=f"language_model.model.layers.{layer_idx}.input_layernorm",
-                targets=[f"language_model.model.layers.{layer_idx}.self_attn.k_proj",
-                         f"language_model.model.layers.{layer_idx}.self_attn.q_proj",
+                targets=[f"language_model.model.layers.{layer_idx}.self_attn.q_proj",
+                         f"language_model.model.layers.{layer_idx}.self_attn.k_proj",
                          f"language_model.model.layers.{layer_idx}.self_attn.v_proj"]
             )
             
@@ -412,6 +447,11 @@ class InternVL35ModelAdapter(
                 source=f"language_model.model.layers.{layer_idx}.post_attention_layernorm",
                 targets=[f"language_model.model.layers.{layer_idx}.mlp.gate_proj",
                          f"language_model.model.layers.{layer_idx}.mlp.up_proj"]
+            )
+            
+            ov_mapping = MappingConfig(
+                source=f"language_model.model.layers.{layer_idx}.self_attn.v_proj",
+                targets=[f"language_model.model.layers.{layer_idx}.self_attn.o_proj"]
             )
             
             up_down_mapping = MappingConfig(
@@ -422,6 +462,7 @@ class InternVL35ModelAdapter(
             adapter_config.extend([
                 AdapterConfig(subgraph_type="norm-linear", mapping=input_layernorm_mapping),
                 AdapterConfig(subgraph_type="norm-linear", mapping=post_layernorm_mapping),
+                AdapterConfig(subgraph_type="ov", mapping=ov_mapping, extra_config={"group_method": "max"}),
                 AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping)
             ])
         
@@ -432,6 +473,7 @@ class InternVL35ModelAdapter(
         num_layers = self.config.llm_config.num_hidden_layers
         
         for layer_idx in range(num_layers):
+            # Attention: input_layernorm → QKV projections
             ln_linear_map[f"language_model.model.layers.{layer_idx}.input_layernorm"] = [
                 f"language_model.model.layers.{layer_idx}.self_attn.q_proj",
                 f"language_model.model.layers.{layer_idx}.self_attn.k_proj",
@@ -451,23 +493,38 @@ class InternVL35ModelAdapter(
     
     def get_rotate_map(self, block_size):
         config = self.config.llm_config
-        hidden_size = config.hidden_size
-        head_dim = getattr(config, 'head_dim', hidden_size // config.num_attention_heads)
+        # hidden_size = config.hidden_size
+        # head_dim = getattr(config, 'head_dim', hidden_size // config.num_attention_heads)
         
         rot = QuaRotInterface.get_rotate_command(
-            size=hidden_size,
+            size=config.hidden_size,
             mode=QuaRotInterface.QuaRotMode.HADAMARD,
             block_size=block_size,
         )
         rot_uv = QuaRotInterface.get_rotate_command(
-            size=head_dim,
-            mode=QuaRotInterface.QuaRotMode.HADAMARD,
+            size=config.head_dim,
+            mode=QuaRotInterface.QuaRotMode.BLOCK_HADAMARD_SHIFTED,
             block_size=block_size,
         )
         
+        # Pre-run phase: Rotate embedding layer AND visual output projections
+        left_rot_pre = {}
+        right_rot_pre = {}
+        
+        # 1. Rotate text embedding layer (output will be rotated)
+        right_rot_pre["language_model.model.embed_tokens"] = rot
+        
+        # 2. Rotate visual merger output projections (mlp1) to match rotated text embeddings
+        # mlp1 has multiple linear layers, we need to rotate the final output projection
+        # For InternVL3_5, mlp1 is a sequential: [LayerNorm, Linear, GELU, Linear]
+        # We need to rotate the final Linear layer (index 3) with left rotation
+        left_rot_pre["mlp1.3"] = rot
+        
+        pre_run = QuaRotInterface.RotatePair(left_rot=left_rot_pre, right_rot=right_rot_pre)
+        
+        # Main rotation phase
         left_rot = {}
         right_rot = {}
-        right_rot["language_model.model.embed_tokens"] = rot
         right_rot["language_model.lm_head"] = rot
         
         for layer_idx in range(config.num_hidden_layers):
@@ -479,7 +536,6 @@ class InternVL35ModelAdapter(
             right_rot[f"language_model.model.layers.{layer_idx}.mlp.up_proj"] = rot
             left_rot[f"language_model.model.layers.{layer_idx}.mlp.down_proj"] = rot
         
-        pre_run = QuaRotInterface.RotatePair(left_rot={}, right_rot={"language_model.model.embed_tokens": rot})
         rot_pairs = {'rot': QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)}
         
         left_rot_uv = {}
