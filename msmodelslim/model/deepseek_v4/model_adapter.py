@@ -45,6 +45,7 @@ from .mtp_quant_module import get_mtp_layer, wrap_mtp_decoder, remove_zero_and_s
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, TransformersForwardBreak
 from ..common.transformers import TransformersModel
 from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, IterSmoothInterface, AscendV1SaveInterface
+from msmodelslim.utils.distributed.dist_ops import _get_expert_range
 
 
 @logger_setter("msmodelslim.model.deepseek_v4")
@@ -186,10 +187,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
-        elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
-            expert_num = self.config.n_routed_experts
+        expert_start, expert_end = _get_expert_range(self.config)
 
         for layer_idx in range(self.config.num_hidden_layers):
             #============================ MOE =========================
@@ -208,7 +206,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             ])
 
             # MOE FFN 层：Routed Experts
-            for expert in range(expert_num):
+            for expert in range(expert_start, expert_end):
                 up_proj = 'layers.' + str(layer_idx) + '.ffn.experts.' + str(expert) + '.w3'
                 down_proj = 'layers.' + str(layer_idx) + '.ffn.experts.' + str(expert) + '.w2'
                 up_down_mapping_config_expert = MappingConfig(
@@ -364,10 +362,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             yield layer_prefix, decoder
 
     def get_ln_fuse_map(self):
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
-        elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
-            expert_num = self.config.n_routed_experts
+        expert_start, expert_end = _get_expert_range(self.config)
 
         pre_ln_linear_map = {}
         #=========================== GLOBAL ==============================
@@ -379,7 +374,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             ln_linear_map[f"layers.{layer_idx}.ffn_norm"] = [
                 f"layers.{layer_idx}.ffn.experts.{i}.{proj}"
                 for proj in ["w1", "w3"]
-                for i in range(expert_num)
+                for i in range(expert_start, expert_end)
             ]
             # shared experts
             ln_linear_map[f"layers.{layer_idx}.ffn_norm"] += [
@@ -454,10 +449,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         return [], []
 
     def get_rotate_map(self, block_size):
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
-        elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
-            expert_num = self.config.n_routed_experts
+        expert_start, expert_end = _get_expert_range(self.config)
 
         rot_pairs = {}
 
@@ -479,12 +471,12 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         right_rot = {}
         for layer_idx in range(self.config.num_hidden_layers):
             #============================ MOE =========================
-            for i in range(expert_num):
+            for i in range(expert_start, expert_end):
                 left_rot[f"layers.{layer_idx}.ffn.experts.{i}.w2"] = rot
             left_rot[f"layers.{layer_idx}.ffn.shared_experts.w2"] = rot
 
             right_rot[f"layers.{layer_idx}.hc_ffn_fn"] = rot
-            for i in range(expert_num):
+            for i in range(expert_start, expert_end):
                 right_rot[f"layers.{layer_idx}.ffn.experts.{i}.w1"] = rot
                 right_rot[f"layers.{layer_idx}.ffn.experts.{i}.w3"] = rot
             right_rot[f"layers.{layer_idx}.ffn.shared_experts.w1"] = rot

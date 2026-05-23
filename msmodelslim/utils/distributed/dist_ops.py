@@ -313,3 +313,19 @@ def sync_gather_tensor_lists(
     )
     
     return flattened_tensors
+
+def _get_expert_range(config):
+    if hasattr(config, 'num_experts') and isinstance(config.num_experts, int): # Mock时hasattr一直为True，返回Mock类型无法遍历
+        expert_num = config.num_experts
+    elif hasattr(config, 'n_routed_experts') and hasattr(config, 'n_shared_experts') and isinstance(config.n_routed_experts, int):
+        expert_num = config.n_routed_experts
+    else:
+        expert_num = 0
+    if expert_num == 0 or not dist.is_initialized() or dist.get_world_size() <= 1:
+        return 0, expert_num       # 单卡：返回全部 expert
+    world_size = dist.get_world_size()
+    n_local_experts = expert_num // world_size
+    rank = dist.get_rank()
+    start = rank * n_local_experts
+    end = start + n_local_experts
+    return start, end                    # 多卡：只返回本 rank 的 expert 范围
