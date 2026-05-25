@@ -58,6 +58,7 @@ spec:
           exclude:
             - "vision_model.encoder.layers.*.mlp.fc1"
             - "vision_model.encoder.layers.*.mlp.fc2"
+            - "*experts*"
             - "*mlp.gate"
         - type: "linear_quant"
           qconfig: *default_w8a8_dynamic

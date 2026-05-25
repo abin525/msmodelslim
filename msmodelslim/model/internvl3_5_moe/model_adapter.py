@@ -48,7 +48,7 @@ from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
-from msmodelslim.model.internvl3_5.internvl_utils import load_image
+from msmodelslim.model.internvl3_5_moe.internvl_moe_utils import load_image
 
 
 @logger_setter()
@@ -426,47 +426,48 @@ class InternVL35MoeModelAdapter(
                 AdapterConfig(subgraph_type="ov", mapping=ov_mapping, extra_config={"group_method": "max"}),
             ])
 
-            if self._is_moe_layer(layer_idx):
-                num_experts = self.config.llm_config.num_experts
-                post_layernorm_mapping = MappingConfig(
-                    source=f"language_model.model.layers.{layer_idx}.post_attention_layernorm",
-                    targets=[
-                        f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"
-                        for i in range(num_experts)
-                    ] + [
-                        f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.up_proj"
-                        for i in range(num_experts)
-                    ] + [
-                        f"language_model.model.layers.{layer_idx}.mlp.gate"
-                    ]
-                )
+            # if self._is_moe_layer(layer_idx):
+            #     num_experts = self.config.llm_config.num_experts
+            #     post_layernorm_mapping = MappingConfig(
+            #         source=f"language_model.model.layers.{layer_idx}.post_attention_layernorm",
+            #         targets=[
+            #             f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"
+            #             for i in range(num_experts)
+            #         ] + [
+            #             f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.up_proj"
+            #             for i in range(num_experts)
+            #         ] + [
+            #             f"language_model.model.layers.{layer_idx}.mlp.gate"
+            #         ]
+            #     )
 
-                for i in range(num_experts):
-                    up_down_mapping = MappingConfig(
-                        source=f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.up_proj",
-                        targets=[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.down_proj"]
-                    )
-                    adapter_config.append(
-                        AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping)
-                    )
-            else:
-                post_layernorm_mapping = MappingConfig(
-                    source=f"language_model.model.layers.{layer_idx}.post_attention_layernorm",
-                    targets=[f"language_model.model.layers.{layer_idx}.mlp.gate_proj",
-                             f"language_model.model.layers.{layer_idx}.mlp.up_proj"]
-                )
+            #     for i in range(num_experts):
+            #         up_down_mapping = MappingConfig(
+            #             source=f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.up_proj",
+            #             targets=[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.down_proj"]
+            #         )
+            #         adapter_config.append(
+            #             AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping)
+            #         )
+            # else:
+            #     post_layernorm_mapping = MappingConfig(
+            #         source=f"language_model.model.layers.{layer_idx}.post_attention_layernorm",
+            #         targets=[
+            #             f"language_model.model.layers.{layer_idx}.mlp.gate_proj",
+            #             f"language_model.model.layers.{layer_idx}.mlp.up_proj"]
+            #     )
 
-                up_down_mapping = MappingConfig(
-                    source=f"language_model.model.layers.{layer_idx}.mlp.up_proj",
-                    targets=[f"language_model.model.layers.{layer_idx}.mlp.down_proj"]
-                )
-                adapter_config.append(
-                    AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping)
-                )
+            #     up_down_mapping = MappingConfig(
+            #         source=f"language_model.model.layers.{layer_idx}.mlp.up_proj",
+            #         targets=[f"language_model.model.layers.{layer_idx}.mlp.down_proj"]
+            #     )
+            #     adapter_config.append(
+            #         AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping)
+            #     )
 
-            adapter_config.append(
-                AdapterConfig(subgraph_type="norm-linear", mapping=post_layernorm_mapping)
-            )
+            # adapter_config.append(
+            #     AdapterConfig(subgraph_type="norm-linear", mapping=post_layernorm_mapping)
+            # )
 
         return adapter_config
 
@@ -481,21 +482,14 @@ class InternVL35MoeModelAdapter(
                 f"language_model.model.layers.{layer_idx}.self_attn.v_proj"
             ]
 
-            if self._is_moe_layer(layer_idx):
-                num_experts = self.config.llm_config.num_experts
-                ln_linear_map[f"language_model.model.layers.{layer_idx}.post_attention_layernorm"] = [
-                    f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.{proj}"
-                    for proj in ["gate_proj", "up_proj"]
-                    for i in range(num_experts)
-                ]
-                ln_linear_map[f"language_model.model.layers.{layer_idx}.post_attention_layernorm"] += [
-                    f"language_model.model.layers.{layer_idx}.mlp.gate"
-                ]
-            else:
-                ln_linear_map[f"language_model.model.layers.{layer_idx}.post_attention_layernorm"] = [
-                    f"language_model.model.layers.{layer_idx}.mlp.gate_proj",
-                    f"language_model.model.layers.{layer_idx}.mlp.up_proj"
-                ]
+            ln_linear_map[f"language_model.model.layers.{layer_idx}.post_attention_layernorm"] = [
+                f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.{proj}"
+                for proj in ["gate_proj", "up_proj"]
+                for i in range(self.config.llm_config.num_experts)
+            ]
+            ln_linear_map[f"language_model.model.layers.{layer_idx}.post_attention_layernorm"] += [
+                f"language_model.model.layers.{layer_idx}.mlp.gate"
+            ]
 
         ln_linear_map["language_model.model.norm"] = ["language_model.lm_head"]
 
@@ -536,17 +530,12 @@ class InternVL35MoeModelAdapter(
             right_rot[f"language_model.model.layers.{layer_idx}.self_attn.v_proj"] = rot
             left_rot[f"language_model.model.layers.{layer_idx}.self_attn.o_proj"] = rot
 
-            if self._is_moe_layer(layer_idx):
-                num_experts = config.num_experts
-                for i in range(num_experts):
-                    right_rot[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
-                    right_rot[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
-                    left_rot[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
-                right_rot[f"language_model.model.layers.{layer_idx}.mlp.gate"] = rot
-            else:
-                right_rot[f"language_model.model.layers.{layer_idx}.mlp.gate_proj"] = rot
-                right_rot[f"language_model.model.layers.{layer_idx}.mlp.up_proj"] = rot
-                left_rot[f"language_model.model.layers.{layer_idx}.mlp.down_proj"] = rot
+            num_experts = config.num_experts
+            for i in range(num_experts):
+                right_rot[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
+                right_rot[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
+                left_rot[f"language_model.model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
+            right_rot[f"language_model.model.layers.{layer_idx}.mlp.gate"] = rot
 
         rot_pairs = {'rot': QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)}
 
