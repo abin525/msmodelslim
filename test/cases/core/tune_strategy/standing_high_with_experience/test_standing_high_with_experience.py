@@ -12,6 +12,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from msmodelslim.core.const import DeviceType, QuantType
+from msmodelslim.core.tune_strategy.common.config_builder.expert_experience.expert_experience import (
+    ExpertExperienceConfigBuilder,
+)
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.core.tune_strategy.common.config_builder.expert_experience import StructureConfig
 from msmodelslim.core.tune_strategy.standing_high.standing_high_interface import StandingHighInterface
@@ -23,7 +26,28 @@ from msmodelslim.core.tune_strategy.standing_high_with_experience.strategy impor
 from msmodelslim.core.tune_strategy.standing_high_with_experience.standing_high_with_experience_interface import (
     StandingHighWithExperienceInterface,
 )
+from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig
+from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
+
+
+def _default_quant_save_list():
+    return [
+        QuantSaveProcessorConfig(
+            type="saver",
+            format=AscendV1QuantFormatConfig(part_file_size=4),
+        )
+    ]
+
+
+@pytest.fixture(autouse=True)
+def _patch_expert_builder_spec_save(monkeypatch):
+    """ExpertExperienceConfigBuilder 默认 build_spec_save 仍返回 AscendV1Config。"""
+    monkeypatch.setattr(
+        ExpertExperienceConfigBuilder,
+        "build_spec_save",
+        lambda self, **kwargs: _default_quant_save_list(),
+    )
 
 
 class _MockModel(StandingHighWithExperienceInterface, StandingHighInterface, PipelineInterface):
