@@ -13,11 +13,11 @@ from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import Ten
 
 
 class TestBaseExtractorAbstract:
-    def test_cannot_instantiate_directly(self):
+    def test_base_extractor_cannot_be_instantiated_directly(self):
         with pytest.raises(TypeError):
             BaseExtractor()
 
-    def test_subclass_must_implement_create(self):
+    def test_base_extractor_subclass_must_implement_create_static_method(self):
         class IncompleteExtractor(BaseExtractor):
             @property
             def target_module(self):
@@ -30,7 +30,7 @@ class TestBaseExtractorAbstract:
         with pytest.raises(TypeError):
             IncompleteExtractor()
 
-    def test_subclass_must_implement_target_module(self):
+    def test_base_extractor_subclass_must_implement_target_module_property(self):
         class IncompleteExtractor(BaseExtractor):
             @staticmethod
             def create():
@@ -43,7 +43,7 @@ class TestBaseExtractorAbstract:
         with pytest.raises(TypeError):
             IncompleteExtractor()
 
-    def test_subclass_must_implement_dummy_inputs(self):
+    def test_base_extractor_subclass_must_implement_dummy_inputs_property(self):
         class IncompleteExtractor(BaseExtractor):
             @staticmethod
             def create():
@@ -56,13 +56,13 @@ class TestBaseExtractorAbstract:
         with pytest.raises(TypeError):
             IncompleteExtractor()
 
-    def test_concrete_subclass_works(self, simple_model, sample_input):
+    def test_base_extractor_concrete_subclass_can_be_instantiated_and_used(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         assert isinstance(extractor, BaseExtractor)
 
 
 class TestOperationsToRemove:
-    def test_contains_common_decorative_ops(self):
+    def test_operations_to_remove_contains_common_decorative_operators(self):
         assert 'detach' in OPERATIONS_TO_REMOVE
         assert 'view' in OPERATIONS_TO_REMOVE
         assert 'unsqueeze' in OPERATIONS_TO_REMOVE
@@ -70,12 +70,12 @@ class TestOperationsToRemove:
         assert 'clone' in OPERATIONS_TO_REMOVE
         assert 'expand' in OPERATIONS_TO_REMOVE
 
-    def test_is_a_list(self):
+    def test_operations_to_remove_is_a_list_instance(self):
         assert isinstance(OPERATIONS_TO_REMOVE, list)
 
 
 class TestRemoveSimpleNode:
-    def test_remove_middle_node_bridges_neighbors(self):
+    def test_remove_middle_node_bridges_its_predecessor_and_successor_nodes(self):
         graph = ComputationGraph()
         t0 = TensorInfo(id=0, varname="x", dtype=torch.float32, shape=torch.Size([1]))
         t1 = TensorInfo(id=1, varname="y", dtype=torch.float32, shape=torch.Size([1]))
@@ -104,7 +104,7 @@ class TestRemoveSimpleNode:
         assert graph.get_node(0) is not None
         assert graph.get_node(2) is not None
 
-    def test_remove_node_with_no_successors(self):
+    def test_remove_node_with_no_successors_removes_node_and_its_incoming_edge(self):
         graph = ComputationGraph()
         t0 = TensorInfo(id=0, varname="x", dtype=torch.float32, shape=torch.Size([1]))
         t1 = TensorInfo(id=1, varname="y", dtype=torch.float32, shape=torch.Size([1]))
@@ -128,58 +128,58 @@ class TestRemoveSimpleNode:
 
 
 class TestNativeModuleExtractor:
-    def test_create(self, simple_model, sample_input):
+    def test_native_module_extractor_create_returns_valid_extractor_instance(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         assert isinstance(extractor, NativeModuleExtractor)
 
-    def test_target_module(self, simple_model, sample_input):
+    def test_native_module_extractor_target_module_returns_original_model(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         assert extractor.target_module is simple_model
 
-    def test_dummy_inputs(self, simple_model, sample_input):
+    def test_native_module_extractor_dummy_inputs_returns_provided_args_and_kwargs(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         args, kwargs = extractor.dummy_inputs
         assert args == (sample_input,)
         assert kwargs == {}
 
-    def test_extract_dag_returns_computation_graph(self, simple_model, sample_input):
+    def test_native_module_extractor_extract_dag_returns_computation_graph_instance(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         assert isinstance(graph, ComputationGraph)
 
-    def test_extract_dag_has_nodes(self, simple_model, sample_input):
+    def test_native_module_extractor_extract_dag_produces_graph_with_nodes(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         assert graph.node_count > 0
 
-    def test_extract_dag_has_edges(self, simple_model, sample_input):
+    def test_native_module_extractor_extract_dag_produces_graph_with_edges(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         assert graph.edge_count > 0
 
-    def test_extract_dag_is_dag(self, simple_model, sample_input):
+    def test_native_module_extractor_extract_dag_produces_valid_directed_acyclic_graph(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         assert nx.is_directed_acyclic_graph(graph)
 
-    def test_extract_dag_no_decorative_ops(self, simple_model, sample_input):
+    def test_native_module_extractor_extract_dag_removes_decorative_operators_from_graph(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         for node in graph.iter_nodes():
             base_op = node.operator.op_name.split('.')[0]
             assert base_op not in OPERATIONS_TO_REMOVE
 
-    def test_extract_dag_with_kwargs(self, simple_model, sample_input):
+    def test_native_module_extractor_extract_dag_works_with_keyword_arguments(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         assert isinstance(graph, ComputationGraph)
 
-    def test_extract_dag_single_op_model(self, single_op_model, small_input):
+    def test_native_module_extractor_extract_dag_works_with_single_operator_model(self, single_op_model, small_input):
         extractor = NativeModuleExtractor.create(single_op_model, args=(small_input,), kwargs={})
         graph = extractor.extract_dag()
         assert graph.node_count >= 1
 
-    def test_extract_dag_format_dot(self, simple_model, sample_input):
+    def test_native_module_extractor_extract_dag_format_dot_produces_valid_dot_output(self, simple_model, sample_input):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         dot_str = graph.format("dot")
@@ -190,7 +190,7 @@ class TestTransformerExtractor:
     MODEL_PATH = "Qwen/Qwen3-0.6B"
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_create(self):
+    def test_transformer_extractor_create_returns_valid_extractor_instance(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
@@ -198,7 +198,7 @@ class TestTransformerExtractor:
         assert isinstance(extractor, TransformerExtractor)
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_target_module(self):
+    def test_transformer_extractor_target_module_returns_original_model(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
@@ -206,7 +206,7 @@ class TestTransformerExtractor:
         assert extractor.target_module is model
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_dummy_inputs(self):
+    def test_transformer_extractor_dummy_inputs_returns_valid_inputs_with_use_cache_false(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
@@ -218,7 +218,7 @@ class TestTransformerExtractor:
         assert kwargs["use_cache"] is False
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_extract_dag(self):
+    def test_transformer_extractor_extract_dag_returns_valid_computation_graph(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
@@ -230,7 +230,7 @@ class TestTransformerExtractor:
         assert nx.is_directed_acyclic_graph(graph)
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_extract_dag_format_dot(self):
+    def test_transformer_extractor_extract_dag_format_dot_produces_valid_dot_output(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
@@ -244,12 +244,12 @@ class TestTransformerAutoExtractor:
     MODEL_PATH = "Qwen/Qwen3-0.6B"
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_create(self):
+    def test_transformer_auto_extractor_create_returns_valid_extractor_instance(self):
         extractor = TransformerAutoExtractor.create(model_path=self.MODEL_PATH)
         assert isinstance(extractor, TransformerExtractor)
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_extract_dag(self):
+    def test_transformer_auto_extractor_extract_dag_returns_valid_computation_graph(self):
         extractor = TransformerAutoExtractor.create(model_path=self.MODEL_PATH)
         graph = extractor.extract_dag()
         assert isinstance(graph, ComputationGraph)
@@ -257,6 +257,6 @@ class TestTransformerAutoExtractor:
         assert nx.is_directed_acyclic_graph(graph)
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_create_with_trust_remote_code(self):
+    def test_transformer_auto_extractor_create_works_with_trust_remote_code_true(self):
         extractor = TransformerAutoExtractor.create(model_path=self.MODEL_PATH, trust_remote_code=True)
         assert isinstance(extractor, TransformerExtractor)
