@@ -19,13 +19,17 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from pydantic import BaseModel, Field
 from typing import List, Optional
 from typing_extensions import Self
 
+from msmodelslim.format.base import QuantFormatConfig
+from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
+from msmodelslim.processor.save.processor import QuantSaveProcessorConfigList
+from pydantic import BaseModel, Field, SerializeAsAny
+from pydantic.functional_validators import BeforeValidator
+
 from msmodelslim.core.const import RunnerType
 from msmodelslim.processor.base import AutoProcessorConfigList
-from .save.saver import AutoSaverConfigList
 from ..interface import BaseQuantConfig
 
 
@@ -39,7 +43,7 @@ class ModelslimV1ServiceConfig(BaseModel):
     runner: RunnerType = RunnerType.AUTO
     prior: List[PriorStageConfig] = Field(default_factory=list, description="前置阶段列表，每阶段含 process 与 dataset")
     process: AutoProcessorConfigList = Field(default_factory=list)
-    save: AutoSaverConfigList = Field(default_factory=list)
+    save: QuantSaveProcessorConfigList = Field(default_factory=list)
     dataset: str = Field(default='mix_calib.jsonl')
 
 
