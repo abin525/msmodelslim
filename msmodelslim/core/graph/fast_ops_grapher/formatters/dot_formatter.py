@@ -50,7 +50,14 @@ def dot_formatter(graph: 'ComputationGraph') -> str:
         if source_node and target_node:
             _, source_name = _generate_node_names(source_node.format_info()['op_name'], source_node.id)
             _, target_name = _generate_node_names(target_node.format_info()['op_name'], target_node.id)
-            lines.append(f"    {source_name} -> {target_name};")
+            edge_info = edge.format_info()
+            edge_attr = {
+                'label': edge_info['varname'],
+                'dtype': edge_info['dtype'],
+                'shape': edge_info['shape']
+            }
+            edge_attr_str = ",".join(f'{k}="{v}"' for k, v in edge_attr.items())
+            lines.append(f"    {source_name} -> {target_name} [{edge_attr_str}];")
 
     lines.append("}")
     return "\n".join(lines)
