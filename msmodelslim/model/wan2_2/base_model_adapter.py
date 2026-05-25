@@ -45,6 +45,11 @@ from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, 
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface
 from .constants import EXAMPLE_PROMPT, TASK_TYPES
+from .expert_sub_adapter import (
+    Wan2_2ExpertSubAdapter,
+    Wan2_2HighNoiseSubAdapter,
+    Wan2_2LowNoiseSubAdapter,
+)
 
 
 @logger_setter()
@@ -72,6 +77,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         self.model_args = None
         self.low_noise_model = None
         self.high_noise_model = None
+        self._expert_adapters: Dict[str, Wan2_2ExpertSubAdapter] = {}
 
         self._check_import_dependency()
         self._get_default_model_args()
@@ -170,7 +176,9 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             torch.npu.manual_seed(inference_config.base_seed)
             torch.npu.manual_seed_all(inference_config.base_seed)
             begin = time.time()
-            self._generate_video(sample, inference_config)
+            prompt = sample.text
+            image_path = sample.image
+            self._generate_video(prompt, image_path, inference_config)
             stream.synchronize()
             end = time.time()
             logging.info(f"Generating video used time {end - begin: .4f}s")
@@ -191,6 +199,14 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
     def quantization_context(self):
         raise NotImplementedError(
             f"{type(self).__name__} must implement quantization_context() for its Wan2.2 task.",
+        )
+
+    def get_expert_adapter(self, expert_name: str):
+        return self._expert_adapters.get(expert_name, self)
+
+    def build_inference_config(self, raw_config: object) -> Any:
+        raise NotImplementedError(
+            f"{type(self).__name__} must implement build_inference_config() for its Wan2.2 task.",
         )
 
     def _build_wan_pipeline(
@@ -275,6 +291,36 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         self.model_args = self._parse_args_from_generate(self._namespace_to_argv(merged_args))
         self.model_args.task_config = TASK_TYPES[merged_args["task"]]
         self.model_args.param_dtype = WAN_CONFIGS[merged_args["task"]].param_dtype
+
+    def _bind_expert_sub_adapters(self, expert_modules: Dict[str, nn.Module]) -> None:
+        """
+        绑定内部 expert 子适配器。
+
+        默认会根据 expert_name 创建同构子适配器：
+        - low_noise_model -> Wan2_2LowNoiseSubAdapter
+        - high_noise_model -> Wan2_2HighNoiseSubAdapter
+        - 其它 -> Wan2_2ExpertSubAdapter
+
+        如需 low/high 差异化（forward/visit/context/process），
+        子类覆盖 _create_expert_sub_adapter 即可，无需改 quant_service。
+        """
+        adapters: Dict[str, Wan2_2ExpertSubAdapter] = {}
+        for expert_name, module in expert_modules.items():
+            sub = self._create_expert_sub_adapter(expert_name)
+            sub.bind_module(module)
+            adapters[expert_name] = sub
+        self._expert_adapters = adapters
+
+    def _create_expert_sub_adapter(self, expert_name: str) -> Wan2_2ExpertSubAdapter:
+        """
+        工厂方法：按 expert_name 返回子适配器实例。
+        子类可覆盖，返回自定义的 low/high 子适配器实现。
+        """
+        if expert_name == "low_noise_model":
+            return Wan2_2LowNoiseSubAdapter(self, expert_name)
+        if expert_name == "high_noise_model":
+            return Wan2_2HighNoiseSubAdapter(self, expert_name)
+        return Wan2_2ExpertSubAdapter(self, expert_name)
 
     def _build_default_generate_cli(self) -> List[str]:
         """

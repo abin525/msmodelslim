@@ -90,7 +90,9 @@ class TestQuantProcessComplete:
         self.model_adapter.model_args.task_config = ''
         self.model_adapter.transformer = Mock()
         self.model_adapter.handle_dataset.return_value = ["handled_sample"]
-        self.model_adapter.quantization_context.return_value = nullcontext()
+        self.expert_adapter = Mock(spec=MultimodalPipelineInterface)
+        self.expert_adapter.quantization_context.return_value = nullcontext()
+        self.model_adapter.get_expert_adapter.return_value = self.expert_adapter
         self.model_adapter.build_inference_config.return_value = "test_config"
 
         # 3. 测试固定参数
@@ -193,8 +195,9 @@ class TestQuantProcessComplete:
             any_order=False
         )
         # 量化上下文与 runner.run 参数
-        self.model_adapter.quantization_context.assert_any_call(self.mock_model1, "test_config")
-        self.model_adapter.quantization_context.assert_any_call(self.mock_model2, "test_config")
+        self.model_adapter.get_expert_adapter.assert_any_call("model1")
+        self.model_adapter.get_expert_adapter.assert_any_call("model2")
+        assert self.expert_adapter.quantization_context.call_count == 2
         mock_runner.run.assert_any_call(
             calib_data="/test/dump/calib_data_mock_model1.pth",
             device=self.device,
@@ -258,7 +261,8 @@ class TestQuantProcessComplete:
             any_order=False
         )
         # 量化上下文与 runner.run 参数
-        self.model_adapter.quantization_context.assert_called_once_with(self.mock_model1, "test_config")
+        self.model_adapter.get_expert_adapter.assert_called_once_with("")
+        self.expert_adapter.quantization_context.assert_called_once()
         mock_runner.run.assert_called_once_with(
             calib_data="/test/dump/calib_data__.pth",
             device=self.device,

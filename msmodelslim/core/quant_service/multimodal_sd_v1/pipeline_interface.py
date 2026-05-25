@@ -85,6 +85,14 @@ class MultimodalPipelineInterface(PipelineInterface):
             action="Please implement quantization_context for your model.",
         )
 
+    def get_expert_adapter(self, expert_name: str) -> PipelineInterface:
+        """
+        获取某个 expert 对应的 runner adapter。
+        默认返回 self（单 expert 或未拆分子适配器的模型）。
+        """
+        _ = expert_name
+        return self
+
     def set_model_args(self, override_model_config: object) -> None:
         """迁移期兼容：等价于 build_inference_config + configure_runtime。"""
         self.configure_runtime(self.build_inference_config(override_model_config))
