@@ -20,24 +20,24 @@ class TestGenerateNodeNames:
         ("sigmoid", 5, "sigmoid", "sigmoid_5"),
         ("a.b.c", 1, "a.b", "a.b_1"),
     ])
-    def test_various_op_names(self, op_name, node_id, expected_simple, expected_node):
+    def test_generate_node_names_handles_various_operator_name_formats(self, op_name, node_id, expected_simple, expected_node):
         simple, node_name = _generate_node_names(op_name, node_id)
         assert simple == expected_simple
         assert node_name == expected_node
 
-    def test_no_dot_in_op_name(self):
+    def test_generate_node_names_handles_operator_names_without_dots(self):
         simple, node_name = _generate_node_names("conv2d", 2)
         assert simple == "conv2d"
         assert node_name == "conv2d_2"
 
-    def test_multiple_dots(self):
+    def test_generate_node_names_handles_operator_names_with_multiple_dots(self):
         simple, node_name = _generate_node_names("aten.addmm.default", 0)
         assert simple == "aten.addmm"
         assert node_name == "aten.addmm_0"
 
 
 class TestDotFormatter:
-    def test_output_is_valid_dot(self, simple_model, sample_input):
+    def test_dot_formatter_output_is_valid_dot_format(self, simple_model, sample_input):
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import trace_module
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import trace_to_graph
         trace = trace_module(simple_model, args=(sample_input,))
@@ -47,7 +47,7 @@ class TestDotFormatter:
         assert result.strip().endswith("}")
         assert "rankdir=TB;" in result
 
-    def test_contains_node_definitions(self, simple_model, sample_input):
+    def test_dot_formatter_output_contains_node_definitions(self, simple_model, sample_input):
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import trace_module
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import trace_to_graph
         trace = trace_module(simple_model, args=(sample_input,))
@@ -55,7 +55,7 @@ class TestDotFormatter:
         result = dot_formatter(graph)
         assert 'label="' in result
 
-    def test_contains_edge_definitions(self, simple_model, sample_input):
+    def test_dot_formatter_output_contains_edge_definitions(self, simple_model, sample_input):
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import trace_module
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import trace_to_graph
         trace = trace_module(simple_model, args=(sample_input,))
@@ -63,13 +63,13 @@ class TestDotFormatter:
         result = dot_formatter(graph)
         assert " -> " in result
 
-    def test_empty_graph(self):
+    def test_dot_formatter_handles_empty_graph(self):
         graph = ComputationGraph()
         result = dot_formatter(graph)
         assert "digraph fx_graph {" in result
         assert "}" in result
 
-    def test_call_stack_escaping(self):
+    def test_dot_formatter_escapes_special_characters_in_call_stack(self):
         graph = ComputationGraph()
         op = _make_operator_record(op_name='test.default')
         op.traceback = [{
@@ -86,11 +86,11 @@ class TestDotFormatter:
 
 
 class TestFormatterMng:
-    def test_list_formatters_includes_dot(self):
+    def test_list_formatters_includes_dot_formatter_by_default(self):
         formatters = list_formatters()
         assert "dot" in formatters
 
-    def test_format_graph_dot(self, simple_model, sample_input):
+    def test_format_graph_uses_dot_formatter_when_preset_is_dot(self, simple_model, sample_input):
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import trace_module
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import trace_to_graph
         trace = trace_module(simple_model, args=(sample_input,))
@@ -98,11 +98,11 @@ class TestFormatterMng:
         result = format_graph("dot", graph)
         assert "digraph fx_graph {" in result
 
-    def test_format_graph_unknown_preset(self, empty_graph):
+    def test_format_graph_raises_keyerror_for_unknown_formatter_preset(self, empty_graph):
         with pytest.raises(KeyError, match="Formatter 'nonexistent' not found"):
             format_graph("nonexistent", empty_graph)
 
-    def test_register_custom_formatter(self, empty_graph):
+    def test_register_formatter_adds_custom_formatter_to_registry(self, empty_graph):
         @register_formatter("test_custom")
         def custom_fmt(graph):
             return f"nodes={graph.node_count}"
@@ -114,7 +114,7 @@ class TestFormatterMng:
         finally:
             del _formatters["test_custom"]
 
-    def test_register_formatter_overwrite(self, empty_graph):
+    def test_register_formatter_overwrites_existing_formatter_with_same_name(self, empty_graph):
         @register_formatter("test_overwrite")
         def fmt_v1(_):
             return "v1"
@@ -130,13 +130,13 @@ class TestFormatterMng:
 
 
 class TestComputationGraphFormat:
-    def test_format_dot(self, simple_model, sample_input):
+    def test_computation_graph_format_uses_dot_formatter_for_dot_preset(self, simple_model, sample_input):
         from msmodelslim.core.graph.fast_ops_grapher.extractors.native_module_extractor import NativeModuleExtractor
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         result = graph.format("dot")
         assert "digraph fx_graph {" in result
 
-    def test_format_unknown_preset(self, empty_graph):
+    def test_computation_graph_format_raises_keyerror_for_unknown_preset(self, empty_graph):
         with pytest.raises(KeyError):
             empty_graph.format("nonexistent")

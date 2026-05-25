@@ -47,7 +47,7 @@ class MultiInputModel(nn.Module):
 
 
 class TestFullPipeline:
-    def test_two_layer_model_pipeline(self):
+    def test_full_pipeline_extracts_valid_computation_graph_for_two_layer_model(self):
         model = TwoLayerModel()
         inp = torch.randn(1, 10)
         extractor = NativeModuleExtractor.create(model, args=(inp,), kwargs={})
@@ -58,7 +58,7 @@ class TestFullPipeline:
         assert graph.edge_count > 0
         assert nx.is_directed_acyclic_graph(graph)
 
-    def test_residual_model_pipeline(self):
+    def test_full_pipeline_extracts_valid_computation_graph_for_residual_model(self):
         model = ResidualModel()
         inp = torch.randn(1, 8)
         extractor = NativeModuleExtractor.create(model, args=(inp,), kwargs={})
@@ -67,7 +67,7 @@ class TestFullPipeline:
         assert isinstance(graph, ComputationGraph)
         assert nx.is_directed_acyclic_graph(graph)
 
-    def test_multi_input_model_pipeline(self):
+    def test_full_pipeline_extracts_valid_computation_graph_for_multi_input_model(self):
         model = MultiInputModel()
         x = torch.randn(1, 10)
         y = torch.randn(1, 10)
@@ -77,7 +77,7 @@ class TestFullPipeline:
         assert isinstance(graph, ComputationGraph)
         assert nx.is_directed_acyclic_graph(graph)
 
-    def test_format_dot_output(self):
+    def test_format_method_produces_valid_dot_format_output(self):
         model = TwoLayerModel()
         inp = torch.randn(1, 10)
         extractor = NativeModuleExtractor.create(model, args=(inp,), kwargs={})
@@ -89,7 +89,7 @@ class TestFullPipeline:
         assert "rankdir=TB;" in dot_str
         assert " -> " in dot_str
 
-    def test_graph_pickle_roundtrip(self, tmp_path):
+    def test_computation_graph_supports_pickle_serialization_roundtrip(self, tmp_path):
         model = TwoLayerModel()
         inp = torch.randn(1, 10)
         extractor = NativeModuleExtractor.create(model, args=(inp,), kwargs={})
@@ -105,7 +105,7 @@ class TestFullPipeline:
         assert loaded.node_count == graph.node_count
         assert loaded.edge_count == graph.edge_count
 
-    def test_post_processing_removes_decorative_ops(self):
+    def test_post_processing_removes_decorative_operators_from_graph(self):
         model = TwoLayerModel()
         inp = torch.randn(1, 10)
         extractor = NativeModuleExtractor.create(model, args=(inp,), kwargs={})
@@ -115,7 +115,7 @@ class TestFullPipeline:
             base_op = node.operator.op_name.split('.')[0]
             assert base_op not in OPERATIONS_TO_REMOVE
 
-    def test_raw_dag_has_more_nodes_than_processed(self):
+    def test_raw_dag_has_equal_or_more_nodes_than_processed_graph(self):
         model = TwoLayerModel()
         inp = torch.randn(1, 10)
         extractor = NativeModuleExtractor.create(model, args=(inp,), kwargs={})
@@ -123,7 +123,7 @@ class TestFullPipeline:
         processed_graph = extractor.extract_dag()
         assert raw_graph.node_count >= processed_graph.node_count
 
-    def test_graph_node_traversal(self):
+    def test_graph_node_traversal_provides_valid_operators_and_edges(self):
         model = TwoLayerModel()
         inp = torch.randn(1, 10)
         extractor = NativeModuleExtractor.create(model, args=(inp,), kwargs={})
@@ -140,7 +140,7 @@ class TestFullPipeline:
             for edge in node.get_incoming_edges():
                 assert edge.target_node_id == node.id
 
-    def test_trace_to_graph_pipeline_directly(self):
+    def test_trace_to_graph_pipeline_works_directly_without_extractor(self):
         model = TwoLayerModel()
         inp = torch.randn(1, 10)
         trace = trace_module(model, args=(inp,))
@@ -150,7 +150,7 @@ class TestFullPipeline:
         assert graph.node_count == len(trace.operators)
         assert nx.is_directed_acyclic_graph(graph)
 
-    def test_repeated_extraction_same_model(self):
+    def test_repeated_extraction_on_same_model_produces_consistent_results(self):
         model = TwoLayerModel()
         inp = torch.randn(1, 10)
         extractor = NativeModuleExtractor.create(model, args=(inp,), kwargs={})
@@ -165,7 +165,7 @@ class TestTransformerIntegration:
     MODEL_PATH = "Qwen/Qwen3-0.6B"
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_transformer_auto_full_pipeline(self):
+    def test_transformer_auto_extractor_full_pipeline_works(self):
         from msmodelslim.core.graph.fast_ops_grapher import TransformerAutoExtractor
         extractor = TransformerAutoExtractor.create(model_path=self.MODEL_PATH)
         graph = extractor.extract_dag()
@@ -178,7 +178,7 @@ class TestTransformerIntegration:
         assert "digraph fx_graph {" in dot_str
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_transformer_manual_full_pipeline(self):
+    def test_transformer_extractor_full_pipeline_with_manual_model_loading_works(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
         from msmodelslim.core.graph.fast_ops_grapher import TransformerExtractor
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
@@ -190,7 +190,7 @@ class TestTransformerIntegration:
         assert nx.is_directed_acyclic_graph(graph)
 
     @pytest.mark.skip(reason="local model weights needed")
-    def test_transformer_pickle_roundtrip(self, tmp_path):
+    def test_transformer_computation_graph_supports_pickle_roundtrip(self, tmp_path):
         from msmodelslim.core.graph.fast_ops_grapher import TransformerAutoExtractor
         extractor = TransformerAutoExtractor.create(model_path=self.MODEL_PATH)
         graph = extractor.extract_dag()
