@@ -212,18 +212,18 @@ class ComputationGraph(nx.DiGraph):
 
 def tensor_identifier() -> Tuple[Callable[[TensorInfo], None], Callable[[TensorInfo], None]]:
     tensor_cnt = 0
-    tenser_id_map = {}
+    tensor_id_map = {}
 
     def _assign_new_id(tensor_info: TensorInfo) -> None:
         nonlocal tensor_cnt
         mem_id = tensor_info.id
         unique_id = tensor_cnt
         tensor_info.id = unique_id
-        tenser_id_map[mem_id] = unique_id
+        tensor_id_map[mem_id] = unique_id
         tensor_cnt += 1
 
     def for_input(tensor_info: TensorInfo) -> None:
-        unique_id = tenser_id_map.get(tensor_info.id, None)
+        unique_id = tensor_id_map.get(tensor_info.id, None)
         if unique_id is None:
             _assign_new_id(tensor_info)
         else:
