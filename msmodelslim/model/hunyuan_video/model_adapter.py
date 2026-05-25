@@ -19,16 +19,15 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-import argparse
+from cmath import inf
 import logging
 import os
-import re
 import random
 import sys
 import time
 from importlib import import_module
 from pathlib import Path
-from typing import Optional, Dict, Any, Tuple, Generator, List, Callable
+from typing import Optional, Dict, Any, Tuple, Generator, List, Literal, Callable
 
 import torch
 from torch import nn, distributed as dist
@@ -36,6 +35,7 @@ from tqdm import tqdm
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from msmodelslim.core.const import DeviceType
+from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.model.base import BaseModelAdapter
 from msmodelslim.model.common.layer_wise_forward import TransformersForwardBreak, \
@@ -45,6 +45,14 @@ from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, 
 from msmodelslim.utils.logging import logger_setter, get_logger
 from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, FA3QuantAdapterInterface, FA3QuantPlaceHolder, \
     OnlineQuaRotInterface
+from .constants import (
+    DIT_WEIGHT_REL,
+    PLACEHOLDER_PROMPT,
+    TASK_CONFIG,
+    TEXT_ENCODER_2_PATH_REL,
+    TEXT_ENCODER_PATH_REL,
+    VAE_PATH_REL,
+)
 
 SUPPORTED_TASKS = ['hunyuan_video']
 
@@ -57,7 +65,20 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                           OnlineQuaRotInterface,
                           ):
     class HunyuanVideoInferenceConfig(BaseModel):
+        # 迁移期兼容旧 YAML 的 model_config：允许额外字段透传到 configure_runtime。
         model_config = ConfigDict(extra="allow")
+        video_size: Tuple[int, int] | List[int] | None = None
+        video_length: int | None = None
+        infer_steps: int | None = None
+        seed: int | None = None
+        neg_prompt: str | None = None
+        cfg_scale: float | None = None
+        embedded_cfg_scale: float | None = None
+        num_videos: int | None = None
+        flow_shift: float | None = None
+        batch_size: int | None = None
+
+ 
 
     def __init__(self,
                  model_type: str,
@@ -68,7 +89,8 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         self.transformer = None
         self.model_args = None
 
-        self._get_default_model_args()
+        self._check_import_dependency()
+        self.model_args = self._parse_args_from_hyvideo(self._build_default_quant_cli())
 
     def get_model_type(self) -> str:
         return self.model_type
@@ -76,9 +98,32 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
     def get_model_pedigree(self) -> str:
         return 'hunyuan_video'
     
-    def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> Generator[Any, None, None]:
-        return dataset
-    
+    def validate_calib_samples(self, samples: List[VlmCalibSample]) -> List[VlmCalibSample]:
+        for idx, sample in enumerate(samples):
+            if not isinstance(sample.text, str) or not sample.text.strip():
+                raise SchemaValidateError(
+                    f"hunyuan_video sample[{idx}] requires non-empty text",
+                    action="Provide text in dataset entries (index.jsonl / VlmCalibSample.text).",
+                )
+            if sample.image is not None:
+                raise SchemaValidateError(
+                    f"hunyuan_video sample[{idx}] must not include image",
+                    action="HunyuanVideo T2V calibration is text-only; remove image from dataset.",
+                )
+        return samples
+
+    def handle_dataset(
+        self,
+        dataset: Any,
+        device: DeviceType = DeviceType.NPU,
+    ) -> List[VlmCalibSample]:
+        _ = device
+        if dataset is None:
+            return []
+        if isinstance(dataset, VlmCalibSample):
+            return self.validate_calib_samples([dataset])
+        return self.validate_calib_samples(list(dataset))
+
     def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:
         _ = device
         self._load_pipeline()
@@ -141,44 +186,40 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         pass
 
     def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
-        _ = inference_config
-        """运行校准推理"""
         stream = torch.npu.Stream()
-        args = self.model_args
-        if dataset is None:
-            samples = [None]
-        elif isinstance(dataset, (list, tuple)):
-            samples = list(dataset) if dataset else [None]
-        else:
-            samples = [dataset]
-        # Start sampling
-        for sample in tqdm(samples, desc='Dump calib data by float model inference'):
-            prompt = args.prompt
-            if isinstance(sample, str):
-                prompt = sample
-            elif isinstance(sample, dict):
-                prompt = sample.get("text", sample.get("prompt", prompt))
-            elif sample is not None:
-                prompt = getattr(sample, "text", prompt)
+        video_size = inference_config.video_size or tuple(self.model_args.video_size)
+
+        for sample in tqdm(dataset, desc="Dump calib data by float model inference"):
+            seed = inference_config.seed if inference_config.seed is not None else self.model_args.seed
+            if seed is not None and seed >= 0:
+                random.seed(seed)
+                torch.manual_seed(seed)
+                if hasattr(torch, "npu"):
+                    torch.npu.manual_seed(seed)
+                    torch.npu.manual_seed_all(seed)
 
             begin = time.time()
-            outputs = self.hunyuan_video_sampler.predict(
-            prompt=prompt,
-            height=args.video_size[0],
-            width=args.video_size[1],
-            video_length=args.video_length,
-            seed=args.seed,
-            negative_prompt=args.neg_prompt,
-            infer_steps=args.infer_steps,
-            guidance_scale=args.cfg_scale,
-            num_videos_per_prompt=args.num_videos,
-            flow_shift=args.flow_shift,
-            batch_size=args.batch_size,
-            embedded_guidance_scale=args.embedded_cfg_scale
-        )
-        stream.synchronize()
-        end = time.time()
-        logging.info(f"Generating video used time {end - begin: .4f}s")
+            self.hunyuan_video_sampler.predict(
+                prompt=sample.text,
+                height=video_size[0],
+                width=video_size[1],
+                video_length=inference_config.video_length or self.model_args.video_length,
+                seed=seed,
+                negative_prompt=inference_config.neg_prompt if inference_config.neg_prompt is not None else self.model_args.neg_prompt,
+                infer_steps=inference_config.infer_steps or self.model_args.infer_steps,
+                guidance_scale=inference_config.cfg_scale if inference_config.cfg_scale is not None else self.model_args.cfg_scale,
+                num_videos_per_prompt=inference_config.num_videos or self.model_args.num_videos,
+                flow_shift=inference_config.flow_shift if inference_config.flow_shift is not None else self.model_args.flow_shift,
+                batch_size=inference_config.batch_size or self.model_args.batch_size,
+                embedded_guidance_scale=(
+                    inference_config.embedded_cfg_scale
+                    if inference_config.embedded_cfg_scale is not None
+                    else self.model_args.embedded_cfg_scale
+                ),
+            )
+            stream.synchronize()
+            end = time.time()
+            logging.info(f"Generating video used time {end - begin: .4f}s")
 
     def quantization_context(self):
         from contextlib import contextmanager
@@ -213,79 +254,80 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
             raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
 
     def configure_runtime(self, inference_config: HunyuanVideoInferenceConfig) -> None:
+        """
+        将 InferenceConfig 合并进 hyvideo.config.parse_args 结果，并固定量化所需运行态。
+        """
         override = inference_config.model_dump(exclude_none=True)
-
-        self.model_args.model_base = self.model_path
-        self.model_args.dit_weight = os.path.join(self.model_args.model_base, 
-            "hunyuan-video-t2v-720p",
-            "transformers",
-            "mp_rank_00_model_states.pt"
-        )
-        self.model_args.vae_path = os.path.join(self.model_args.model_base, 
-            "hunyuan-video-t2v-720p",
-            "vae"
-        )
-        self.model_args.text_encoder_path = os.path.join(self.model_args.model_base, 
-            "text_encoder"
-        )
-        self.model_args.text_encoder_2_path = os.path.join(self.model_args.model_base, 
-            "clip-vit-large-patch14"
-        )
-
-        missing_attrs = []
-        for key in override.keys():
-            if not hasattr(self.model_args, key):
-                missing_attrs.append(key)
-
-        if missing_attrs:
-            available = [a for a in dir(self.model_args)]
+        base_args = self._parse_args_from_hyvideo(self._build_default_quant_cli())
+        unknown_attrs = [key for key in override if not hasattr(base_args, key)]
+        if unknown_attrs:
             raise SchemaValidateError(
-                f"illegal config attributes: {missing_attrs}. \n"
-                f"supported config attributes: {available}"
+                f"illegal config attributes: {unknown_attrs}. "
+                f"supported config attributes: {sorted(vars(base_args).keys())}",
             )
-        
-        for key in override.keys():
-            setattr(self.model_args, key, override[key])
 
-        parser = self._get_parser()
-        argv = []
-        for key, val in vars(self.model_args).items():
+        merged_args = vars(base_args).copy()
+        merged_args.update(override)
+        merged_args.update(self._fixed_quant_runtime_overrides())
+        self._apply_model_paths(merged_args)
+
+        self.model_args = self._parse_args_from_hyvideo(self._namespace_to_argv(merged_args))
+        self._finalize_runtime_args(self.model_args)
+
+    @staticmethod
+    def _fixed_quant_runtime_overrides() -> Dict[str, Any]:
+        """量化校准固定禁用 cache / 并行等推理加速特性。"""
+        return {
+            "ulysses_degree": 1,
+            "ring_degree": 1,
+            "vae_parallel": False,
+            "use_cache": False,
+            "use_cache_double": False,
+            "use_attentioncache": False,
+        }
+
+    def _apply_model_paths(self, merged_args: Dict[str, Any]) -> None:
+        model_base = str(self.model_path)
+        merged_args["model_base"] = model_base
+        merged_args["dit_weight"] = str(Path(model_base).joinpath(*DIT_WEIGHT_REL))
+        merged_args["vae_path"] = str(Path(model_base).joinpath(*VAE_PATH_REL))
+        merged_args["text_encoder_path"] = str(Path(model_base).joinpath(*TEXT_ENCODER_PATH_REL))
+        merged_args["text_encoder_2_path"] = str(Path(model_base).joinpath(*TEXT_ENCODER_2_PATH_REL))
+
+    def _build_default_quant_cli(self) -> List[str]:
+        """构造传给 hyvideo.config.parse_args 的最小 argv（含占位 prompt）。"""
+        model_base = str(self.model_path)
+        return [
+            "--model-base", model_base,
+            "--prompt", PLACEHOLDER_PROMPT,
+            "--dit-weight", str(Path(model_base).joinpath(*DIT_WEIGHT_REL)),
+            "--vae-path", str(Path(model_base).joinpath(*VAE_PATH_REL)),
+            "--text-encoder-path", str(Path(model_base).joinpath(*TEXT_ENCODER_PATH_REL)),
+            "--text-encoder-2-path", str(Path(model_base).joinpath(*TEXT_ENCODER_2_PATH_REL)),
+        ]
+
+    @staticmethod
+    def _namespace_to_argv(namespace_dict: Dict[str, Any]) -> List[str]:
+        argv: List[str] = []
+        for key, val in namespace_dict.items():
             if val is None:
                 continue
-            elif key == "video_size":
-                continue
-            elif isinstance(val, bool):
+            flag = "--" + key.replace("_", "-")
+            if isinstance(val, bool):
                 if val:
-                    argv.append(f"--{key}")
-            else:
-                argv.extend([f"--{key}", str(val)])
+                    argv.append(flag)
+                continue
+            if isinstance(val, (list, tuple)):
+                argv.append(flag)
+                argv.extend(str(v) for v in val)
+                continue
+            argv.extend([flag, str(val)])
+        return argv
 
-        self.model_args = parser.parse_args(argv)
-        self.model_args.latent_channels = int(self.model_args.latent_channels)
-        self.model_args = self.__sanity_check_args(self.model_args)
+    def _parse_args_from_hyvideo(self, cli_args: List[str]):
+        from hyvideo.config import parse_args
 
-        self._validate_args(self.model_args)
-
-    def _get_default_model_args(self):
-        parser = self._get_parser()
-        args = parser.parse_args([])
-        self.model_args = args
-
-    def _get_parser(self) -> argparse.ArgumentParser:
-        self._check_import_dependency()
-        parser = argparse.ArgumentParser(description="HunyuanVideo inference script")
-
-        parser = self.__add_device_args(parser)
-        parser = self.__add_network_args(parser)
-        parser = self.__add_extra_models_args(parser)
-        parser = self.__add_denoise_schedule_args(parser)
-        parser = self.__add_inference_args(parser)
-        parser = self.__add_parallel_args(parser)
-        parser = self.__add_ditcache_args(parser)
-        parser = self.__add_attentioncache_args(parser)
-        parser = self.__add_quant_args(parser)
-
-        return parser
+        return parse_args(namespace=cli_args)
 
     def _check_import_dependency(self):
         try:
@@ -308,46 +350,38 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                 "e.g. export PYTHONPATH=/path/to/hunyuanvideo:$PYTHONPATH"
             ) from e
 
-    def _validate_args(self, args):
-        """Get default parameter configuration, integrating wan config parameters"""
-        self._check_import_dependency()
+    def _finalize_runtime_args(self, args) -> None:
+        """parse_args 之后的量化运行态收尾（不校验 prompt，prompt 来自 dataset）。"""
         models_root_path = Path(args.model_base)
         if not models_root_path.exists():
-            raise SchemaValidateError(f"`model_base` not exists : {args.model_base}")
-        args.task_config = 'hunyuanvideo'
-        # create save folder to save the samples
-        save_path = args.save_path if not args.save_path_suffix else f'{args.save_path}_{args.save_path_suffix}'
+            raise SchemaValidateError(f"`model_base` not exists: {args.model_base}")
+        args.task_config = TASK_CONFIG
+
+        save_path = args.save_path if not args.save_path_suffix else f"{args.save_path}_{args.save_path_suffix}"
         os.makedirs(save_path, exist_ok=True)
 
         if args.infer_steps is None:
             args.infer_steps = 50
         if not isinstance(args.infer_steps, int):
             raise SchemaValidateError(
-                f"sample_steps must be an integer, got {type(args.infer_steps).__name__}"
+                f"infer_steps must be an integer, got {type(args.infer_steps).__name__}",
             )
         if args.infer_steps <= 0:
-            raise SchemaValidateError(f"sample_steps mush be greater than 0")
+            raise SchemaValidateError("infer_steps must be greater than 0")
 
         if args.batch_size is None:
             args.batch_size = 1
         if not isinstance(args.batch_size, int):
             raise SchemaValidateError(
-                f"batch_size must be an integer, got {type(args.batch_size).__name__}"
+                f"batch_size must be an integer, got {type(args.batch_size).__name__}",
             )
         if args.batch_size <= 0:
-            raise SchemaValidateError(f"batch_size must be greater than 0")
+            raise SchemaValidateError("batch_size must be greater than 0")
+
         if args.seed is None:
             args.seed = 0
-        args.seed = args.seed if args.seed >= 0 else random.randint(0, sys.maxsize)
-
-        # Validate prompt
-        prompt = getattr(args, "prompt", None)
-        if prompt is None:
-            raise SchemaValidateError("Missing required parameter: prompt")
-        if not isinstance(args.prompt, str):
-            raise SchemaValidateError(f"prompt must be a string, got {type(args.prompt).__name__}")
-        if not args.prompt.strip():
-            raise SchemaValidateError("prompt cannot be an empty string")
+        if args.seed < 0:
+            args.seed = random.randint(0, sys.maxsize)
 
     def _setup_cache(self):
         # 设置Cache机制
@@ -445,459 +479,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         models_root_path = Path(args.model_base)
         self.hunyuan_video_sampler = HunyuanVideoSampler.from_pretrained(models_root_path, args=args)
         self.transformer = self.hunyuan_video_sampler.pipeline.transformer
-
-    def __add_device_args(self, parser: argparse.ArgumentParser):
-        group = parser.add_argument_group(title="HunyuanVideo device args")
-
-        group.add_argument(
-            "--device_id",
-            type=int,
-            default=0
-        )
-        return parser
-
-    def __add_network_args(self, parser: argparse.ArgumentParser):
-        group = parser.add_argument_group(title="HunyuanVideo network args")
-        from hyvideo.constants import PRECISIONS
-        from hyvideo.modules.models import HUNYUAN_VIDEO_CONFIG
-        # Main model
-        group.add_argument(
-            "--model",
-            type=str,
-            choices=list(HUNYUAN_VIDEO_CONFIG.keys()),
-            default="HYVideo-T/2-cfgdistill",
-        )
-        group.add_argument(
-            "--latent_channels",
-            type=str,
-            default=16,
-            help="Number of latent channels of DiT. If None, it will be determined by `vae`. If provided, "
-            "it still needs to match the latent channels of the VAE model.",
-        )
-        group.add_argument(
-            "--precision",
-            type=str,
-            default="bf16",
-            choices=PRECISIONS,
-            help="Precision mode. Options: fp32, fp16, bf16. Applied to the backbone model and optimizer.",
-        )
-
-        # RoPE
-        group.add_argument(
-            "--rope_theta", type=int, default=256, help="Theta used in RoPE."
-        )
-        return parser
-
-    def __add_extra_models_args(self, parser: argparse.ArgumentParser):
-        group = parser.add_argument_group(
-            title="Extra models args, including vae, text encoders and tokenizers)"
-        )
-        from hyvideo.constants import PROMPT_TEMPLATE, PRECISIONS, \
-            VAE_PATH, TEXT_ENCODER_PATH, TOKENIZER_PATH
-        # - VAE
-        group.add_argument(
-            "--vae_parallel",
-            action="store_true",
-            help="Use vae parallel",
-        )
-
-        group.add_argument(
-            "--vae_path",
-            type=str,
-            default="vae",
-            help="Path of VAE model",
-        )
-        group.add_argument(
-            "--vae",
-            type=str,
-            default="884-16c-hy",
-            choices=list(VAE_PATH),
-            help="Name of the VAE model.",
-        )
-        group.add_argument(
-            "--vae_precision",
-            type=str,
-            default="fp16",
-            choices=PRECISIONS,
-            help="Precision mode for the VAE model.",
-        )
-        group.add_argument(
-            "--vae_tiling",
-            action="store_true",
-            help="Enable tiling for the VAE model to save GPU memory.",
-        )
-        group.set_defaults(vae_tiling=True)
-        logging.info(f"Enable tiling for the VAE model to save GPU memory.")
-        group.add_argument(
-            "--text_encoder_path",
-            type=str,
-            default="text_encoder",
-            help="Path of text encoder model",
-        )
-        group.add_argument(
-            "--text_encoder",
-            type=str,
-            default="llm",
-            choices=list(TEXT_ENCODER_PATH),
-            help="Name of the text encoder model.",
-        )
-        group.add_argument(
-            "--text_encoder_precision",
-            type=str,
-            default="fp16",
-            choices=PRECISIONS,
-            help="Precision mode for the text encoder model.",
-        )
-        group.add_argument(
-            "--text_states_dim",
-            type=int,
-            default=4096,
-            help="Dimension of the text encoder hidden states.",
-        )
-        group.add_argument(
-            "--text_len", type=int, default=256, help="Maximum length of the text input."
-        )
-        group.add_argument(
-            "--tokenizer",
-            type=str,
-            default="llm",
-            choices=list(TOKENIZER_PATH),
-            help="Name of the tokenizer model.",
-        )
-        group.add_argument(
-            "--prompt_template",
-            type=str,
-            default="dit-llm-encode",
-            choices=PROMPT_TEMPLATE,
-            help="Image prompt template for the decoder-only text encoder model.",
-        )
-        group.add_argument(
-            "--prompt_template_video",
-            type=str,
-            default="dit-llm-encode-video",
-            choices=PROMPT_TEMPLATE,
-            help="Video prompt template for the decoder-only text encoder model.",
-        )
-        group.add_argument(
-            "--hidden_state_skip_layer",
-            type=int,
-            default=2,
-            help="Skip layer for hidden states.",
-        )
-        group.add_argument(
-            "--apply_final_norm",
-            action="store_true",
-            help="Apply final normalization to the used text encoder hidden states.",
-        )
-
-        # - CLIP
-        group.add_argument(
-            "--text_encoder_2_path",
-            type=str,
-            default="clip-vit-large-patch14",
-            help="Path of text encoder model",
-        )
-        group.add_argument(
-            "--text_encoder_2",
-            type=str,
-            default="clipL",
-            choices=list(TEXT_ENCODER_PATH),
-            help="Name of the second text encoder model.",
-        )
-        group.add_argument(
-            "--text_encoder_precision_2",
-            type=str,
-            default="fp16",
-            choices=PRECISIONS,
-            help="Precision mode for the second text encoder model.",
-        )
-        group.add_argument(
-            "--text_states_dim_2",
-            type=int,
-            default=768,
-            help="Dimension of the second text encoder hidden states.",
-        )
-        group.add_argument(
-            "--tokenizer_2",
-            type=str,
-            default="clipL",
-            choices=list(TOKENIZER_PATH),
-            help="Name of the second tokenizer model.",
-        )
-        group.add_argument(
-            "--text_len_2",
-            type=int,
-            default=77,
-            help="Maximum length of the second text input.",
-        )
-
-        return parser
-
-    def __add_denoise_schedule_args(self, parser: argparse.ArgumentParser):
-        group = parser.add_argument_group(title="Denoise schedule args")
-
-        group.add_argument(
-            "--denoise_type",
-            type=str,
-            default="flow",
-            help="Denoise type for noised inputs.",
-        )
-
-        # Flow Matching
-        group.add_argument(
-            "--flow_shift",
-            type=float,
-            default=7.0,
-            help="Shift factor for flow matching schedulers.",
-        )
-        group.add_argument(
-            "--flow_reverse",
-            action="store_true",
-            help="If reverse, learning/sampling from t=1 -> t=0.",
-        )
-        group.add_argument(
-            "--flow_solver",
-            type=str,
-            default="euler",
-            help="Solver for flow matching.",
-        )
-        group.add_argument(
-            "--use_linear_quadratic_schedule",
-            action="store_true",
-            help="Use linear quadratic schedule for flow matching."
-            "Following MovieGen (https://ai.meta.com/static-resource/movie-gen-research-paper)",
-        )
-        group.add_argument(
-            "--linear_schedule_end",
-            type=int,
-            default=25,
-            help="End step for linear quadratic schedule for flow matching.",
-        )
-
-        return parser
-
-    def __add_inference_args(self, parser: argparse.ArgumentParser):
-        group = parser.add_argument_group(title="Inference args")
-
-        # ======================== Model loads ========================
-        group.add_argument(
-            "--model_base",
-            type=str,
-            default="ckpts",
-            help="Root path of all the models, including t2v models and extra models.",
-        )
-        group.add_argument(
-            "--dit_weight",
-            type=str,
-            default="ckpts/hunyuan-video-t2v-720p/transformers/mp_rank_00_model_states.pt",
-            help="Path to the HunyuanVideo model. If None, search the model in the args.model_root."
-            "1. If it is a file, load the model directly."
-            "2. If it is a directory, search the model in the directory. Support two types of models: "
-            "1) named `pytorch_model_*.pt`"
-            "2) named `*_model_states.pt`, where * can be `mp_rank_00`.",
-        )
-        group.add_argument(
-            "--model_resolution",
-            type=str,
-            default="540p",
-            choices=["540p", "720p"],
-            help="Root path of all the models, including t2v models and extra models.",
-        )
-        group.add_argument(
-            "--load_key",
-            type=str,
-            default="module",
-            help="Key to load the model states. 'module' for the main model, 'ema' for the EMA model.",
-        )
-        group.add_argument(
-            "--use_cpu_offload",
-            action="store_true",
-            help="Use CPU offload for the model load.",
-        )
-
-        # ======================== Inference general setting ========================
-        group.add_argument(
-            "--batch_size",
-            type=int,
-            default=1,
-            help="Batch size for inference and evaluation.",
-        )
-        group.add_argument(
-            "--infer_steps",
-            type=int,
-            default=50,
-            help="Number of denoising steps for inference.",
-        )
-        group.add_argument(
-            "--disable_autocast",
-            action="store_true",
-            help="Disable autocast for denoising loop and vae decoding in pipeline sampling.",
-        )
-        group.add_argument(
-            "--save_path",
-            type=str,
-            default="./results",
-            help="Path to save the generated samples.",
-        )
-        group.add_argument(
-            "--save_path_suffix",
-            type=str,
-            default="",
-            help="Suffix for the directory of saved samples.",
-        )
-        group.add_argument(
-            "--name_suffix",
-            type=str,
-            default="",
-            help="Suffix for the names of saved samples.",
-        )
-        group.add_argument(
-            "--num_videos",
-            type=int,
-            default=1,
-            help="Number of videos to generate for each prompt.",
-        )
-        # ---sample size---
-        group.add_argument(
-            "--video_size",
-            type=int,
-            nargs="+",
-            default=(720, 1280),
-            help="Video size for training. If a single value is provided, it will be used for both height "
-            "and width. If two values are provided, they will be used for height and width "
-            "respectively.",
-        )
-        group.add_argument(
-            "--video_length",
-            type=int,
-            default=129,
-            help="How many frames to sample from a video. if using 3d vae, the number should be 4n+1",
-        )
-        # --- prompt ---
-        group.add_argument(
-            "--prompt",
-            type=str,
-            default=None,
-            help="Prompt for sampling during evaluation.",
-        )
-        group.add_argument(
-            "--seed_type",
-            type=str,
-            default="auto",
-            choices=["file", "random", "fixed", "auto"],
-            help="Seed type for evaluation. If file, use the seed from the CSV file. If random, generate a "
-            "random seed. If fixed, use the fixed seed given by `--seed`. If auto, `csv` will use the "
-            "seed column if available, otherwise use the fixed `seed` value. `prompt` will use the "
-            "fixed `seed` value.",
-        )
-        group.add_argument("--seed", type=int, default=None, help="Seed for evaluation.")
-
-        # Classifier-Free Guidance
-        group.add_argument(
-            "--neg_prompt", type=str, default=None, help="Negative prompt for sampling."
-        )
-        group.add_argument(
-            "--cfg_scale", type=float, default=1.0, help="Classifier free guidance scale."
-        )
-        group.add_argument(
-            "--embedded_cfg_scale",
-            type=float,
-            default=6.0,
-            help="Embeded classifier free guidance scale.",
-        )
-
-        group.add_argument(
-            "--use_fp8",
-            action="store_true",
-            help="Enable use fp8 for inference acceleration."
-        )
-
-        group.add_argument(
-            "--reproduce",
-            action="store_true",
-            help="Enable reproducibility by setting random seeds and deterministic algorithms.",
-        )
-
-        return parser
-
-    def __add_parallel_args(self, parser: argparse.ArgumentParser):
-        group = parser.add_argument_group(title="Parallel args")
-
-        # ======================== Model loads ========================
-        group.add_argument(
-            "--ulysses_degree",
-            type=int,
-            default=1,
-            help="Ulysses degree.",
-        )
-        group.add_argument(
-            "--ring_degree",
-            type=int,
-            default=1,
-            help="Ulysses degree.",
-        )
-
-        return parser
-
-    def __add_ditcache_args(self, parser: argparse.ArgumentParser):
-        group = parser.add_argument_group(title="Dit Cache args")
-        
-        # single cache related config
-        group.add_argument("--use_cache", action='store_true')
-        group.add_argument("--cache_interval", type=int, default=3)
-        group.add_argument("--cache_start_steps", type=int, default=10)
-
-        group.add_argument("--single_block_start", type=int, default=5)
-        group.add_argument("--single_block_end", type=int, default=35)
-
-        ## double stream cache related config
-        group.add_argument("--use_cache_double", action='store_true')
-        group.add_argument("--double_block_start", type=int, default=3)
-        group.add_argument("--double_block_end", type=int, default=18)
-
-        # cache searcher config
-        group.add_argument("--search_single_cache", action='store_true')
-        group.add_argument("--search_double_cache", action='store_true')
-        group.add_argument("--cache_ratio", type=float, default=1.2)
-
-        return parser
-
-    def __add_attentioncache_args(self, parser: argparse.ArgumentParser):
-        group = parser.add_argument_group(title="Attention Cache args")
-
-        group.add_argument("--use_attentioncache", action='store_true')
-        group.add_argument("--attentioncache_ratio", type=float, default=1.2)
-        group.add_argument("--attentioncache_interval", type=int, default=3)
-        group.add_argument("--start_step", type=int, default=9)
-        group.add_argument("--end_step", type=int, default=47)
-
-        return parser
-
-    def __add_quant_args(self, parser: argparse.ArgumentParser):
-        group = parser.add_argument_group(title="Quant args")
-        group.add_argument(
-            "--quant_desc_path",
-            type=str,
-            help="Path to quantization description file (enables quantization if specified, \
-                format: quant_model_description_*.json)"
-        )
-        return parser
-
-    def __sanity_check_args(self, args):
-        # VAE channels
-        vae_pattern = r"\d{2,3}-\d{1,2}c-\w+"
-        if not re.match(vae_pattern, args.vae):
-            raise SchemaValidateError(
-                f"Invalid VAE model: {args.vae}. Must be in the format of '{vae_pattern}'."
-            )
-        vae_channels = int(args.vae.split("-")[1][:-1])
-        if args.latent_channels is None:
-            args.latent_channels = vae_channels
-        if vae_channels != args.latent_channels:
-            raise SchemaValidateError(
-                f"Latent channels ({args.latent_channels}) must match the VAE channels ({vae_channels})."
-            )
-        return args
+        self.pipeline = self.hunyuan_video_sampler.pipeline
 
     # ===== OnlineQuaRotInterface =====
     def get_online_rotation_configs(self, model: Optional[nn.Module] = None):

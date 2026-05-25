@@ -83,7 +83,7 @@ class MultimodalSDConfig(BaseModel):
 
         if "model_config" in extra:
             logging.warning(
-                "multimodal_sd_config.model_config is deprecated; use inference_config instead.",
+                "multimodal_sd_config.model_config will be deprecated; use inference_config instead.",
             )
             raw = extra["model_config"]
             if not isinstance(raw, dict):

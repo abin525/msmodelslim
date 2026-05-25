@@ -28,17 +28,19 @@ from unittest.mock import Mock, MagicMock, patch, call
 import torch
 import pytest
 
+from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.model.hunyuan_video.model_adapter import (
     HunyuanVideoModelAdapter, InvalidModelError,
     SchemaValidateError, UnsupportedError
 )
+from msmodelslim.model.hunyuan_video.constants import PLACEHOLDER_PROMPT, TASK_CONFIG
 
 
 @pytest.fixture(autouse=True)
 def mock_hyvideo_modules(monkeypatch):
     """统一模拟所有hunyuan video相关模块"""
     mock_modules = [
-        'hyvideo', 'hyvideo.constants', 'hyvideo.modules.models',
+        'hyvideo', 'hyvideo.config', 'hyvideo.constants', 'hyvideo.modules.models',
         'hyvideo.inference', 'hyvideo.utils.file_utils'
     ]
 
@@ -68,6 +70,35 @@ def mock_hyvideo_modules(monkeypatch):
     hyvideo_inference = sys.modules['hyvideo.inference']
     hyvideo_inference.HunyuanVideoSampler = MagicMock()
     hyvideo_inference.HunyuanVideoSampler.from_pretrained = MagicMock(return_value=mock_sampler)
+
+    def _default_parse_args(namespace=None):
+        ns = argparse.Namespace(
+            model_base="ckpts",
+            prompt=PLACEHOLDER_PROMPT,
+            save_path="./results",
+            save_path_suffix="",
+            infer_steps=50,
+            batch_size=1,
+            seed=42,
+            video_size=(720, 1280),
+            video_length=129,
+            neg_prompt=None,
+            cfg_scale=1.0,
+            num_videos=1,
+            flow_shift=7.0,
+            embedded_cfg_scale=6.0,
+            ulysses_degree=1,
+            ring_degree=1,
+            vae_parallel=False,
+            use_cache=False,
+            use_cache_double=False,
+            use_attentioncache=False,
+            vae="884-16c-hy",
+            latent_channels=16,
+        )
+        return ns
+
+    sys.modules['hyvideo.config'].parse_args = _default_parse_args
 
     yield
 
@@ -123,9 +154,17 @@ class TestHunyuanVideoModelAdapter:
     @staticmethod
     def test_handle_dataset(adapter):
         """测试数据集处理"""
-        mock_dataset = [Mock(), Mock()]
-        result = adapter.handle_dataset(mock_dataset)
-        assert list(result) == mock_dataset
+        samples = [
+            VlmCalibSample(text="prompt one"),
+            VlmCalibSample(text="prompt two"),
+        ]
+        result = adapter.handle_dataset(samples)
+        assert result == samples
+
+    @staticmethod
+    def test_handle_dataset_rejects_image(adapter):
+        with pytest.raises(SchemaValidateError):
+            adapter.handle_dataset([VlmCalibSample(text="hi", image="/tmp/a.png")])
 
     @staticmethod
     def test_enable_kv_cache(adapter):
@@ -148,17 +187,7 @@ class TestHunyuanVideoModelAdapter:
         """创建适配器实例"""
         with patch("msmodelslim.model.hunyuan_video.model_adapter.HunyuanVideoModelAdapter._check_import_dependency"):
             adapter_instance = HunyuanVideoModelAdapter("hunyuan_video", temp_model_dir)
-
-        # 设置基本的model_args
-        adapter_instance.model_args = MagicMock()
         adapter_instance.model_args.model_base = str(temp_model_dir)
-        adapter_instance.model_args.prompt = "test prompt"
-        adapter_instance.model_args.video_size = (720, 1280)
-        adapter_instance.model_args.video_length = 129
-        adapter_instance.model_args.infer_steps = 50
-        adapter_instance.model_args.batch_size = 1
-        adapter_instance.model_args.seed = 42
-
         return adapter_instance
 
 # ------------------------------ 模型前向传播测试 ------------------------------
@@ -317,37 +346,21 @@ class TestLoadPipeline:
         return mock
 
 # ------------------------------ 参数验证测试 ------------------------------
-class TestValidateArgs:
-    @staticmethod
-    def test_invalid_prompt_type(mock_self, base_args):
-        """测试无效的prompt类型"""
-        base_args.prompt = 123
-        with patch('pathlib.Path.exists', return_value=True):
-            with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
-
-    @staticmethod
-    def test_empty_prompt(mock_self, base_args):
-        """测试空prompt"""
-        base_args.prompt = ""
-        with patch('pathlib.Path.exists', return_value=True):
-            with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
-
+class TestFinalizeRuntimeArgs:
     @staticmethod
     def test_invalid_model_base(mock_self, base_args):
         """测试无效的模型路径"""
         base_args.model_base = "/nonexistent/path"
         with patch('pathlib.Path.exists', return_value=False):
             with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
 
     @staticmethod
     def test_infer_steps_default(mock_self, base_args):
         """测试infer_steps默认值"""
         base_args.infer_steps = None
         with patch('pathlib.Path.exists', return_value=True):
-            HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+            HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
         assert base_args.infer_steps == 50
 
     @staticmethod
@@ -356,7 +369,7 @@ class TestValidateArgs:
         base_args.infer_steps = "50"
         with patch('pathlib.Path.exists', return_value=True):
             with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
 
     @staticmethod
     def test_infer_steps_negative(mock_self, base_args):
@@ -364,14 +377,14 @@ class TestValidateArgs:
         base_args.infer_steps = -1
         with patch('pathlib.Path.exists', return_value=True):
             with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
 
     @staticmethod
     def test_batch_size_default(mock_self, base_args):
         """测试batch_size默认值"""
         base_args.batch_size = None
         with patch('pathlib.Path.exists', return_value=True):
-            HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+            HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
         assert base_args.batch_size == 1
 
     @staticmethod
@@ -380,7 +393,7 @@ class TestValidateArgs:
         base_args.batch_size = "1"
         with patch('pathlib.Path.exists', return_value=True):
             with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
 
     @staticmethod
     def test_batch_size_negative(mock_self, base_args):
@@ -388,14 +401,14 @@ class TestValidateArgs:
         base_args.batch_size = 0
         with patch('pathlib.Path.exists', return_value=True):
             with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
 
     @staticmethod
     def test_seed_default(mock_self, base_args):
         """测试seed默认值"""
         base_args.seed = None
         with patch('pathlib.Path.exists', return_value=True):
-            HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+            HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
         assert base_args.seed == 0  # 注意：代码中先设为0，然后如果是负数才随机
 
     @staticmethod
@@ -404,18 +417,18 @@ class TestValidateArgs:
         with patch("msmodelslim.model.hunyuan_video.model_adapter.random.randint", return_value=999):
             base_args.seed = -5
             with patch('pathlib.Path.exists', return_value=True):
-                HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
             assert base_args.seed == 999
 
     @staticmethod
     def test_task_config_set_correctly(mock_self, base_args):
         """测试task_config参数被正确设置为'hunyuanvideo'"""
         with patch('pathlib.Path.exists', return_value=True):
-            HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+            HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
 
         # 验证task_config被正确设置
         assert hasattr(base_args, 'task_config')
-        assert base_args.task_config == 'hunyuanvideo'
+        assert base_args.task_config == TASK_CONFIG
 
     @pytest.fixture
     def mock_self(self):
@@ -444,118 +457,73 @@ class TestValidateArgs:
         return Args()
 
 
-class TestSetModelArgs:
+class TestInferenceConfig:
     @staticmethod
-    def test_valid_update(mock_self, base_override):
-        """测试有效参数更新"""
-        valid_config = base_override({
-            "infer_steps": 60,
-            "batch_size": 2
-        })
-        mock_self.set_model_args(valid_config)
-
-        mock_self._validate_args.assert_called_once()
+    def test_build_inference_config_rejects_unknown_key(adapter):
+        with pytest.raises(SchemaValidateError):
+            adapter.build_inference_config({"illegal_attr": 1})
 
     @staticmethod
-    def test_illegal_attr_raise_error(mock_self, base_override):
-        """测试非法属性错误"""
-        invalid_config = base_override({
-            "infer_steps": 60,
-            "illegal_attr": "invalid"
-        })
-        with pytest.raises(SchemaValidateError) as exc:
-            mock_self.set_model_args(invalid_config)
+    def test_build_inference_config_rejects_task(adapter):
+        with pytest.raises(SchemaValidateError):
+            adapter.build_inference_config({"task": "hunyuan_video"})
 
-        assert "illegal config attributes:" in str(exc.value)
+
+class TestConfigureRuntime:
+    @staticmethod
+    def test_configure_runtime_merges_yaml(adapter, temp_model_dir):
+        _ = temp_model_dir
+        inference_config = adapter.build_inference_config({"infer_steps": 60, "batch_size": 2})
+        with patch.object(adapter, "_parse_args_from_hyvideo", side_effect=adapter._parse_args_from_hyvideo) as mock_parse:
+            adapter.configure_runtime(inference_config)
+            assert mock_parse.call_count >= 2
+        assert adapter.inference_config.infer_steps == 60
+        assert adapter.model_args.task_config == TASK_CONFIG
 
     @staticmethod
-    def test_skip_none_value(mock_self, base_override):
-        """测试跳过None值"""
-        none_config = base_override({
-            "infer_steps": 60,
-            "batch_size": None
-        })
-        mock_self.set_model_args(none_config)
-
-        # 验证parser的parse_args被调用
-        mock_self._get_parser.return_value.parse_args.assert_called_once()
-
-    @staticmethod
-    def test_video_size_skipped(mock_self, base_override):
-        """测试video_size被跳过"""
-        video_config = base_override({
-            "video_size": (720, 1280),
-            "infer_steps": 60
-        })
-        mock_self.set_model_args(video_config)
-
-        # 验证parser的parse_args被调用
-        mock_self._get_parser.return_value.parse_args.assert_called_once()
-    @pytest.fixture
-    def mock_self(self, temp_model_dir):
-        """创建模拟的self对象"""
-        with patch("msmodelslim.model.hunyuan_video.model_adapter.HunyuanVideoModelAdapter._check_import_dependency"):
-            mock = HunyuanVideoModelAdapter('hunyuan_video', temp_model_dir)
-
-        # 创建基本的model_args
-        class ModelArgs:
-            def __init__(self):
-                self.model_base = str(temp_model_dir)
-                self.prompt = "test prompt"
-                self.video_size = (720, 1280)
-                self.infer_steps = 50
-                self.latent_channels = 16
-                self.batch_size = 1  # 添加batch_size属性
-                self.vae = "884-16c-hy"
-
-        mock.model_args = ModelArgs()
-        mock._validate_args = Mock()
-
-        # 创建模拟的parser
-        mock_parser = Mock()
-        mock_parser.parse_args = Mock(return_value=mock.model_args)
-        mock._get_parser = Mock(return_value=mock_parser)
-        mock.sanity_check_args = Mock(return_value=mock.model_args)
-        return mock
-
-    @pytest.fixture
-    def base_override(self):
-        """基础配置覆盖类"""
-
-        class Override:
-            def __init__(self, config):
-                self.config = config
-
-            def __getitem__(self, key):
-                return self.config[key]
-
-            def keys(self):
-                return self.config.keys()
-
-        return Override
+    def test_set_model_args_compat(adapter):
+        adapter.set_model_args({"infer_steps": 55})
+        assert adapter.inference_config.infer_steps == 55
 
 # ------------------------------ 校准推理测试 ------------------------------
-class TestRunCalibInference:
+class TestInferenceDumpCalibData:
     @staticmethod
-    def test_run_calib_inference_success(mock_self):
-        """测试校准推理成功执行"""
-        HunyuanVideoModelAdapter.run_calib_inference(mock_self)
-
-        # 验证predict被调用
+    def test_inference_dump_calib_data_success(mock_self):
+        """测试校准 dump 推理成功执行"""
+        inference_config = HunyuanVideoModelAdapter.HunyuanVideoInferenceConfig(
+            video_size=(720, 1280),
+            infer_steps=50,
+            seed=42,
+        )
+        dataset = [VlmCalibSample(text="calib prompt")]
+        with patch("msmodelslim.model.hunyuan_video.model_adapter.torch") as mock_torch, \
+                patch("msmodelslim.model.hunyuan_video.model_adapter.tqdm") as mock_tqdm, \
+                patch("msmodelslim.model.hunyuan_video.model_adapter.time") as mock_time:
+            mock_tqdm.return_value.__iter__.return_value = dataset
+            mock_time.time.side_effect = [1.0, 3.0]
+            mock_stream = Mock()
+            mock_torch.npu.Stream.return_value = mock_stream
+            HunyuanVideoModelAdapter.inference_dump_calib_data(
+                mock_self,
+                dataset=dataset,
+                inference_config=inference_config,
+            )
         mock_self.hunyuan_video_sampler.predict.assert_called_once()
+        _, kwargs = mock_self.hunyuan_video_sampler.predict.call_args
+        assert kwargs["prompt"] == "calib prompt"
 
-        # 验证日志输出
-        from msmodelslim.model.hunyuan_video.model_adapter import logging
-        logging.info.assert_called_once()
+    @staticmethod
+    def test_inference_dump_empty_dataset_raises(mock_self):
+        inference_config = HunyuanVideoModelAdapter.HunyuanVideoInferenceConfig()
+        with pytest.raises(SchemaValidateError):
+            HunyuanVideoModelAdapter.inference_dump_calib_data(
+                mock_self, dataset=[], inference_config=inference_config,
+            )
 
     @pytest.fixture
     def mock_self(self):
-        """创建模拟的self对象"""
         mock = Mock()
-
-        # 模拟model_args
-        mock.model_args = Mock(
-            prompt="test prompt",
+        mock.model_args = argparse.Namespace(
             video_size=(720, 1280),
             video_length=129,
             seed=42,
@@ -565,13 +533,10 @@ class TestRunCalibInference:
             num_videos=1,
             flow_shift=7.0,
             batch_size=1,
-            embedded_cfg_scale=6.0
+            embedded_cfg_scale=6.0,
         )
-
-        # 模拟hunyuan_video_sampler
         mock.hunyuan_video_sampler = Mock()
         mock.hunyuan_video_sampler.predict = Mock(return_value=Mock())
-
         return mock
 
     @pytest.fixture(autouse=True)
@@ -700,86 +665,6 @@ class TestSetupCache:
                         {'mindiesd': mock_mindiesd}):
             yield mock
 
-# ------------------------------ 参数解析器测试 ------------------------------
-class TestGetParser:
-    @staticmethod
-    def test_get_parser_structure(mock_self):
-        """测试参数解析器结构"""
-        # 创建一个真实的parser用于测试
-        parser = argparse.ArgumentParser(description="HunyuanVideo inference script")
-
-        # 模拟每个add方法，让它们返回这个parser
-        mock_self._HunyuanVideoModelAdapter__add_device_args = Mock(return_value=parser)
-        mock_self._HunyuanVideoModelAdapter__add_network_args = Mock(return_value=parser)
-        mock_self._HunyuanVideoModelAdapter__add_extra_models_args = Mock(return_value=parser)
-        mock_self._HunyuanVideoModelAdapter__add_denoise_schedule_args = Mock(return_value=parser)
-        mock_self._HunyuanVideoModelAdapter__add_inference_args = Mock(return_value=parser)
-        mock_self._HunyuanVideoModelAdapter__add_parallel_args = Mock(return_value=parser)
-        mock_self._HunyuanVideoModelAdapter__add_ditcache_args = Mock(return_value=parser)
-        mock_self._HunyuanVideoModelAdapter__add_attentioncache_args = Mock(return_value=parser)
-        mock_self._HunyuanVideoModelAdapter__add_quant_args = Mock(return_value=parser)
-
-        result = HunyuanVideoModelAdapter._get_parser(mock_self)
-
-        assert isinstance(result, argparse.ArgumentParser)
-
-        # 验证所有add方法都被调用
-        mock_self._HunyuanVideoModelAdapter__add_device_args.assert_called_once()
-        mock_self._HunyuanVideoModelAdapter__add_network_args.assert_called_once()
-        mock_self._HunyuanVideoModelAdapter__add_extra_models_args.assert_called_once()
-        mock_self._HunyuanVideoModelAdapter__add_denoise_schedule_args.assert_called_once()
-        mock_self._HunyuanVideoModelAdapter__add_inference_args.assert_called_once()
-        mock_self._HunyuanVideoModelAdapter__add_parallel_args.assert_called_once()
-        mock_self._HunyuanVideoModelAdapter__add_ditcache_args.assert_called_once()
-        mock_self._HunyuanVideoModelAdapter__add_attentioncache_args.assert_called_once()
-        mock_self._HunyuanVideoModelAdapter__add_quant_args.assert_called_once()
-
-    @staticmethod
-    def test_parser_add_methods_called(mock_self):
-        """测试所有add方法被调用"""
-        # 创建模拟方法
-        mock_device = Mock()
-        mock_network = Mock()
-        mock_extra = Mock()
-        mock_denoise = Mock()
-        mock_inference = Mock()
-        mock_parallel = Mock()
-        mock_ditcache = Mock()
-        mock_attentioncache = Mock()
-        mock_quant = Mock()
-
-        # 绑定模拟方法到mock_self
-        mock_self._HunyuanVideoModelAdapter__add_device_args = mock_device
-        mock_self._HunyuanVideoModelAdapter__add_network_args = mock_network
-        mock_self._HunyuanVideoModelAdapter__add_extra_models_args = mock_extra
-        mock_self._HunyuanVideoModelAdapter__add_denoise_schedule_args = mock_denoise
-        mock_self._HunyuanVideoModelAdapter__add_inference_args = mock_inference
-        mock_self._HunyuanVideoModelAdapter__add_parallel_args = mock_parallel
-        mock_self._HunyuanVideoModelAdapter__add_ditcache_args = mock_ditcache
-        mock_self._HunyuanVideoModelAdapter__add_attentioncache_args = mock_attentioncache
-        mock_self._HunyuanVideoModelAdapter__add_quant_args = mock_quant
-
-        # 调用方法
-        HunyuanVideoModelAdapter._get_parser(mock_self)
-
-        # 验证所有add方法都被调用
-        mock_device.assert_called_once()
-        mock_network.assert_called_once()
-        mock_extra.assert_called_once()
-        mock_denoise.assert_called_once()
-        mock_inference.assert_called_once()
-        mock_parallel.assert_called_once()
-        mock_ditcache.assert_called_once()
-        mock_attentioncache.assert_called_once()
-        mock_quant.assert_called_once()
-
-    @pytest.fixture
-    def mock_self(self):
-        """创建模拟的self对象"""
-        mock = Mock()
-        mock._check_import_dependency = Mock()
-        return mock
-
 # ------------------------------ 依赖检查测试 ------------------------------
 class TestCheckImportDependency:
     @staticmethod
@@ -810,48 +695,3 @@ class TestCheckImportDependency:
         return Mock()
 
 
-# ------------------------------ 参数检查测试 ------------------------------
-class TestSanityCheckArgs:
-    @staticmethod
-    def test_valid_vae_pattern(mock_self):
-        """测试有效的VAE模式"""
-        args = argparse.Namespace()
-        args.vae = "884-16c-hy"
-        args.latent_channels = 16
-
-        result = HunyuanVideoModelAdapter._HunyuanVideoModelAdapter__sanity_check_args(mock_self, args)
-        assert result == args
-
-    @staticmethod
-    def test_invalid_vae_pattern(mock_self):
-        """测试无效的VAE模式"""
-        args = argparse.Namespace()
-        args.vae = "invalid-pattern"
-        args.latent_channels = 16
-
-        with pytest.raises(SchemaValidateError):
-            HunyuanVideoModelAdapter._HunyuanVideoModelAdapter__sanity_check_args(mock_self, args)
-
-    @staticmethod
-    def test_latent_channels_mismatch(mock_self):
-        """测试潜在通道不匹配"""
-        args = argparse.Namespace()
-        args.vae = "884-16c-hy"  # 通道数为16
-        args.latent_channels = 32  # 不匹配
-
-        with pytest.raises(SchemaValidateError):
-            HunyuanVideoModelAdapter._HunyuanVideoModelAdapter__sanity_check_args(mock_self, args)
-
-    @staticmethod
-    def test_auto_latent_channels(mock_self):
-        """测试自动设置潜在通道"""
-        args = argparse.Namespace()
-        args.vae = "884-16c-hy"
-        args.latent_channels = None
-
-        result = HunyuanVideoModelAdapter._HunyuanVideoModelAdapter__sanity_check_args(mock_self, args)
-        assert result.latent_channels == 16
-
-    @pytest.fixture
-    def mock_self(self):
-        return Mock()
