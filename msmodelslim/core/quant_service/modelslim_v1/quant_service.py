@@ -19,14 +19,16 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from pathlib import Path
-from typing import Optional, Literal, List
+from typing import Any, Dict, Optional, Literal, List, Type
 
 import torch
+from msmodelslim.format.compressed_tensors_format.compressed_tensors import CompressedTensorsQuantFormatConfig
+from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
 
 from msmodelslim.core.const import RunnerType, DeviceType
-from msmodelslim.core.context import ContextFactory, ContextManager, IContextFactory
-from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
+from msmodelslim.core.context import ContextManager, IContextFactory
 from msmodelslim.core.quant_service import KeyInfoPersistenceInfra
+from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.core.runner.pipeline_parallel_runner import PPRunner
@@ -35,6 +37,7 @@ from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
 from .quant_config import ModelslimV1QuantConfig
+from .save import AscendV1Config, DistributedAscendV1Config, MindIEFormatConfig
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
 
 
@@ -48,13 +51,40 @@ class ModelslimV1QuantServiceConfig(QuantServiceConfig):
 class ModelslimV1QuantService(IQuantService):
     backend_name: str = "modelslim_v1"
 
+    #: 保存格式 ``type``（新流程为 ``QuantSaveProcessorConfig.format.type``；
+    #: 旧流程为 ``AscendV1Config`` / ``MindIEFormatConfig`` 等顶层 ``type``）到流程类别与实现类的映射。
+    SAVE_FORMAT_ROUTING_TABLE: Dict[str, Type[Any]] = {
+        "compressed_tensors": CompressedTensorsQuantFormatConfig,
+        "ascendv1_saver": AscendV1Config,
+        "ascendv1_saver_distributed": DistributedAscendV1Config,
+        "mindie_format_saver": MindIEFormatConfig,
+    }
+
+    def _normalize_save_processor_config(self, save_cfg: Any) -> Any:
+        if not isinstance(save_cfg, QuantSaveProcessorConfig):
+            raise SchemaValidateError("save_cfg must be a QuantSaveProcessorConfig",
+                                      action="Please make sure the save_cfg is a QuantSaveProcessorConfig")
+        fmt = save_cfg.format
+        fmt_type = fmt.type
+        cls_type = type(fmt)
+
+        if fmt_type in self.SAVE_FORMAT_ROUTING_TABLE and cls_type != self.SAVE_FORMAT_ROUTING_TABLE[fmt_type]:
+            cfg_cls = self.SAVE_FORMAT_ROUTING_TABLE[fmt_type]
+
+            out = cfg_cls.model_validate(fmt.model_dump(mode="python"))
+            if save_cfg.save_directory:
+                out.set_save_directory(save_cfg.save_directory)
+
+            return out
+        return save_cfg
+
     def __init__(
-        self,
-        quant_service_config: ModelslimV1QuantServiceConfig,
-        dataset_loader: DatasetLoaderInfra,
-        context_factory: IContextFactory,
-        debug_info_persistence: Optional[KeyInfoPersistenceInfra] = None,
-        **kwargs,
+            self,
+            quant_service_config: ModelslimV1QuantServiceConfig,
+            dataset_loader: DatasetLoaderInfra,
+            context_factory: IContextFactory,
+            debug_info_persistence: Optional[KeyInfoPersistenceInfra] = None,
+            **kwargs,
     ):
         self.quant_service_config = quant_service_config
         self.dataset_loader = dataset_loader
@@ -115,10 +145,24 @@ class ModelslimV1QuantService(IQuantService):
             raise SchemaValidateError("device must be a DeviceType",
                                       action="Please make sure the device is a DeviceType")
 
-        return self.quant_process(
-            ModelslimV1QuantConfig.from_base(quant_config),
-            model_adapter, save_path, device, device_indices
-        )
+        if quant_config.spec["save"]:
+            save_list = []
+            for save_cfg in quant_config.spec["save"]:
+                type = save_cfg["type"]
+                if type not in self.SAVE_FORMAT_ROUTING_TABLE:
+                    raise UnsupportedError(f"Unknown save format type: {type!r}",
+                                           action=f"Use one of {sorted(self.SAVE_FORMAT_ROUTING_TABLE)}")
+
+                save_list.append(dict(type="saver", format=save_cfg))
+            quant_config.spec["save"] = save_list
+
+            return self.quant_process(
+                ModelslimV1QuantConfig.from_base(quant_config),
+                model_adapter, save_path, device, device_indices
+            )
+
+        raise UnsupportedError("No save format type found",
+                               action="Please use one of the supported save format types")
 
     def quant_process(self,
                       quant_config: ModelslimV1QuantConfig,
@@ -165,12 +209,14 @@ class ModelslimV1QuantService(IQuantService):
         with ContextManager(ctx):
             # 前置阶段：每阶段独立 process + dataset，结果通过 get_current_context() 传递到主阶段
             for idx, prior_stage in enumerate(quant_config.spec.prior):
-                get_logger().info("==========QUANTIZATION: Prior Stage %s/%s==========", idx + 1, len(quant_config.spec.prior))
+                get_logger().info("==========QUANTIZATION: Prior Stage %s/%s==========", idx + 1,
+                                  len(quant_config.spec.prior))
                 prior_dataset_name = prior_stage.dataset if prior_stage.dataset else quant_config.spec.dataset
                 if prior_stage.dataset:
                     get_logger().info("Prior stage dataset specified, using dataset: %s", prior_dataset_name)
                 else:
-                    get_logger().info("Prior stage dataset not provided, fallback to spec.dataset: %s", prior_dataset_name)
+                    get_logger().info("Prior stage dataset not provided, fallback to spec.dataset: %s",
+                                      prior_dataset_name)
                 prior_dataset = self.dataset_loader.get_dataset_by_name(prior_dataset_name)
                 get_logger().info("prepare dataset from %s success", prior_dataset_name)
                 runner = _create_runner()
@@ -188,7 +234,9 @@ class ModelslimV1QuantService(IQuantService):
                 runner.add_processor(processor_cfg=process_cfg)
             if save_path is not None:
                 for save_cfg in quant_config.spec.save:
-                    runner.add_processor(processor_cfg=save_cfg)
+                    runner.add_processor(
+                        processor_cfg=self._normalize_save_processor_config(save_cfg)
+                    )
             runner.run(calib_data=dataset, device=device, device_indices=device_indices)
         get_logger().info(f"==========QUANTIZATION: END==========")
 
