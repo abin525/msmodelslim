@@ -124,6 +124,11 @@ class GraphEdge:
 class ComputationGraph(nx.DiGraph):
     """计算图类，继承自 networkx.DiGraph。
 
+    **重要**: 请使用封装方法（iter_nodes、iter_edges、get_node、get_edge）
+    访问节点和边，避免直接使用 nx.DiGraph 原生方法。
+
+    原生方法（如 nodes()、edges()）返回的是 node_id，而非 GraphNode 对象。
+
     Attributes:
         _nodes: 节点 ID 到 GraphNode 的映射
         _edges: 边 ID 到 GraphEdge 的映射
