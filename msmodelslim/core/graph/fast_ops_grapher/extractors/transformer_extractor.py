@@ -1,7 +1,6 @@
 """transformer_extractor.py 定义了 TransformerExtractor 类，用于从 transformers 库的模型中提取计算图。"""
 from typing import Any, Tuple, Dict
 import torch
-from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph.fast_ops_grapher.extractors.base_extractor import BaseExtractor
 
 
@@ -34,7 +33,7 @@ class TransformerExtractor(BaseExtractor):
 class TransformerAutoExtractor(TransformerExtractor):
     """TransformerAutoExtractor 用于从模型路径加载AutoModel并提取计算图。"""
     @staticmethod
-    def create(model_path, trust_remote_code=False, device=DeviceType.CPU) -> 'TransformerExtractor':
+    def create(model_path, trust_remote_code=False, device="cpu") -> 'TransformerExtractor':
         from transformers import AutoTokenizer, AutoModelForCausalLM
         tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=trust_remote_code)
         with torch.device(device):
