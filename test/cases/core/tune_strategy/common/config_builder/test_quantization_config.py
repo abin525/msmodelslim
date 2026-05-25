@@ -8,17 +8,23 @@ import pytest
 
 from msmodelslim.core.practice import Metadata
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1ServiceConfig
-from msmodelslim.core.quant_service.modelslim_v1.save import AscendV1Config
 from msmodelslim.core.tune_strategy.common.config_builder.quantization_config import (
     QuantizationConfig,
     TuningSearchSpace,
 )
+from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig
 from msmodelslim.processor.base import AutoProcessorConfigList
+from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
 
 
 def _default_save():
-    """ModelslimV1ServiceConfig.save 至少需要一项"""
-    return [AscendV1Config(type="ascendv1_saver", part_file_size=4)]
+    """ModelslimV1ServiceConfig.save 至少需要一项（新 QuantSaveProcessorConfig schema）"""
+    return [
+        QuantSaveProcessorConfig(
+            type="saver",
+            format=AscendV1QuantFormatConfig(part_file_size=4),
+        )
+    ]
 
 
 class TestQuantizationConfig:

@@ -9,12 +9,13 @@ Unit tests for msmodelslim.core.tune_strategy.common.config_builder.expert_exper
 """
 import pytest
 
-from msmodelslim.core.practice import Metadata
 from msmodelslim.core.tune_strategy.common.config_builder.expert_experience.expert_experience import (
     StructureConfig,
     ExpertExperienceLoader,
     ExpertExperienceConfigBuilder,
 )
+from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig
+from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
 from msmodelslim.utils.exception import UnsupportedError, SchemaValidateError
 
 
@@ -240,6 +241,12 @@ class TestExpertExperienceConfigBuilder:
         config = builder.build(
             quant_type="w8a8",
             structure_configs=structure_configs,
+            spec_save=[
+                QuantSaveProcessorConfig(
+                    type="saver",
+                    format=AscendV1QuantFormatConfig(part_file_size=4),
+                )
+            ],
         )
         assert config.apiversion == "modelslim_v1"
         assert config.metadata.config_id == "standing_high_with_experience"

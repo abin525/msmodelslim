@@ -6,15 +6,16 @@ Unit tests for standing_high_with_experience: interface and strategy.
 
 命名约定：test_对象_断言_when_条件。注释中需写清场景、预期。
 """
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from msmodelslim.core.const import DeviceType, QuantType
-from msmodelslim.core.runner.pipeline_interface import PipelineInterface
+from msmodelslim.core.tune_strategy.common.config_builder.expert_experience.expert_experience import (
+    ExpertExperienceConfigBuilder,
+)
 from msmodelslim.core.tune_strategy.common.config_builder.expert_experience import StructureConfig
-from msmodelslim.core.tune_strategy.standing_high.standing_high_interface import StandingHighInterface
+from test.cases.core.tune_strategy.standing_high.test_standing_high import _MockModel as _StandingHighMockModel
 from msmodelslim.core.tune_strategy.standing_high_with_experience.strategy import (
     StandingHighWithExperienceStrategy,
     StandingHighWithExperienceStrategyConfig,
@@ -23,48 +24,32 @@ from msmodelslim.core.tune_strategy.standing_high_with_experience.strategy impor
 from msmodelslim.core.tune_strategy.standing_high_with_experience.standing_high_with_experience_interface import (
     StandingHighWithExperienceInterface,
 )
+from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig
+from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 
 
-class _MockModel(StandingHighWithExperienceInterface, StandingHighInterface, PipelineInterface):
+def _default_quant_save_list():
+    return [
+        QuantSaveProcessorConfig(
+            type="saver",
+            format=AscendV1QuantFormatConfig(part_file_size=4),
+        )
+    ]
+
+
+@pytest.fixture(autouse=True)
+def _patch_expert_builder_spec_save(monkeypatch):
+    """ExpertExperienceConfigBuilder 默认 build_spec_save 仍返回 AscendV1Config。"""
+    monkeypatch.setattr(
+        ExpertExperienceConfigBuilder,
+        "build_spec_save",
+        lambda self, **kwargs: _default_quant_save_list(),
+    )
+
+
+class _MockModel(_StandingHighMockModel, StandingHighWithExperienceInterface):
     """Mock model implementing StandingHighWithExperienceInterface."""
-
-    @property
-    def model_type(self):
-        return "test"
-
-    @property
-    def model_path(self):
-        return Path("/tmp/test")
-
-    @property
-    def trust_remote_code(self):
-        return False
-
-    def handle_dataset(self, dataset, device=DeviceType.NPU):
-        return list(dataset) if dataset else []
-
-    def load_model(self, device=DeviceType.NPU):
-        m = MagicMock()
-        m.to = MagicMock(return_value=None)
-        return m
-
-    # PipelineInterface minimal implementations (not used in these unit tests).
-    def init_model(self, device: DeviceType = DeviceType.NPU):
-        return MagicMock()
-
-    def generate_model_visit(self, model):
-        if False:  # pragma: no cover
-            yield None
-        return
-
-    def generate_model_forward(self, model, inputs):
-        if False:  # pragma: no cover
-            yield None
-        return
-
-    def enable_kv_cache(self, model, need_kv_cache: bool) -> None:
-        return None
 
 
 class TestStandingHighWithExperienceStrategyConfig:
@@ -316,13 +301,12 @@ class TestStandingHighWithExperienceStrategy:
         场景：某组策略的 AutoSessionProcessor.from_config 抛出 UnsupportedError。
         预期：该组被过滤掉，其余组保留。
         """
-        from msmodelslim.utils.exception import UnsupportedError as UE
         config = self._make_config()
         loader = self._make_dataset_loader()
         strategy = StandingHighWithExperienceStrategy(config=config, dataset_loader=loader)
         model = _MockModel()
         # 第一组第一个 processor 不支持，第二组支持
-        mock_from_config.side_effect = [UE("not supported"), None]
+        mock_from_config.side_effect = [UnsupportedError("not supported"), None]
         strategies = [
             [{"type": "flex_smooth_quant"}],
             [{"type": "iter_smooth"}],
