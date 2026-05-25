@@ -29,8 +29,10 @@ __all__ = [
     "MXWeightPerBlockMinmax",
     "MXActPerBlockMinmax",
     "WeightPerChannelGPTQ",
-    "WeightFouroverSixQuantizer",
     "ActPerTensorNone",
+    "MXWeightDualScaleMinmax",
+    "MXActDualScaleMinmax"
+    "WeightFouroverSixQuantizer",
 ]
 
 from .impl.histogram import ActPerTensorHistogram
@@ -39,4 +41,5 @@ from .impl.minmax import ActPerTokenMinmax, ActPerTensorMinmax, WeightPerChannel
 from .impl.ssz import WeightPerChannelSsz
 from .impl.gptq import WeightPerChannelGPTQ
 from .impl.none import ActPerTensorNone
+from .impl.dualscale import MXWeightDualScaleMinmax, MXActDualScaleMinmax
 from .impl.fouroversix import WeightFouroverSixQuantizer
