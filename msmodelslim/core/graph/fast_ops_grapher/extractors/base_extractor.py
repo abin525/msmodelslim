@@ -42,6 +42,14 @@ OPERATIONS_TO_REMOVE = [
 
 
 def _remove_simple_node(node: GraphNode) -> None:
+    """移除简单操作节点，并重新连接其前驱和后继节点。
+
+    当前只处理单输出的简单操作（如 view、transpose 等）。
+    多输出操作（如 split、chunk）保留在图中，因为它们会影响数据流拓扑。
+
+    Args:
+        node: 要移除的节点（必须属于某个 graph）
+    """
     graph = node.graph
 
     predecessors = node.get_predecessors()
