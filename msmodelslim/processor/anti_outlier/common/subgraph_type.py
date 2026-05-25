@@ -32,6 +32,14 @@ class Subgraph:
 
 
 @dataclass
+class LinearSubgraph(Subgraph):
+    """单个 Linear 子图"""
+
+    linear: nn.Linear
+    linear_name: Optional[str] = None
+
+
+@dataclass
 class NonFusionSubgraph(Subgraph):
     """
     该子图代表了非融合操作符。

@@ -26,5 +26,11 @@ __all__ = [
     "fake_quantize",
 ]
 
-from .base_api import calculate_qparam, quantize, dequantize, fake_quantize
+from .base_api import (
+    calculate_qparam,
+    quantize,
+    dequantize,
+    fake_quantize,
+)
+from . import impl  # noqa: F401 — register QFuncRegistry implementations
 from .manager import APIManager

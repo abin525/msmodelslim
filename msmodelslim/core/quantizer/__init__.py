@@ -29,7 +29,7 @@ __all__ = [
     "MXWeightPerBlockMinmax",
     "MXActPerBlockMinmax",
     "WeightPerChannelGPTQ",
-    "ActPerTensorNone"
+    "ActPerTensorNone",
 ]
 
 from .impl.histogram import ActPerTensorHistogram
