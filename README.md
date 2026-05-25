@@ -11,7 +11,7 @@
   <!-- 用分隔线替代背景 -->
 
 [![License](https://img.shields.io/badge/license-MulanPSL--2.0-blue)](https://gitcode.com/Ascend/msmodelslim/blob/master/LICENSE)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Keithwwa/msmodelslim)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Keithwwa/msmodelslim)asd
 <br><br>
 [🌐项目主页](https://gitcode.com/Ascend/msmodelslim) |
 [📖工具文档](https://msmodelslim.readthedocs.io/zh-cn/latest/) |
