@@ -24,7 +24,7 @@ import logging
 from typing import Any, Dict, List, Literal
 
 import torch.nn as nn
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
@@ -84,7 +84,9 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
     def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:
         _ = device
         self._load_pipeline()
-        return {"": self.transformer}
+        experts = {"": self.transformer}
+        self._bind_expert_sub_adapters(experts)
+        return experts
 
     def quantization_context(self):
         # 单 DiT：仅包装 transformer

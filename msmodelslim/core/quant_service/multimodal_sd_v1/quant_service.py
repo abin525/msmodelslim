@@ -97,9 +97,6 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
         save_path = config.save_path
         device = config.device
 
-        # 保存原始transformer以备恢复
-        original_transformer = model_adapter.transformer
-
         # 遍历所有专家模型进行量化
         for expert_name, expert_model in models.items():
             get_logger().info(f"========== Quantizing {expert_name} ==========")
@@ -108,7 +105,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                 get_logger().error(f"========== Calib data missing {expert_name}, continued ==========")
                 continue
 
-            model_adapter.transformer = expert_model
+            expert_adapter = model_adapter.get_expert_adapter(expert_name)
 
             # 自动生成专家专属保存路径
             if expert_name != '':
@@ -129,14 +126,14 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             if quant_config.spec.runner != "layer_wise":
                 get_logger().warning(f"runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
 
-            runner = LayerWiseRunner(adapter=model_adapter)
+            runner = LayerWiseRunner(adapter=expert_adapter)
             ctx = self.context_factory.create()
             with ContextManager(ctx=ctx):
                 for process_cfg in final_process_cfg:
                     runner.add_processor(processor_cfg=process_cfg)
 
                 try:
-                    with model_adapter.quantization_context():
+                    with expert_adapter.quantization_context():
                         runner.run(
                             calib_data=calib_data[expert_name],
                             device=device,
@@ -162,8 +159,6 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                     self.debug_info_persistence.save_from_context(ctx=ctx)
                 except Exception as e:
                     get_logger().warning(f"Failed to save debug info: {e}")
-
-        model_adapter.transformer = original_transformer
 
     def quant_process(self, quant_config: MultimodalSDModelslimV1QuantConfig,
                       model_adapter: MultimodalPipelineInterface,

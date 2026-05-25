@@ -84,10 +84,12 @@ class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
     def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:
         _ = device
         self._load_pipeline()
-        return {
+        experts = {
             "low_noise_model": self.low_noise_model,
             "high_noise_model": self.high_noise_model,
         }
+        self._bind_expert_sub_adapters(experts)
+        return experts
 
     def quantization_context(self):
         # 双专家 DiT：进入 low/high 的 autocast + no_sync 上下文
