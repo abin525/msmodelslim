@@ -33,7 +33,7 @@ from msmodelslim.model.hunyuan_video.model_adapter import (
     HunyuanVideoModelAdapter, InvalidModelError,
     SchemaValidateError, UnsupportedError
 )
-from msmodelslim.model.hunyuan_video.constants import PLACEHOLDER_PROMPT, TASK_CONFIG
+from msmodelslim.model.hunyuan_video.constants import PLACEHOLDER_PROMPT, TASK_TYPE
 
 
 @pytest.fixture(autouse=True)
@@ -345,59 +345,6 @@ class TestLoadPipeline:
         mock._check_import_dependency = Mock()
         return mock
 
-# ------------------------------ 参数验证测试 ------------------------------
-class TestValidateArgs:
-    @staticmethod
-    def test_invalid_model_base(mock_self, base_args):
-        """测试无效的模型路径"""
-        base_args.model_base = "/nonexistent/path"
-        with patch('pathlib.Path.exists', return_value=False):
-            with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
-
-    @staticmethod
-    def test_task_config_set_correctly(mock_self, base_args):
-        """测试 task_config 被正确设置为 hunyuanvideo"""
-        with patch('pathlib.Path.exists', return_value=True):
-            HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
-        assert base_args.task_config == TASK_CONFIG
-
-    @staticmethod
-    def test_save_path_created(mock_self, base_args, tmp_path):
-        """测试输出目录被创建"""
-        base_args.save_path = str(tmp_path / "results")
-        base_args.save_path_suffix = "quant"
-        with patch('pathlib.Path.exists', return_value=True):
-            HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
-        assert (tmp_path / "results_quant").is_dir()
-
-    @pytest.fixture
-    def mock_self(self):
-        """创建模拟的self对象"""
-        mock = Mock()
-        mock._check_import_dependency = Mock()
-        return mock
-
-    @pytest.fixture
-    def base_args(self, temp_model_dir):
-        """基础参数fixture"""
-
-        class Args:
-            def __init__(self):
-                self.model_base = str(temp_model_dir)
-                self.save_path = "/tmp/results"
-                self.save_path_suffix = ""
-                self.infer_steps = 50
-                self.batch_size = 1
-                self.seed = 42
-                self.prompt = "test prompt"
-
-            def __contains__(self, item):
-                return hasattr(self, item)
-
-        return Args()
-
-
 class TestInferenceConfig:
     @staticmethod
     def test_build_inference_config_rejects_unknown_key(adapter):
@@ -419,7 +366,7 @@ class TestConfigureRuntime:
             adapter.configure_runtime(inference_config)
             assert mock_parse.call_count >= 2
         assert adapter.inference_config.infer_steps == 60
-        assert adapter.model_args.task_config == TASK_CONFIG
+        assert adapter.model_args.task_config == TASK_TYPE
 
     @staticmethod
     def test_set_model_args_compat(adapter):

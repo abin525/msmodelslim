@@ -46,6 +46,7 @@ from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, F
     OnlineQuaRotInterface
 from .constants import (
     DIT_WEIGHT_REL,
+    HYVIDEO_CLI_LIST_FIELDS,
     PLACEHOLDER_PROMPT,
     TASK_TYPE,
     TEXT_ENCODER_2_PATH_REL,
@@ -183,12 +184,19 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
 
+    def _runtime_value(self, inference_config: Any, name: str) -> Any:
+        """YAML inference_config 优先，未配置则回退 configure_runtime 后的 model_args。"""
+        val = getattr(inference_config, name, None)
+        if val is not None:
+            return val
+        return getattr(self.model_args, name, None)
+
     def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
         stream = torch.npu.Stream()
-        video_size = inference_config.video_size or tuple(self.model_args.video_size)
+        video_size = tuple(self._runtime_value(inference_config, "video_size") or self.model_args.video_size)
 
         for sample in tqdm(dataset, desc="Dump calib data by float model inference"):
-            seed = inference_config.seed if inference_config.seed is not None else self.model_args.seed
+            seed = self._runtime_value(inference_config, "seed")
             if seed is not None and seed >= 0:
                 random.seed(seed)
                 torch.manual_seed(seed)
@@ -201,19 +209,15 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                 prompt=sample.text,
                 height=video_size[0],
                 width=video_size[1],
-                video_length=inference_config.video_length or self.model_args.video_length,
+                video_length=self._runtime_value(inference_config, "video_length"),
                 seed=seed,
-                negative_prompt=inference_config.neg_prompt if inference_config.neg_prompt is not None else self.model_args.neg_prompt,
-                infer_steps=inference_config.infer_steps or self.model_args.infer_steps,
-                guidance_scale=inference_config.cfg_scale if inference_config.cfg_scale is not None else self.model_args.cfg_scale,
-                num_videos_per_prompt=inference_config.num_videos or self.model_args.num_videos,
-                flow_shift=inference_config.flow_shift if inference_config.flow_shift is not None else self.model_args.flow_shift,
-                batch_size=inference_config.batch_size or self.model_args.batch_size,
-                embedded_guidance_scale=(
-                    inference_config.embedded_cfg_scale
-                    if inference_config.embedded_cfg_scale is not None
-                    else self.model_args.embedded_cfg_scale
-                ),
+                negative_prompt=self._runtime_value(inference_config, "neg_prompt"),
+                infer_steps=self._runtime_value(inference_config, "infer_steps"),
+                guidance_scale=self._runtime_value(inference_config, "cfg_scale"),
+                num_videos_per_prompt=self._runtime_value(inference_config, "num_videos"),
+                flow_shift=self._runtime_value(inference_config, "flow_shift"),
+                batch_size=self._runtime_value(inference_config, "batch_size"),
+                embedded_guidance_scale=self._runtime_value(inference_config, "embedded_cfg_scale"),
             )
             stream.synchronize()
             end = time.time()
@@ -311,18 +315,22 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
 
     @staticmethod
     def _namespace_to_argv(namespace_dict: Dict[str, Any]) -> List[str]:
+        """Namespace → hyvideo parse_args(namespace=...) 所需的 argv 片段。"""
         argv: List[str] = []
         for key, val in namespace_dict.items():
             if val is None:
                 continue
             flag = "--" + key.replace("_", "-")
+            if isinstance(val, dict):
+                continue
             if isinstance(val, bool):
                 if val:
                     argv.append(flag)
                 continue
             if isinstance(val, (list, tuple)):
-                argv.append(flag)
-                argv.extend(str(v) for v in val)
+                if key in HYVIDEO_CLI_LIST_FIELDS:
+                    argv.append(flag)
+                    argv.extend(str(v) for v in val)
                 continue
             argv.extend([flag, str(val)])
         return argv

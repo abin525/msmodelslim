@@ -99,15 +99,15 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
         self.wan_ti2v.generate(
             prompt,
             img,
-            size=SIZE_CONFIGS[inference_config.size],
-            max_area=MAX_AREA_CONFIGS[inference_config.size],
-            frame_num=inference_config.frame_num,
-            shift=inference_config.sample_shift,
-            sample_solver=inference_config.sample_solver,
-            sampling_steps=inference_config.sample_steps,
-            guide_scale=inference_config.sample_guide_scale,
-            seed=inference_config.base_seed,
-            offload_model=inference_config.offload_model,
+            size=SIZE_CONFIGS[self._runtime_value(inference_config, "size")],
+            max_area=MAX_AREA_CONFIGS[self._runtime_value(inference_config, "size")],
+            frame_num=self._runtime_value(inference_config, "frame_num"),
+            shift=self._runtime_value(inference_config, "sample_shift"),
+            sample_solver=self._runtime_value(inference_config, "sample_solver"),
+            sampling_steps=self._runtime_value(inference_config, "sample_steps"),
+            guide_scale=self._runtime_value(inference_config, "sample_guide_scale"),
+            seed=self._runtime_value(inference_config, "base_seed"),
+            offload_model=self._runtime_value(inference_config, "offload_model"),
         )
 
     def _build_wan_pipeline(self, args, cfg, device, rank) -> None:
