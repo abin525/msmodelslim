@@ -24,7 +24,7 @@ from typing import List, Optional, Any, Generator
 import torch
 from torch import distributed as dist
 from torch import nn
-from torch.utils.data import DataLoader, DistributedSampler
+from torch.utils.data import DataLoader, DistributedSampler, Sampler
 
 from msmodelslim.core.base.protocol import ProcessRequest, BatchProcessRequest, DataUnit
 from msmodelslim.core.const import DeviceType
@@ -217,8 +217,11 @@ class GeneratedRunner(BaseRunner):
 
         unit_list = [unit for unit in process_unit]
 
+        get_logger().info("Scheduler starting pre_run for %d units", len(process_unit))
         _ = [unit.pre_run() for unit in process_unit]
+        get_logger().info("Scheduler pre_run completed, starting init_generators")
         _ = [unit.init_generators() for unit in process_unit]
+        get_logger().info("Scheduler init_generators completed")
 
         while unit_list:
 
@@ -268,8 +271,23 @@ def _get_input_datas(model_adapter: PipelineInterface,
     return data_loader
 
 
+class _ContiguousSampler(Sampler):
+    """Assign contiguous chunks to each rank (not interleaved like DistributedSampler)."""
+    def __init__(self, dataset, rank, world_size, drop_last=True):
+        n = len(dataset) // world_size
+        self.indices = list(range(rank * n, (rank + 1) * n)) if n > 0 else []
+    def __len__(self):
+        return len(self.indices)
+    def __iter__(self):
+        return iter(self.indices)
+
 def _create_dataloader(dataset, rank, world_size, batch_size) -> DataLoader:
     if not dist.is_initialized() or dist.get_world_size() == 1:
         return dataset
-    sampler = DistributedSampler(dataset, shuffle=False)
+    ws = dist.get_world_size()
+    rk = dist.get_rank()
+    n = len(dataset) // ws
+    get_logger().debug("Rank %d/%d: dataset samples=%d (total=%d) contiguous",
+                      rk, ws, n, len(dataset))
+    sampler = _ContiguousSampler(dataset, rk, ws, drop_last=True)
     return DataLoader(dataset, sampler=sampler, batch_size=None)
