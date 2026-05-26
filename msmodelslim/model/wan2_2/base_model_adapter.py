@@ -272,7 +272,11 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         # 基准默认值 + YAML 覆盖；task/ckpt_dir 由适配器固定，避免改错场景或权重路径。
         merged_args = vars(base_args).copy()
         merged_args.update(override)
-        # 量化校准固定禁用这些推理特性：并行、attention cache、rainfusion，简化量化推理配置和校验。
+        # 量化侧推理优化相关 flag（与 init_model 里 _setup_wan_dit_runtime 配合理解）：
+        # - 并行 / FSDP / vae_parallel：校准在单卡 LayerWise 路径跑，必须关掉，否则与 generate 分布式假设冲突。
+        # - use_attentioncache=False：表示不用「跳步版」attention cache，≠ 不挂 cache；init_model 仍会按
+        #   generate.py 注入默认 CacheAgent（MindIE DiT block.forward 依赖 block.cache.apply，否则无法前向）。
+        # - use_rainfusion=False：rainfusion 无默认 else 注入，仅显式开启时才挂；量化路径不启用。
         merged_args.update({
             "cfg_size": 1,
             "ulysses_size": 1,
@@ -390,6 +394,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             import wan
             from wan.configs import SUPPORTED_SIZES, WAN_CONFIGS
             from wan.utils.prompt_extend import DashScopePromptExpander, QwenPromptExpander
+            from mindiesd import CacheConfig, CacheAgent
         except ImportError as e:
             # Concise import error message
             raise ImportError(
@@ -413,6 +418,91 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         else:
             logging.basicConfig(level=logging.ERROR)
 
+    def _build_attention_cache_config(self, args, blocks_count: int, *, tuned: bool = False):
+        """构造 attention_cache 配置：flag 为 False 时用默认参数（与 generate.py else 分支一致）。"""
+        from mindiesd import CacheConfig
+
+        if tuned and args.use_attentioncache:
+            return CacheConfig(
+                method="attention_cache",
+                blocks_count=blocks_count,
+                steps_count=args.sample_steps,
+                step_start=args.start_step,
+                step_interval=args.attentioncache_interval,
+                step_end=args.end_step,
+            )
+        return CacheConfig(
+            method="attention_cache",
+            blocks_count=blocks_count,
+            steps_count=args.sample_steps,
+        )
+
+    @staticmethod
+    def _attach_attention_cache_to_blocks(transformer: nn.Module, cache, args) -> None:
+        if args.dit_fsdp:
+            for block in transformer._fsdp_wrapped_module.blocks:
+                block._fsdp_wrapped_module.cache = cache
+                block._fsdp_wrapped_module.args = args
+        else:
+            for block in transformer.blocks:
+                block.cache = cache
+                block.args = args
+
+    def _setup_dual_expert_attention_cache(
+        self,
+        args,
+        transformer_low: nn.Module,
+        transformer_high: nn.Module,
+        *,
+        i2v: bool = False,
+    ) -> None:
+        """与 legacy model_adapter / generate.py 一致：始终注入 attention_cache agent。"""
+        from mindiesd import CacheAgent
+
+        if i2v:
+            config_low = self._build_attention_cache_config(
+                args, len(transformer_low.blocks), tuned=True,
+            )
+            config_high = self._build_attention_cache_config(
+                args, len(transformer_high.blocks), tuned=False,
+            )
+        else:
+            config_high = self._build_attention_cache_config(
+                args, len(transformer_high.blocks), tuned=True,
+            )
+            config_low = self._build_attention_cache_config(
+                args, len(transformer_low.blocks), tuned=False,
+            )
+        cache_low = CacheAgent(config_low)
+        cache_high = CacheAgent(config_high)
+        self._attach_attention_cache_to_blocks(transformer_low, cache_low, args)
+        self._attach_attention_cache_to_blocks(transformer_high, cache_high, args)
+
+    def _setup_single_transformer_attention_cache(self, args, transformer: nn.Module) -> None:
+        from mindiesd import CacheAgent
+
+        config = self._build_attention_cache_config(args, len(transformer.blocks), tuned=True)
+        cache = CacheAgent(config)
+        self._attach_attention_cache_to_blocks(transformer, cache, args)
+
+    def _setup_wan_dit_runtime(self, args, *transformers: nn.Module, dual_i2v: bool = False) -> None:
+        """
+        为 DiT 注入 MindIE attention_cache（与 generate.py 一致：始终挂载 agent）。
+
+        rainfusion 无默认注入路径，量化侧在 configure_runtime 固定 use_rainfusion=False，故不在此处理。
+        """
+        if len(transformers) == 2:
+            transformer_low, transformer_high = transformers
+            self._setup_dual_expert_attention_cache(
+                args, transformer_low, transformer_high, i2v=dual_i2v,
+            )
+        elif len(transformers) == 1:
+            self._setup_single_transformer_attention_cache(args, transformers[0])
+        else:
+            raise SchemaValidateError(
+                f"expected 1 or 2 DiT transformers, got {len(transformers)}",
+            )
+
     def _load_pipeline(self):
         from PIL import Image
         import wan
@@ -430,17 +520,6 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         if args.offload_model is None:
             args.offload_model = False if world_size > 1 else True
             logging.info(f"offload_model is not specified, set to {args.offload_model}.")
-
-        # 量化校准路径固定禁用并行、attention cache、rainfusion。
-        args.cfg_size = 1
-        args.ulysses_size = 1
-        args.ring_size = 1
-        args.tp_size = 1
-        args.vae_parallel = False
-        args.t5_fsdp = False
-        args.dit_fsdp = False
-        args.use_attentioncache = False
-        args.use_rainfusion = False
 
         if args.use_prompt_extend:
             if args.prompt_extend_method == "dashscope":

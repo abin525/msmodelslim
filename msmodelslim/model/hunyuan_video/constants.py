@@ -20,9 +20,12 @@ See the Mulan PSL v2 for more details.
 """
 
 # 仅用于 hyvideo parse_args 占位；校准 prompt 来自 dataset（VlmCalibSample.text）。
+from msmodelslim.msmodelslim.model.wan2_2.constants import TASK_TYPES
+
+
 PLACEHOLDER_PROMPT = "msmodelslim calibration placeholder"
 
-TASK_CONFIG = "hunyuanvideo"
+TASK_TYPE = "hunyuanvideo"
 
 DIT_WEIGHT_REL = (
     "hunyuan-video-t2v-720p",

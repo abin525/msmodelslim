@@ -23,7 +23,6 @@ from cmath import inf
 import logging
 import os
 import random
-import sys
 import time
 from importlib import import_module
 from pathlib import Path
@@ -48,13 +47,11 @@ from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, F
 from .constants import (
     DIT_WEIGHT_REL,
     PLACEHOLDER_PROMPT,
-    TASK_CONFIG,
+    TASK_TYPE,
     TEXT_ENCODER_2_PATH_REL,
     TEXT_ENCODER_PATH_REL,
     VAE_PATH_REL,
 )
-
-SUPPORTED_TASKS = ['hunyuan_video']
 
 
 @logger_setter()
@@ -67,17 +64,17 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
     class HunyuanVideoInferenceConfig(BaseModel):
         # 迁移期兼容旧 YAML 的 model_config：允许额外字段透传到 configure_runtime。
         model_config = ConfigDict(extra="allow")
-        video_size: Tuple[int, int] | List[int] | None = None
-        video_length: int | None = None
-        infer_steps: int | None = None
+
+        video_size: Tuple[int, int] | List[int] | None = (720, 1280)
+        video_length: int | None = 129
+        infer_steps: int | None = 50
         seed: int | None = None
         neg_prompt: str | None = None
-        cfg_scale: float | None = None
-        embedded_cfg_scale: float | None = None
-        num_videos: int | None = None
-        flow_shift: float | None = None
-        batch_size: int | None = None
-
+        cfg_scale: float | None = 1.0
+        embedded_cfg_scale: float | None = 6.0
+        num_videos: int | None = 1
+        flow_shift: float | None = 7.0
+        batch_size: int | None = 1
  
 
     def __init__(self,
@@ -127,6 +124,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
     def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:
         _ = device
         self._load_pipeline()
+        # 与 sample_video.py 一致：加载后必须 _setup_cache（block 级 attention_cache，见方法内注释）。
         self._setup_cache()
         return {'': self.transformer}
     
@@ -268,15 +266,20 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
 
         merged_args = vars(base_args).copy()
         merged_args.update(override)
+        # 量化侧推理优化 flag（与 init_model 里 _setup_cache 配合理解，语义对齐 sample_video.py）：
+        # - ulysses/ring/vae_parallel：单卡 LayerWise 校准须关闭，与 _load_pipeline 校验一致。
+        # - use_cache / use_cache_double：DiT 级 block cache（挂 transformer.cache_*），量化关闭。
+        # - use_attentioncache=False：不用「跳步版」attention cache，≠ 不挂 block.cache；init_model 仍走
+        #   _setup_cache 的 else，给每个 block 注入默认 attention_cache（forward 固定 self.cache.apply）。
         merged_args.update(self._fixed_quant_runtime_overrides())
         self._apply_model_paths(merged_args)
 
         self.model_args = self._parse_args_from_hyvideo(self._namespace_to_argv(merged_args))
-        self._finalize_runtime_args(self.model_args)
+        self.model_args.task_config = TASK_TYPE
 
     @staticmethod
     def _fixed_quant_runtime_overrides() -> Dict[str, Any]:
-        """量化校准固定禁用 cache / 并行等推理加速特性。"""
+        """量化校准时写入 parse_args 的固定覆盖项（见 configure_runtime 注释）。"""
         return {
             "ulysses_degree": 1,
             "ring_degree": 1,
@@ -350,49 +353,22 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                 "e.g. export PYTHONPATH=/path/to/hunyuanvideo:$PYTHONPATH"
             ) from e
 
-    def _finalize_runtime_args(self, args) -> None:
-        """parse_args 之后的量化运行态收尾（不校验 prompt，prompt 来自 dataset）。"""
-        models_root_path = Path(args.model_base)
-        if not models_root_path.exists():
-            raise SchemaValidateError(f"`model_base` not exists: {args.model_base}")
-        args.task_config = TASK_CONFIG
-
-        save_path = args.save_path if not args.save_path_suffix else f"{args.save_path}_{args.save_path_suffix}"
-        os.makedirs(save_path, exist_ok=True)
-
-        if args.infer_steps is None:
-            args.infer_steps = 50
-        if not isinstance(args.infer_steps, int):
-            raise SchemaValidateError(
-                f"infer_steps must be an integer, got {type(args.infer_steps).__name__}",
-            )
-        if args.infer_steps <= 0:
-            raise SchemaValidateError("infer_steps must be greater than 0")
-
-        if args.batch_size is None:
-            args.batch_size = 1
-        if not isinstance(args.batch_size, int):
-            raise SchemaValidateError(
-                f"batch_size must be an integer, got {type(args.batch_size).__name__}",
-            )
-        if args.batch_size <= 0:
-            raise SchemaValidateError("batch_size must be greater than 0")
-
-        if args.seed is None:
-            args.seed = 0
-        if args.seed < 0:
-            args.seed = random.randint(0, sys.maxsize)
-
     def _setup_cache(self):
-        # 设置Cache机制
+        """
+        MindIE 推理 cache（非 KV cache）。
+
+        - use_cache / use_cache_double：DiT 双流 block cache，量化 configure_runtime 已关。
+        - block.cache（attention_cache）：无论 use_attentioncache 与否都必须注入 CacheAgent
+          （hyvideo DiT block.forward 走 self.cache.apply，与 sample_video.py else 分支一致）。
+        """
         try:
             from mindiesd import CacheConfig, CacheAgent
         except ImportError as e:
-            # Concise import error message
             raise ImportError(
                 "Failed to import required components from mindiesd. "
             ) from e
         args = self.model_args
+        # DiT 级 dit_block_cache（仅显式开启时生效；量化路径 use_cache* 均为 False）
         if args.use_cache and len(self.transformer.single_blocks) > 0:
             # single
             config_single = CacheConfig(
@@ -422,6 +398,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
             cache_dual = CacheAgent(config_double)
             self.transformer.cache_dual = cache_dual
 
+        # block 级 attention_cache：flag 为 True 用跳步参数，否则仍挂默认 agent（必走 apply）
         if args.use_attentioncache:
             if len(self.transformer.double_blocks) > 0:
                 config_double = CacheConfig(
@@ -470,6 +447,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         from hyvideo.inference import HunyuanVideoSampler
 
         args = self.model_args
+        # 量化单卡路径：configure_runtime 已将 ulysses/ring=1、vae_parallel=False
         if args.ulysses_degree > 1 or args.ring_degree > 1:
             raise UnsupportedError("context parallel are not supported in non-distributed environments")
         if args.vae_parallel:
