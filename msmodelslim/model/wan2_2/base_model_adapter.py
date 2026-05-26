@@ -168,13 +168,21 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
 
+    def _runtime_value(self, inference_config: Any, name: str) -> Any:
+        """YAML inference_config 优先，未配置则回退 configure_runtime 后的 model_args。"""
+        val = getattr(inference_config, name, None)
+        if val is not None:
+            return val
+        return getattr(self.model_args, name, None)
+
     def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
         stream = torch.npu.Stream()
 
         for sample in tqdm(dataset, desc="Dump calib data by float model inference"):
-            torch.manual_seed(inference_config.base_seed)
-            torch.npu.manual_seed(inference_config.base_seed)
-            torch.npu.manual_seed_all(inference_config.base_seed)
+            seed = self._runtime_value(inference_config, "base_seed")
+            torch.manual_seed(seed)
+            torch.npu.manual_seed(seed)
+            torch.npu.manual_seed_all(seed)
             begin = time.time()
             prompt = sample.text
             image_path = sample.image
@@ -257,7 +265,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         将场景 InferenceConfig 落到 model_args（委托 Wan2.2 generate._parse_args 做推理侧校验）。
         """
         from wan.configs import WAN_CONFIGS
-        override = inference_config
+        override = inference_config.model_dump(exclude_none=True)
 
         # 先解析一份「当前场景」基准 args；其字段集合即 generate 支持的全部合法键。
         base_args = self._parse_args_from_generate(self._build_default_generate_cli())
@@ -349,10 +357,14 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
 
         None 不传（走 argparse 默认）；store_true 类 bool 仅在 True 时加 flag；
         offload_model 在推理侧为 str2bool，需显式传 true/false 才能表达 False。
+        tuple/list/dict 不传：如 T2V 的 sample_guide_scale=(3.0, 4.0) 由 generate._validate_args
+        从 WAN_CONFIGS 回填，generate.py 的 --sample_guide_scale 仅支持单个 float。
         """
         argv: List[str] = []
         for key, val in namespace_dict.items():
             if val is None:
+                continue
+            if isinstance(val, (tuple, list, dict)):
                 continue
             if key == "offload_model":
                 argv.extend(["--offload_model", str(val).lower()])
