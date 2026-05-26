@@ -24,11 +24,11 @@ from typing import Type, Tuple
 import torch
 
 from msmodelslim.ir.qal.qregistry import QFuncRegistry
-from msmodelslim.processor.anti_outlier.common.subgraph_type import (
+from msmodelslim.core.graph.subgraph_type import (
     UpDownSubgraph,
 )
 from msmodelslim.processor.anti_outlier.awq.common import AWQConfig, AWQContext
-from msmodelslim.processor.anti_outlier.common.subgraph_type import LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph, Subgraph
+from msmodelslim.core.graph.subgraph_type import LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph, Subgraph
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.processor.anti_outlier.common.subgraph_fusion import SubgraphFusionFactory
 

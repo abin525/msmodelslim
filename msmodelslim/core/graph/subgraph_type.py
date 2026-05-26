@@ -19,74 +19,58 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from torch import nn as nn
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
+from torch import nn as nn
+
 if TYPE_CHECKING:
     from msmodelslim.ir import RMSNormBias
+
 
 class Subgraph:
     pass
 
 
 @dataclass
+class LinearSubgraph(Subgraph):
+    """单个 Linear 子图"""
+
+    linear: nn.Linear
+    linear_name: Optional[str] = None
+
+
+@dataclass
 class NonFusionSubgraph(Subgraph):
-    """
-    该子图代表了非融合操作符。
-    """
+    """非融合操作符子图。"""
+
     linears: List[nn.Linear]
     linear_names: Optional[List[str]] = None
 
+
 @dataclass
 class NormLinearSubgraph(Subgraph):
-    """
-
-    该子图可以用以下计算公式表示：
-
-    x = norm(x)
-    y = torch.cat([linear(x) for linear in linears], dim=-1)
-
-    其中，norm是归一化层，linears是线性层列表。
-
-    """
+    """norm(x) 后接多个 linear 的子图。"""
 
     norm: Union["RMSNormBias"]
     linears: List[nn.Linear]
     linear_names: Optional[List[str]] = None
 
+
 @dataclass
 class LinearLinearSubgraph(Subgraph):
-    """
-    该子图可以用以下计算公式表示：
-
-    y = linear2(linear1(x))
-
-    其中，linear1和linear2是线性层，linear1的输出是linear2的输入。
-    """
+    """linear2(linear1(x)) 子图。"""
 
     linear1: nn.Linear
     linear2: nn.Linear
     linear1_name: Optional[str] = None
     linear2_name: Optional[str] = None
 
+
 @dataclass
 class OVSubgraph(Subgraph):
-    """
-    该子图代表了Attention中的O和V的子图。
+    """Attention O/V 子图。"""
 
-    对于MHA，通常有
-        num_attention_heads = key_value_heads
-
-    对于MQA，通常有
-        key_value_heads = 1
-
-    对于GQA，通常有
-        num_attention_heads > key_value_heads
-        num_attention_heads % key_value_heads == 0
-
-    """
     o_proj: nn.Linear
     v_proj: nn.Linear
     num_attention_heads: int
@@ -95,19 +79,14 @@ class OVSubgraph(Subgraph):
     o_proj_name: Optional[str] = None
     v_proj_name: Optional[str] = None
 
+
 @dataclass
 class UpDownSubgraph(Subgraph):
-    """
-    该子图代表了MLP中的UpDown子图，该子图通常可以用以下计算公式表示：
-
-    y = down_proj(ReLU(gate_proj(x)) * up_proj(x))
-
-    其中，up_proj和down_proj是线性层，gate_proj是sigmoid激活函数，ReLU是激活函数。
-    """
+    """MLP up-down 子图。"""
 
     up_proj: nn.Linear
     down_proj: nn.Linear
-    gate_proj: nn.Linear
+    gate_proj: Optional[nn.Linear]
     up_proj_name: Optional[str] = None
     down_proj_name: Optional[str] = None
     gate_proj_name: Optional[str] = None

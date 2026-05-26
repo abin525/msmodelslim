@@ -8,12 +8,12 @@ import torch
 from torch import nn
 
 from msmodelslim.ir.norm_bias import RMSNormBias
-from msmodelslim.processor.anti_outlier.common.subgraph_type import (
+from msmodelslim.core.graph.subgraph_type import (
     UpDownSubgraph,
 )
 from msmodelslim.processor.anti_outlier.awq.api import awq
 from msmodelslim.processor.anti_outlier.awq.common import AWQConfig, AWQContext, offload
-from msmodelslim.processor.anti_outlier.common.subgraph_type import LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph
+from msmodelslim.core.graph.subgraph_type import LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph
 
 IN_FEATURES = 32
 HIDDEN = 64

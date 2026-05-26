@@ -25,11 +25,14 @@ from typing import Optional, Dict, Any, Callable, List
 from enum import Enum
 import torch.nn as nn
 
-from msmodelslim.processor.anti_outlier.common.subgraph_type import LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph
-from msmodelslim.utils.logging import get_logger
-from msmodelslim.processor.anti_outlier.common.subgraph_type import (
-    UpDownSubgraph
+from msmodelslim.core.graph.subgraph_type import (
+    LinearLinearSubgraph,
+    NonFusionSubgraph,
+    NormLinearSubgraph,
+    OVSubgraph,
+    UpDownSubgraph,
 )
+from msmodelslim.utils.logging import get_logger
 
 
 class StatKey(str, Enum):
@@ -101,23 +104,12 @@ class SubgraphRegistry:
  	    NonFusionSubgraph: "non-fusion"
     }
 
-    NAME_TO_HANDLER = {
-        "norm-linear": "_apply_norm_linear_smooth",
-        "linear-linear": "_apply_linear_linear_smooth",
-        "ov": "_apply_ov_smooth",
-        "up-down": "_apply_up_down_smooth",
-    }
-
     SUPPORTED_TYPES = ["norm-linear", "linear-linear", "ov", "up-down"]
-    
+
     @classmethod
     def get_name(cls, subgraph_type: type) -> str:
         return cls.SUBGRAPH_TO_NAME.get(subgraph_type, "unknown")
-    
-    @classmethod
-    def get_handler_name(cls, subgraph_name: str) -> Optional[str]:
-        return cls.NAME_TO_HANDLER.get(subgraph_name)
-    
+
     @classmethod
     def is_supported(cls, subgraph_name: str) -> bool:
         return subgraph_name in cls.SUPPORTED_TYPES

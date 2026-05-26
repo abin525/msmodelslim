@@ -26,7 +26,7 @@ from typing import Dict, Optional
 import torch
 from torch import nn
 
-from msmodelslim.processor.anti_outlier.common.subgraph_type import UpDownSubgraph, LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph, Subgraph
+from msmodelslim.core.graph.subgraph_type import UpDownSubgraph, LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph, Subgraph
 from msmodelslim.core.context import get_current_context
 
 

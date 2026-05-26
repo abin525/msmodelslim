@@ -36,7 +36,7 @@ from msmodelslim.processor.anti_outlier.smooth_base import BaseSmoothProcessor
 from msmodelslim.processor.anti_outlier.iter_smooth import IterSmoothProcessorConfig
 from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
 from msmodelslim.core.base.protocol import BatchProcessRequest
-from msmodelslim.processor.anti_outlier.common.subgraph_type import NonFusionSubgraph
+from msmodelslim.core.graph.subgraph_type import NonFusionSubgraph
 from msmodelslim.utils.exception import SchemaValidateError
 
 
@@ -81,10 +81,13 @@ class TestBaseSmoothProcessor(unittest.TestCase):
         with self.assertRaises(SchemaValidateError):
             processor._validate_parameters()
 
-    def test_get_num_key_value_heads(self):
+    def test_resolve_attention_heads_from_model_config(self):
+        from msmodelslim.core.graph.subgraph_utils import resolve_attention_heads
+
+        self.model.config.num_attention_heads = 8
         self.model.config.num_key_value_heads = 4
-        result = self.processor._get_num_key_value_heads()
-        self.assertEqual(result, 4)
+        _, n_kv = resolve_attention_heads(self.model)
+        self.assertEqual(n_kv, 4)
 
     def test_is_data_free(self):
         result = self.processor.is_data_free()
@@ -192,7 +195,8 @@ class TestBaseSmoothProcessor(unittest.TestCase):
     def test_apply_norm_linear_smooth(self):
         adapter_config = MagicMock(
             spec=AdapterConfig,
-            mapping=MagicMock(source="source", targets=["target1", "target2"])
+            subgraph_type="norm-linear",
+            mapping=MagicMock(source="source", targets=["target1", "target2"]),
         )
         source_module = MagicMock(spec=nn.Module)
         target_modules = [MagicMock(spec=nn.Module), MagicMock(spec=nn.Module)]
@@ -207,7 +211,7 @@ class TestBaseSmoothProcessor(unittest.TestCase):
 
         self.model.get_submodule.side_effect = get_submodule_mock
         with patch.object(self.processor, 'apply_smooth_algorithm') as mock_apply:
-            self.processor._apply_norm_linear_smooth(adapter_config)
+            self.processor._process_single_subgraph(adapter_config)
             mock_apply.assert_called_once()
 
     def test_apply_norm_linear_smooth_non_fusion(self):
@@ -226,7 +230,11 @@ class TestBaseSmoothProcessor(unittest.TestCase):
             self.assertEqual(call_args[1], ["fc1", "fc2"])
 
     def test_apply_linear_linear_smooth(self):
-        adapter_config = MagicMock(spec=AdapterConfig, mapping=MagicMock(source="source", targets=["target1"]))
+        adapter_config = MagicMock(
+            spec=AdapterConfig,
+            subgraph_type="linear-linear",
+            mapping=MagicMock(source="source", targets=["target1"]),
+        )
         source_module = MagicMock(spec=nn.Module)
         target_module = MagicMock(spec=nn.Module)
 
@@ -235,7 +243,7 @@ class TestBaseSmoothProcessor(unittest.TestCase):
 
         self.model.get_submodule.side_effect = get_submodule_for_linear_linear
         with patch.object(self.processor, 'apply_smooth_algorithm') as mock_apply:
-            self.processor._apply_linear_linear_smooth(adapter_config)
+            self.processor._process_single_subgraph(adapter_config)
             mock_apply.assert_called_once()
 
     def test_apply_linear_linear_smooth_non_fusion(self):
@@ -256,26 +264,38 @@ class TestBaseSmoothProcessor(unittest.TestCase):
     def test_apply_ov_smooth_with_fusion(self):
         adapter_config = MagicMock(
             spec=AdapterConfig,
+            subgraph_type="ov",
             mapping=MagicMock(source="v_proj", targets=["o_proj"]),
             fusion=MagicMock(fusion_type="qkv"),
         )
-        with patch.object(self.processor, '_apply_qkv_fusion_smooth') as mock_fusion:
-            with patch.object(self.processor, '_apply_standard_ov_smooth') as mock_standard:
-                self.processor._apply_ov_smooth(adapter_config)
-                mock_fusion.assert_called_once_with(adapter_config)
-                mock_standard.assert_not_called()
+        built = MagicMock()
+        with patch(
+            "msmodelslim.processor.anti_outlier.smooth_base.build_subgraph_from_adapter",
+            return_value=built,
+        ) as mock_build:
+            with patch.object(self.processor, "apply_smooth_algorithm") as mock_apply:
+                self.processor._process_single_subgraph(adapter_config)
+                mock_build.assert_called_once_with(
+                    self.model, adapter_config, adapter=self.processor.adapter
+                )
+                mock_apply.assert_called_once_with(built.subgraph, built.linear_names)
 
     def test_apply_ov_smooth_standard(self):
         adapter_config = MagicMock(
             spec=AdapterConfig,
+            subgraph_type="ov",
             mapping=MagicMock(source="v_proj", targets=["o_proj"]),
             fusion=None,
         )
-        with patch.object(self.processor, '_apply_qkv_fusion_smooth') as mock_fusion:
-            with patch.object(self.processor, '_apply_standard_ov_smooth') as mock_standard:
-                self.processor._apply_ov_smooth(adapter_config)
-                mock_fusion.assert_not_called()
-                mock_standard.assert_called_once_with(adapter_config)
+        built = MagicMock()
+        with patch(
+            "msmodelslim.processor.anti_outlier.smooth_base.build_subgraph_from_adapter",
+            return_value=built,
+        ) as mock_build:
+            with patch.object(self.processor, "apply_smooth_algorithm") as mock_apply:
+                self.processor._process_single_subgraph(adapter_config)
+                mock_build.assert_called_once()
+                mock_apply.assert_called_once()
 
     def test_apply_ov_smooth_non_fusion(self):
         """When mapping.source is None and targets present, _process_single_subgraph applies NonFusionSubgraph."""
@@ -295,12 +315,13 @@ class TestBaseSmoothProcessor(unittest.TestCase):
     def test_apply_qkv_fusion_smooth_qkv(self):
         adapter_config = MagicMock(
             spec=AdapterConfig,
+            subgraph_type="ov",
             mapping=MagicMock(source="v_module", targets=["o_module"]),
             fusion=MagicMock(
                 fusion_type="qkv",
                 num_attention_heads=8,
-                num_key_value_heads=4
-            )
+                num_key_value_heads=4,
+            ),
         )
         v_module = MagicMock(spec=nn.Linear)
         o_module = MagicMock(spec=nn.Module)
@@ -309,12 +330,14 @@ class TestBaseSmoothProcessor(unittest.TestCase):
             return v_module if x == "v_module" else o_module
 
         self.model.get_submodule.side_effect = get_submodule_for_qkv
-        mock_path = 'msmodelslim.processor.anti_outlier.smooth_base.VirtualVModuleFromQKVFused'
+        mock_path = (
+            "msmodelslim.processor.anti_outlier.common.VirtualVModuleFromQKVFused"
+        )
         with patch(mock_path) as mock_virtual:
             mock_virtual_instance = MagicMock()
             mock_virtual.return_value = mock_virtual_instance
-            with patch.object(self.processor, 'apply_smooth_algorithm') as mock_apply:
-                self.processor._apply_qkv_fusion_smooth(adapter_config)
+            with patch.object(self.processor, "apply_smooth_algorithm") as mock_apply:
+                self.processor._process_single_subgraph(adapter_config)
                 mock_virtual.assert_called_once()
                 mock_apply.assert_called_once()
                 mock_virtual_instance.update_weights.assert_called_once()
@@ -322,7 +345,9 @@ class TestBaseSmoothProcessor(unittest.TestCase):
     def test_apply_standard_ov_smooth(self):
         adapter_config = MagicMock(
             spec=AdapterConfig,
-            mapping=MagicMock(source="v_module", targets=["o_module"])
+            subgraph_type="ov",
+            mapping=MagicMock(source="v_module", targets=["o_module"]),
+            fusion=None,
         )
         v_module = MagicMock(spec=nn.Linear)
         o_module = MagicMock(spec=nn.Module)
@@ -331,22 +356,16 @@ class TestBaseSmoothProcessor(unittest.TestCase):
             return v_module if x == "v_module" else o_module
 
         self.model.get_submodule.side_effect = get_submodule_for_standard_ov
-        with patch.object(
-                self.processor, '_get_num_attention_heads', return_value=8
-        ) as mock_heads:
-            with patch.object(
-                    self.processor, '_get_num_key_value_heads', return_value=4
-            ) as mock_kv_heads:
-                with patch.object(self.processor, 'apply_smooth_algorithm') as mock_apply:
-                    self.processor._apply_standard_ov_smooth(adapter_config)
-                    mock_heads.assert_called_once()
-                    mock_kv_heads.assert_called_once()
-                    mock_apply.assert_called_once()
+        self.model.config = MagicMock(num_attention_heads=8, num_key_value_heads=4)
+        with patch.object(self.processor, "apply_smooth_algorithm") as mock_apply:
+            self.processor._process_single_subgraph(adapter_config)
+            mock_apply.assert_called_once()
 
     def test_apply_up_down_smooth(self):
         adapter_config = MagicMock(
             spec=AdapterConfig,
-            mapping=MagicMock(source="up_module", targets=["down_module", "gate_module"])
+            subgraph_type="up-down",
+            mapping=MagicMock(source="up_module", targets=["down_module", "gate_module"]),
         )
         up_module = MagicMock(spec=nn.Module)
         down_module = MagicMock(spec=nn.Module)
@@ -362,7 +381,7 @@ class TestBaseSmoothProcessor(unittest.TestCase):
 
         self.model.get_submodule.side_effect = get_submodule_for_updown
         with patch.object(self.processor, 'apply_smooth_algorithm') as mock_apply:
-            self.processor._apply_up_down_smooth(adapter_config)
+            self.processor._process_single_subgraph(adapter_config)
             mock_apply.assert_called_once()
 
     def test_apply_up_down_smooth_non_fusion(self):
@@ -381,20 +400,26 @@ class TestBaseSmoothProcessor(unittest.TestCase):
 
     def test_process_single_subgraph(self):
         adapter_config = MagicMock(spec=AdapterConfig, subgraph_type="norm-linear")
-        adapter_config.mapping = MagicMock(source="source")
-        with patch.object(self.processor, '_apply_norm_linear_smooth') as mock_handler:
+        adapter_config.mapping = MagicMock(source="source", targets=["target1"])
+        source_module = MagicMock(spec=nn.Module)
+        target_module = MagicMock(spec=nn.Module)
+        self.model.get_submodule.side_effect = (
+            lambda n: source_module if n == "source" else target_module
+        )
+        with patch.object(self.processor, "apply_smooth_algorithm") as mock_apply:
             self.processor._process_single_subgraph(adapter_config)
-            mock_handler.assert_called_once_with(adapter_config)
+            mock_apply.assert_called_once()
 
     def test_virtual_module_creation_kv_error(self):
         adapter_config = MagicMock(
             spec=AdapterConfig,
+            subgraph_type="ov",
             mapping=MagicMock(source="v_module", targets=["o_module"]),
             fusion=MagicMock(
                 fusion_type="kv",
                 num_attention_heads=8,
-                custom_config={"qk_nope_head_dim": 64, "v_head_dim": 64}
-            )
+                custom_config={"qk_nope_head_dim": 64, "v_head_dim": 64},
+            ),
         )
         v_module = MagicMock(spec=nn.Linear)
         o_module = MagicMock(spec=nn.Module)
@@ -403,11 +428,14 @@ class TestBaseSmoothProcessor(unittest.TestCase):
             return v_module if x == "v_module" else o_module
 
         self.model.get_submodule.side_effect = get_submodule_for_kv_error
-        mock_kv_path = 'msmodelslim.processor.anti_outlier.smooth_base.VirtualVModuleFromKVFused'
+        mock_kv_path = (
+            "msmodelslim.processor.anti_outlier.common.VirtualVModuleFromKVFused"
+        )
         with patch(mock_kv_path) as mock_virtual:
             mock_virtual.side_effect = Exception("Failed to create virtual module")
-            with self.assertRaises(Exception):
-                self.processor._apply_qkv_fusion_smooth(adapter_config)
+            with patch.object(self.processor, "apply_smooth_algorithm"):
+                self.processor._process_single_subgraph(adapter_config)
+            mock_virtual.assert_called_once()
 
     def test_process_subgraphs_by_priority(self):
         """Subgraphs are processed in SUBGRAPH_PRIORITY order: up-down, ov, linear-linear, norm-linear."""
@@ -456,18 +484,16 @@ class TestBaseSmoothProcessor(unittest.TestCase):
             self.assertEqual(mock_process.call_args_list[0][0][0].subgraph_type, "up-down")
             self.assertEqual(mock_process.call_args_list[1][0][0].subgraph_type, "linear-linear")
 
-    def test_process_single_subgraph_source_none_logs_custom_operator(self):
-        """When mapping.source is None, non-fusion path is used; type-specific handler is not called."""
+    def test_process_single_subgraph_source_none_uses_non_fusion(self):
+        """When mapping.source is None, ``build_subgraph_from_adapter`` builds NonFusionSubgraph."""
         adapter_config = MagicMock(spec=AdapterConfig, subgraph_type="up-down")
         adapter_config.mapping = MagicMock(source=None, targets=["target1"])
         target_module = MagicMock(spec=nn.Module)
         self.model.get_submodule.side_effect = lambda n: target_module
-        with patch.object(self.processor, '_apply_up_down_smooth') as mock_apply:
-            with patch.object(self.processor, 'apply_smooth_algorithm') as mock_smooth:
-                self.processor._process_single_subgraph(adapter_config)
-                mock_apply.assert_not_called()
-                mock_smooth.assert_called_once()
-                self.assertIsInstance(mock_smooth.call_args[0][0], NonFusionSubgraph)
+        with patch.object(self.processor, "apply_smooth_algorithm") as mock_smooth:
+            self.processor._process_single_subgraph(adapter_config)
+            mock_smooth.assert_called_once()
+            self.assertIsInstance(mock_smooth.call_args[0][0], NonFusionSubgraph)
 
 
 if __name__ == '__main__':

@@ -29,7 +29,6 @@ from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.ir.norm_bias import RMSNormBias
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
-from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.validation.value import validate_normalized_value, is_boolean
 
@@ -106,29 +105,18 @@ class SmoothQuantProcessor(BaseSmoothProcessor):
         pass
     
     def _filter_adapter_configs_by_config(self, adapter_configs, config, scope):
-        """重写过滤方法，使用固定的 ENABLE_SUBGRAPH_TYPE"""
-        result = []
-        layer_prefix = f"{scope}." if scope != "" else ""
-        include = ConfigSet(config.include) if config.include else ConfigSet(["*"])
-        exclude = ConfigSet(config.exclude) if config.exclude else ConfigSet([])
+        """重写过滤：固定 norm-linear，且仅按 ``mapping.source`` 匹配 scope。"""
+        from msmodelslim.core.graph.adapter_filter import (
+            filter_adapter_configs_for_processor,
+        )
 
-        for adapter_config in adapter_configs:
-            if adapter_config.subgraph_type not in self.ENABLE_SUBGRAPH_TYPE:
-                continue
-            if not adapter_config.mapping:
-                continue
-
-            source_name = adapter_config.mapping.source
-            if not source_name.startswith(layer_prefix):
-                continue
-            if source_name not in include:
-                continue
-            if source_name in exclude:
-                continue
-
-            result.append(adapter_config)
-
-        return result
+        return filter_adapter_configs_for_processor(
+            adapter_configs,
+            config,
+            scope,
+            enabled_subgraph_types=self.ENABLE_SUBGRAPH_TYPE,
+            entry="source_only",
+        )
 
     def _build_smooth_context(self, linear_names: List[str]) -> Optional[SmoothQuantContext]:
         a_smooth_scale = None
