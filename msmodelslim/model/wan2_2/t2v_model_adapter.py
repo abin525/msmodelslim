@@ -132,3 +132,4 @@ class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
 
         self.low_noise_model = self.wan_t2v.low_noise_model
         self.high_noise_model = self.wan_t2v.high_noise_model
+        self._setup_wan_dit_runtime(args, self.low_noise_model, self.high_noise_model)

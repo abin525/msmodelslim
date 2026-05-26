@@ -125,3 +125,4 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
         )
 
         self.transformer = self.wan_ti2v.model
+        self._setup_wan_dit_runtime(args, self.transformer)

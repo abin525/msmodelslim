@@ -346,89 +346,30 @@ class TestLoadPipeline:
         return mock
 
 # ------------------------------ 参数验证测试 ------------------------------
-class TestFinalizeRuntimeArgs:
+class TestValidateArgs:
     @staticmethod
     def test_invalid_model_base(mock_self, base_args):
         """测试无效的模型路径"""
         base_args.model_base = "/nonexistent/path"
         with patch('pathlib.Path.exists', return_value=False):
             with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
-
-    @staticmethod
-    def test_infer_steps_default(mock_self, base_args):
-        """测试infer_steps默认值"""
-        base_args.infer_steps = None
-        with patch('pathlib.Path.exists', return_value=True):
-            HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
-        assert base_args.infer_steps == 50
-
-    @staticmethod
-    def test_infer_steps_invalid_type(mock_self, base_args):
-        """测试无效的infer_steps类型"""
-        base_args.infer_steps = "50"
-        with patch('pathlib.Path.exists', return_value=True):
-            with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
-
-    @staticmethod
-    def test_infer_steps_negative(mock_self, base_args):
-        """测试负的infer_steps"""
-        base_args.infer_steps = -1
-        with patch('pathlib.Path.exists', return_value=True):
-            with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
-
-    @staticmethod
-    def test_batch_size_default(mock_self, base_args):
-        """测试batch_size默认值"""
-        base_args.batch_size = None
-        with patch('pathlib.Path.exists', return_value=True):
-            HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
-        assert base_args.batch_size == 1
-
-    @staticmethod
-    def test_batch_size_invalid_type(mock_self, base_args):
-        """测试无效的batch_size类型"""
-        base_args.batch_size = "1"
-        with patch('pathlib.Path.exists', return_value=True):
-            with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
-
-    @staticmethod
-    def test_batch_size_negative(mock_self, base_args):
-        """测试负的batch_size"""
-        base_args.batch_size = 0
-        with patch('pathlib.Path.exists', return_value=True):
-            with pytest.raises(SchemaValidateError):
-                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
-
-    @staticmethod
-    def test_seed_default(mock_self, base_args):
-        """测试seed默认值"""
-        base_args.seed = None
-        with patch('pathlib.Path.exists', return_value=True):
-            HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
-        assert base_args.seed == 0  # 注意：代码中先设为0，然后如果是负数才随机
-
-    @staticmethod
-    def test_seed_negative_random(mock_self, base_args):
-        """测试负seed时的随机生成"""
-        with patch("msmodelslim.model.hunyuan_video.model_adapter.random.randint", return_value=999):
-            base_args.seed = -5
-            with patch('pathlib.Path.exists', return_value=True):
-                HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
-            assert base_args.seed == 999
+                HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
 
     @staticmethod
     def test_task_config_set_correctly(mock_self, base_args):
-        """测试task_config参数被正确设置为'hunyuanvideo'"""
+        """测试 task_config 被正确设置为 hunyuanvideo"""
         with patch('pathlib.Path.exists', return_value=True):
-            HunyuanVideoModelAdapter._finalize_runtime_args(mock_self, base_args)
-
-        # 验证task_config被正确设置
-        assert hasattr(base_args, 'task_config')
+            HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
         assert base_args.task_config == TASK_CONFIG
+
+    @staticmethod
+    def test_save_path_created(mock_self, base_args, tmp_path):
+        """测试输出目录被创建"""
+        base_args.save_path = str(tmp_path / "results")
+        base_args.save_path_suffix = "quant"
+        with patch('pathlib.Path.exists', return_value=True):
+            HunyuanVideoModelAdapter._validate_args(mock_self, base_args)
+        assert (tmp_path / "results_quant").is_dir()
 
     @pytest.fixture
     def mock_self(self):
