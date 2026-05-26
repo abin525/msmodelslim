@@ -34,7 +34,6 @@
  	 UperNetDecoder = "UperNetDecoder"
  	 subtile = "subtile"
  	 SFOuput = "SFOuput"
-	 datas = "datas"
  	 # huggingface transformers repo uses these words
  	 depthwise_seperable_out_channel = "depthwise_seperable_out_channel"
  	 DepthWiseSeperableConv1d = "DepthWiseSeperableConv1d"
@@ -59,6 +58,7 @@
  	 arange = "arange"
  	 NDArray = "NDArray"
  	 EOFError = "EOFError"
+	 datas = "datas"
  	 
  	 [type.py.extend-words]
  	 
