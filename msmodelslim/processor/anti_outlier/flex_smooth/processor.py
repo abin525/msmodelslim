@@ -286,13 +286,24 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
             for idx, adapter_config in enumerate(self.sorted_configs, start=1):
                 m = adapter_config.mapping
                 is_non_fusion = (m.source is None and m.targets is not None)
-                scheduler.submit(fn=self._worker_fn, 
-                                 args=(idx,),
-                                 dependencies=([m.source] if m.source else []) + list(m.targets),
-                                 parallel=not is_non_fusion
+                has_non_shared_module = False
+                if self.dist_helper is not None:
+                    module_names = []
+                    if m.source is not None:
+                        module_names.append(m.source)
+                    if m.targets is not None:
+                        module_names.extend(m.targets)
+                    has_non_shared_module = any(
+                        not self.dist_helper.is_shared(name) for name in module_names
+                    )
+                scheduler.submit(fn=self._worker_fn,
+                                args=(idx,),
+                                dependencies=([m.source] if m.source else []) + list(m.targets),
+                                parallel=not (is_non_fusion or has_non_shared_module),
                                 )
             
             scheduler.run()
+            
         self.sorted_configs = None
 
 
