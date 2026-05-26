@@ -111,7 +111,7 @@ class GeneratedProcessUnit:
             outputs=None,
         )
 
-        get_logger().info(f"Run processor {self.processor} for \"{batch_request.name}\"")
+        get_logger().info("Run processor %s for \"%s\"", self.processor, batch_request.name)
 
         self.processor.preprocess(batch_request)
         self.processor.process(batch_request)
@@ -255,7 +255,7 @@ class GeneratedRunner(BaseRunner):
 
 def enable_kv_cache(model: nn.Module, adapter: PipelineInterface, processors: List[AutoSessionProcessor]):
     need_kv_cache = any((processor.need_kv_cache() for processor in processors))
-    get_logger().info(f"KV cache requirement: {need_kv_cache}")
+    get_logger().info("KV cache requirement: %s", need_kv_cache)
     try:
         adapter.enable_kv_cache(model, need_kv_cache)
     except (AttributeError, NotImplementedError, ToDoError) as e:
