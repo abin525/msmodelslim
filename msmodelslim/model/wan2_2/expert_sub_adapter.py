@@ -20,15 +20,18 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from torch import nn
+
+from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface
+from msmodelslim.processor.quarot import OnlineQuaRotInterface
 
 if TYPE_CHECKING:
     from .base_model_adapter import Wan2_2BaseModelAdapter
 
 
-class Wan2_2ExpertSubAdapter:
+class Wan2_2ExpertSubAdapter(OnlineQuaRotInterface, FA3QuantAdapterInterface):
     """
     Wan2.2 内部 expert 子适配器（不注册 model_type）。
 
@@ -63,6 +66,19 @@ class Wan2_2ExpertSubAdapter:
         """默认透传 process 配置；子类可覆盖实现 per-expert 差异化。"""
         _ = expert_name
         return process_cfg_list
+
+    def get_online_rotation_configs(self, model: Optional[nn.Module] = None):
+        """LayerWiseRunner 按 expert 量化时须满足 OnlineQuaRotInterface。"""
+        target = model if model is not None else self._module
+        return self._parent.get_online_rotation_configs(target)
+
+    def inject_fa3_placeholders(
+        self,
+        root_name: str,
+        root_module: nn.Module,
+        should_inject: Callable[[str], bool],
+    ) -> None:
+        self._parent.inject_fa3_placeholders(root_name, root_module, should_inject)
 
 
 class Wan2_2LowNoiseSubAdapter(Wan2_2ExpertSubAdapter):
