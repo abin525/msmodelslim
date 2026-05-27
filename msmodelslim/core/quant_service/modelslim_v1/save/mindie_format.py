@@ -174,6 +174,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
         self.safetensors_writer = self.get_safetensors_writer(config)
         self.dist_helper: Optional[DistHelper] = None
         self.shared_modules_slice: Optional[List[str]] = None
+        self.group_size: int = DEFAULT_GROUP_SIZE
 
     def support_distributed(self) -> bool:
         return True
@@ -181,7 +182,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
     def post_run(self) -> None:
         super().post_run()
 
-        if ValidJsonExt.JSON_APPEND in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND in self.json_append:
             json_append = self.json_append.get(ValidJsonExt.JSON_APPEND)
             for key, val in json_append.items():
                 self.json_writer.write(key, val)
@@ -264,7 +265,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8"
 
@@ -279,7 +280,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8_DYNAMIC"
 
@@ -290,7 +291,6 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if not (isinstance(module.w_axes, (int, list))):
                 raise SchemaValidateError("w_axes must be int or list[int].")
             weight_scale = module.weight_scale
-            self.group_size = DEFAULT_GROUP_SIZE
             self.write_tensor(prefix + ".weight", "W8A8_MXFP8", module.weight.cpu().to(torch.float8_e4m3fn))
             self.write_tensor(
                 prefix + ".weight_scale",
@@ -301,16 +301,15 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8_MXFP8"
-    
+
     def on_w4a4_mx_dynamic_per_block(self, prefix: str, module: qir.W4A4MXDynamicPerBlockFakeQuantLinear):
         with torch.device(module.weight.device):
             if not (isinstance(module.w_axes, (int, list))):
                 raise SchemaValidateError("w_axes must be int or list[int].")
             weight_scale = module.weight_scale
-            self.group_size = DEFAULT_GROUP_SIZE
             self.write_tensor(prefix + ".weight", "W4A4_MXFP4", module.weight.cpu().to(torch.float8_e4m3fn))
             self.write_tensor(
                 prefix + ".weight_scale",
@@ -320,7 +319,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             )
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
-        if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W4A4_MXFP4"
 
@@ -330,7 +329,6 @@ class MindIEFormatSaver(AutoSaverProcessor):
                 raise SchemaValidateError("w_axes must be int or list[int].")
             weight_scale = module.weight_scale
             weight_dual_scale = module.weight_dual_scale
-            self.group_size = 32
             self.write_tensor(prefix + ".weight", "W4A4_MXFP4_DUALSCALE", pack_fp4_to_uint8(module.weight.cpu()))
             self.write_tensor(
                 prefix + ".weight_scale",
@@ -342,7 +340,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W4A4_MXFP4_DUALSCALE"
 
@@ -364,14 +362,52 @@ class MindIEFormatSaver(AutoSaverProcessor):
             self.write_tensor(name, "FLOAT", param)
 
     def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
-        # 对于FP8 per-token动态量化，保存quant_type标签
-        if (module.x_q_scheme.dtype == QDType.FP8_E4M3 and 
+        if (module.x_q_scheme.dtype == QDType.FP8_E4M3 and
             module.x_q_scheme.scope == QScope.PER_TOKEN):
-            # 保存格式为 self_attn.quant_type，而不是 fa3_q.quant_type
-            # 提取父路径，例如 model.layers.0.self_attn.fa3_q -> model.layers.0.self_attn
             parent_prefix = prefix.rsplit('.', 1)[0]
             quant_type_key = parent_prefix + ".quant_type"
-
             self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
         else:
             raise SchemaValidateError(f"FakeQuantActivationPerToken Unsupported dtype: {module.x_q_scheme.dtype}")
+
+    def on_activation_per_head(self, prefix: str, module: qir.FakeQuantActivationPerHead):
+        raise UnsupportedError("Activation per head not supported for mindie format")
+
+    def on_dynamic_cache(self, prefix: str, module: qir.FakeQuantDynamicCache):
+        raise UnsupportedError("Dynamic cache not supported for mindie format")
+
+    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
+        raise UnsupportedError("Non fusion smooth quant wrapper not supported for mindie format")
+
+    def on_quarot_extra_info_wrapper(self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR):
+        raise UnsupportedError("Quarot extra info wrapper not supported for mindie format")
+
+    def on_w16a16s(self, prefix: str, module: qir.W16A16sLinear):
+        raise UnsupportedError("W16A16S not supported for mindie format")
+
+    def on_w4a4_dynamic_per_channel(self, prefix: str, module: qir.W4A4DynamicPerChannelFakeQuantLinear):
+        raise UnsupportedError("W4A4 dynamic per channel not supported for mindie format")
+
+    def on_w4a4_dynamic_per_group(self, prefix: str, module: qir.W4A4DynamicPerGroupFakeQuantLinear):
+        raise UnsupportedError("W4A4 dynamic per group not supported for mindie format")
+
+    def on_w4a8_dynamic(self, prefix: str, module: qir.W4A8DynamicFakeQuantLinear):
+        raise UnsupportedError("W4A8 dynamic not supported for mindie format")
+
+    def on_w4a8_mx_dynamic_per_block(self, prefix: str, module: qir.W4A8MXDynamicPerBlockFakeQuantLinear):
+        raise UnsupportedError("W4A8 MX dynamic per block not supported for mindie format")
+
+    def on_w8a16_static_per_channel(self, prefix: str, module: qir.W8A16StaticPerChannelFakeQuantLinear):
+        raise UnsupportedError("W8A16 static per channel not supported for mindie format")
+
+    def on_w8a16_static_per_group(self, prefix: str, module: qir.W8A16StaticPerGroupFakeQuantLinear):
+        raise UnsupportedError("W8A16 static per group not supported for mindie format")
+
+    def on_w8a8_dynamic_per_group(self, prefix: str, module: qir.W8A8DynamicPerGroupFakeQuantLinear):
+        raise UnsupportedError("W8A8 dynamic per group not supported for mindie format")
+
+    def on_w8a8_pd_mix(self, prefix: str, module: qir.W8A8PDMixFakeQuantLinear):
+        raise UnsupportedError("W8A8 PD mix not supported for mindie format")
+
+    def on_wfp8afp8_dynamic_per_channel(self, prefix: str, module: qir.WFP8AFP8DynamicPerChannelFakeQuantLinear):
+        raise UnsupportedError("WFP8AFP8 dynamic per channel not supported for mindie format")
