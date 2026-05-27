@@ -55,5 +55,6 @@ spec:
       capture_mode: "args"
       dump_data_dir: ""  # default is save_path
     # 推理参数：推荐 inference_config；迁移期可继续写 model_config（会告警，且 prompt 等键会被忽略）
-    model_config:
-      # 模型加载参数
+    inference_config:
+      video_size: [720, 1280]
+      infer_steps: 50
