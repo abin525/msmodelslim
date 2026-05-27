@@ -174,6 +174,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
         self.safetensors_writer = self.get_safetensors_writer(config)
         self.dist_helper: Optional[DistHelper] = None
         self.shared_modules_slice: Optional[List[str]] = None
+        self.group_size: int = DEFAULT_GROUP_SIZE
 
     def support_distributed(self) -> bool:
         return True
@@ -181,7 +182,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
     def post_run(self) -> None:
         super().post_run()
 
-        if ValidJsonExt.JSON_APPEND in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND in self.json_append:
             json_append = self.json_append.get(ValidJsonExt.JSON_APPEND)
             for key, val in json_append.items():
                 self.json_writer.write(key, val)
@@ -264,7 +265,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8"
 
@@ -279,7 +280,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8_DYNAMIC"
 
@@ -301,7 +302,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8_MXFP8"
     
@@ -320,7 +321,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             )
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
-        if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W4A4_MXFP4"
 
@@ -342,7 +343,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W4A4_MXFP4_DUALSCALE"
 
