@@ -45,8 +45,6 @@ spec:
     - type: "mindie_format_saver"
       part_file_size: 0
 
-  dataset: hunyuanvideo_calib.jsonl
-
   # 基础配置
   multimodal_sd_config:
     dump_config:
