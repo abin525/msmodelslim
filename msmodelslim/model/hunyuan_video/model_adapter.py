@@ -23,6 +23,7 @@ from cmath import inf
 import logging
 import os
 import random
+import sys
 import time
 from importlib import import_module
 from pathlib import Path
@@ -330,9 +331,20 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         return argv
 
     def _parse_args_from_hyvideo(self, cli_args: List[str]):
+        """
+        调用 hyvideo.config.parse_args（含 sanity_check 与 assert）。
+
+        推理仓将 argv 列表参数命名为 namespace，但内部传给 argparse 的 namespace=
+        是“预填充对象”语义，不能直接传 CLI 列表。通过 sys.argv 模拟命令行（与 Wan2.2 generate 一致）。
+        """
         from hyvideo.config import parse_args
 
-        return parse_args(namespace=cli_args)
+        original_argv = sys.argv
+        try:
+            sys.argv = ["sample_video.py", *cli_args]
+            return parse_args()
+        finally:
+            sys.argv = original_argv
 
     def _check_import_dependency(self):
         try:

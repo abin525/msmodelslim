@@ -45,15 +45,15 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
     scene_task = "ti2v-5B"
 
     class Wan2_2TI2VInferenceConfig(BaseModel):
-        size: str | None = None
-        frame_num: int | None = None
-        sample_shift: float | None = None
-        sample_solver: Literal["unipc", "dpm++"] | None = None
-        sample_steps: int | None = None
-        sample_guide_scale: float | None = None
+        size: str | None = "1280*704"
+        frame_num: int | None = 81
+        sample_shift: float | None = 5.0
+        sample_solver: Literal["unipc", "dpm++"] | None = "unipc"
+        sample_steps: int | None = 50
+        sample_guide_scale: float | None = 5.0
         base_seed: int | None = None
         offload_model: bool | None = None
-        task: str | None = None
+        task: str | None = "ti2v-5B"
         convert_model_dtype: bool | None = None
 
     def validate_calib_samples(self, samples: List[VlmCalibSample]) -> List[VlmCalibSample]:

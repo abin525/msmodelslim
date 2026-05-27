@@ -39,15 +39,15 @@ class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
     scene_task = "i2v-A14B"
 
     class Wan2_2I2VInferenceConfig(BaseModel):
-        size: str | None = None
-        frame_num: int | None = None
-        sample_shift: float | None = None
-        sample_solver: Literal["unipc", "dpm++"] | None = None
-        sample_steps: int | None = None
-        sample_guide_scale: float | tuple[float, float] | None = None
+        size: str | None = "1280*720"
+        frame_num: int | None = 81
+        sample_shift: float | None = 5.0
+        sample_solver: Literal["unipc", "dpm++"] | None = "unipc"
+        sample_steps: int | None = 40
+        sample_guide_scale: float | tuple[float, float] | None = (3.5, 3.5)
         base_seed: int | None = None
         offload_model: bool | None = None
-        task: str | None = None
+        task: str | None = "i2v-A14B"
         convert_model_dtype: bool | None = None
 
     def validate_calib_samples(self, samples: List[VlmCalibSample]) -> List[VlmCalibSample]:
