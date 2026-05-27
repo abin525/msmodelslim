@@ -556,7 +556,9 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
 
         logging.info("Input prompt: %r" % args.prompt)
         img = None
-        if args.image is not None:
+        # 量化初始化阶段无需提前读取 image；I2V/TI2V 的真实输入来自 dataset(index.jsonl)。
+        # 仅当显式启用 prompt_extend 且需要 VL 输入时再尝试加载图片，避免依赖示例路径。
+        if args.use_prompt_extend and args.image is not None:
             img = Image.open(args.image).convert("RGB")
             logging.info("Input image: %r" % args.image)
 
