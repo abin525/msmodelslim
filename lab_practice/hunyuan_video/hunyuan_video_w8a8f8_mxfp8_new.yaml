@@ -1,0 +1,59 @@
+# 量化配置
+apiversion: multimodal_sd_modelslim_v1
+metadata:
+  config_id: hunyuan_video_w8a8c8_mxfp8
+  score: 0.95
+  verified_model_types:
+    - hunyuan_video
+    - hunyuan-video
+    - HunyuanVideo
+    - hunyuanvideo
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: True
+
+spec:
+  process:
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "per_block"
+          dtype: "mxfp8"
+          symmetric: True
+          method: "minmax"
+        weight:
+          scope: "per_block"
+          dtype: "mxfp8"
+          symmetric: True
+          method: "minmax"
+      include:
+        - "*"
+      exclude:
+        - "*mod*"
+    - type: "online_quarot"
+      include: ["*"]
+    - type: "fa3_quant"
+      qconfig:
+        dtype: "fp8_e4m3"
+        scope: "per_token"
+        symmetric: True
+        method: "minmax"
+      include:
+        - "*"
+  save:
+    - type: "mindie_format_saver"
+      part_file_size: 0
+
+  dataset: hunyuanvideo
+
+  # 基础配置
+  multimodal_sd_config:
+    dump_config:
+      enable_dump: False
+      capture_mode: "args"
+      dump_data_dir: ""  # default is save_path
+    # 推理参数：推荐 inference_config；迁移期可继续写 model_config（会告警，且 prompt 等键会被忽略）
+    model_config:
+      # 模型加载参数
