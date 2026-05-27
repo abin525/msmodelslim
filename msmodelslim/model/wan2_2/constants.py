@@ -30,6 +30,7 @@ EXAMPLE_PROMPT = {
             "The fluffy-furred feline gazes directly at the camera with a relaxed expression.",
         "image": "examples/i2v_input.JPG",
     },
+    # 与 MindIE generate.py 一致：默认无 image，parse_args / 初始化走 T2V；有图时走 I2V。
     "ti2v-5B": {
         "prompt":
             "Two anthropomorphic cats in comfy boxing gear and bright gloves fight intensely on a spotlighted stage.",

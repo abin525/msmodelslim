@@ -166,7 +166,7 @@ spec:
   | prompt | 校准提示词 | 用于生成校准数据的文本描述 | 字符串 |
   | offload_model | 模型卸载 | 是否在推理后卸载模型到CPU，值为True时开启 | True/False |
   | frame_num | 生成帧数 | 视频生成的帧数 | 大于0的整数 |
-  | task | 任务类型 | 指定模型任务类型，"t2v-A14B"表示文本生成视频任务、"i2v-A14B"表示图像生成视频任务，"ti2v-5B"表示文本+图像生成视频任务 | "t2v-A14B", "i2v-A14B", "ti2v-5B" |
+  | task | 任务类型 | 指定模型任务类型，"t2v-A14B"表示文本生成视频任务、"i2v-A14B"表示图像生成视频任务，"ti2v-5B"表示统一 TI2V 模型（默认可仅文本，与推理仓一致） | "t2v-A14B", "i2v-A14B", "ti2v-5B" |
   | size | 生成尺寸 | 视频或图像的尺寸规格 | 参考[Wan2.2模型仓库](https://modelers.cn/models/MindIE/Wan2.2)配置|
   | sample_steps | 采样步数 | 扩散模型的采样步数 | 大于0的整数 |
 
