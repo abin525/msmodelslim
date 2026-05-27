@@ -184,10 +184,27 @@ class TestHunyuanVideoModelAdapter:
 
     @pytest.fixture
     def adapter(self, temp_model_dir):
-        """创建适配器实例"""
+        """创建适配器实例（model_args 在 configure_runtime 后才可用）。"""
         with patch("msmodelslim.model.hunyuan_video.model_adapter.HunyuanVideoModelAdapter._check_import_dependency"):
             adapter_instance = HunyuanVideoModelAdapter("hunyuan_video", temp_model_dir)
-        adapter_instance.model_args.model_base = str(temp_model_dir)
+        mock_args = argparse.Namespace(
+            model_base=str(temp_model_dir),
+            ulysses_degree=1,
+            ring_degree=1,
+            vae_parallel=False,
+            video_size=[720, 1280],
+            video_length=129,
+            infer_steps=50,
+            seed=None,
+            neg_prompt=None,
+            cfg_scale=1.0,
+            num_videos=1,
+            flow_shift=7.0,
+            batch_size=1,
+            embedded_cfg_scale=6.0,
+        )
+        with patch.object(adapter_instance, "_parse_args_from_hyvideo", return_value=mock_args):
+            adapter_instance.configure_runtime(adapter_instance.build_inference_config({}))
         return adapter_instance
 
 # ------------------------------ 模型前向传播测试 ------------------------------
@@ -364,8 +381,8 @@ class TestConfigureRuntime:
         inference_config = adapter.build_inference_config({"infer_steps": 60, "batch_size": 2})
         with patch.object(adapter, "_parse_args_from_hyvideo", side_effect=adapter._parse_args_from_hyvideo) as mock_parse:
             adapter.configure_runtime(inference_config)
-            assert mock_parse.call_count >= 2
-        assert adapter.inference_config.infer_steps == 60
+            assert mock_parse.call_count == 1
+        assert inference_config.infer_steps == 60
         assert adapter.model_args.task_config == TASK_TYPE
 
     @staticmethod
