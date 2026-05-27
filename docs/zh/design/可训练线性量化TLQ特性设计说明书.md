@@ -194,67 +194,66 @@ classDiagram
     }
 
     class FakeQuantPipelineContext {
-        +QConfig config
-        +Tensor float_tensor
-        +Dict train_tensors
-        +Tensor? normed
-        +QParam? q_param
-        +Tensor? quantized
-        +working_tensor() Tensor
-        +set_working_tensor(tensor) void
+        +config
+        +float_tensor
+        +train_tensors
+        +normed
+        +q_param
+        +quantized
+        +working_tensor()
+        +set_working_tensor()
     }
 
     class IntFakeQuantContext {
-        +Tensor? min_val
-        +Tensor? max_val
-        +Tensor? min_abs
-        +Tensor? max_abs
+        +min_val
+        +max_val
+        +min_abs
+        +max_abs
     }
 
     class MxFakeQuantContext {
-        +Tensor? block_max
-        +tuple orig_shape
-        +int pad_len
+        +block_max
+        +orig_shape
+        +pad_len
     }
 
     class FakeQuantResult {
-        +Tensor tensor
-        +QParam q_param
-        +Tensor? quantized
-        +scale() Tensor
-        +offset() Tensor
+        +tensor
+        +q_param
+        +quantized
+        +scale()
+        +offset()
     }
 
     class TLQKernel {
-        +QConfig config
-        -FakeQuantDriver _driver
-        -ContextFactory _context_factory
-        -List~_ListenerEntry~ _listeners
-        +add_listener(fn, op_id) void
-        +remove_listeners(op_id) void
-        +fake_quantize(float_tensor, train_tensors, return_quantized_weight) FakeQuantResult
-        -_dispatch(stage, ctx) void
+        +config
+        -driver
+        -context_factory
+        -listeners
+        +add_listener()
+        +remove_listeners()
+        +fake_quantize()
+        -dispatch()
     }
 
     class FakeQuantListener {
-        <<callable>>
-        (stage, ctx) void
+        <<functional>>
+        +call()
     }
 
     class FakeQuantDriver {
-        <<callable>>
-        (ctx) Generator~FakeQuantStage, FakeQuantResult~
+        <<functional>>
+        +drive()
     }
 
     FakeQuantPipelineContext <|-- IntFakeQuantContext
     FakeQuantPipelineContext <|-- MxFakeQuantContext
-    TLQKernel ..> FakeQuantStage : yield / dispatch
-    TLQKernel ..> FakeQuantListener : 注册回调
-    TLQKernel ..> FakeQuantDriver : 注入
-    TLQKernel ..> FakeQuantPipelineContext : 构建 ctx
-    TLQKernel ..> FakeQuantResult : 返回
-    FakeQuantListener ..> FakeQuantContext : 直写
-    FakeQuantContext ..> FakeQuantPipelineContext : type alias
+    TLQKernel ..> FakeQuantStage
+    TLQKernel ..> FakeQuantListener
+    TLQKernel ..> FakeQuantDriver
+    TLQKernel ..> FakeQuantPipelineContext
+    TLQKernel ..> FakeQuantResult
+    FakeQuantListener ..> FakeQuantPipelineContext
 ```
 
 #### TLQKernel 公开接口
@@ -304,63 +303,64 @@ classDiagram
 
     class TLQOpConfig {
         <<TypedConfig>>
-        +TypeField type
-        +float? lr
+        +type
+        +lr
     }
 
     class TLQOp {
         <<abstract>>
-        +ClassVar SUPPORTED_SUBGRAPH_TYPES
-        +str op_id
-        +TLQOpConfig config
-        +Subgraph subgraph
-        +Dict target_modules
-        +str subgraph_type
-        +bind()* void
-        +unbind()* void
-        +train_params* Dict~str, Tensor~
-        +best_params Dict?
-        +reset_params(params) void
-        +save_best_params() void
-        +load_best_params() void
+        +op_id
+        +config
+        +subgraph
+        +target_modules
+        +subgraph_type
+        +bind()
+        +unbind()
+        +train_params()
+        +reset_params()
+        +save_best_params()
+        +load_best_params()
     }
 
     class MinmaxTuneOp {
-        +bind() void
-        +unbind() void
-        +train_params Dict
+        +bind()
+        +unbind()
+        +train_params()
     }
 
     class RoundTuneOp {
-        +bind() void
-        +unbind() void
-        +train_params Dict
+        +bind()
+        +unbind()
+        +train_params()
     }
 
     class TrainableSmoothOp {
-        +bind() void
-        +unbind() void
-        +train_params Dict
+        +bind()
+        +unbind()
+        +train_params()
     }
 
     class TrainableLinearQuantWrapper {
-        +w_kernel TLQKernel
-        +x_kernel TLQKernel?
-        +register_train_op(op, side) void
-        +forward(x) Tensor
-        +unwrapper() Module
+        +w_kernel
+        +x_kernel
+        +register_train_op()
+        +forward()
+        +unwrapper()
     }
 
-    TLQOpConfig <|-- MinmaxTuneOpConfig
-    TLQOpConfig <|-- RoundTuneOpConfig
-    TLQOpConfig <|-- TrainableSmoothOpConfig
+    class TLQKernel {
+        +fake_quantize()
+        +add_listener()
+        +remove_listeners()
+    }
+
     TLQOp <|-- MinmaxTuneOp
     TLQOp <|-- RoundTuneOp
     TLQOp <|-- TrainableSmoothOp
-    TLQOp --> TrainableLinearQuantWrapper : target_modules
-    TLQOp ..> TLQKernel : bind 时 add_listener
-    TrainableLinearQuantWrapper ..> TLQKernel : 持有 w/x
-    TrainableLinearQuantWrapper ..> TLQOp : register_train_op
+    TLQOp --> TrainableLinearQuantWrapper
+    TLQOp ..> TLQKernel
+    TrainableLinearQuantWrapper ..> TLQKernel
+    TrainableLinearQuantWrapper ..> TLQOp
 ```
 
 #### TLQOp 抽象接口（子类必须实现）
@@ -472,38 +472,7 @@ strategies:
 
 ---
 
-## 6. 模块依赖
-
-```mermaid
-flowchart TB
-    PROC["processor.py"]
-    OSG["op_subgraph.py"]
-    WRAP["wrapper.py"]
-    TR["trainer.py"]
-    KERN["kernels/"]
-    TOP["train_ops/"]
-    SGUTIL["core/graph/subgraph_utils.py"]
-
-    PROC --> TR
-    PROC --> WRAP
-    PROC --> TOP
-    PROC --> OSG
-    OSG --> SGUTIL
-    OSG --> WRAP
-    TOP --> WRAP
-    TOP --> KERN
-    TOP --> OSG
-    WRAP --> KERN
-    TOP -.->|"Smooth act 融合"| anti["anti_outlier.subgraph_fusion"]
-```
-
-- `wrapper.py` 仅依赖 `kernels/`，不依赖具体 Op
-- `train_ops/` 通过 listener 注入 Kernel，无反向依赖
-- Op 安装依赖 `core/graph` 的 `Subgraph` dataclass 与 adapter 配置
-
----
-
-## 7. 扩展点
+## 6. 扩展点
 
 | 扩展 | 方式 |
 |------|------|
@@ -513,32 +482,3 @@ flowchart TB
 | 新子图类型 | 扩展 `Subgraph` dataclass + `iter_subgraph_target_modules` / `smooth_source_module` |
 
 ---
-
-## 8. 当前限制
-
-| 项目 | 状态 |
-|------|------|
-| 支持层类型 | 当前仅 `nn.Linear` |
-| 分布式训练 | `support_distributed()` 返回 `False` |
-| per-group（`group_size > 0`） | TLQ Kernel 路径未实现 |
-| 非对称 scheme | 需注册对应 dispatch key，否则 `UnsupportedError` |
-
----
-
-## 9. 一句话总结
-
-**Session** 在 `pre_run` 缓存 adapter，`preprocess` 按 block 包装并 **bind TLQOp**；`process` 在 teacher 约束下通过 **TLQKernel + listener** 优化参数；**postprocess** 按全局时序图完成 `load_best_params → unwrapper → unbind → AutoFakeQuantLinear`。
-
----
-
-## 附录：关键类索引
-
-| 类 / 函数 | 文件 |
-|-----------|------|
-| `TrainableLinearQuantProcessor` | `processor.py` |
-| `TLQKernel` / `FakeQuantStage` | `tlq_utils/kernels/base.py` |
-| `FakeQuantPipelineContext` / `FakeQuantResult` | `tlq_utils/kernels/context.py` |
-| `create_tlq_kernel` | `tlq_utils/kernels/registry.py` |
-| `TLQOp` / `create_tlq_op` | `tlq_utils/train_ops/base.py` |
-| `TrainableLinearQuantWrapper` | `tlq_utils/wrapper.py` |
-| `partition_op_subgraphs` | `tlq_utils/op_subgraph.py` |
