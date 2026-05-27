@@ -26,7 +26,7 @@ import random
 import time
 from importlib import import_module
 from pathlib import Path
-from typing import Optional, Dict, Any, Tuple, Generator, List, Literal, Callable
+from typing import ClassVar, Optional, Dict, Any, Tuple, Generator, List, Literal, Callable
 
 import torch
 from torch import nn, distributed as dist
@@ -62,6 +62,8 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                           FA3QuantAdapterInterface,
                           OnlineQuaRotInterface,
                           ):
+    _HYVIDEO_CONFIG_KEYS: ClassVar[Optional[frozenset[str]]] = None
+
     class HunyuanVideoInferenceConfig(BaseModel):
         # 迁移期兼容旧 YAML 的 model_config：允许额外字段透传到 configure_runtime。
         model_config = ConfigDict(extra="allow")
@@ -88,7 +90,6 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         self.model_args = None
 
         self._check_import_dependency()
-        self.model_args = self._parse_args_from_hyvideo(self._build_default_quant_cli())
 
     def get_model_type(self) -> str:
         return self.model_type
@@ -257,28 +258,21 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
 
     def configure_runtime(self, inference_config: HunyuanVideoInferenceConfig) -> None:
         """
-        将 InferenceConfig 合并进 hyvideo.config.parse_args 结果，并固定量化所需运行态。
+        将 InferenceConfig 落到 model_args（单次 hyvideo.config.parse_args，不在 __init__ 预解析）。
         """
         override = inference_config.model_dump(exclude_none=True)
-        base_args = self._parse_args_from_hyvideo(self._build_default_quant_cli())
-        unknown_attrs = [key for key in override if not hasattr(base_args, key)]
+        allowed_attrs = self._allowed_hyvideo_config_keys()
+        unknown_attrs = [key for key in override if key not in allowed_attrs]
         if unknown_attrs:
             raise SchemaValidateError(
                 f"illegal config attributes: {unknown_attrs}. "
-                f"supported config attributes: {sorted(vars(base_args).keys())}",
+                f"supported config attributes: {sorted(allowed_attrs)}",
             )
 
-        merged_args = vars(base_args).copy()
-        merged_args.update(override)
-        # 量化侧推理优化 flag（与 init_model 里 _setup_cache 配合理解，语义对齐 sample_video.py）：
-        # - ulysses/ring/vae_parallel：单卡 LayerWise 校准须关闭，与 _load_pipeline 校验一致。
-        # - use_cache / use_cache_double：DiT 级 block cache（挂 transformer.cache_*），量化关闭。
-        # - use_attentioncache=False：不用「跳步版」attention cache，≠ 不挂 block.cache；init_model 仍走
-        #   _setup_cache 的 else，给每个 block 注入默认 attention_cache（forward 固定 self.cache.apply）。
-        merged_args.update(self._fixed_quant_runtime_overrides())
-        self._apply_model_paths(merged_args)
-
-        self.model_args = self._parse_args_from_hyvideo(self._namespace_to_argv(merged_args))
+        argv = self._build_default_quant_cli()
+        argv.extend(self._namespace_to_argv(override))
+        argv.extend(self._namespace_to_argv(self._fixed_quant_runtime_overrides()))
+        self.model_args = self._parse_args_from_hyvideo(argv)
         self.model_args.task_config = TASK_TYPE
 
     @staticmethod
@@ -293,16 +287,16 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
             "use_attentioncache": False,
         }
 
-    def _apply_model_paths(self, merged_args: Dict[str, Any]) -> None:
-        model_base = str(self.model_path)
-        merged_args["model_base"] = model_base
-        merged_args["dit_weight"] = str(Path(model_base).joinpath(*DIT_WEIGHT_REL))
-        merged_args["vae_path"] = str(Path(model_base).joinpath(*VAE_PATH_REL))
-        merged_args["text_encoder_path"] = str(Path(model_base).joinpath(*TEXT_ENCODER_PATH_REL))
-        merged_args["text_encoder_2_path"] = str(Path(model_base).joinpath(*TEXT_ENCODER_2_PATH_REL))
+    def _allowed_hyvideo_config_keys(self) -> frozenset[str]:
+        """hyvideo parse_args 支持的 inference_config 键（进程内探测一次）。"""
+        cls = type(self)
+        if cls._HYVIDEO_CONFIG_KEYS is None:
+            probe = self._parse_args_from_hyvideo(self._build_default_quant_cli())
+            cls._HYVIDEO_CONFIG_KEYS = frozenset(vars(probe).keys())
+        return cls._HYVIDEO_CONFIG_KEYS
 
     def _build_default_quant_cli(self) -> List[str]:
-        """构造传给 hyvideo.config.parse_args 的最小 argv（含占位 prompt）。"""
+        """configure_runtime 合并 YAML 用的最小 argv（含占位 prompt 与权重路径）。"""
         model_base = str(self.model_path)
         return [
             "--model-base", model_base,

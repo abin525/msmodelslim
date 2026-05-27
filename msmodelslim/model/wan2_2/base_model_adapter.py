@@ -44,7 +44,7 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface
-from .constants import EXAMPLE_PROMPT, TASK_TYPES
+from .constants import DEFAULT_SIZE, EXAMPLE_PROMPT, TASK_TYPES
 from .expert_sub_adapter import (
     Wan2_2ExpertSubAdapter,
     Wan2_2HighNoiseSubAdapter,
@@ -61,6 +61,8 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                         ):
     # 由子类固定，对应 Wan generate.py 的 --task；与 config.ini 的 model_type 一一绑定，不由 YAML 切换。
     scene_task: ClassVar[str] = ""
+    # generate._parse_args 合法字段名（进程内懒加载一次，避免 configure_runtime 双次 parse）
+    _GENERATE_CONFIG_KEYS: ClassVar[Optional[frozenset[str]]] = None
 
     def __init__(self,
                  model_type: str,
@@ -80,7 +82,6 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         self._expert_adapters: Dict[str, Wan2_2ExpertSubAdapter] = {}
 
         self._check_import_dependency()
-        self._get_default_model_args()
 
     def get_model_type(self) -> str:
         return self.model_type
@@ -262,14 +263,14 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
 
     def configure_runtime(self, inference_config: Any) -> None:
         """
-        将场景 InferenceConfig 落到 model_args（委托 Wan2.2 generate._parse_args 做推理侧校验）。
+        将 InferenceConfig 落到 model_args（单次调用 generate._parse_args，避免 __init__ 与双次 parse）。
+
+        argv 顺序：场景最小 CLI → YAML 覆盖 → 量化固定 flag → 强制 task/ckpt_dir（后者覆盖前者）。
         """
         from wan.configs import WAN_CONFIGS
         override = inference_config.model_dump(exclude_none=True)
 
-        # 先解析一份「当前场景」基准 args；其字段集合即 generate 支持的全部合法键。
-        base_args = self._parse_args_from_generate(self._build_default_generate_cli())
-        allowed_attrs = set(vars(base_args).keys())
+        allowed_attrs = self._allowed_generate_config_keys()
         unknown_attrs = [key for key in override.keys() if key not in allowed_attrs]
         if unknown_attrs:
             raise SchemaValidateError(
@@ -277,15 +278,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 f"supported config attributes: {sorted(allowed_attrs)}"
             )
 
-        # 基准默认值 + YAML 覆盖；task/ckpt_dir 由适配器固定，避免改错场景或权重路径。
-        merged_args = vars(base_args).copy()
-        merged_args.update(override)
-        # 量化侧推理优化相关 flag（与 init_model 里 _setup_wan_dit_runtime 配合理解）：
-        # - 并行 / FSDP / vae_parallel：校准在单卡 LayerWise 路径跑，必须关掉，否则与 generate 分布式假设冲突。
-        # - use_attentioncache=False：表示不用「跳步版」attention cache，≠ 不挂 cache；init_model 仍会按
-        #   generate.py 注入默认 CacheAgent（MindIE DiT block.forward 依赖 block.cache.apply，否则无法前向）。
-        # - use_rainfusion=False：rainfusion 无默认 else 注入，仅显式开启时才挂；量化路径不启用。
-        merged_args.update({
+        quant_overrides = {
             "cfg_size": 1,
             "ulysses_size": 1,
             "ring_size": 1,
@@ -295,14 +288,15 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             "dit_fsdp": False,
             "use_attentioncache": False,
             "use_rainfusion": False,
-        })
-        merged_args["task"] = self.scene_task
-        merged_args["ckpt_dir"] = str(self.model_path)
+        }
+        argv = self._build_default_generate_cli()
+        argv.extend(self._namespace_to_argv(override))
+        argv.extend(self._namespace_to_argv(quant_overrides))
+        argv.extend(["--task", self.scene_task, "--ckpt_dir", str(self.model_path)])
 
-        # 再走一遍 generate._parse_args：内部含推理仓 _validate_args。
-        self.model_args = self._parse_args_from_generate(self._namespace_to_argv(merged_args))
-        self.model_args.task_config = TASK_TYPES[merged_args["task"]]
-        self.model_args.param_dtype = WAN_CONFIGS[merged_args["task"]].param_dtype
+        self.model_args = self._parse_args_from_generate(argv)
+        self.model_args.task_config = TASK_TYPES[self.scene_task]
+        self.model_args.param_dtype = WAN_CONFIGS[self.scene_task].param_dtype
 
     def _bind_expert_sub_adapters(self, expert_modules: Dict[str, nn.Module]) -> None:
         """
@@ -334,17 +328,25 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             return Wan2_2HighNoiseSubAdapter(self, expert_name)
         return Wan2_2ExpertSubAdapter(self, expert_name)
 
+    def _allowed_generate_config_keys(self) -> frozenset[str]:
+        """generate 支持的 inference_config 键（进程内探测一次，不随每次 quant 重复 parse）。"""
+        cls = type(self)
+        if cls._GENERATE_CONFIG_KEYS is None:
+            probe = self._parse_args_from_generate(self._build_default_generate_cli())
+            cls._GENERATE_CONFIG_KEYS = frozenset(vars(probe).keys())
+        return cls._GENERATE_CONFIG_KEYS
+
     def _build_default_generate_cli(self) -> List[str]:
         """
-        构造传给 generate._parse_args() 的最小 argv。
+        构造传给 generate._parse_args() 的最小 argv（仅用于 configure_runtime 合并 YAML）。
 
-        推理脚本用 argparse，不能像旧实现那样随意 parse_args([])；
-        这里用 EXAMPLE_PROMPT 提供当前 scene_task 下可解析的最小参数（仅 I2V 含示例图路径）。
+        须满足 generate._validate_args 对当前 scene_task 的约束（如 ti2v 的 size）。
         """
         cli_args = [
             "--task", self.scene_task,
             "--ckpt_dir", str(self.model_path),
             "--prompt", EXAMPLE_PROMPT[self.scene_task]["prompt"],
+            "--size", DEFAULT_SIZE[self.scene_task],
         ]
         if "image" in EXAMPLE_PROMPT[self.scene_task]:
             cli_args.extend(["--image", EXAMPLE_PROMPT[self.scene_task]["image"]])
@@ -416,10 +418,6 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 "and add the Wan2.2 repository to the Python search path environment variable PYTHONPATH. "
                 "e.g. export PYTHONPATH=/path/to/Wan2.2:$PYTHONPATH"
             ) from e
-
-    def _get_default_model_args(self):
-        self.model_args = self._parse_args_from_generate(self._build_default_generate_cli())
-        self.model_args.task = self.scene_task
 
     def _init_logging(self, rank):
         if rank == 0:
