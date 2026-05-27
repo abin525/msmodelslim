@@ -34,7 +34,13 @@ from .base_model_adapter import Wan2_2BaseModelAdapter
 
 
 class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
-    """Wan2.2 text-image-to-video model adapter (Wan2.2-TI2V-5B)."""
+    """
+    Wan2.2 统一 TI2V 模型适配器（Wan2.2-TI2V-5B）。
+
+    与推理仓 WanTI2V 一致：单模型内按是否提供 image 分流——
+    - 无图（默认）：WanTI2V.t2v()，仅需 dataset 中的 text；
+    - 有图：WanTI2V.i2v()，image 来自 dataset/index.jsonl，不写入 inference_config。
+    """
 
     scene_task = "ti2v-5B"
 
@@ -55,12 +61,15 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
             if not isinstance(sample.text, str) or not sample.text.strip():
                 raise SchemaValidateError(
                     f"wan2_2 ti2v sample[{idx}] requires non-empty text",
-                    action="Provide text in dataset entries.",
+                    action="Provide text in dataset entries (index.jsonl / VlmCalibSample.text).",
                 )
-            if not isinstance(sample.image, str) or not sample.image.strip():
+            # image 可选：缺省走 T2V 校准；若提供则须为非空路径字符串（走 I2V 分支）
+            if sample.image is not None and (
+                not isinstance(sample.image, str) or not sample.image.strip()
+            ):
                 raise SchemaValidateError(
-                    f"wan2_2 ti2v sample[{idx}] requires image",
-                    action="Provide image path in dataset entries for TI2V calibration.",
+                    f"wan2_2 ti2v sample[{idx}] image must be a non-empty path when set",
+                    action="Omit image for T2V-style calibration, or provide a valid image path.",
                 )
         return samples
 
@@ -95,7 +104,12 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
     def _generate_video(self, prompt, image_path, inference_config) -> None:
         from wan.configs import SIZE_CONFIGS, MAX_AREA_CONFIGS
         from PIL import Image
-        img = Image.open(image_path).convert("RGB")
+
+        # 与 generate.py / WanTI2V.generate 一致：img is None -> t2v()，否则 -> i2v()
+        img = None
+        if image_path is not None and str(image_path).strip():
+            img = Image.open(image_path).convert("RGB")
+
         self.wan_ti2v.generate(
             prompt,
             img,

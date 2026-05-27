@@ -89,7 +89,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         return 'wan2_2'
 
     def validate_calib_samples(self, samples: List[VlmCalibSample]) -> List[VlmCalibSample]:
-        """子类覆盖：例如 T2V 禁止带图、I2V/TI2V 强制 image 路径。"""
+        """子类覆盖：如 T2V 禁止带图、I2V 强制 image、TI2V 可选 image（默认 T2V）。"""
         return samples
 
     def handle_dataset(
@@ -339,7 +339,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         构造传给 generate._parse_args() 的最小 argv。
 
         推理脚本用 argparse，不能像旧实现那样随意 parse_args([])；
-        这里用 EXAMPLE_PROMPT 提供当前 scene_task 下可解析的最小参数（I2V/TI2V 含示例图）。
+        这里用 EXAMPLE_PROMPT 提供当前 scene_task 下可解析的最小参数（仅 I2V 含示例图路径）。
         """
         cli_args = [
             "--task", self.scene_task,
@@ -556,8 +556,8 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
 
         logging.info("Input prompt: %r" % args.prompt)
         img = None
-        # 量化初始化阶段无需提前读取 image；I2V/TI2V 的真实输入来自 dataset(index.jsonl)。
-        # 仅当显式启用 prompt_extend 且需要 VL 输入时再尝试加载图片，避免依赖示例路径。
+        # 量化初始化默认不读图；I2V 与 TI2V 的校准图来自 dataset(index.jsonl)。
+        # TI2V 默认与推理仓一致走 T2V（无图）；仅 prompt_extend 开启时才可能用到 args.image。
         if args.use_prompt_extend and args.image is not None:
             img = Image.open(args.image).convert("RGB")
             logging.info("Input image: %r" % args.image)
