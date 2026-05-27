@@ -119,7 +119,7 @@ spec:
       include:
         - "*"
     - type: "online_quarot"
-      include: 
+      include:
         - "*.self_attn.*"
     - type: "fa3_quant"
       qconfig:
@@ -191,7 +191,7 @@ spec:
 
 ## FAQ
 
-现象：如何自定义量化配置？  
+现象：如何自定义量化配置？
 解决方案：可以修改配置文件中的process部分，调整量化参数和层选择策略。
 
 ## 附录

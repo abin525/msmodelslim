@@ -41,20 +41,15 @@ from ..base import AutoActQuantizer, AutoWeightQuantizer, QConfig
         (qir.int8_per_tensor_asym, "minmax"),
         (qir.fp8_e4m3_per_tensor_sym, "minmax"),
     ],
-    abc_type=AutoActQuantizer
+    abc_type=AutoActQuantizer,
 )
 @logger_setter()
 class ActPerTensorMinmax(AutoActQuantizer):
-
     def __init__(self, config: QConfig):
         super().__init__()
         self.config = config
         aggregation_type = config.ext.get("aggregation_type", "max")
-        minmax_config = MinMaxObserverConfig(
-            dim=[],
-            keepdim=False,
-            aggregation_type=aggregation_type
-        )
+        minmax_config = MinMaxObserverConfig(dim=[], keepdim=False, aggregation_type=aggregation_type)
         self.minmax_observer = MsMinMaxObserver(minmax_config)
         self.q_param: Optional[QParam] = None
 
@@ -82,19 +77,14 @@ class ActPerTensorMinmax(AutoActQuantizer):
         (qir.int8_per_token_sym, "minmax"),
         (qir.fp8_e4m3_per_token_sym, "minmax"),
     ],
-    abc_type=AutoActQuantizer
+    abc_type=AutoActQuantizer,
 )
 @logger_setter()
 class ActPerTokenMinmax(AutoActQuantizer):
-
     def __init__(self, config: QConfig):
         super().__init__()
         self.config = config
-        minmax_config = MinMaxObserverConfig(
-            dim=[],
-            keepdim=False,
-            aggregation_type="max"
-        )
+        minmax_config = MinMaxObserverConfig(dim=[], keepdim=False, aggregation_type="max")
         self.minmax_observer = MsMinMaxObserver(minmax_config)
         self.q_param: Optional[QParam] = None
 
@@ -131,18 +121,14 @@ class ActPerTokenMinmax(AutoActQuantizer):
         (qir.int8_per_channel_asym, "minmax"),
         (qir.fp8_e4m3_per_channel_sym, "minmax"),
     ],
-    abc_type=AutoActQuantizer
+    abc_type=AutoActQuantizer,
 )
 class ActPerChannelMinmax(AutoActQuantizer):
     def __init__(self, config: QConfig):
         super().__init__()
         self.config = config
         aggregation_type = config.ext.get("aggregation_type", "max")
-        minmax_config = MinMaxObserverConfig(
-            dim=[0],
-            keepdim=False,
-            aggregation_type=aggregation_type
-        )
+        minmax_config = MinMaxObserverConfig(dim=[0], keepdim=False, aggregation_type=aggregation_type)
         self.minmax_observer = MsMinMaxObserver(minmax_config)
         self.q_param: Optional[QParam] = None
 
@@ -167,29 +153,15 @@ class ActPerChannelMinmax(AutoActQuantizer):
         return self.q_param
 
 
-@QABCRegistry.multi_register(
-    dispatch_key=[
-        (qir.int8_pd_mix_asym, "minmax")
-    ],
-    abc_type=AutoActQuantizer
-)
+@QABCRegistry.multi_register(dispatch_key=[(qir.int8_pd_mix_asym, "minmax")], abc_type=AutoActQuantizer)
 @logger_setter()
 class ActPDMixMinmax(AutoActQuantizer):
-
     def __init__(self, config: QConfig):
         super().__init__()
         self.config = config
         aggregation_type = config.ext.get("aggregation_type", "max")
-        prefilling_config = MinMaxObserverConfig(
-            dim=[],
-            keepdim=False,
-            aggregation_type="max"
-        )
-        decoding_config = MinMaxObserverConfig(
-            dim=[],
-            keepdim=False,
-            aggregation_type=aggregation_type
-        )
+        prefilling_config = MinMaxObserverConfig(dim=[], keepdim=False, aggregation_type="max")
+        decoding_config = MinMaxObserverConfig(dim=[], keepdim=False, aggregation_type=aggregation_type)
         self.prefilling_observer = MsMinMaxObserver(prefilling_config)
         self.decoding_observer = MsMinMaxObserver(decoding_config)
         self.q_param: Optional[QParam] = None
@@ -233,17 +205,13 @@ class ActPDMixMinmax(AutoActQuantizer):
         (qir.int4_per_channel_sym, "minmax"),
         (qir.fp8_e4m3_per_channel_sym, "minmax"),
     ],
-    abc_type=AutoWeightQuantizer
+    abc_type=AutoWeightQuantizer,
 )
 @logger_setter()
 class WeightPerChannelMinmax(AutoWeightQuantizer):
     def __init__(self, config: QConfig):
         super().__init__()
-        minmax_config = MinMaxObserverConfig(
-            dim=[0],
-            keepdim=False,
-            aggregation_type="max"
-        )
+        minmax_config = MinMaxObserverConfig(dim=[0], keepdim=False, aggregation_type="max")
         self.config = config
         self.minmax_observer = MsMinMaxObserver(minmax_config)
         self.weight: Optional[QStorage] = None
@@ -287,7 +255,7 @@ class WeightPerChannelMinmax(AutoWeightQuantizer):
         (qir.mxfp8_per_block_sym, "minmax"),
         (qir.mxfp4_per_block_sym, "minmax"),
     ],
-    abc_type=AutoWeightQuantizer
+    abc_type=AutoWeightQuantizer,
 )
 @logger_setter()
 class MXWeightPerBlockMinmax(AutoWeightQuantizer):
@@ -298,9 +266,7 @@ class MXWeightPerBlockMinmax(AutoWeightQuantizer):
 
         self.axes = config.ext.get('axes', -1)
         if not isinstance(self.axes, (int, list)):
-            raise SchemaValidateError(
-                f"Invalid value for 'axes': {self.axes}. Expected int or list[int]."
-            )
+            raise SchemaValidateError(f"Invalid value for 'axes': {self.axes}. Expected int or list[int].")
         self.block_size = config.dtype.mx_finfo.block_size
         # weight.ext.mse_round: 为 True 时 MXFP8 权重量化使用 MSE 选取 shared_exp（默认 False）
         self.mxfp8_mse_round = bool(config.ext.get('mse_round', False))
@@ -363,28 +329,23 @@ class MXWeightPerBlockMinmax(AutoWeightQuantizer):
         (qir.mxfp8_per_block_sym, "minmax"),
         (qir.mxfp4_per_block_sym, "minmax"),
     ],
-    abc_type=AutoActQuantizer
+    abc_type=AutoActQuantizer,
 )
 @logger_setter()
 class MXActPerBlockMinmax(AutoActQuantizer):
-
     def __init__(self, config: QConfig):
         super().__init__()
         self.config = config
         self.axes = config.ext.get('axes', -1)
         if not isinstance(self.axes, (int, list)):
-            raise SchemaValidateError(
-                f"Invalid value for 'axes': {self.axes}. Expected int or list[int]."
-            )
+            raise SchemaValidateError(f"Invalid value for 'axes': {self.axes}. Expected int or list[int].")
         self.q_param = QParam(
             scheme=QScheme(
                 dtype=config.dtype,
                 scope=config.scope,
                 symmetric=config.symmetric,
             ),
-            ext={
-                'axes': self.axes
-            }
+            ext={'axes': self.axes},
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -394,7 +355,7 @@ class MXActPerBlockMinmax(AutoActQuantizer):
         if self.q_param is None:
             return QParam(scheme=self.config.to_scheme())
         return self.q_param
-    
+
     def is_data_free(self) -> bool:
         """
         mxfp8、mxfp4的per_block量化为data free场景

@@ -77,12 +77,7 @@ def _mxfp8_shared_exp_mse(
 
 @QFuncRegistry.register(dispatch_key=(QDType.MXFP8, QScope.PER_BLOCK, True), api_name="calculate_qparam")
 def calculate_mx_qparam(
-        min_val: torch.Tensor,
-        max_val: torch.Tensor,
-        q_dtype: QDType,
-        q_scope: QScope,
-        symmetric: bool,
-        **kwargs
+    min_val: torch.Tensor, max_val: torch.Tensor, q_dtype: QDType, q_scope: QScope, symmetric: bool, **kwargs
 ) -> QParam:
     mx_finfo = q_dtype.mx_finfo
     # 由权重量化器在 weight.ext.mse_round=True 时传入 blocked 权重，启用 MSE 选 shared_exp
@@ -107,12 +102,7 @@ def calculate_mx_qparam(
     shared_exp[shared_exp < -scale_emax] = -scale_emax
 
     return QParam(
-        scheme=scheme,
-        ext={
-            "scale": shared_exp,
-            "offset": torch.zeros_like(shared_exp),
-            "keep_mask": keep_mask
-        }
+        scheme=scheme, ext={"scale": shared_exp, "offset": torch.zeros_like(shared_exp), "keep_mask": keep_mask}
     )
 
 
@@ -129,7 +119,7 @@ def mxfp_per_block_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
     if keep_mask is not None:
         inp = inp * keep_mask.to(inp.dtype)
 
-    inp = inp / (2 ** shared_exp)
+    inp = inp / (2**shared_exp)
     private_exp = torch.floor(torch.log2(torch.abs(inp) + (inp == 0).to(inp.dtype)))
 
     inp_ = inp.clone()
@@ -148,25 +138,25 @@ def mxfp_per_block_dequantize(tensor: QStorage, q_param: QParam) -> QStorage:
     shared_exp = q_param.ext['scale']
     quant_inp = tensor.value
     dtype = quant_inp.dtype
-    inp = quant_inp * (2 ** shared_exp)
+    inp = quant_inp * (2**shared_exp)
     tensor_q = tensor.same_like(inp).to(dtype)
     return tensor_q
 
 
 def _quant(a, bits, exp, exp_bits):
     # +2 的偏移是为了计算 max_norm ，此处需要进行加减
-    min_exp = - (2 ** (exp_bits - 1)) + 2
+    min_exp = -(2 ** (exp_bits - 1)) + 2
     exp = exp.clip(min=min_exp)
     bits_ = bits - 2
 
-    if exp is None: # 私有指数为空
-        a = a * (2 ** bits_)
+    if exp is None:  # 私有指数为空
+        a = a * (2**bits_)
         a = torch.sign(a) * torch.floor(torch.abs(a) + 0.5)
-        a = a / (2 ** bits_)
+        a = a / (2**bits_)
     else:
-        a = a / (2 ** exp) * (2 ** bits_)
+        a = a / (2**exp) * (2**bits_)
         a = torch.sign(a) * torch.floor(torch.abs(a) + 0.5)
-        a = a / (2 ** bits_) * (2 ** exp)
+        a = a / (2**bits_) * (2**exp)
     return a
 
 
@@ -180,20 +170,15 @@ def _clamp_out(out, a, max_norm):
 
 @QFuncRegistry.register(dispatch_key=(QDType.MXFP4, QScope.PER_BLOCK, True), api_name="calculate_qparam")
 def calculate_mxfp4_qparam(
-        min_val: torch.Tensor,
-        max_val: torch.Tensor,
-        q_dtype: QDType,
-        q_scope: QScope,
-        symmetric: bool,
-        **kwargs
+    min_val: torch.Tensor, max_val: torch.Tensor, q_dtype: QDType, q_scope: QScope, symmetric: bool, **kwargs
 ) -> QParam:
     """
-        Calculate the quantization parameters for MXFP4.
-        scale = 2 ** (floor(log2(max(abs(x)) * 8/7 + 9.6e-7)) - 2)
+    Calculate the quantization parameters for MXFP4.
+    scale = 2 ** (floor(log2(max(abs(x)) * 8/7 + 9.6e-7)) - 2)
     """
     mx_finfo = q_dtype.mx_finfo
     man_shift_bit = mx_finfo.mbits - 2
-    shared_exp = torch.floor(torch.log2(max_val/(1-0.5**(man_shift_bit+2))+9.6e-7))
+    shared_exp = torch.floor(torch.log2(max_val / (1 - 0.5 ** (man_shift_bit + 2)) + 9.6e-7))
     shared_exp = shared_exp - mx_finfo.emax
     scale_emax = 2 ** (mx_finfo.scale_bits - 1) - 1
     shared_exp = torch.clip(shared_exp, -scale_emax - mx_finfo.emax, scale_emax - mx_finfo.emax)
@@ -206,7 +191,7 @@ def calculate_mxfp4_qparam(
         ),
         ext={
             "scale": shared_exp,
-        }
+        },
     )
 
 
@@ -218,20 +203,20 @@ def mxfp4_quantize(tensor: QStorage, q_param: QParam) -> QStorage:
 
     inp = inp.to(torch.float32)
     shared_exp = q_param.ext['scale']
-    
+
     x_unsigned = torch.abs(inp)
     sign = torch.sign(inp)
     x_biased = x_unsigned / torch.exp2(shared_exp)
     private_exp_with_bias = torch.floor(torch.log2(x_biased + 9.6e-7))
-    min_exp = - (2 ** (mx_finfo.ebits - 1)) + 2
+    min_exp = -(2 ** (mx_finfo.ebits - 1)) + 2
     private_exp = torch.clip(private_exp_with_bias, min_exp, mx_finfo.emax)
 
     man_shift_bit = mx_finfo.mbits - 2
-    mant_lshifted = x_biased / (2 ** private_exp) * (2 ** man_shift_bit)
+    mant_lshifted = x_biased / (2**private_exp) * (2**man_shift_bit)
     mant_trunc = torch.floor(mant_lshifted + 0.5)
-    fp_value = mant_trunc / (2 ** man_shift_bit) * (2 ** private_exp)
+    fp_value = mant_trunc / (2**man_shift_bit) * (2**private_exp)
 
-    fp_val_max = 2 ** mx_finfo.emax * float(2 ** (man_shift_bit + 1) - 1) / 2 ** man_shift_bit
+    fp_val_max = 2**mx_finfo.emax * float(2 ** (man_shift_bit + 1) - 1) / 2**man_shift_bit
     fp_val_max = min(fp_val_max, 1e38)
     fp_value = torch.clip(fp_value, -fp_val_max, fp_val_max)
 

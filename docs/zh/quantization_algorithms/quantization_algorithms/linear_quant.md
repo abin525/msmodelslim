@@ -333,7 +333,7 @@ exclude: [ "model.layers.*.self_attn.down_proj" ]
    # ❌ 可能匹配失败：拼写错误
    include: ["*self_atttn*"]  # 拼写错误：多了一个t
    # 实际层名可能是: "*self_attention*"
-   
+
    include: ["*mlp*"]  # 可能匹配失败：不同模型使用不同命名
    # 实际层名可能是: "*ffn*" 或 "*feed_forward*"
    ```
