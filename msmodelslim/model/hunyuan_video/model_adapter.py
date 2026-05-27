@@ -46,6 +46,8 @@ from msmodelslim.utils.logging import logger_setter, get_logger
 from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, FA3QuantAdapterInterface, FA3QuantPlaceHolder, \
     OnlineQuaRotInterface
 from .constants import (
+    DEFAULT_MODEL_RESOLUTION,
+    DEFAULT_VIDEO_SIZE,
     DIT_WEIGHT_REL,
     HYVIDEO_CLI_LIST_FIELDS,
     PLACEHOLDER_PROMPT,
@@ -69,6 +71,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         # 迁移期兼容旧 YAML 的 model_config：允许额外字段透传到 configure_runtime。
         model_config = ConfigDict(extra="allow")
 
+        model_resolution: Literal["540p", "720p"] | None = "720p"
         video_size: Tuple[int, int] | List[int] | None = (720, 1280)
         video_length: int | None = 129
         infer_steps: int | None = 50
@@ -297,11 +300,14 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         return cls._HYVIDEO_CONFIG_KEYS
 
     def _build_default_quant_cli(self) -> List[str]:
-        """configure_runtime 合并 YAML 用的最小 argv（含占位 prompt 与权重路径）。"""
+        """configure_runtime 合并 YAML 用的最小 argv（须满足 hyvideo parse_args 的 resolution/size 约束）。"""
         model_base = str(self.model_path)
+        h, w = DEFAULT_VIDEO_SIZE
         return [
             "--model-base", model_base,
             "--prompt", PLACEHOLDER_PROMPT,
+            "--model-resolution", DEFAULT_MODEL_RESOLUTION,
+            "--video-size", str(h), str(w),
             "--dit-weight", str(Path(model_base).joinpath(*DIT_WEIGHT_REL)),
             "--vae-path", str(Path(model_base).joinpath(*VAE_PATH_REL)),
             "--text-encoder-path", str(Path(model_base).joinpath(*TEXT_ENCODER_PATH_REL)),
