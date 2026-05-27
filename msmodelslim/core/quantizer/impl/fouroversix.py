@@ -91,10 +91,10 @@ class WeightFouroverSixQuantizer(AutoWeightQuantizer):
         axes = self.axes
         axes = [axes] if isinstance(axes, int) else axes
         axes = [x + weight_tensor.ndim if x < 0 else x for x in axes]
-        
+
         # 将权重张量重塑为块
         weight_tensor, axes, orig_shape, padded_shape = reshape_to_blocks(weight_tensor, axes, self.block_size)
-        
+
         # 获取重塑后的形状
         init_w_q_param = self.w_q_param
         max_per_block = weight_tensor.abs().max(axis=-1).values
@@ -102,16 +102,16 @@ class WeightFouroverSixQuantizer(AutoWeightQuantizer):
         # 方案A: Scale to 6
         scale_a = max_per_block / 6.0
         scale_E_a = self.__nearest_neighbor_rounding_to_e8m0(scale_a)
-        scale_E_a = scale_E_a.unsqueeze(-1) 
+        scale_E_a = scale_E_a.unsqueeze(-1)
         q_param_a = init_w_q_param
         q_param_a.ext.update({'scale': scale_E_a})
         quantized_weights_a = quantize(QStorage(QDType.FLOAT, weight_tensor), q_param_a).value
         dequantized_weights_a = dequantize(QStorage(self.config.dtype, quantized_weights_a), q_param_a).value
-        
+
         # 方案B: Scale to 4
         scale_b = max_per_block / 4.0
         scale_E_b = self.__nearest_neighbor_rounding_to_e8m0(scale_b)
-        scale_E_b = scale_E_b.unsqueeze(-1) 
+        scale_E_b = scale_E_b.unsqueeze(-1)
         q_param_b = init_w_q_param
         q_param_b.ext.update({'scale': scale_E_b})
         quantized_weights_b = quantize(QStorage(QDType.FLOAT, weight_tensor), q_param_b).value
@@ -148,10 +148,10 @@ class WeightFouroverSixQuantizer(AutoWeightQuantizer):
         """
         Tensor 版本：将 scale 通过尾数与 0.5 的大小比较进行最近邻舍入到 e8m0 格式
         e8m0 格式: 8位指数, 0位尾数 → 舍入到最接近的 2 的幂次
-        
+
         Args:
             scale: 输入张量
-            
+
         Returns:
             scale_rounded: 舍入后的 scale 张量
             scale_e: 对应的指数张量
