@@ -18,19 +18,18 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 
-内存聚合若干 prefix→描述，最终在 ``close()`` 时写入单个 JSON（AscendV1 / MindIE 共用实现）。
+内存聚合若干 prefix→描述，最终在 ``close()`` 时写入单个 JSON。
 """
 
 from __future__ import annotations
 
 import os
 
-from msmodelslim.format.ascendV1_format.ascendv1_json_writer_infra import AscendV1JsonWriterInfra
-from msmodelslim.format.mindie_format.mindie_json_writer_infra import MindIEJsonWriterInfra
+from msmodelslim.infra.io.export_writer_infra import JsonWriterInfra
 from msmodelslim.utils.security import json_safe_dump
 
 
-class JsonWriter(AscendV1JsonWriterInfra, MindIEJsonWriterInfra):
+class JsonWriter(JsonWriterInfra):
     def __init__(self, save_directory: str, file_name: str) -> None:
         self.save_directory = save_directory
         self.file_name = file_name

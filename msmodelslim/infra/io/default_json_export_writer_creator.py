@@ -21,26 +21,14 @@ See the Mulan PSL v2 for more details.
 
 from __future__ import annotations
 
-from msmodelslim.format.ascendV1_format.ascendv1_json_writer_infra import (
-    AscendV1JsonWriterCreatorInfra,
-    AscendV1JsonWriterInfra,
-)
-from msmodelslim.format.mindie_format.mindie_json_writer_infra import (
-    MindIEJsonWriterCreatorInfra,
-    MindIEJsonWriterInfra,
-)
+from msmodelslim.infra.io.export_writer_infra import JsonWriterCreatorInfra, JsonWriterInfra
 from msmodelslim.infra.io.json_writer import JsonWriter
 
 
-class DefaultJsonExportWriterCreator(
-    AscendV1JsonWriterCreatorInfra,
-    MindIEJsonWriterCreatorInfra,
-):
+class DefaultJsonExportWriterCreator(JsonWriterCreatorInfra):
     """描述 JSON 落盘：构造 :class:`~msmodelslim.infra.io.json_writer.JsonWriter`。"""
 
-    def create_json_writer(
-        self, save_directory: str, file_name: str
-    ) -> AscendV1JsonWriterInfra | MindIEJsonWriterInfra:
+    def create_json_writer(self, save_directory: str, file_name: str) -> JsonWriterInfra:
         return JsonWriter(save_directory, file_name)
 
 

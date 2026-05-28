@@ -24,31 +24,19 @@ from __future__ import annotations
 import os
 
 from msmodelslim import logger
-from msmodelslim.format.ascendV1_format.ascendv1_tensors_writer_infra import (
-    AscendV1SafetensorsWriterCreatorInfra,
-    AscendV1SafetensorsWriterInfra,
-)
 from msmodelslim.format.compressed_tensors_format.compressed_tensors_writer_infra import (
     CompressedTensorSafetensorsWriterCreatorInfra,
     CompressedTensorSafetensorsWriterInfra,
 )
-from msmodelslim.format.mindie_format.mindie_tensors_writer_infra import (
-    MindIESafetensorsWriterCreatorInfra,
-    MindIESafetensorsWriterInfra,
-)
 
 
-class DefaultSafetensorsExportWriterCreator(
-    AscendV1SafetensorsWriterCreatorInfra,
-    MindIESafetensorsWriterCreatorInfra,
-    CompressedTensorSafetensorsWriterCreatorInfra,
-):
+class DefaultSafetensorsExportWriterCreator(CompressedTensorSafetensorsWriterCreatorInfra):
     def create_safetensors_writer(
         self,
         part_file_size: int,
         save_directory: str,
         save_prefix: str,
-    ) -> AscendV1SafetensorsWriterInfra | MindIESafetensorsWriterInfra | CompressedTensorSafetensorsWriterInfra:
+    ) -> CompressedTensorSafetensorsWriterInfra:
         from msmodelslim.infra.io.buffered_safetensors_writer import BufferedSafetensorsWriter
         from msmodelslim.infra.io.safetensors_writer import SafetensorsWriter
 

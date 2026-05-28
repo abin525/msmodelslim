@@ -18,7 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 
-Safetensors 单文件写入（AscendV1 / MindIE / CompressedTensors 共用实现）。
+Safetensors 单文件写入。
 """
 
 from __future__ import annotations
@@ -26,23 +26,13 @@ from __future__ import annotations
 import torch
 from safetensors.torch import save_file
 
-from msmodelslim.format.ascendV1_format.ascendv1_tensors_writer_infra import (
-    AscendV1SafetensorsWriterInfra,
-)
 from msmodelslim.format.compressed_tensors_format.compressed_tensors_writer_infra import (
     CompressedTensorSafetensorsWriterInfra,
-)
-from msmodelslim.format.mindie_format.mindie_tensors_writer_infra import (
-    MindIESafetensorsWriterInfra,
 )
 from msmodelslim.utils.security import SafeWriteUmask, get_valid_write_path
 
 
-class SafetensorsWriter(
-    AscendV1SafetensorsWriterInfra,
-    CompressedTensorSafetensorsWriterInfra,
-    MindIESafetensorsWriterInfra,
-):
+class SafetensorsWriter(CompressedTensorSafetensorsWriterInfra):
     def __init__(self, logger, file_path: str) -> None:
         self.logger = logger
         file_path = get_valid_write_path(file_path, extensions=[".safetensors"])

@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+
 import torch
 
 
