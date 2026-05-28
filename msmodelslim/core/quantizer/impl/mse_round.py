@@ -1,10 +1,9 @@
-#!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -41,7 +40,7 @@ FP32_MIN_NORMAL = 2 ** (-FP32_EXPONENT_BIAS + 1)
     dispatch_key=[
         (qir.mxfp8_per_block_sym, "mse_round"),
     ],
-    abc_type=AutoWeightQuantizer
+    abc_type=AutoWeightQuantizer,
 )
 @logger_setter()
 class MXWeightPerBlockMseRound(AutoWeightQuantizer):
@@ -53,9 +52,7 @@ class MXWeightPerBlockMseRound(AutoWeightQuantizer):
 
         self.axes = config.ext.get("axes", -1)
         if not isinstance(self.axes, (int, list)):
-            raise SchemaValidateError(
-                f"Invalid value for 'axes': {self.axes}. Expected int or list[int]."
-            )
+            raise SchemaValidateError(f"Invalid value for 'axes': {self.axes}. Expected int or list[int].")
         self.block_size = config.dtype.mx_finfo.block_size
         self.w_q_param: Optional[QParam] = None
         self.w_q_storage: Optional[QStorage] = None
@@ -81,6 +78,15 @@ class MXWeightPerBlockMseRound(AutoWeightQuantizer):
                 "keep_mask": keep_mask,
             },
         )
+
+    @staticmethod
+    def _select_shared_exp_by_mse(
+        mse_up: torch.Tensor, mse_down: torch.Tensor, shared_exp_up: torch.Tensor, shared_exp_down: torch.Tensor
+    ) -> torch.Tensor:
+        valid_up = torch.isfinite(mse_up)
+        valid_down = torch.isfinite(mse_down)
+        select_up = valid_up & ((mse_up < mse_down) | ~valid_down)
+        return torch.where(select_up, shared_exp_up, shared_exp_down)
 
     def forward(self, x: Optional[torch.Tensor] = None) -> torch.Tensor:
         if self.w_q_storage is None or self.w_q_param is None:
@@ -121,7 +127,9 @@ class MXWeightPerBlockMseRound(AutoWeightQuantizer):
 
         mse_up = (weight_value - dequant_up).pow(2).mean(dim=-1, keepdim=True)
         mse_down = (weight_value - dequant_down).pow(2).mean(dim=-1, keepdim=True)
-        shared_exp = torch.where(mse_up < mse_down, q_param_up.ext["scale"], q_param_down.ext["scale"])
+        shared_exp = self._select_shared_exp_by_mse(
+            mse_up, mse_down, q_param_up.ext["scale"], q_param_down.ext["scale"]
+        )
 
         self.w_q_param = self._build_qparam(shared_exp)
         self.w_q_param.ext["axes"] = self.axes
@@ -129,7 +137,11 @@ class MXWeightPerBlockMseRound(AutoWeightQuantizer):
         self.w_q_storage.value = undo_reshape_to_blocks(self.w_q_storage.value, padded_shape, orig_shape, axes)
 
     def get_q_storage(self) -> QStorage:
+        if self.w_q_storage is None:
+            raise SpecError("No quantized weight was set", action="please call init_weight first")
         return self.w_q_storage
 
     def get_q_param(self) -> QParam:
+        if self.w_q_param is None:
+            raise SpecError("No q_param was set", action="please call init_weight first")
         return self.w_q_param
