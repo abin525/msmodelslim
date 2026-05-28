@@ -15,7 +15,12 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-from msmodelslim.core.graph.fast_ops_grapher.formatters.formatter_mng import register_formatter, format_graph, list_formatters
+
+from msmodelslim.core.graph.fast_ops_grapher.formatters.formatter_mng import (
+    register_formatter,
+    format_graph,
+    list_formatters,
+)
 from msmodelslim.core.graph.fast_ops_grapher.formatters.dot_formatter import dot_formatter
 
 __all__ = [

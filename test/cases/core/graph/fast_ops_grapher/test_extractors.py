@@ -15,15 +15,23 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 # pylint: disable=duplicate-code,protected-access,import-outside-toplevel,abstract-class-instantiated,arguments-differ
 import pytest
 import torch
 import networkx as nx
 
 from test.cases.core.graph.fast_ops_grapher.conftest import _make_operator_record
-from msmodelslim.core.graph.fast_ops_grapher.extractors.base_extractor import BaseExtractor, OPERATIONS_TO_REMOVE, _remove_simple_node
+from msmodelslim.core.graph.fast_ops_grapher.extractors.base_extractor import (
+    BaseExtractor,
+    OPERATIONS_TO_REMOVE,
+    _remove_simple_node,
+)
 from msmodelslim.core.graph.fast_ops_grapher.extractors.native_module_extractor import NativeModuleExtractor
-from msmodelslim.core.graph.fast_ops_grapher.extractors.transformer_extractor import TransformerExtractor, TransformerAutoExtractor
+from msmodelslim.core.graph.fast_ops_grapher.extractors.transformer_extractor import (
+    TransformerExtractor,
+    TransformerAutoExtractor,
+)
 from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import ComputationGraph, GraphNode, GraphEdge
 from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import TensorInfo
 
@@ -173,12 +181,16 @@ class TestNativeModuleExtractor:
         graph = extractor.extract_dag()
         assert graph.edge_count > 0
 
-    def test_native_module_extractor_extract_dag_produces_valid_directed_acyclic_graph(self, simple_model, sample_input):
+    def test_native_module_extractor_extract_dag_produces_valid_directed_acyclic_graph(
+        self, simple_model, sample_input
+    ):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         assert nx.is_directed_acyclic_graph(graph)
 
-    def test_native_module_extractor_extract_dag_removes_decorative_operators_from_graph(self, simple_model, sample_input):
+    def test_native_module_extractor_extract_dag_removes_decorative_operators_from_graph(
+        self, simple_model, sample_input
+    ):
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         for node in graph.iter_nodes():
@@ -208,6 +220,7 @@ class TestTransformerExtractor:
     @pytest.mark.skip(reason="local model weights needed")
     def test_transformer_extractor_create_returns_valid_extractor_instance(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
+
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
         extractor = TransformerExtractor.create(model=model, tokenizer=tokenizer)
@@ -216,6 +229,7 @@ class TestTransformerExtractor:
     @pytest.mark.skip(reason="local model weights needed")
     def test_transformer_extractor_target_module_returns_original_model(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
+
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
         extractor = TransformerExtractor.create(model=model, tokenizer=tokenizer)
@@ -224,6 +238,7 @@ class TestTransformerExtractor:
     @pytest.mark.skip(reason="local model weights needed")
     def test_transformer_extractor_dummy_inputs_returns_valid_inputs_with_use_cache_false(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
+
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
         extractor = TransformerExtractor.create(model=model, tokenizer=tokenizer)
@@ -236,6 +251,7 @@ class TestTransformerExtractor:
     @pytest.mark.skip(reason="local model weights needed")
     def test_transformer_extractor_extract_dag_returns_valid_computation_graph(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
+
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
         extractor = TransformerExtractor.create(model=model, tokenizer=tokenizer)
@@ -248,6 +264,7 @@ class TestTransformerExtractor:
     @pytest.mark.skip(reason="local model weights needed")
     def test_transformer_extractor_extract_dag_format_dot_produces_valid_dot_output(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
+
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
         extractor = TransformerExtractor.create(model=model, tokenizer=tokenizer)

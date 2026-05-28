@@ -15,6 +15,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from typing import Any, Tuple, Dict
 import torch
 from msmodelslim.core.graph.fast_ops_grapher.extractors.base_extractor import BaseExtractor
@@ -28,6 +29,7 @@ class TransformerExtractor(BaseExtractor):
         self._tokenizer = tokenizer
 
     @staticmethod
+    # pylint: disable=arguments-differ
     def create(model, tokenizer) -> 'TransformerExtractor':
         return TransformerExtractor(model, tokenizer)
 
@@ -40,18 +42,21 @@ class TransformerExtractor(BaseExtractor):
         inputs = self._tokenizer(".", return_tensors="pt")
         target_device = next(self._model.parameters()).device
         inputs = {k: v.to(target_device) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
-        kwargs = {
-            'use_cache': False
-        }
+        kwargs = {'use_cache': False}
         return ((), inputs | kwargs)
 
 
 class TransformerAutoExtractor(TransformerExtractor):
     """TransformerAutoExtractor 用于从模型路径加载AutoModel并提取计算图。"""
+
     @staticmethod
-    def create(model_path, trust_remote_code=False, device="cpu") -> 'TransformerExtractor':
+    # pylint: disable=arguments-renamed
+    def create(model_path, trust_remote_code=False, device="cpu", revision='main') -> 'TransformerExtractor':
         from transformers import AutoTokenizer, AutoModelForCausalLM
-        tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=trust_remote_code)
+
+        tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=trust_remote_code, revision=revision)
         with torch.device(device):
-            model = AutoModelForCausalLM.from_pretrained(model_path, trust_remote_code=trust_remote_code)
+            model = AutoModelForCausalLM.from_pretrained(
+                model_path, trust_remote_code=trust_remote_code, revision=revision
+            )
         return TransformerExtractor(model, tokenizer)

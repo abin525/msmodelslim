@@ -15,12 +15,18 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from typing import Any, Tuple, Dict
 from abc import ABC, abstractmethod
 
 import torch
 
-from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import ComputationGraph, trace_to_graph, GraphNode, GraphEdge
+from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import (
+    ComputationGraph,
+    trace_to_graph,
+    GraphNode,
+    GraphEdge,
+)
 from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import trace_module
 
 OPERATIONS_TO_REMOVE = [
@@ -61,10 +67,7 @@ def _remove_simple_node(node: GraphNode) -> None:
         for pred in predecessors:
             for succ in successors:
                 new_edge = GraphEdge(
-                    id_=next_edge_id,
-                    source_node_id=pred.id,
-                    target_node_id=succ.id,
-                    tensor=tensor_to_reuse
+                    id_=next_edge_id, source_node_id=pred.id, target_node_id=succ.id, tensor=tensor_to_reuse
                 )
                 graph.add_edge(new_edge)
                 next_edge_id += 1
@@ -74,6 +77,7 @@ def _remove_simple_node(node: GraphNode) -> None:
 
 class BaseExtractor(ABC):
     """BaseExtractor 是一个抽象基类，定义了从 PyTorch 模型中提取计算图的接口和基本流程。"""
+
     def __init__(self):
         pass
 

@@ -15,6 +15,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 # pylint: disable=duplicate-code,protected-access,import-outside-toplevel
 import pickle
 import pytest
@@ -183,6 +184,7 @@ class TestTransformerIntegration:
     @pytest.mark.skip(reason="local model weights needed")
     def test_transformer_auto_extractor_full_pipeline_works(self):
         from msmodelslim.core.graph.fast_ops_grapher import TransformerAutoExtractor
+
         extractor = TransformerAutoExtractor.create(model_path=self.MODEL_PATH)
         graph = extractor.extract_dag()
 
@@ -197,6 +199,7 @@ class TestTransformerIntegration:
     def test_transformer_extractor_full_pipeline_with_manual_model_loading_works(self):
         from transformers import AutoTokenizer, AutoModelForCausalLM
         from msmodelslim.core.graph.fast_ops_grapher import TransformerExtractor
+
         tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH)
         model = AutoModelForCausalLM.from_pretrained(self.MODEL_PATH)
         extractor = TransformerExtractor.create(model=model, tokenizer=tokenizer)
@@ -208,6 +211,7 @@ class TestTransformerIntegration:
     @pytest.mark.skip(reason="local model weights needed")
     def test_transformer_computation_graph_supports_pickle_roundtrip(self, tmp_path):
         from msmodelslim.core.graph.fast_ops_grapher import TransformerAutoExtractor
+
         extractor = TransformerAutoExtractor.create(model_path=self.MODEL_PATH)
         graph = extractor.extract_dag()
 

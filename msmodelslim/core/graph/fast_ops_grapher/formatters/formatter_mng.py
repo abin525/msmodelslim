@@ -15,6 +15,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from typing import Callable, Dict, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ def register_formatter(format_preset: str) -> Callable:
     def decorator(func: Callable[['ComputationGraph'], str]) -> Callable[['ComputationGraph'], str]:
         _formatters[format_preset] = func
         return func
+
     return decorator
 
 

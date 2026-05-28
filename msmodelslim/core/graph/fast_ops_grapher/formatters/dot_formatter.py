@@ -15,6 +15,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from typing import TYPE_CHECKING
 
 from msmodelslim.core.graph.fast_ops_grapher.formatters.formatter_mng import register_formatter
@@ -39,7 +40,7 @@ def dot_formatter(graph: 'ComputationGraph') -> str:
         attr = {
             'label': simple_op_name,
             'op_name': node_info['op_name'],
-            'call_stack': node_info['call_stack'].replace('"', '\\"').replace('\n', '\\n')
+            'call_stack': node_info['call_stack'].replace('"', '\\"').replace('\n', '\\n'),
         }
         attr_str = ",".join(f'{k}="{v}"' for k, v in attr.items())
         lines.append(f'    {node_name} [{attr_str}];')
@@ -51,11 +52,7 @@ def dot_formatter(graph: 'ComputationGraph') -> str:
             _, source_name = _generate_node_names(source_node.format_info()['op_name'], source_node.id)
             _, target_name = _generate_node_names(target_node.format_info()['op_name'], target_node.id)
             edge_info = edge.format_info()
-            edge_attr = {
-                'label': edge_info['varname'],
-                'dtype': edge_info['dtype'],
-                'shape': edge_info['shape']
-            }
+            edge_attr = {'label': edge_info['varname'], 'dtype': edge_info['dtype'], 'shape': edge_info['shape']}
             edge_attr_str = ",".join(f'{k}="{v}"' for k, v in edge_attr.items())
             lines.append(f"    {source_name} -> {target_name} [{edge_attr_str}];")
 

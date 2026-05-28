@@ -15,13 +15,19 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 # pylint: disable=protected-access
 import pytest
 import torch
 import networkx as nx
 
 from test.cases.core.graph.fast_ops_grapher.conftest import _make_operator_record
-from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import TensorInfo, OperatorRecord, ExecutionTrace, trace_module
+from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import (
+    TensorInfo,
+    OperatorRecord,
+    ExecutionTrace,
+    trace_module,
+)
 from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import (
     GraphNode,
     GraphEdge,
@@ -225,7 +231,7 @@ class TestComputationGraph:
             id_=99,
             source_node_id=0,
             target_node_id=1,
-            tensor=TensorInfo(id=9, varname="x", dtype=torch.float32, shape=torch.Size([1]))
+            tensor=TensorInfo(id=9, varname="x", dtype=torch.float32, shape=torch.Size([1])),
         )
         stale_edge.graph = graph
         graph._edges[99] = stale_edge

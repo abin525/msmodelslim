@@ -15,6 +15,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 # pylint: disable=protected-access
 import pytest
 import torch
@@ -77,10 +78,7 @@ class TestOperatorRecord:
         assert isinstance(record.traceback, list)
 
     def test_operator_record_supports_multiple_input_tensors(self):
-        inputs = [
-            TensorInfo(id=i, varname=f"args[{i}]", dtype=torch.float32, shape=torch.Size([1]))
-            for i in range(5)
-        ]
+        inputs = [TensorInfo(id=i, varname=f"args[{i}]", dtype=torch.float32, shape=torch.Size([1])) for i in range(5)]
         record = _make_operator_record(op_name="cat.default", inputs=inputs)
         assert len(record.inputs) == 5
 
