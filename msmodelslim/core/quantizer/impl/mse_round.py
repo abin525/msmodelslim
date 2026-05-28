@@ -41,7 +41,7 @@ FP32_MIN_NORMAL = 2 ** (-FP32_EXPONENT_BIAS + 1)
     dispatch_key=[
         (qir.mxfp8_per_block_sym, "mse_round"),
     ],
-    abc_type=AutoWeightQuantizer
+    abc_type=AutoWeightQuantizer,
 )
 @logger_setter()
 class MXWeightPerBlockMseRound(AutoWeightQuantizer):
@@ -53,9 +53,7 @@ class MXWeightPerBlockMseRound(AutoWeightQuantizer):
 
         self.axes = config.ext.get("axes", -1)
         if not isinstance(self.axes, (int, list)):
-            raise SchemaValidateError(
-                f"Invalid value for 'axes': {self.axes}. Expected int or list[int]."
-            )
+            raise SchemaValidateError(f"Invalid value for 'axes': {self.axes}. Expected int or list[int].")
         self.block_size = config.dtype.mx_finfo.block_size
         self.w_q_param: Optional[QParam] = None
         self.w_q_storage: Optional[QStorage] = None
