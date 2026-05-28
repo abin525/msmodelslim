@@ -61,9 +61,17 @@ class MultimodalSDConfig(BaseModel):
         """
         解析 YAML 中的推理配置字典。
 
-        优先 multimodal_sd_config.inference_config；
-        兼容 model_extra / 旧字段 model_config（告警）。
+        inference_config 与 model_config 互斥（二者同时存在时直接报错）；
+        兼容旧字段 model_config（告警）。
         """
+        extra = self.model_extra or {}
+        has_inference = self.inference_config is not None or "inference_config" in extra
+        has_legacy_model = "model_config" in extra
+        if has_inference and has_legacy_model:
+            raise SchemaValidateError(
+                "inference_config and model_config are mutually exclusive; please keep only one.",
+            )
+
         if self.inference_config is not None:
             if not isinstance(self.inference_config, dict):
                 raise SchemaValidateError(
@@ -71,7 +79,6 @@ class MultimodalSDConfig(BaseModel):
                 )
             return self.inference_config
 
-        extra = self.model_extra or {}
         if "inference_config" in extra:
             raw = extra["inference_config"]
             if not isinstance(raw, dict):
@@ -80,7 +87,7 @@ class MultimodalSDConfig(BaseModel):
 
         if "model_config" in extra:
             logging.warning(
-                "multimodal_sd_config.model_config will be deprecated; use inference_config instead.",
+                "multimodal_sd_config.model_config will be deprecated.",
             )
             raw = extra["model_config"]
             if not isinstance(raw, dict):
