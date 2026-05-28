@@ -27,6 +27,7 @@ class NativeModuleExtractor(BaseExtractor):
     """NativeModuleExtractor 用于从通用的 PyTorch nn.Module 中提取计算图。"""
 
     def __init__(self, module: nn.Module, args: Tuple[Any, ...], kwargs: Dict[str, Any]):
+        super().__init__()
         self._module = module
         self._args = args
         self._kwargs = kwargs

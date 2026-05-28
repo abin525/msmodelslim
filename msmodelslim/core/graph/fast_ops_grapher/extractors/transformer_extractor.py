@@ -25,6 +25,7 @@ class TransformerExtractor(BaseExtractor):
     """TransformerExtractor 用于从 transformers 库的模型中提取计算图。"""
 
     def __init__(self, model, tokenizer):
+        super().__init__()
         self._model = model
         self._tokenizer = tokenizer
 
@@ -43,7 +44,7 @@ class TransformerExtractor(BaseExtractor):
         target_device = next(self._model.parameters()).device
         inputs = {k: v.to(target_device) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
         kwargs = {'use_cache': False}
-        return ((), inputs | kwargs)
+        return ((), {**inputs, **kwargs})
 
 
 class TransformerAutoExtractor(TransformerExtractor):

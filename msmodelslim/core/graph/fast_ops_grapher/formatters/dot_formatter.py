@@ -16,7 +16,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Tuple
 
 from msmodelslim.core.graph.fast_ops_grapher.formatters.formatter_mng import register_formatter
 
@@ -24,7 +24,10 @@ if TYPE_CHECKING:
     from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import ComputationGraph
 
 
-def _generate_node_names(op_name: str, node_id: int) -> tuple[str, str]:
+DOT_ESCAPE_CHARS = {'"': '\\"', '\n': '\\n', '\\': '\\\\'}
+
+
+def _generate_node_names(op_name: str, node_id: int) -> Tuple[str, str]:
     simple_op_name = op_name.rsplit('.', 1)[0] if '.' in op_name else op_name
     node_name = f"{simple_op_name}_{node_id}"
     return simple_op_name, node_name
@@ -40,7 +43,7 @@ def dot_formatter(graph: 'ComputationGraph') -> str:
         attr = {
             'label': simple_op_name,
             'op_name': node_info['op_name'],
-            'call_stack': node_info['call_stack'].replace('"', '\\"').replace('\n', '\\n'),
+            'call_stack': node_info['call_stack'].translate(str.maketrans(DOT_ESCAPE_CHARS)),
         }
         attr_str = ",".join(f'{k}="{v}"' for k, v in attr.items())
         lines.append(f'    {node_name} [{attr_str}];')

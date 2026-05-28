@@ -72,7 +72,7 @@ class GraphNode:
         call_stack_lines = []
         for frame in self.operator.traceback:
             call_stack_lines.append(
-                f"{frame['filename']}:{frame['lineno']} [{frame['module']}.{frame['function']}] {frame['code_context']}"
+                f"{frame['filename']}:{frame['lineno']} [{frame['module']}.{frame['function']}] {frame['code_context'] or ''}"
             )
         return {"op_name": self.operator.op_name, "call_stack": "\n".join(call_stack_lines)}
 
@@ -179,10 +179,12 @@ class ComputationGraph(nx.DiGraph):
                 edges_to_remove.append(edge.id)
 
         for edge_id in edges_to_remove:
-            del self._edges[edge_id]
+            removed_edge = self._edges.pop(edge_id)
+            removed_edge.graph = None
 
         if node_id in self._nodes:
-            del self._nodes[node_id]
+            removed_node = self._nodes.pop(node_id)
+            removed_node.graph = None
 
         super().remove_node(node_id)
 

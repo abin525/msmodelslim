@@ -79,7 +79,7 @@ class OperatorRecord:
                 "lineno": frame_info.lineno,
                 "module": frame_module_name,
                 "function": frame_info.function,
-                "code_context": ';'.join(line.strip() for line in frame_info.code_context),
+                "code_context": ';'.join(line.strip() for line in (frame_info.code_context or [])),
             }
 
             filtered_frames.append(traceback_info)
@@ -109,6 +109,8 @@ class _ExecutionTracer:
         return self._execution_trace
 
     def record_operator(self, op: OperatorRecord):
+        if self._execution_trace is None:
+            raise RuntimeError("Execution trace is not available. Please run trace first.")
         self._execution_trace.operators.append(op)
 
     def trace(self) -> _ExecutionTraceDispatch:
@@ -121,6 +123,7 @@ class _ExecutionTracer:
             self.__execution_tracer = execution_tracer
 
         def _extract_tensors(self, tensors: Any, prefix: str = "") -> dict[str, torch.Tensor]:
+            # 此函数递归地从任意嵌套结构中提取 torch.Tensor 对象，暂未设计递归深度上限，因为模型网络计算中的嵌套结构通常很简单。如果真的出现了极端情况导致递归溢出，则此函数需要重新设计，确保提取过程中所有的tensor都能被正确记录，而不是简单地抛出异常或跳过。
             if isinstance(tensors, torch.Tensor):
                 return {prefix: tensors}
             if isinstance(tensors, (list, tuple)):
