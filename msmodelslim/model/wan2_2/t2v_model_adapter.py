@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 """
 
 import logging
-from typing import Any, Dict, List, Literal
+from typing import Dict, List, Literal
 
 import torch.nn as nn
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -99,12 +99,13 @@ class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
     def _generate_video(self, prompt, image_path, inference_config) -> None:
         from wan.configs import SIZE_CONFIGS
 
+        # T2V 固定纯文本；image 由 validate_calib_samples 保证不存在。
         if image_path is not None:
             raise SchemaValidateError(
                 "T2V calibration does not accept image input.",
                 action="Use text-only VlmCalibSample entries for Wan2.2-T2V-A14B.",
             )
-        
+
         self.wan_t2v.generate(
             prompt,
             size=SIZE_CONFIGS[self._runtime_value(inference_config, "size")],

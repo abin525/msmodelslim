@@ -19,9 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from cmath import inf
 import logging
-import os
 import random
 import sys
 import time
@@ -38,13 +36,20 @@ from msmodelslim.core.const import DeviceType
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.model.base import BaseModelAdapter
-from msmodelslim.model.common.layer_wise_forward import TransformersForwardBreak, \
-    generated_decoder_layer_visit_func_with_keyword
+from msmodelslim.model.common.layer_wise_forward import (
+    TransformersForwardBreak,
+    generated_decoder_layer_visit_func_with_keyword,
+)
 from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
-from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, FA3QuantAdapterInterface, FA3QuantPlaceHolder, \
-    OnlineQuaRotInterface
+from ..interface_hub import (
+    ModelInfoInterface,
+    MultimodalSDPipelineInterface,
+    FA3QuantAdapterInterface,
+    FA3QuantPlaceHolder,
+    OnlineQuaRotInterface,
+)
 from .constants import (
     DEFAULT_MODEL_RESOLUTION,
     DEFAULT_VIDEO_SIZE,
@@ -59,12 +64,23 @@ from .constants import (
 
 
 @logger_setter()
-class HunyuanVideoModelAdapter(BaseModelAdapter,
-                          ModelInfoInterface,
-                          MultimodalSDPipelineInterface,
-                          FA3QuantAdapterInterface,
-                          OnlineQuaRotInterface,
-                          ):
+class HunyuanVideoModelAdapter(
+    BaseModelAdapter,
+    ModelInfoInterface,
+    MultimodalSDPipelineInterface,
+    FA3QuantAdapterInterface,
+    OnlineQuaRotInterface,
+):
+    """
+    1.公共流水线接口
+    2.公共运行时配置
+    3.公共校准执行
+    4.基类运行时通用辅助
+    5.私有参数桥接（配置与解析）
+    6.私有运行时与缓存装配
+    7.量化扩展接口
+    """
+
     _HYVIDEO_CONFIG_KEYS: ClassVar[Optional[frozenset[str]]] = None
 
     class HunyuanVideoInferenceConfig(BaseModel):
@@ -82,12 +98,8 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         num_videos: int | None = 1
         flow_shift: float | None = 7.0
         batch_size: int | None = 1
- 
 
-    def __init__(self,
-                 model_type: str,
-                 model_path: Path,
-                 trust_remote_code: bool = False):
+    def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
         super().__init__(model_type, model_path, trust_remote_code)
         self.pipeline = None
         self.transformer = None
@@ -97,10 +109,11 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
 
     def get_model_type(self) -> str:
         return self.model_type
-    
+
     def get_model_pedigree(self) -> str:
         return 'hunyuan_video'
-    
+
+    # ===== 分区 1：公共流水线接口 =====
     def validate_calib_samples(self, samples: List[VlmCalibSample]) -> List[VlmCalibSample]:
         for idx, sample in enumerate(samples):
             if not isinstance(sample.text, str) or not sample.text.strip():
@@ -133,10 +146,12 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         # 与 sample_video.py 一致：加载后必须 _setup_cache（block 级 attention_cache，见方法内注释）。
         self._setup_cache()
         return {'': self.transformer}
-    
-    def generate_model_forward(self, model: torch.nn.Module,
-                               inputs: Any,
-                               ) -> Generator[ProcessRequest, Any, None]:
+
+    def generate_model_forward(
+        self,
+        model: torch.nn.Module,
+        inputs: Any,
+    ) -> Generator[ProcessRequest, Any, None]:
         transformer_blocks = [
             (name, module)
             for name, module in model.named_modules()
@@ -146,7 +161,10 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
 
         def break_hook(module: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
             nonlocal first_block_input
-            first_block_input = (hook_args, hook_kwargs,)
+            first_block_input = (
+                hook_args,
+                hook_kwargs,
+            )
             raise TransformersForwardBreak()
 
         hooks = [transformer_blocks[0][1].register_forward_pre_hook(break_hook, with_kwargs=True)]
@@ -181,21 +199,49 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
             hidden_states = outputs
             current_inputs = ((hidden_states,), current_inputs[1])
 
-    def generate_model_visit(self, model: torch.nn.Module,
-                             transformer_blocks: Optional[List[Tuple[str, torch.nn.Module]]] = None,
-                             ) -> Generator[ProcessRequest, Any, None]:
+    def generate_model_visit(
+        self,
+        model: torch.nn.Module,
+        transformer_blocks: Optional[List[Tuple[str, torch.nn.Module]]] = None,
+    ) -> Generator[ProcessRequest, Any, None]:
         return generated_decoder_layer_visit_func_with_keyword(model, keyword="streamblock")
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
 
-    def _runtime_value(self, inference_config: Any, name: str) -> Any:
-        """YAML inference_config 优先，未配置则回退 configure_runtime 后的 model_args。"""
-        val = getattr(inference_config, name, None)
-        if val is not None:
-            return val
-        return getattr(self.model_args, name, None)
+    # ===== 分区 2：公共运行时配置 =====
+    def build_inference_config(self, raw_config: object) -> HunyuanVideoInferenceConfig:
+        """Strictly validate inference_config; unknown keys are rejected by pydantic."""
+        raw = raw_config or {}
+        if not isinstance(raw, dict):
+            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
+        if "task" in raw:
+            raise SchemaValidateError("inference_config must not contain task for hunyuan_video.")
+        try:
+            return self.HunyuanVideoInferenceConfig.model_validate(raw)
+        except ValidationError as e:
+            raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
 
+    def configure_runtime(self, inference_config: HunyuanVideoInferenceConfig) -> None:
+        """
+        将 InferenceConfig 落到 model_args。
+        仅做一次 hyvideo.parse_args（不在 __init__ 预解析）。
+        """
+        override = inference_config.model_dump(exclude_none=True)
+        allowed_attrs = self._allowed_hyvideo_config_keys()
+        unknown_attrs = [key for key in override if key not in allowed_attrs]
+        if unknown_attrs:
+            raise SchemaValidateError(
+                f"illegal config attributes: {unknown_attrs}. supported config attributes: {sorted(allowed_attrs)}",
+            )
+
+        argv = self._build_default_quant_cli()
+        argv.extend(self._namespace_to_argv(override))
+        argv.extend(self._namespace_to_argv(self._fixed_quant_runtime_overrides()))
+        self.model_args = self._parse_args_from_hyvideo(argv)
+        self.model_args.task_config = TASK_TYPE
+
+    # ===== 分区 3：公共校准执行 =====
     def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
         stream = torch.npu.Stream()
         video_size = tuple(self._runtime_value(inference_config, "video_size") or self.model_args.video_size)
@@ -249,36 +295,15 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
 
         return _ctx()
 
-    def build_inference_config(self, raw_config: object) -> HunyuanVideoInferenceConfig:
-        raw = raw_config or {}
-        if not isinstance(raw, dict):
-            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
-        if "task" in raw:
-            raise SchemaValidateError("inference_config must not contain task for hunyuan_video.")
-        try:
-            return self.HunyuanVideoInferenceConfig.model_validate(raw)
-        except ValidationError as e:
-            raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
+    # ===== 分区 4：基类运行时通用辅助 =====
+    def _runtime_value(self, inference_config: Any, name: str) -> Any:
+        """推理执行期通用取值钩子：优先 inference_config，回退到 model_args。"""
+        val = getattr(inference_config, name, None)
+        if val is not None:
+            return val
+        return getattr(self.model_args, name, None)
 
-    def configure_runtime(self, inference_config: HunyuanVideoInferenceConfig) -> None:
-        """
-        将 InferenceConfig 落到 model_args（单次 hyvideo.config.parse_args，不在 __init__ 预解析）。
-        """
-        override = inference_config.model_dump(exclude_none=True)
-        allowed_attrs = self._allowed_hyvideo_config_keys()
-        unknown_attrs = [key for key in override if key not in allowed_attrs]
-        if unknown_attrs:
-            raise SchemaValidateError(
-                f"illegal config attributes: {unknown_attrs}. "
-                f"supported config attributes: {sorted(allowed_attrs)}",
-            )
-
-        argv = self._build_default_quant_cli()
-        argv.extend(self._namespace_to_argv(override))
-        argv.extend(self._namespace_to_argv(self._fixed_quant_runtime_overrides()))
-        self.model_args = self._parse_args_from_hyvideo(argv)
-        self.model_args.task_config = TASK_TYPE
-
+    # ===== 分区 5：私有参数桥接（配置与解析） =====
     @staticmethod
     def _fixed_quant_runtime_overrides() -> Dict[str, Any]:
         """量化校准时写入 parse_args 的固定覆盖项（见 configure_runtime 注释）。"""
@@ -300,23 +325,32 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         return cls._HYVIDEO_CONFIG_KEYS
 
     def _build_default_quant_cli(self) -> List[str]:
-        """configure_runtime 合并 YAML 用的最小 argv（须满足 hyvideo parse_args 的 resolution/size 约束）。"""
+        """configure_runtime 合并 YAML 用的最小 argv（满足 hyvideo resolution/size 约束）。"""
         model_base = str(self.model_path)
         h, w = DEFAULT_VIDEO_SIZE
         return [
-            "--model-base", model_base,
-            "--prompt", PLACEHOLDER_PROMPT,
-            "--model-resolution", DEFAULT_MODEL_RESOLUTION,
-            "--video-size", str(h), str(w),
-            "--dit-weight", str(Path(model_base).joinpath(*DIT_WEIGHT_REL)),
-            "--vae-path", str(Path(model_base).joinpath(*VAE_PATH_REL)),
-            "--text-encoder-path", str(Path(model_base).joinpath(*TEXT_ENCODER_PATH_REL)),
-            "--text-encoder-2-path", str(Path(model_base).joinpath(*TEXT_ENCODER_2_PATH_REL)),
+            "--model-base",
+            model_base,
+            "--prompt",
+            PLACEHOLDER_PROMPT,
+            "--model-resolution",
+            DEFAULT_MODEL_RESOLUTION,
+            "--video-size",
+            str(h),
+            str(w),
+            "--dit-weight",
+            str(Path(model_base).joinpath(*DIT_WEIGHT_REL)),
+            "--vae-path",
+            str(Path(model_base).joinpath(*VAE_PATH_REL)),
+            "--text-encoder-path",
+            str(Path(model_base).joinpath(*TEXT_ENCODER_PATH_REL)),
+            "--text-encoder-2-path",
+            str(Path(model_base).joinpath(*TEXT_ENCODER_2_PATH_REL)),
         ]
 
     @staticmethod
     def _namespace_to_argv(namespace_dict: Dict[str, Any]) -> List[str]:
-        """Namespace → hyvideo parse_args(namespace=...) 所需的 argv 片段。"""
+        """Namespace-like dict -> argv 片段（供 _parse_args_from_hyvideo 使用）。"""
         argv: List[str] = []
         for key, val in namespace_dict.items():
             if val is None:
@@ -352,19 +386,33 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         finally:
             sys.argv = original_argv
 
+    # ===== 分区 6：私有运行时与缓存装配 =====
     def _check_import_dependency(self):
         try:
             import hyvideo
-            from hyvideo.constants import PRECISION_TO_TYPE, C_SCALE, PROMPT_TEMPLATE_ENCODE, \
-                PROMPT_TEMPLATE_ENCODE_VIDEO, NEGATIVE_PROMPT, PROMPT_TEMPLATE, PRECISIONS, \
-                    NORMALIZATION_TYPE, ACTIVATION_TYPE, MODEL_BASE, DATA_TYPE, VAE_PATH, \
-                        TEXT_ENCODER_PATH, TOKENIZER_PATH, TEXT_PROJECTION
+            from hyvideo.constants import (
+                PRECISION_TO_TYPE,
+                C_SCALE,
+                PROMPT_TEMPLATE_ENCODE,
+                PROMPT_TEMPLATE_ENCODE_VIDEO,
+                NEGATIVE_PROMPT,
+                PROMPT_TEMPLATE,
+                PRECISIONS,
+                NORMALIZATION_TYPE,
+                ACTIVATION_TYPE,
+                MODEL_BASE,
+                DATA_TYPE,
+                VAE_PATH,
+                TEXT_ENCODER_PATH,
+                TOKENIZER_PATH,
+                TEXT_PROJECTION,
+            )
             from hyvideo.modules.models import HUNYUAN_VIDEO_CONFIG
             from hyvideo.inference import HunyuanVideoSampler
             from hyvideo.utils.file_utils import save_videos_grid
 
         except ImportError as e:
-        # Concise import error message
+            # Concise import error message
             raise ImportError(
                 "Failed to import required components from hunyuanvideo. "
                 "Please install the hunyuanvideo dependencies from the official source, "
@@ -384,9 +432,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         try:
             from mindiesd import CacheConfig, CacheAgent
         except ImportError as e:
-            raise ImportError(
-                "Failed to import required components from mindiesd. "
-            ) from e
+            raise ImportError("Failed to import required components from mindiesd. ") from e
         args = self.model_args
         # DiT 级 dit_block_cache（仅显式开启时生效；量化路径 use_cache* 均为 False）
         if args.use_cache and len(self.transformer.single_blocks) > 0:
@@ -399,7 +445,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                 step_interval=args.cache_interval,
                 step_end=args.infer_steps - 1,
                 block_start=args.single_block_start,
-                block_end=args.single_block_end
+                block_end=args.single_block_end,
             )
             cache_single = CacheAgent(config_single)
             self.transformer.cache_single = cache_single
@@ -413,7 +459,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                 step_interval=args.cache_interval,
                 step_end=args.infer_steps - 1,
                 block_start=args.double_block_start,
-                block_end=args.double_block_end
+                block_end=args.double_block_end,
             )
             cache_dual = CacheAgent(config_double)
             self.transformer.cache_dual = cache_dual
@@ -427,7 +473,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                     steps_count=args.infer_steps,
                     step_start=args.start_step,
                     step_interval=args.attentioncache_interval,
-                    step_end=args.end_step
+                    step_end=args.end_step,
                 )
             if len(self.transformer.single_blocks) > 0:
                 config_single = CacheConfig(
@@ -436,20 +482,20 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                     steps_count=args.infer_steps,
                     step_start=args.start_step,
                     step_interval=args.attentioncache_interval,
-                    step_end=args.end_step
+                    step_end=args.end_step,
                 )
         else:
             if len(self.transformer.double_blocks) > 0:
                 config_double = CacheConfig(
                     method="attention_cache",
                     blocks_count=len(self.transformer.double_blocks),
-                    steps_count=args.infer_steps
+                    steps_count=args.infer_steps,
                 )
             if len(self.transformer.single_blocks) > 0:
                 config_single = CacheConfig(
                     method="attention_cache",
                     blocks_count=len(self.transformer.single_blocks),
-                    steps_count=args.infer_steps
+                    steps_count=args.infer_steps,
                 )
         if len(self.transformer.double_blocks) > 0:
             cache_double = CacheAgent(config_double)
@@ -463,7 +509,6 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
     def _load_pipeline(self):
         self._check_import_dependency()
 
-        import hyvideo
         from hyvideo.inference import HunyuanVideoSampler
 
         args = self.model_args
@@ -479,30 +524,31 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         self.transformer = self.hunyuan_video_sampler.pipeline.transformer
         self.pipeline = self.hunyuan_video_sampler.pipeline
 
+    # ===== 分区 7：量化扩展接口 =====
     # ===== OnlineQuaRotInterface =====
     def get_online_rotation_configs(self, model: Optional[nn.Module] = None):
         """
         返回在线旋转配置，配置 q_rot 和 k_rot 为旋转矩阵替换。
-        
+
         如果提供了 model，会在此方法中直接给 MMDoubleStreamBlock 和 MMSingleStreamBlock 挂载 q_rot 和 k_rot Identity 模块。
-        
+
         Args:
             model: 可选的模型实例，如果提供，会在此方法中挂载 Identity 模块
-        
+
         Returns:
             Dict[str, RotationConfig]: 模块名到旋转配置的映射
         """
         configs = {}
-        
+
         # 如果提供了 model，直接挂载 Identity 模块
         if model is not None:
             for name, module in model.named_modules():
                 module_type = module.__class__.__name__
-                
+
                 # 只处理目标模块类型
                 if module_type not in ["MMDoubleStreamBlock", "MMSingleStreamBlock"]:
                     continue
-                
+
                 try:
                     # 创建并挂载 q_rot 和 k_rot Identity 模块
                     if not hasattr(module, 'q_rot'):
@@ -512,31 +558,31 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                     get_logger().debug(f"Registered q_rot and k_rot Identity modules for {name}")
                 except Exception as e:
                     get_logger().warning(f"Failed to register rotation modules for {name}: {str(e)}")
-        
+
         # 配置旋转，q_rot 和 k_rot 使用相同的随机数种子，确保生成相同的旋转矩阵
         shared_seed = 1234  # q_rot 和 k_rot 共享的随机数种子
-        
+
         # 遍历模型找到所有目标模块并配置旋转
         target_model = model if model is not None else getattr(self, 'transformer', None)
         if target_model is None:
             get_logger().warning("No model provided and transformer not available, returning empty rotation configs")
             return configs
-        
+
         # 获取全局 head_dim - 从 transformer 直接获取
         if not hasattr(target_model, 'hidden_size') or not hasattr(target_model, 'heads_num'):
             get_logger().warning("Could not determine head_dim from transformer, returning empty rotation configs")
             return configs
-        
+
         head_dim = target_model.hidden_size // target_model.heads_num
 
         # 使用全局 head_dim 为所有目标模块配置旋转
         for name, module in target_model.named_modules():
             module_type = module.__class__.__name__
-            
+
             # 只处理目标模块类型
             if module_type not in ["MMDoubleStreamBlock", "MMSingleStreamBlock"]:
                 continue
-            
+
             # 配置 q_rot
             q_rot_path = f"{name}.q_rot" if name else "q_rot"
             configs[q_rot_path] = OnlineQuaRotInterface.RotationConfig(
@@ -545,9 +591,9 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                 rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
                 block_size=-1,
                 seed=shared_seed,
-                dtype=torch.bfloat16
+                dtype=torch.bfloat16,
             )
-            
+
             # 配置 k_rot（使用相同的种子，确保与 q_rot 使用相同的旋转矩阵）
             k_rot_path = f"{name}.k_rot" if name else "k_rot"
             configs[k_rot_path] = OnlineQuaRotInterface.RotationConfig(
@@ -556,13 +602,15 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                 rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
                 block_size=-1,
                 seed=shared_seed,
-                dtype=torch.bfloat16
+                dtype=torch.bfloat16,
             )
-        
+
         return configs
 
     # ===== FA3QuantAdapterInterface =====
-    def inject_fa3_placeholders(self, root_name: str, root_module: nn.Module, should_inject: Callable[[str], bool]) -> None:
+    def inject_fa3_placeholders(
+        self, root_name: str, root_module: nn.Module, should_inject: Callable[[str], bool]
+    ) -> None:
         """为 HunyuanVideo 模型的 MMDoubleStreamBlock 和 MMSingleStreamBlock 安装 FA3 占位，并包裹 forward 调用这些占位。
 
         - 在每个目标模块下注入子模块：fa3_q, fa3_k, fa3_v
@@ -575,7 +623,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         def _wrap_double_forward(module: nn.Module):
             """包裹 MMDoubleStreamBlock 的 forward 方法"""
             original_forward = module.forward
-            
+
             # 动态导入必要的函数
             hyvideo_double_module = import_module(original_forward.__module__)
             modulate = hyvideo_double_module.modulate
@@ -586,16 +634,16 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
             parallel_attention = hyvideo_double_module.parallel_attention
 
             def new_forward(
-                    self,
-                    img: torch.Tensor,
-                    txt: torch.Tensor,
-                    vec: torch.Tensor,
-                    cu_seqlens_q: Optional[torch.Tensor] = None,
-                    cu_seqlens_kv: Optional[torch.Tensor] = None,
-                    max_seqlen_q: Optional[int] = None,
-                    max_seqlen_kv: Optional[int] = None,
-                    freqs_cis: tuple = None,
-                ) -> Tuple[torch.Tensor, torch.Tensor]:
+                self,
+                img: torch.Tensor,
+                txt: torch.Tensor,
+                vec: torch.Tensor,
+                cu_seqlens_q: Optional[torch.Tensor] = None,
+                cu_seqlens_kv: Optional[torch.Tensor] = None,
+                max_seqlen_q: Optional[int] = None,
+                max_seqlen_kv: Optional[int] = None,
+                freqs_cis: tuple = None,
+            ) -> Tuple[torch.Tensor, torch.Tensor]:
                 # 从 vec 中提取 modulation 参数
                 (
                     img_mod1_shift,
@@ -615,13 +663,9 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                 ) = self.txt_mod(vec).chunk(6, dim=-1)
                 # Prepare image for attention.
                 img_modulated = self.img_norm1(img)
-                img_modulated = modulate(
-                    img_modulated, shift=img_mod1_shift, scale=img_mod1_scale
-                )
+                img_modulated = modulate(img_modulated, shift=img_mod1_shift, scale=img_mod1_scale)
                 img_qkv = self.img_attn_qkv(img_modulated)
-                img_q, img_k, img_v = rearrange(
-                    img_qkv, "B L (K H D) -> K B L H D", K=3, H=self.heads_num
-                )
+                img_q, img_k, img_v = rearrange(img_qkv, "B L (K H D) -> K B L H D", K=3, H=self.heads_num)
                 # Apply QK-Norm if needed
                 img_q = self.img_attn_q_norm(img_q).to(img_v)
                 img_k = self.img_attn_k_norm(img_k).to(img_v)
@@ -639,13 +683,9 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
 
                 # Prepare txt for attention.
                 txt_modulated = self.txt_norm1(txt)
-                txt_modulated = modulate(
-                    txt_modulated, shift=txt_mod1_shift, scale=txt_mod1_scale
-                )
+                txt_modulated = modulate(txt_modulated, shift=txt_mod1_shift, scale=txt_mod1_scale)
                 txt_qkv = self.txt_attn_qkv(txt_modulated)
-                txt_q, txt_k, txt_v = rearrange(
-                    txt_qkv, "B L (K H D) -> K B L H D", K=3, H=self.heads_num
-                )
+                txt_q, txt_k, txt_v = rearrange(txt_qkv, "B L (K H D) -> K B L H D", K=3, H=self.heads_num)
                 # Apply QK-Norm if needed.
                 txt_q = self.txt_attn_q_norm(txt_q).to(txt_v)
                 txt_k = self.txt_attn_k_norm(txt_k).to(txt_v)
@@ -700,9 +740,9 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                         img_q_len=img_q.shape[1],
                         img_kv_len=img_k.shape[1],
                         cu_seqlens_q=cu_seqlens_q,
-                        cu_seqlens_kv=cu_seqlens_kv
+                        cu_seqlens_kv=cu_seqlens_kv,
                     )
-                
+
                 # attention computation end
 
                 img_attn, txt_attn = attn[:, : img.shape[1]], attn[:, img.shape[1] :]
@@ -710,22 +750,14 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                 # Calculate the img blocks.
                 img = img + apply_gate(self.img_attn_proj(img_attn), gate=img_mod1_gate)
                 img = img + apply_gate(
-                    self.img_mlp(
-                        modulate(
-                            self.img_norm2(img), shift=img_mod2_shift, scale=img_mod2_scale
-                        )
-                    ),
+                    self.img_mlp(modulate(self.img_norm2(img), shift=img_mod2_shift, scale=img_mod2_scale)),
                     gate=img_mod2_gate,
                 )
 
                 # Calculate the txt blocks.
                 txt = txt + apply_gate(self.txt_attn_proj(txt_attn), gate=txt_mod1_gate)
                 txt = txt + apply_gate(
-                    self.txt_mlp(
-                        modulate(
-                            self.txt_norm2(txt), shift=txt_mod2_shift, scale=txt_mod2_scale
-                        )
-                    ),
+                    self.txt_mlp(modulate(self.txt_norm2(txt), shift=txt_mod2_shift, scale=txt_mod2_scale)),
                     gate=txt_mod2_gate,
                 )
 
@@ -736,7 +768,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         def _wrap_single_forward(module: nn.Module):
             """包裹 MMSingleStreamBlock 的 forward 方法"""
             original_forward = module.forward
-            
+
             # 动态导入必要的函数
             hyvideo_single_module = import_module(original_forward.__module__)
             modulate = hyvideo_single_module.modulate
@@ -747,22 +779,20 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
             parallel_attention = hyvideo_single_module.parallel_attention
 
             def new_forward(
-                    self,
-                    x: torch.Tensor,
-                    vec: torch.Tensor,
-                    txt_len: int,
-                    cu_seqlens_q: Optional[torch.Tensor] = None,
-                    cu_seqlens_kv: Optional[torch.Tensor] = None,
-                    max_seqlen_q: Optional[int] = None,
-                    max_seqlen_kv: Optional[int] = None,
-                    freqs_cis: Tuple[torch.Tensor, torch.Tensor] = None,
-                ) -> torch.Tensor:
+                self,
+                x: torch.Tensor,
+                vec: torch.Tensor,
+                txt_len: int,
+                cu_seqlens_q: Optional[torch.Tensor] = None,
+                cu_seqlens_kv: Optional[torch.Tensor] = None,
+                max_seqlen_q: Optional[int] = None,
+                max_seqlen_kv: Optional[int] = None,
+                freqs_cis: Tuple[torch.Tensor, torch.Tensor] = None,
+            ) -> torch.Tensor:
                 mod_shift, mod_scale, mod_gate = self.modulation(vec).chunk(3, dim=-1)
                 x_mod = modulate(self.pre_norm(x), shift=mod_shift, scale=mod_scale)
-                qkv, mlp = torch.split(
-                    self.linear1(x_mod), [3 * self.hidden_size, self.mlp_hidden_dim], dim=-1
-                )
-                
+                qkv, mlp = torch.split(self.linear1(x_mod), [3 * self.hidden_size, self.mlp_hidden_dim], dim=-1)
+
                 q, k, v = rearrange(qkv, "B L (K H D) -> K B L H D", K=3, H=self.heads_num)
 
                 # Apply QK-Norm if needed.
@@ -842,7 +872,7 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
                         img_q_len=img_q_len_val,
                         img_kv_len=img_kv_len_val,
                         cu_seqlens_q=cu_seqlens_q,
-                        cu_seqlens_kv=cu_seqlens_kv
+                        cu_seqlens_kv=cu_seqlens_kv,
                     )
                 # attention computation end
 
@@ -855,11 +885,11 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
         # 遍历并注入占位符
         for name, module in root_module.named_modules():
             module_type = module.__class__.__name__
-            
+
             # 检查是否是目标模块类型
             if module_type not in ["MMDoubleStreamBlock", "MMSingleStreamBlock"]:
                 continue
-            
+
             full_name = f"{root_name}.{name}" if root_name else name
             if not should_inject(full_name):
                 continue
@@ -871,11 +901,11 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
             root_module.set_submodule(f"{prefix}fa3_q", FA3QuantPlaceHolder(ratio=0.9999))
             root_module.set_submodule(f"{prefix}fa3_k", FA3QuantPlaceHolder(ratio=0.9999))
             root_module.set_submodule(f"{prefix}fa3_v", FA3QuantPlaceHolder(ratio=1.0))
-            
+
             # 包裹对应的 forward 方法
             if module_type == "MMDoubleStreamBlock":
                 _wrap_double_forward(module)
             elif module_type == "MMSingleStreamBlock":
                 _wrap_single_forward(module)
-            
+
             get_logger().info(f"Injected FA3 placeholders for {full_name}")

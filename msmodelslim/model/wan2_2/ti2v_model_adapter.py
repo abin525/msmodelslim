@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 """
 
 import logging
-from typing import Any, Dict, List, Literal
+from typing import Dict, List, Literal
 
 import torch.nn as nn
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -65,9 +65,7 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
                     action="Provide text in dataset entries (index.jsonl / VlmCalibSample.text).",
                 )
             # image 可选：缺省走 T2V 校准；若提供则须为非空路径字符串（走 I2V 分支）
-            if sample.image is not None and (
-                not isinstance(sample.image, str) or not sample.image.strip()
-            ):
+            if sample.image is not None and (not isinstance(sample.image, str) or not sample.image.strip()):
                 raise SchemaValidateError(
                     f"wan2_2 ti2v sample[{idx}] image must be a non-empty path when set",
                     action="Omit image for T2V-style calibration, or provide a valid image path.",
@@ -106,7 +104,7 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
         from wan.configs import SIZE_CONFIGS, MAX_AREA_CONFIGS
         from PIL import Image
 
-        # 与 generate.py / WanTI2V.generate 一致：img is None -> t2v()，否则 -> i2v()
+        # 与推理仓一致：img=None 走 t2v()，有图走 i2v()。
         img = None
         if image_path is not None and str(image_path).strip():
             img = Image.open(image_path).convert("RGB")
