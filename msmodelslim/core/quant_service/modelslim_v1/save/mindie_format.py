@@ -305,6 +305,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8_MXFP8"
 
+    @save_this_rank_only()
     def on_w4a4_mx_dynamic_per_block(self, prefix: str, module: qir.W4A4MXDynamicPerBlockFakeQuantLinear):
         with torch.device(module.weight.device):
             if not (isinstance(module.w_axes, (int, list))):

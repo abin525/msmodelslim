@@ -188,7 +188,7 @@ class TestWeightFouroverSixQuantizer:
 
         weight_tensor = torch.cat([
             torch.linspace(-6.0, 6.0, 32),
-            torch.linspace(-4.0, 4.0, 32)
+            torch.linspace(-3.0, 3.0, 32)
         ]).unsqueeze(0)
         weight_storage = QStorage(QDType.FLOAT, weight_tensor)
         quantizer.init_weight(weight_storage)
@@ -196,3 +196,10 @@ class TestWeightFouroverSixQuantizer:
         assert quantizer.w_q_storage is not None
         selected_scale = quantizer.w_q_param.ext["scale"]
         assert selected_scale.shape[1] == 2  # 两个块
+        
+        # 验证两个块选择了不同的缩放方案
+        # 第一个块 [-6, 6]：Scale-to-6 (max/6=1.0 -> e8m0=0) 应该更优
+        # 第二个块 [-3, 3]：Scale-to-4 (max/4=0.75 -> e8m0=-1) 应该更优
+        # 由于 MSE 比较，两个块应该选择不同的 scale
+        assert selected_scale[0, 0] != selected_scale[0, 1], \
+            "两个块应该根据 MSE 选择不同的缩放方案"
