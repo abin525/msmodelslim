@@ -19,7 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 from typing import Callable, Any, Literal, Annotated, Optional, List, Dict
 
 import torch.distributed as dist
@@ -36,7 +35,7 @@ from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
 from msmodelslim.processor.anti_outlier.common.subgraph_type import NonFusionSubgraph
-from msmodelslim.utils.validation.value import validate_normalized_value, is_boolean, is_string_list
+from msmodelslim.utils.validation.pydantic import validate_normalized_value, is_string_list, validate_str_length
 
 from ..common import (
     IterSmoothConfig,
@@ -54,12 +53,12 @@ class IterSmoothProcessorConfig(AutoProcessorConfig):
     type: Literal["iter_smooth"] = "iter_smooth"
     alpha: Annotated[float, AfterValidator(validate_normalized_value)] = 0.9
     scale_min: Annotated[float, AfterValidator(validate_normalized_value)] = 1e-5
-    symmetric: Annotated[bool, AfterValidator(is_boolean)] = True
+    symmetric: bool = True
     enable_subgraph_type: Annotated[list, AfterValidator(is_string_list)] = Field(
         default_factory=lambda: ["norm-linear", "linear-linear", "ov", "up-down"]
     )
-    include: Optional[List[str]] = None
-    exclude: Optional[List[str]] = None
+    include: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = None
+    exclude: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = None
 
 
 class IterStatsCollector(StatsCollector):
@@ -71,7 +70,7 @@ class IterStatsCollector(StatsCollector):
         self.dist_helper: Optional[DistHelper] = None
         self.minmax_observers: Dict[str, MsMinMaxObserver] = {}
         self.channel_max_observers: Dict[str, MsMinMaxObserver] = {}
-    
+
     def set_dist_helper(self, dist_helper: Optional[DistHelper]):
         """设置分布式辅助类"""
         self.dist_helper = dist_helper
@@ -167,17 +166,12 @@ class IterSmoothProcessor(BaseSmoothProcessor):
             shift_value = not self.config.symmetric
             get_logger().debug("Asym-capable subgraph (%s), setting shift=%s", subgraph_type, shift_value)
 
-        iter_smooth_cfg = IterSmoothConfig(
-            alpha=self.config.alpha,
-            shift=shift_value,
-            scale_min=self.config.scale_min
-        )
+        iter_smooth_cfg = IterSmoothConfig(alpha=self.config.alpha, shift=shift_value, scale_min=self.config.scale_min)
         smooth_context = self._build_smooth_context(linear_names)
         if smooth_context is None:
             get_logger().warning(
-                "No statistics collected for %s subgraph, skipping. "
-                "This may happen for unused MOE experts.",
-                subgraph_type
+                "No statistics collected for %s subgraph, skipping. This may happen for unused MOE experts.",
+                subgraph_type,
             )
             return
 
@@ -187,21 +181,18 @@ class IterSmoothProcessor(BaseSmoothProcessor):
                 hook_ir = NonFusionSmoothQuantHookIR(scales)
                 hook_handle = linear_module.register_forward_pre_hook(hook_ir)
                 hook_ir.set_hook_handle(hook_handle)
-        
-        get_logger().info(
-            "Successfully applied IterSmooth to %s subgraph (shift=%s)", subgraph_type, shift_value
-        )
+
+        get_logger().info("Successfully applied IterSmooth to %s subgraph (shift=%s)", subgraph_type, shift_value)
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         # 在preprocess时创建DistHelper，传入prefix信息
         if dist.is_initialized():
             self.dist_helper = DistHelper(request.module, prefix=request.name)
             self.stats_collector.set_dist_helper(self.dist_helper)
-        
+
         super().preprocess(request)
         self._replace_norm_modules()
-        get_logger().debug("Processed %d subgraphs for submodule %s",
-                           len(self.adapter_config), request.name)
+        get_logger().debug("Processed %d subgraphs for submodule %s", len(self.adapter_config), request.name)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         super().postprocess(request)
@@ -249,11 +240,7 @@ class IterSmoothProcessor(BaseSmoothProcessor):
             )
             return None
         # 创建 IterSmoothContext
-        smooth_context = IterSmoothContext(
-            version=1,
-            a_smooth_scale=a_smooth_scale,
-            shift=shift
-        )
+        smooth_context = IterSmoothContext(version=1, a_smooth_scale=a_smooth_scale, shift=shift)
 
         return smooth_context
 
@@ -291,6 +278,6 @@ class IterSmoothProcessor(BaseSmoothProcessor):
                 '%s does not implement IterSmoothInterface. Fallback to default model adapter logic (hook-based auto-detect). '
                 'To use model-specific config, ensure %s inherits from IterSmoothInterface and implements the methods defined by the interface',
                 adapter.__class__.__name__,
-                adapter.__class__.__name__
+                adapter.__class__.__name__,
             )
             self.is_defalut_adapter = True

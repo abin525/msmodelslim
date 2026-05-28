@@ -36,7 +36,7 @@ from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.distributed.dist_ops import sync_gather_tensor_lists
 from msmodelslim.utils.distributed import DistHelper
-from msmodelslim.utils.validation.value import validate_normalized_value, is_string_list
+from msmodelslim.utils.validation.pydantic import validate_normalized_value, is_string_list, validate_str_length
 from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
 from msmodelslim.processor.anti_outlier.common.subgraph_type import NonFusionSubgraph
 from ..common import (
@@ -46,7 +46,7 @@ from ..common import (
     FlexAWQSSZContext,
     StatsCollector,
     SubgraphRegistry,
-    StatKey
+    StatKey,
 )
 from ..smooth_base import BaseSmoothProcessor
 from .api import flex_smooth_quant, flex_awq_ssz
@@ -55,24 +55,27 @@ from .interface import FlexSmoothQuantInterface
 
 class FlexSmoothBaseProcessorConfig(AutoProcessorConfig):
     """Base configuration class for Flex processors, defining common fields and validation rules"""
+
     type: Literal["_abstract_flex_smooth_base_"] = "_abstract_flex_smooth_base_"
-    
+
     alpha: Annotated[float, AfterValidator(validate_normalized_value)] = None
     beta: Annotated[float, AfterValidator(validate_normalized_value)] = None
     enable_subgraph_type: Annotated[list, AfterValidator(is_string_list)] = Field(
         default_factory=lambda: ["norm-linear", "linear-linear", "ov", "up-down"]
     )
-    include: Optional[List[str]] = None
-    exclude: Optional[List[str]] = None
+    include: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = None
+    exclude: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = None
 
 
 class FlexSmoothQuantProcessorConfig(FlexSmoothBaseProcessorConfig):
     """FlexSmoothQuant processor configuration"""
+
     type: Literal["flex_smooth_quant"] = "flex_smooth_quant"
 
 
 class FlexAWQSSZProcessorConfig(FlexSmoothBaseProcessorConfig):
     """FlexAWQSSZ processor configuration"""
+
     qconfig: LinearQConfig = Field(description="量化配置")
     type: Literal["flex_awq_ssz"] = "flex_awq_ssz"
 
@@ -86,7 +89,7 @@ class FlexAWQSSZProcessorConfig(FlexSmoothBaseProcessorConfig):
                 action=(
                     "Please provide qconfig parameter in the YAML configuration, "
                     "including act and weight quantization settings"
-                )
+                ),
             )
         return values
 
@@ -95,17 +98,17 @@ class FlexStatsCollector(StatsCollector):
     """
     Flex smooth statistics collector
     """
-    
+
     def __init__(self):
         super().__init__()
         self.dist_helper: Optional[DistHelper] = None
         # 为每个模块名称创建observer，用于收集channel_max统计
         self.observers: Dict[str, MsMinMaxObserver] = {}
-    
+
     def set_dist_helper(self, dist_helper: Optional[DistHelper]):
         """设置分布式辅助类"""
         self.dist_helper = dist_helper
-    
+
     def create_hook(self, name: str, subgraph_type: str = None) -> Callable:
         def stats_hook(module: nn.Linear, input_tensor: tuple, output: Any) -> None:
             # 有的路由专家可能采集不到激活，需要跳过
@@ -139,7 +142,7 @@ class FlexStatsCollector(StatsCollector):
             statis_dict[StatKey.STAT_KEY_SMOOTH_SCALE] = channel_max
 
         return stats_hook
-    
+
     def clear_stats(self) -> None:
         super().clear_stats()
         for observer in self.observers.values():
@@ -147,13 +150,13 @@ class FlexStatsCollector(StatsCollector):
         self.observers.clear()
 
 
-class FlexSmoothBaseProcessor(BaseSmoothProcessor):    
+class FlexSmoothBaseProcessor(BaseSmoothProcessor):
     def __init__(self, model: nn.Module, config: FlexSmoothBaseProcessorConfig, adapter: object, **kwargs):
         super().__init__(model, config, adapter)
         self.config = config
         self._validate_parameters()
         self.stats_collector = FlexStatsCollector()
-        
+
         # 初始化分布式辅助类（延迟到preprocess时创建，因为需要prefix信息）
         self.dist_helper = None
 
@@ -164,7 +167,7 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
                 '%s does not implement FlexSmoothQuantInterface. Fallback to default model adapter logic (hook-based auto-detect). '
                 'To use model-specific config, ensure %s inherits from FlexSmoothQuantInterface and implements the methods defined by the interface',
                 adapter.__class__.__name__,
-                adapter.__class__.__name__
+                adapter.__class__.__name__,
             )
             self.is_defalut_adapter = True
 
@@ -176,35 +179,32 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
 
     def support_distributed(self) -> bool:
         return True
-    
+
     def preprocess(self, request: BatchProcessRequest) -> None:
         # 在preprocess时创建DistHelper，传入prefix信息
         if dist.is_initialized():
             self.dist_helper = DistHelper(request.module, prefix=request.name)
             self.stats_collector.set_dist_helper(self.dist_helper)
-        
+
         super().preprocess(request)
-    
+
     def postprocess(self, request: BatchProcessRequest) -> None:
         super().postprocess(request)
         # 清理分布式辅助类
         self.stats_collector.set_dist_helper(None)
         self.dist_helper = None
-    
+
     def apply_smooth_algorithm(self, subgraph_obj: Any, linear_names: List[str]) -> None:
         """Apply FlexSmoothQuant algorithm"""
         subgraph_type = SubgraphRegistry.get_name(type(subgraph_obj))
         config = FlexSmoothQuantConfig(
-            alpha=self.config.alpha,
-            beta=self.config.beta,
-            extra_config=getattr(subgraph_obj, 'extra_config', None)
+            alpha=self.config.alpha, beta=self.config.beta, extra_config=getattr(subgraph_obj, 'extra_config', None)
         )
         smooth_context = self._build_smooth_context(linear_names)
         if smooth_context is None:
             get_logger().warning(
-                "No statistics collected for %s subgraph, skipping. "
-                "This may happen for unused MOE experts.",
-                subgraph_type
+                "No statistics collected for %s subgraph, skipping. This may happen for unused MOE experts.",
+                subgraph_type,
             )
             return
         scales = flex_smooth_quant(subgraph_obj, config, smooth_context)
@@ -251,18 +251,18 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
             get_logger().debug(
                 "Failed to get activation smooth scale from linear name %s. "
                 "This may happen for unused subgraphs (e.g., unactivated MOE experts).",
-                linear_name
+                linear_name,
             )
             return None
-        
+
         # 多卡同步：收集所有卡的 tensor，确保 alpha/beta 搜索使用相同的数据
         # 只有共享模块才需要进行多卡同步
-        if (local_tensors and self.dist_helper is not None and self.dist_helper.is_shared(linear_name)):
+        if local_tensors and self.dist_helper is not None and self.dist_helper.is_shared(linear_name):
             tensors = sync_gather_tensor_lists(local_tensors)
         else:
             # 单卡场景、非共享模块或空列表，直接使用本地 tensor
             tensors = local_tensors
-        
+
         # 创建 FlexSmoothQuantContext
         smooth_context = FlexSmoothQuantContext(
             version=1,
@@ -277,21 +277,16 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
 @logger_setter(prefix="msmodelslim.processor.flex_awq_ssz")
 class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
     """FlexAWQSSZ Processor"""
-    
+
     def apply_smooth_algorithm(self, subgraph_obj: Any, linear_names: List[str]) -> None:
         """Apply FlexAWQSSZ algorithm"""
         subgraph_type = SubgraphRegistry.get_name(type(subgraph_obj))
-        config = FlexAWQSSZConfig(
-            alpha=self.config.alpha,
-            beta=self.config.beta,
-            qconfig=self.config.qconfig
-        )
+        config = FlexAWQSSZConfig(alpha=self.config.alpha, beta=self.config.beta, qconfig=self.config.qconfig)
         smooth_context = self._build_smooth_context(linear_names)
         if smooth_context is None:
             get_logger().warning(
-                "No statistics collected for %s subgraph, skipping. "
-                "This may happen for unused MOE experts.",
-                subgraph_type
+                "No statistics collected for %s subgraph, skipping. This may happen for unused MOE experts.",
+                subgraph_type,
             )
             return
         flex_awq_ssz(subgraph_obj, config, smooth_context)
@@ -326,13 +321,10 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
             get_logger().debug(
                 "Failed to get activation tensors from linear name %s. "
                 "This may happen for unused subgraphs (e.g., unactivated MOE experts).",
-                linear_name
+                linear_name,
             )
             return None
         # 创建 FlexAWQSSZContext
-        smooth_context = FlexAWQSSZContext(
-            version=1,
-            tensors=tensors
-        )
+        smooth_context = FlexAWQSSZContext(version=1, tensors=tensors)
 
         return smooth_context
