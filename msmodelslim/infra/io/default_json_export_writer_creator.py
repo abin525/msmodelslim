@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 
 from __future__ import annotations
 
-from msmodelslim.format.ascendV1_format.ascendv1_json_writer_infra import (
+from msmodelslim.format.ascendV1_format.ascendV1_json_writer_infra import (
     AscendV1JsonWriterCreatorInfra,
     AscendV1JsonWriterInfra,
 )

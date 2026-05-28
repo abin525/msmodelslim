@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import os
 
-from msmodelslim.format.ascendV1_format.ascendv1_json_writer_infra import AscendV1JsonWriterInfra
+from msmodelslim.format.ascendV1_format.ascendV1_json_writer_infra import AscendV1JsonWriterInfra
 from msmodelslim.format.mindie_format.mindie_json_writer_infra import MindIEJsonWriterInfra
 from msmodelslim.utils.security import json_safe_dump
 

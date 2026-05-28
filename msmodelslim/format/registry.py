@@ -21,27 +21,44 @@ See the Mulan PSL v2 for more details.
 
 from __future__ import annotations
 
-from typing import ClassVar, Tuple, Type
+from typing import Any, ClassVar, List, Tuple, Type, Union
 
-from msmodelslim.format.ascendV1_format.ascendV1 import (
-    AscendV1QuantFormat,
-    AscendV1QuantFormatConfig,
-)
-from msmodelslim.format.base import QuantFormatConfig
+from pydantic import Field, TypeAdapter
+from typing_extensions import Annotated
+
+from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig
 from msmodelslim.format.compressed_tensors_format.compressed_tensors import (
     CompressedTensorsQuantFormat,
     CompressedTensorsQuantFormatConfig,
 )
 from msmodelslim.format.interface import IFormat
-from msmodelslim.format.mindie_format.mindie import MindIEQuantFormat, MindIEQuantFormatConfig
+from msmodelslim.format.base import QuantFormatConfig
+from msmodelslim.format.mindie_format.mindie import MindIEQuantFormatConfig
 from msmodelslim.processor.save.registry import register_quant_format
+
+QuantFormatConfigUnion = Annotated[
+    Union[
+        CompressedTensorsQuantFormatConfig,
+        AscendV1QuantFormatConfig,
+        MindIEQuantFormatConfig,
+    ],
+    Field(discriminator="type"),
+]
+
+QuantFormatConfigList = List[QuantFormatConfigUnion]
+
+_format_config_adapter = TypeAdapter(QuantFormatConfigUnion)
+
+
+def parse_format_config(data: dict[str, Any]) -> QuantFormatConfig:
+    """Parse a format config dict via Pydantic tagged-union dispatch on ``type``."""
+    return _format_config_adapter.validate_python(data)
 
 
 class QuantFormatFactory:
+    #: 仅注册走新 ``QuantSaveProcessor`` + ``IFormat`` 的格式；AscendV1/MindIE 由旧 Saver 处理。
     BUILTIN_BINDINGS: ClassVar[Tuple[Tuple[Type[QuantFormatConfig], Type[IFormat]], ...]] = (
         (CompressedTensorsQuantFormatConfig, CompressedTensorsQuantFormat),
-        (MindIEQuantFormatConfig, MindIEQuantFormat),
-        (AscendV1QuantFormatConfig, AscendV1QuantFormat),
     )
 
     @classmethod
@@ -54,4 +71,7 @@ QuantFormatFactory.install()
 
 __all__ = [
     "QuantFormatFactory",
+    "QuantFormatConfigUnion",
+    "QuantFormatConfigList",
+    "parse_format_config",
 ]
