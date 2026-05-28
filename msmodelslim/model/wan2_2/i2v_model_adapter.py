@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 """
 
 import logging
-from typing import Any, Dict, List, Literal
+from typing import Dict, List, Literal
 
 import torch.nn as nn
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -98,6 +98,8 @@ class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
     def _generate_video(self, prompt, image_path, inference_config) -> None:
         from wan.configs import MAX_AREA_CONFIGS
         from PIL import Image
+
+        # I2V 由数据集提供图像输入；空值会在 validate_calib_samples 阶段被拦截。
         img = Image.open(image_path).convert("RGB")
         self.wan_i2v.generate(
             prompt,
@@ -129,5 +131,8 @@ class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
         self.low_noise_model = self.wan_i2v.low_noise_model
         self.high_noise_model = self.wan_i2v.high_noise_model
         self._setup_wan_dit_runtime(
-            args, self.low_noise_model, self.high_noise_model, dual_i2v=True,
+            args,
+            self.low_noise_model,
+            self.high_noise_model,
+            dual_i2v=True,
         )
