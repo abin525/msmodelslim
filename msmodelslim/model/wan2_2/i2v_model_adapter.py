@@ -24,7 +24,7 @@ import logging
 from typing import Any, Dict, List, Literal
 
 import torch.nn as nn
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
@@ -39,6 +39,7 @@ class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
     scene_task = "i2v-A14B"
 
     class Wan2_2I2VInferenceConfig(BaseModel):
+        model_config = ConfigDict(extra="forbid")
         size: str | None = "1280*720"
         frame_num: int | None = 81
         sample_shift: float | None = 5.0

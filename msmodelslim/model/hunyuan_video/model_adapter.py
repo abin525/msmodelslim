@@ -68,8 +68,8 @@ class HunyuanVideoModelAdapter(BaseModelAdapter,
     _HYVIDEO_CONFIG_KEYS: ClassVar[Optional[frozenset[str]]] = None
 
     class HunyuanVideoInferenceConfig(BaseModel):
-        # 迁移期兼容旧 YAML 的 model_config：允许额外字段透传到 configure_runtime。
-        model_config = ConfigDict(extra="allow")
+        # inference_config 仅允许声明过的字段；旧 model_config 兼容由 quant_config.resolve_inference_raw 处理。
+        model_config = ConfigDict(extra="forbid")
 
         model_resolution: Literal["540p", "720p"] | None = "720p"
         video_size: Tuple[int, int] | List[int] | None = (720, 1280)
