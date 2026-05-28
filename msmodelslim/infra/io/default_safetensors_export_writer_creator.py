@@ -24,7 +24,7 @@ from __future__ import annotations
 import os
 
 from msmodelslim import logger
-from msmodelslim.format.ascendV1_format.ascendv1_tensors_writer_infra import (
+from msmodelslim.format.ascendV1_format.ascendV1_tensors_writer_infra import (
     AscendV1SafetensorsWriterCreatorInfra,
     AscendV1SafetensorsWriterInfra,
 )

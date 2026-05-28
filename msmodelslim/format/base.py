@@ -28,8 +28,7 @@ from pydantic import BaseModel, Field
 from torch import nn
 
 import msmodelslim.ir as qir
-from msmodelslim.format.interface import IFormat
-from msmodelslim.format.interface import ExportContext
+from msmodelslim.format.interface import ExportContext, IFormat
 
 ModuleHandler = Callable[[str, nn.Module], None]
 
