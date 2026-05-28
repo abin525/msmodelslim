@@ -113,7 +113,7 @@ class FlexStatsCollector(StatsCollector):
         def stats_hook(module: nn.Linear, input_tensor: tuple, output: Any) -> None:
             # 有的路由专家可能采集不到激活，需要跳过
             if not input_tensor or not isinstance(input_tensor, tuple) or input_tensor[0].numel() == 0:
-                get_logger().warning(f"Input tensor is empty for module {name}")
+                get_logger().warning("Input tensor is empty for module %s", name)
                 return
 
             tensor = input_tensor[0]
@@ -226,8 +226,7 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
         self.config = config
         self._validate_parameters()
         self.stats_collector = FlexStatsCollector()
-        
-        # 初始化分布式辅助类（延迟到preprocess时创建，因为需要prefix信息）
+        self.sorted_configs = None
         self.dist_helper = None
 
     def support_distributed(self) -> bool:
@@ -279,7 +278,7 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
         )
 
         if not self.sorted_configs:
-            get_logger().warning(f"No subgraphs to process for current layer.")
+            get_logger().warning("No subgraphs to process for current layer.")
             return
 
         with DistributedTaskScheduler(self.model) as scheduler:
@@ -334,7 +333,7 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
                 hook_ir = NonFusionSmoothQuantHookIR(scales)
                 hook_handle = linear_module.register_forward_pre_hook(hook_ir)
                 hook_ir.set_hook_handle(hook_handle)
-        get_logger().info(f"Successfully applied FlexSmoothQuant to {subgraph_type} subgraph")
+        get_logger().info("Successfully applied FlexSmoothQuant to %s subgraph", subgraph_type)
 
     def _build_smooth_context(self, linear_names: List[str]) -> Optional[FlexSmoothQuantContext]:
         a_smooth_scale = None
@@ -363,7 +362,7 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
             else:
                 tensors = None
         else:
-            get_logger().warning(f"Linear name {linear_name} not in act_stats")
+            get_logger().warning("Linear name %s not in act_stats", linear_name)
             return None
 
         # 检查是否成功获取到激活平滑尺度
@@ -408,7 +407,7 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
             )
             return
         flex_awq_ssz(subgraph_obj, config, smooth_context)
-        get_logger().info(f"Successfully applied FlexAWQSSZ to {subgraph_type} subgraph")
+        get_logger().info("Successfully applied FlexAWQSSZ to %s subgraph", subgraph_type)
 
     def _build_smooth_context(self, linear_names: List[str]) -> Optional[FlexAWQSSZContext]:
         tensors = None
@@ -430,7 +429,7 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
             else:
                 tensors = None
         else:
-            get_logger().warning(f"Linear name {linear_name} not in act_stats")
+            get_logger().warning("Linear name %s not in act_stats", linear_name)
             return None
 
         # 检查是否成功获取到激活平滑尺度

@@ -33,7 +33,7 @@ from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV0, ModelSlimPipelineInterfaceV1, \
     IterSmoothInterface, FlexSmoothQuantInterface, AdaptRotationInterface
 
-
+# pylint: disable=too-many-ancestors
 @logger_setter()
 class Qwen3MoeModelAdapter(DefaultModelAdapter,
                            ModelInfoInterface,
@@ -81,8 +81,9 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
+        expert_num = getattr(self.config, 'num_experts', None)
+        if expert_num is None:
+            return adapter_config
         for layer_idx in range(self.config.num_hidden_layers):
             # Norm-Linear融合的映射配置：输入层归一化到QKV投影
             norm_linear_mapping_config = MappingConfig(
@@ -136,7 +137,7 @@ class Qwen3MoeModelAdapter(DefaultModelAdapter,
 
     def get_rotate_map(self, block_size):
         pre_run, rot_pairs, _, _ = qwen3_moe_get_rotate_map(self.config, block_size)
-        return [pre_run], [pair for pair in rot_pairs.values()]
+        return [pre_run], list(rot_pairs.values())
 
 
 def qwen3_moe_get_ln_fuse_map(config):

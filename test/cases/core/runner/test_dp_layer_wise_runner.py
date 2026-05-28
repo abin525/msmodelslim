@@ -26,7 +26,6 @@ from typing import List, Any, Generator, Literal
 from typing import Optional
 from unittest.mock import patch, MagicMock
 
-import torch
 import torch.nn as nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -38,9 +37,6 @@ from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.utils.exception import UnsupportedError
 
-"""
-DPLayerWiseRunner 的单元测试
-"""
 
 def is_npu_available():
     """检查NPU是否可用"""
