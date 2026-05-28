@@ -272,11 +272,26 @@ class BlockTrainConfig(BaseModel):
         default=False,
         description="前向是否使用已量化激活作为输入（与浮点 teacher 路径相对）",
     )
+    train_with_act_quant: bool = Field(
+        default=False,
+        description=(
+            "块级训练前向是否对激活做伪量化（经 x_kernel）；"
+            "false 与 autoround 的 train_with_act_quant=False 一致；"
+            "导出 IR 仍由 qconfig.act 决定，不受此项影响"
+        ),
+    )
     lr: Optional[float] = Field(
         default=None,
         gt=0.0,
         validation_alias=AliasChoices("lr", "learning_rate"),
         description="全局基础学习率；未指定时为 1.0 / iters（iters=0 时为 5e-3）",
+    )
+    not_use_best_mse: bool = Field(
+        default=False,
+        description=(
+            "为 true 时在最后一轮 optimizer.step 之后保存可训练参数（不用 EMA 最优 iter）；"
+            "为 false 时按训练 loss 选取最优 iter 快照"
+        ),
     )
 
     def to_trainer_init_kwargs(self, *, shared_cache_keys: tuple) -> Dict[str, Any]:
@@ -293,7 +308,7 @@ class BlockTrainConfig(BaseModel):
             "batch_dim": 0,
             "amp": False,
             "amp_dtype": torch.float16,
-            "not_use_best_mse": False,
+            "not_use_best_mse": self.not_use_best_mse,
             "dynamic_max_gap": -1,
             "infer_bs_coeff": 1,
             "shared_cache_keys": shared_cache_keys,
@@ -318,7 +333,7 @@ class TrainableLinearQuantProcessorConfig(AutoProcessorConfig):
         default_factory=BlockTrainConfig,
         description=(
             "块级可训练量化超参：iters、gradient_accumulate_steps、enable_quanted_input、"
-            "lr（或 learning_rate）；各 OP 可单独配置 lr 覆盖全局值；其余由框架默认"
+            "train_with_act_quant、lr（或 learning_rate）；各 OP 可单独配置 lr 覆盖全局值；其余由框架默认"
         ),
     )
 
@@ -486,7 +501,11 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
                 skipped_count += 1
                 get_logger().debug(f"Layer '{layer_key}' skipped quantization (qconfig above threshold)")
                 continue
-            wrapper = TrainableLinearQuantWrapper(m, linear_qconfig=qc)
+            wrapper = TrainableLinearQuantWrapper(
+                m,
+                linear_qconfig=qc,
+                train_with_act_quant=self.train_config.train_with_act_quant,
+            )
             wrapper.layer_path = layer_key
             block.set_submodule(n, wrapper)
             wrappers_by_path[layer_key] = wrapper

@@ -242,23 +242,28 @@ class TrainableLinearQuantBlockTrainer:
                         self._save_best_params(tlq_ops)
                         last_best_iter = i
 
-            if self.not_use_best_mse and i == self.iters - 1:
-                self._save_best_params(tlq_ops)
-
             if not self.not_use_best_mse:
                 if 0 < self.dynamic_max_gap <= i - last_best_iter:
                     break
 
             self.step(optimizer, lr_schedule)
 
+            if self.not_use_best_mse and i == self.iters - 1:
+                self._save_best_params(tlq_ops)
+
         last_loss = total_loss
-        best_iter = self.iters
+        best_iter = self.iters - 1 if self.not_use_best_mse else self.iters
         if not self.not_use_best_mse:
             last_loss = best_loss
             best_iter = last_best_iter
+        elif self.iters > 0:
+            last_loss = total_loss / max(self.gradient_accumulate_steps, 1)
 
+        suffix = " (last iter after step)" if self.not_use_best_mse else ""
         get_logger().info(
-            f"Training completed for block, loss iter 0: {init_loss:.6f} -> iter {best_iter}: {last_loss:.6f}")
+            f"Training completed for block{suffix}, "
+            f"loss iter 0: {init_loss:.6f} -> iter {best_iter}: {last_loss:.6f}"
+        )
 
     def to_device(self, inputs, device=torch.device("cpu")):
         if inputs is None:

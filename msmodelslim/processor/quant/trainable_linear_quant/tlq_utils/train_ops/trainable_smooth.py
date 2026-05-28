@@ -26,6 +26,7 @@ from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.plugin import register_plugin
 from ..kernels.base import FakeQuantStage
 from ..kernels.context import FakeQuantPipelineContext
+from ..wrapper import TrainableLinearQuantWrapper
 from .base import TLQOp, TLQOpConfig
 
 SMOOTH_SCALE_KEY = "smooth_scale"
@@ -37,6 +38,13 @@ SMOOTH_SUPPORTED_SUBGRAPH_TYPES = (
     "ov",
     "up-down",
 )
+
+
+def _resolve_smooth_fusion_layer(module: nn.Module) -> nn.Module:
+    """Smooth finalize 写回真实层；source 可能仍为 TLQ wrapper（unbind 早于 block 摘除）。"""
+    if isinstance(module, TrainableLinearQuantWrapper):
+        return module.orig_layer
+    return module
 
 
 class TrainableSmoothOpConfig(TLQOpConfig):
@@ -128,25 +136,26 @@ class TrainableSmoothOp(TLQOp):
         source = smooth_source_module(self.subgraph)
         if source is None:
             raise UnsupportedError("TrainableSmoothOp missing smooth source module")
+        layer = _resolve_smooth_fusion_layer(source)
         inv = (1.0 / scale.reshape(-1).clamp(min=SMOOTH_SCALE_EPS)).to(
-            dtype=source.weight.dtype, device=source.weight.device
+            dtype=layer.weight.dtype, device=layer.weight.device
         )
-        if getattr(source, "bias", None) is not None:
-            source.bias.mul_(inv.squeeze())
+        if getattr(layer, "bias", None) is not None:
+            layer.bias.mul_(inv.squeeze())
         if self.subgraph_type == "norm-linear":
-            apply_smooth_scale_shift(source, inv.squeeze(), None, None)
+            apply_smooth_scale_shift(layer, inv.squeeze(), None, None)
             return
         if self.subgraph_type not in SMOOTH_SUPPORTED_SUBGRAPH_TYPES:
             raise UnsupportedError(f"unsupported smooth subgraph_type: {self.subgraph_type!r}")
-        if not isinstance(source, nn.Linear):
+        if not isinstance(layer, nn.Linear):
             raise UnsupportedError(
-                f"linear act fusion expects nn.Linear source, got {type(source).__name__}"
+                f"linear act fusion expects nn.Linear source, got {type(layer).__name__}"
             )
         apply_smooth_scale_shift(
-            source,
+            layer,
             inv.view(-1, 1),
             None,
-            getattr(source, "name", None),
+            getattr(layer, "name", None),
         )
 
     @torch.no_grad()

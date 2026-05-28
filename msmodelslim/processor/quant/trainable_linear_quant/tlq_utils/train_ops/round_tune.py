@@ -16,6 +16,7 @@ from torch import nn
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.plugin import register_plugin
 
+from msmodelslim.ir.qal import QDType
 from msmodelslim.core.graph.subgraph_type import LinearSubgraph, Subgraph
 
 from ..kernels.base import FakeQuantStage

@@ -67,12 +67,15 @@ class TrainableLinearQuantWrapper(nn.Module):
         self,
         orig_layer: nn.Module,
         linear_qconfig: LinearQConfig,
+        *,
+        train_with_act_quant: bool = False,
     ) -> None:
         super().__init__()
         validate_trainable_linear_qconfig(linear_qconfig)
         self.orig_layer = orig_layer
         self.config = linear_qconfig
         self.layer_path = ""
+        self.train_with_act_quant = train_with_act_quant
         self._act_train_ops: List[TLQOp] = []
         self._weight_train_ops: List[TLQOp] = []
 
@@ -103,7 +106,7 @@ class TrainableLinearQuantWrapper(nn.Module):
                 x = hook(self.orig_layer, (x,))[0]
 
         train_tensors_act = self._collect_train_params("act")
-        if self.x_kernel is not None:
+        if self.x_kernel is not None and self.train_with_act_quant:
             x = self.x_kernel.fake_quantize(x, train_tensors_act).tensor
 
         weight = self.w_kernel.fake_quantize(
