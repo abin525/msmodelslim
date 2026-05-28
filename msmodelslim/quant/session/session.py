@@ -19,12 +19,13 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Dict, Optional, List, Any
+from typing import Annotated, Dict, Optional, List, Any
 
 import torch.nn as nn
-from pydantic import BaseModel
+from pydantic import BaseModel, AfterValidator, Field
 
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from msmodelslim.pytorch.llm_ptq.anti_outlier import AntiOutlierConfig, AntiOutlier
 from msmodelslim.pytorch.llm_ptq.llm_ptq_tools import QuantConfig, Calibrator
 from msmodelslim.utils.exception import SchemaValidateError
@@ -71,7 +72,7 @@ class W8A8QuantConfig(BaseModel):
 
 class W8A8ProcessorConfig(BaseModel):
     cfg: W8A8QuantConfig
-    disable_names: list
+    disable_names: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list)
 
 
 class FA3ProcessorConfig(BaseModel):
@@ -84,7 +85,7 @@ class W8A8DynamicQuantConfig(BaseModel):
 
 class W8A8DynamicProcessorConfig(BaseModel):
     cfg: W8A8DynamicQuantConfig
-    disable_names: list
+    disable_names: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list)
 
 
 class W8A8TimeStepQuantConfig(BaseModel):
@@ -93,7 +94,7 @@ class W8A8TimeStepQuantConfig(BaseModel):
 
 class W8A8TimeStepProcessorConfig(BaseModel):
     cfg: W8A8TimeStepQuantConfig
-    disable_names: list
+    disable_names: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list)
     timestep_sep: int
 
 

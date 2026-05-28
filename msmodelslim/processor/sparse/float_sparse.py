@@ -19,9 +19,9 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Optional, Literal, Dict, Any
+from typing import Annotated, List, Optional, Literal, Dict, Any
 
-from pydantic import Field
+from pydantic import Field, AfterValidator
 from torch import nn
 
 from msmodelslim.ir.qal.qregistry import QABCRegistry
@@ -29,6 +29,7 @@ from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.utils.validation.pydantic import in_range, validate_str_length
 from msmodelslim.processor.sparse.admm import AdmmPruner
 from msmodelslim.ir.w16a16s import W16A16sLinear
 
@@ -36,9 +37,9 @@ from msmodelslim.ir.w16a16s import W16A16sLinear
 class FloatSparseProcessorConfig(AutoProcessorConfig):
     """浮点稀疏处理器配置类：继承自自动处理器配置基类"""
     type: Literal["float_sparse"] = "float_sparse"
-    sparse_ratio: float = Field(default=0.3, ge=0.0, le=1.0, description="Sparse ratio")
-    include: List[str] = Field(default_factory=list, description="Included module names")
-    exclude: List[str] = Field(default_factory=list, description="Excluded module names")
+    sparse_ratio: Annotated[float, AfterValidator(in_range(min_val=0.0, max_val=1.0))] = Field(default=0.3, description="Sparse ratio")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list, description="Included module names")
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list, description="Excluded module names")
 
 
 def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
