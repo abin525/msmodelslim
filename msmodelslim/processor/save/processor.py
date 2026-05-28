@@ -19,14 +19,13 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Any, Literal, List
-from typing_extensions import Annotated
+from typing import Any, Literal
 
 from msmodelslim.format.base import QuantFormatConfig
 from msmodelslim.format.interface import ExportContext
 from msmodelslim.infra.io.default_json_export_writer_creator import DefaultJsonExportWriterCreator
 from msmodelslim.infra.io.default_safetensors_export_writer_creator import DefaultSafetensorsExportWriterCreator
-from pydantic import Field, SerializeAsAny, field_validator, BeforeValidator
+from pydantic import Field, SerializeAsAny, field_validator
 from torch import nn
 
 import msmodelslim.ir as qir
@@ -74,28 +73,6 @@ class QuantSaveProcessorConfig(AutoProcessorConfig):
 
     def set_save_directory(self, save_directory: str):
         self.save_directory = str(save_directory)
-
-
-def validate_quant_save_processor_config_list(v: Any) -> List[Any]:
-    if isinstance(v, list):
-        validated_configs = []
-        for item in v:
-            if isinstance(item, dict):
-                validated_configs.append(QuantSaveProcessorConfig.model_validate(item))
-            elif isinstance(item, QuantSaveProcessorConfig):
-                validated_configs.append(item)
-            else:
-                raise ValueError(f"Invalid config item type: {type(item)}")
-        if not isinstance(validated_configs[-1], QuantSaveProcessorConfig):
-            raise TypeError("The quant format config you provided is not a quant format config")
-        return validated_configs
-    raise ValueError("Expected a list of QuantFormatConfig or dict")
-
-
-QuantSaveProcessorConfigList = Annotated[
-    List[SerializeAsAny[QuantSaveProcessorConfig]],
-    BeforeValidator(validate_quant_save_processor_config_list),
-]
 
 
 @QABCRegistry.register(dispatch_key=QuantSaveProcessorConfig, abc_class=AutoSessionProcessor)

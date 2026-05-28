@@ -29,17 +29,11 @@ from msmodelslim.core.quantizer.linear import LinearQConfig
 from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig
 from msmodelslim.ir.qal import QDType, QScope
 from msmodelslim.processor.quant.linear import LinearProcessorConfig
-from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 
 
 def _default_quant_save_list():
-    return [
-        QuantSaveProcessorConfig(
-            type="saver",
-            format=AscendV1QuantFormatConfig(part_file_size=4),
-        )
-    ]
+    return [AscendV1QuantFormatConfig(part_file_size=4)]
 
 
 def _standing_high_default_template() -> ModelslimV1ServiceConfig:

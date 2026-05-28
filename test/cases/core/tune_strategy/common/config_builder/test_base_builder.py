@@ -13,16 +13,10 @@ from msmodelslim.core.tune_strategy.common.config_builder.quantization_config im
     TuningSearchSpace,
 )
 from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig
-from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
 
 
 def _default_quant_save_list():
-    return [
-        QuantSaveProcessorConfig(
-            type="saver",
-            format=AscendV1QuantFormatConfig(part_file_size=4),
-        )
-    ]
+    return [AscendV1QuantFormatConfig(part_file_size=4)]
 
 
 class ConcreteBuilder(QuantizationConfigBuilder):
@@ -37,8 +31,7 @@ class TestQuantizationConfigBuilder:
 
     def test_build_returns_full_QuantizationConfig_with_defaults_when_no_components_passed(self):
         """
-        场景：build() 不传 process/metadata 等，但显式传入符合新 save schema 的 spec_save
-        （ModelslimV1ServiceConfig.save 已不接受 AscendV1Config）。
+        场景：build() 不传 process/metadata 等，但显式传入符合 save schema 的 spec_save（QuantFormatConfig）。
         预期：返回 QuantizationConfig，apiversion、metadata、spec.runner、spec.dataset、spec.save 符合预期。
         """
         builder = ConcreteBuilder()
@@ -50,14 +43,13 @@ class TestQuantizationConfigBuilder:
         assert config.spec.dataset == QuantizationConfigBuilder.DEFAULT_DATASET
         assert config.spec.process == []
         assert len(config.spec.save) == 1
-        assert isinstance(config.spec.save[0], QuantSaveProcessorConfig)
-        assert config.spec.save[0].type == "saver"
-        assert config.spec.save[0].format.type == "ascendv1_saver"
+        assert isinstance(config.spec.save[0], AscendV1QuantFormatConfig)
+        assert config.spec.save[0].type == "ascendv1_saver"
 
     def test_build_spec_save_returns_AscendV1Config_when_called_without_override(self):
         """
-        场景：直接调用 build_spec_save 默认实现（尚未迁移到新 QuantSaveProcessorConfig）。
-        预期：仍返回旧版 AscendV1Config，用于看护 builder 默认落盘配置类型。
+        场景：直接调用 build_spec_save 默认实现。
+        预期：返回 AscendV1Config（运行时由 quant_service 路由为旧版 Saver processor）。
         """
         save = ConcreteBuilder().build_spec_save()
         assert len(save) == 1

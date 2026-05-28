@@ -13,17 +13,11 @@ from msmodelslim.core.tune_strategy.common.config_builder.quantization_config im
 )
 from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig
 from msmodelslim.processor.base import AutoProcessorConfigList
-from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
 
 
 def _default_save():
-    """ModelslimV1ServiceConfig.save 至少需要一项（新 QuantSaveProcessorConfig schema）"""
-    return [
-        QuantSaveProcessorConfig(
-            type="saver",
-            format=AscendV1QuantFormatConfig(part_file_size=4),
-        )
-    ]
+    """ModelslimV1ServiceConfig.save 为 QuantFormatConfig 列表（discriminator 为 format type）。"""
+    return [AscendV1QuantFormatConfig(part_file_size=4)]
 
 
 class TestQuantizationConfig:
