@@ -21,28 +21,17 @@ See the Mulan PSL v2 for more details.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Literal, Type
+from typing import Any, Callable, Dict, Type
 
 from abc import abstractmethod
-from pydantic import BaseModel, Field
 from torch import nn
 
 import msmodelslim.ir as qir
-from msmodelslim.format.interface import IFormat
 from msmodelslim.format.interface import ExportContext
+from msmodelslim.format.interface import IFormat
+from msmodelslim.format.interface import QuantFormatConfig
 
 ModuleHandler = Callable[[str, nn.Module], None]
-
-
-class QuantFormatConfig(BaseModel):
-    """Base config for quantized export formats; subclasses are distinguished by ``type``."""
-
-    type: Literal["_auto_save"] = "_auto_save"
-    save_directory: str = Field(default=".", exclude=True)
-
-    def set_save_directory(self, save_directory: str) -> None:
-        """Set the output directory for export artifacts."""
-        self.save_directory = str(save_directory)
 
 
 class QuantFormatBase(IFormat):

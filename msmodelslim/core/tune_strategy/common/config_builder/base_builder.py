@@ -20,7 +20,7 @@ from typing import Any, List
 
 from msmodelslim.core.practice import Metadata
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1ServiceConfig
-from msmodelslim.core.quant_service.modelslim_v1.save import AscendV1Config
+from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig
 
 from msmodelslim.core.tune_strategy.common.config_builder.quantization_config import (
     QuantizationConfig,
@@ -54,8 +54,8 @@ class QuantizationConfigBuilder(ABC):
         return self.DEFAULT_DATASET
 
     def build_spec_save(self, **kwargs: Any) -> List[Any]:
-        """构建 spec.save。默认返回 ascendv1_saver。"""
-        return [AscendV1Config(type="ascendv1_saver", part_file_size=4)]
+        """构建 spec.save。默认返回 ascendv1_saver format config。"""
+        return [AscendV1QuantFormatConfig(part_file_size=4)]
 
     def build(
         self,

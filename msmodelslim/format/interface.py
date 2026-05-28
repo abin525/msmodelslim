@@ -25,6 +25,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import BaseModel, Field
 from torch import nn
 
 
@@ -80,4 +81,19 @@ class IFormat(ABC):
         pass
 
 
-__all__ = ["IFormat", "ExportContext"]
+class QuantFormatConfig(BaseModel):
+    """Base config for quantized export formats; subclasses are distinguished by ``type``."""
+
+    type: str
+    save_directory: str = Field(default=".", exclude=True)
+
+    def set_save_directory(self, save_directory: str) -> None:
+        """Set the output directory for export artifacts."""
+        self.save_directory = str(save_directory)
+
+
+__all__ = [
+    "IFormat",
+    "ExportContext",
+    "QuantFormatConfig",
+]

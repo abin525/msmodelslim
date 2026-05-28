@@ -26,7 +26,7 @@ from msmodelslim.core.analysis_service import AnalysisConfig, AnalysisScope, Pip
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.context import ContextFactory
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1ServiceConfig
-from msmodelslim.core.quant_service.modelslim_v1.save import AscendV1Config
+from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig
 from msmodelslim.core.practice import PracticeConfig, Metadata
 from msmodelslim.core.quantizer.base import QConfig
 from msmodelslim.core.quantizer.linear import LinearQConfig
@@ -72,7 +72,7 @@ def _create_default_template() -> ModelslimV1ServiceConfig:
             ),
         ],
         save=[
-            AscendV1Config(type="ascendv1_saver", part_file_size=4),
+            AscendV1QuantFormatConfig(part_file_size=4),
         ],
         dataset="mix_calib.jsonl"
     )

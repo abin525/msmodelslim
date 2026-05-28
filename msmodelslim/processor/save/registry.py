@@ -23,7 +23,7 @@ from __future__ import annotations
 
 # pylint: disable=duplicate-code
 
-from typing import Any, Literal, Type, get_args, get_origin
+from typing import Any, Type
 
 from msmodelslim.format.base import QuantFormatConfig
 from msmodelslim.format.interface import IFormat
@@ -69,28 +69,11 @@ def create_quant_format(
     )
 
 
-def _accepted_values(field: Any) -> set[Any]:
-    annotation = getattr(field, "annotation", None)
-    if get_origin(annotation) is Literal:
-        return set(get_args(annotation))
-    return {field.default}
-
-
 def parse_save_config(data: dict[str, Any]) -> QuantFormatConfig:
     _ensure_builtin_quant_formats_registered()
-    cfg_type = data.get("type")
-    for config_cls in _REGISTRY:
-        fields = getattr(config_cls, "model_fields", {})
-        type_field = fields.get("type")
-        if type_field is None:
-            continue
-        accepted_formats = _accepted_values(type_field)
-        if cfg_type in accepted_formats:
-            return config_cls.model_validate(data)
-    names = ", ".join(sorted(c.__name__ for c in _REGISTRY))
-    raise TypeError(
-        f"No quant save config parser registered for type={cfg_type!r}. Registered config classes: {names or '(none)'}"
-    )
+    from msmodelslim.format.registry import parse_format_config
+
+    return parse_format_config(data)
 
 
 __all__ = [
