@@ -15,6 +15,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from typing import Any, Tuple, Dict
 
 from torch import nn
@@ -31,6 +32,7 @@ class NativeModuleExtractor(BaseExtractor):
         self._kwargs = kwargs
 
     @staticmethod
+    # pylint: disable=arguments-differ
     def create(module: nn.Module, args: Tuple[Any, ...], kwargs: Dict[str, Any]) -> 'NativeModuleExtractor':
         return NativeModuleExtractor(module, args, kwargs)
 

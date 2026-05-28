@@ -26,6 +26,7 @@ import torch
 _EXEC_TRACE_MODULE_PREFIX = 'msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace'
 _EXEC_TRACE_START_API = 'trace_module'
 
+
 @dataclass
 class TensorInfo:
     """Tensor 元信息数据类。"""
@@ -115,7 +116,6 @@ class _ExecutionTracer:
         return self._ExecutionTraceDispatch(self)
 
     class _ExecutionTraceDispatch(torch.utils._python_dispatch.TorchDispatchMode):
-
         def __init__(self, execution_tracer: _ExecutionTracer):
             super().__init__()
             self.__execution_tracer = execution_tracer

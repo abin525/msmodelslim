@@ -71,12 +71,10 @@ class GraphNode:
     def format_info(self) -> dict[str, str]:
         call_stack_lines = []
         for frame in self.operator.traceback:
-            l = f"{frame['filename']}:{frame['lineno']} [{frame['module']}.{frame['function']}] {frame['code_context']}"
-            call_stack_lines.append(l)
-        return {
-            "op_name": self.operator.op_name,
-            "call_stack": "\n".join(call_stack_lines)
-        }
+            call_stack_lines.append(
+                f"{frame['filename']}:{frame['lineno']} [{frame['module']}.{frame['function']}] {frame['code_context']}"
+            )
+        return {"op_name": self.operator.op_name, "call_stack": "\n".join(call_stack_lines)}
 
 
 class GraphEdge:
@@ -114,11 +112,7 @@ class GraphEdge:
         return self.graph.get_node(self.target_node_id)
 
     def format_info(self) -> dict[str, str]:
-        return {
-            "varname": self.tensor.varname,
-            "dtype": str(self.tensor.dtype),
-            "shape": str(self.tensor.shape)
-        }
+        return {"varname": self.tensor.varname, "dtype": str(self.tensor.dtype), "shape": str(self.tensor.shape)}
 
 
 class ComputationGraph(nx.DiGraph):

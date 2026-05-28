@@ -15,6 +15,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 # pylint: disable=duplicate-code,protected-access,import-outside-toplevel
 import pytest
 
@@ -30,13 +31,18 @@ from msmodelslim.core.graph.fast_ops_grapher.formatters.dot_formatter import dot
 
 
 class TestGenerateNodeNames:
-    @pytest.mark.parametrize("op_name,node_id,expected_simple,expected_node", [
-        ("addmm.default", 0, "addmm", "addmm_0"),
-        ("relu.default", 3, "relu", "relu_3"),
-        ("sigmoid", 5, "sigmoid", "sigmoid_5"),
-        ("a.b.c", 1, "a.b", "a.b_1"),
-    ])
-    def test_generate_node_names_handles_various_operator_name_formats(self, op_name, node_id, expected_simple, expected_node):
+    @pytest.mark.parametrize(
+        "op_name,node_id,expected_simple,expected_node",
+        [
+            ("addmm.default", 0, "addmm", "addmm_0"),
+            ("relu.default", 3, "relu", "relu_3"),
+            ("sigmoid", 5, "sigmoid", "sigmoid_5"),
+            ("a.b.c", 1, "a.b", "a.b_1"),
+        ],
+    )
+    def test_generate_node_names_handles_various_operator_name_formats(
+        self, op_name, node_id, expected_simple, expected_node
+    ):
         simple, node_name = _generate_node_names(op_name, node_id)
         assert simple == expected_simple
         assert node_name == expected_node
@@ -56,6 +62,7 @@ class TestDotFormatter:
     def test_dot_formatter_output_is_valid_dot_format(self, simple_model, sample_input):
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import trace_module
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import trace_to_graph
+
         trace = trace_module(simple_model, args=(sample_input,))
         graph = trace_to_graph(trace)
         result = dot_formatter(graph)
@@ -66,6 +73,7 @@ class TestDotFormatter:
     def test_dot_formatter_output_contains_node_definitions(self, simple_model, sample_input):
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import trace_module
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import trace_to_graph
+
         trace = trace_module(simple_model, args=(sample_input,))
         graph = trace_to_graph(trace)
         result = dot_formatter(graph)
@@ -74,6 +82,7 @@ class TestDotFormatter:
     def test_dot_formatter_output_contains_edge_definitions(self, simple_model, sample_input):
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import trace_module
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import trace_to_graph
+
         trace = trace_module(simple_model, args=(sample_input,))
         graph = trace_to_graph(trace)
         result = dot_formatter(graph)
@@ -88,13 +97,9 @@ class TestDotFormatter:
     def test_dot_formatter_escapes_special_characters_in_call_stack(self):
         graph = ComputationGraph()
         op = _make_operator_record(op_name='test.default')
-        op.traceback = [{
-            "filename": "test.py",
-            "lineno": 1,
-            "module": "mod",
-            "function": "f",
-            "code_context": 'x = "hello"\ny = 1'
-        }]
+        op.traceback = [
+            {"filename": "test.py", "lineno": 1, "module": "mod", "function": "f", "code_context": 'x = "hello"\ny = 1'}
+        ]
         node = GraphNode(id_=0, operator=op)
         graph.add_node(node)
         result = dot_formatter(graph)
@@ -109,6 +114,7 @@ class TestFormatterMng:
     def test_format_graph_uses_dot_formatter_when_preset_is_dot(self, simple_model, sample_input):
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_trace import trace_module
         from msmodelslim.core.graph.fast_ops_grapher.exec_observer.exec_dag import trace_to_graph
+
         trace = trace_module(simple_model, args=(sample_input,))
         graph = trace_to_graph(trace)
         result = format_graph("dot", graph)
@@ -148,6 +154,7 @@ class TestFormatterMng:
 class TestComputationGraphFormat:
     def test_computation_graph_format_uses_dot_formatter_for_dot_preset(self, simple_model, sample_input):
         from msmodelslim.core.graph.fast_ops_grapher.extractors.native_module_extractor import NativeModuleExtractor
+
         extractor = NativeModuleExtractor.create(simple_model, args=(sample_input,), kwargs={})
         graph = extractor.extract_dag()
         result = graph.format("dot")
