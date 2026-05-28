@@ -17,11 +17,13 @@ See the Mulan PSL v2 for more details.
 """
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, AfterValidator
+from typing import Annotated, Optional
 
 from msmodelslim.core.practice import Metadata
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1ServiceConfig
 from msmodelslim.processor.base import AutoProcessorConfigList
+from msmodelslim.utils.validation.pydantic import validate_str_length
 
 
 class QuantizationConfig(BaseModel):
@@ -56,7 +58,7 @@ class TuningSearchSpace(BaseModel):
         default=None,
         description="离群值抑制策略候选（每项为 AutoProcessorConfigList），摸高算法使用"
     )
-    allowed_datasets: Optional[List[str]] = Field(
+    allowed_datasets: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = Field(
         default=None,
         description="允许的数据集列表"
     )
