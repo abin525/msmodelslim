@@ -20,13 +20,13 @@ See the Mulan PSL v2 for more details.
 """
 
 """Flex Smooth Quantization Processor (Refactored)"""
+import torch
+import torch.distributed as dist
+import torch.nn as nn
 
 from typing import Callable, Any, Literal, Annotated, List, Optional, Dict
 from tqdm import tqdm
 
-import torch
-import torch.distributed as dist
-import torch.nn as nn
 from pydantic import AfterValidator, Field, model_validator
 from pydantic_core import PydanticUndefined
 from msmodelslim.ir.qal.qregistry import QABCRegistry
