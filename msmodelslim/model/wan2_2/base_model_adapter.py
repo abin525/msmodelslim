@@ -36,8 +36,10 @@ from tqdm import tqdm
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.model.base import BaseModelAdapter
-from msmodelslim.model.common.layer_wise_forward import TransformersForwardBreak, \
-    generated_decoder_layer_visit_func_with_keyword
+from msmodelslim.model.common.layer_wise_forward import (
+    TransformersForwardBreak,
+    generated_decoder_layer_visit_func_with_keyword,
+)
 from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
@@ -53,21 +55,30 @@ from .expert_sub_adapter import (
 
 
 @logger_setter()
-class Wan2_2BaseModelAdapter(BaseModelAdapter,
-                        ModelInfoInterface,
-                        MultimodalSDPipelineInterface,
-                        FA3QuantAdapterInterface,
-                        OnlineQuaRotInterface,
-                        ):
+class Wan2_2BaseModelAdapter(
+    BaseModelAdapter,
+    ModelInfoInterface,
+    MultimodalSDPipelineInterface,
+    FA3QuantAdapterInterface,
+    OnlineQuaRotInterface,
+):
+    """
+    1.公共流水线接口
+    2.公共运行时配置
+    3.公共校准执行
+    4.基类运行时通用辅助
+    5.私有专家子适配器装配
+    6.私有参数桥接（配置与解析）
+    7.私有运行时与缓存装配
+    8.量化扩展接口
+    """
+
     # 由子类固定，对应 Wan generate.py 的 --task；与 config.ini 的 model_type 一一绑定，不由 YAML 切换。
     scene_task: ClassVar[str] = ""
     # generate._parse_args 合法字段名（进程内懒加载一次，避免 configure_runtime 双次 parse）
     _GENERATE_CONFIG_KEYS: ClassVar[Optional[frozenset[str]]] = None
 
-    def __init__(self,
-                 model_type: str,
-                 model_path: Path,
-                 trust_remote_code: bool = False):
+    def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
         if not self.scene_task:
             raise SchemaValidateError(
                 "Wan2_2BaseModelAdapter must be used via a concrete task subclass "
@@ -89,6 +100,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
     def get_model_pedigree(self) -> str:
         return 'wan2_2'
 
+    # ===== 分区 1：公共流水线接口 =====
     def validate_calib_samples(self, samples: List[VlmCalibSample]) -> List[VlmCalibSample]:
         """子类覆盖：如 T2V 禁止带图、I2V 强制 image、TI2V 可选 image（默认 T2V）。"""
         return samples
@@ -113,9 +125,11 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             f"{type(self).__name__} must implement init_model() for its Wan2.2 task.",
         )
 
-    def generate_model_forward(self, model: torch.nn.Module,
-                               inputs: Any,
-                               ) -> Generator[ProcessRequest, Any, None]:
+    def generate_model_forward(
+        self,
+        model: torch.nn.Module,
+        inputs: Any,
+    ) -> Generator[ProcessRequest, Any, None]:
         transformer_blocks = [
             (name, module)
             for name, module in model.named_modules()
@@ -126,7 +140,10 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
 
         def break_hook(module: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
             nonlocal first_block_input
-            first_block_input = (hook_args, hook_kwargs,)
+            first_block_input = (
+                hook_args,
+                hook_kwargs,
+            )
             raise TransformersForwardBreak()
 
         hooks = [transformer_blocks[0][1].register_forward_pre_hook(break_hook, with_kwargs=True)]
@@ -161,21 +178,64 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             hidden_states = outputs
             current_inputs = ((hidden_states,), current_inputs[1])
 
-    def generate_model_visit(self, model: torch.nn.Module,
-                             transformer_blocks: Optional[List[Tuple[str, torch.nn.Module]]] = None,
-                             ) -> Generator[ProcessRequest, Any, None]:
+    def generate_model_visit(
+        self,
+        model: torch.nn.Module,
+        transformer_blocks: Optional[List[Tuple[str, torch.nn.Module]]] = None,
+    ) -> Generator[ProcessRequest, Any, None]:
         return generated_decoder_layer_visit_func_with_keyword(model, keyword="attentionblock")
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
 
-    def _runtime_value(self, inference_config: Any, name: str) -> Any:
-        """YAML inference_config 优先，未配置则回退 configure_runtime 后的 model_args。"""
-        val = getattr(inference_config, name, None)
-        if val is not None:
-            return val
-        return getattr(self.model_args, name, None)
+    def get_expert_adapter(self, expert_name: str):
+        return self._expert_adapters.get(expert_name, self)
 
+    def build_inference_config(self, raw_config: object) -> Any:
+        raise NotImplementedError(
+            f"{type(self).__name__} must implement build_inference_config() for its Wan2.2 task.",
+        )
+
+    # ===== 分区 2：公共运行时配置 =====
+    def configure_runtime(self, inference_config: Any) -> None:
+        """
+        将 InferenceConfig 落到 model_args。
+        仅调用一次 generate._parse_args（避免 __init__ 预解析 + 配置期双次解析）。
+
+        argv 顺序：场景最小 CLI → YAML 覆盖 → 量化固定 flag → 强制 task/ckpt_dir（后者覆盖前者）。
+        """
+        from wan.configs import WAN_CONFIGS
+
+        override = inference_config.model_dump(exclude_none=True)
+
+        allowed_attrs = self._allowed_generate_config_keys()
+        unknown_attrs = [key for key in override.keys() if key not in allowed_attrs]
+        if unknown_attrs:
+            raise SchemaValidateError(
+                f"illegal config attributes: {unknown_attrs}. \nsupported config attributes: {sorted(allowed_attrs)}"
+            )
+
+        quant_overrides = {
+            "cfg_size": 1,
+            "ulysses_size": 1,
+            "ring_size": 1,
+            "tp_size": 1,
+            "vae_parallel": False,
+            "t5_fsdp": False,
+            "dit_fsdp": False,
+            "use_attentioncache": False,
+            "use_rainfusion": False,
+        }
+        argv = self._build_default_generate_cli()
+        argv.extend(self._namespace_to_argv(override))
+        argv.extend(self._namespace_to_argv(quant_overrides))
+        argv.extend(["--task", self.scene_task, "--ckpt_dir", str(self.model_path)])
+
+        self.model_args = self._parse_args_from_generate(argv)
+        self.model_args.task_config = TASK_TYPES[self.scene_task]
+        self.model_args.param_dtype = WAN_CONFIGS[self.scene_task].param_dtype
+
+    # ===== 分区 3：公共校准执行 =====
     def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
         stream = torch.npu.Stream()
 
@@ -192,42 +252,18 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             end = time.time()
             logging.info(f"Generating video used time {end - begin: .4f}s")
 
-    def _generate_video(
-        self,
-        prompt: str,
-        image_path: Optional[str],
-        inference_config: Any = None,
-    ) -> None:
-        """
-        Wan2.2 特定任务视频生成方法
-        """
-        raise NotImplementedError(
-            f"{type(self).__name__} must implement _generate_video() for its Wan2.2 task.",
-        )
-
     def quantization_context(self):
         raise NotImplementedError(
             f"{type(self).__name__} must implement quantization_context() for its Wan2.2 task.",
         )
 
-    def get_expert_adapter(self, expert_name: str):
-        return self._expert_adapters.get(expert_name, self)
-
-    def build_inference_config(self, raw_config: object) -> Any:
-        raise NotImplementedError(
-            f"{type(self).__name__} must implement build_inference_config() for its Wan2.2 task.",
-        )
-
-    def _build_wan_pipeline(
-        self,
-        args,
-        cfg,
-        device: int,
-        rank: int,
-    ) -> None:
-        raise NotImplementedError(
-            f"{type(self).__name__} must implement _build_wan_pipeline() for its Wan2.2 task.",
-        )
+    # ===== 分区 4：基类运行时通用辅助 =====
+    def _runtime_value(self, inference_config: Any, name: str) -> Any:
+        """统一取值入口：优先 inference_config，未配置时回退到 model_args。"""
+        val = getattr(inference_config, name, None)
+        if val is not None:
+            return val
+        return getattr(self.model_args, name, None)
 
     @contextmanager
     def _quantization_context_with_no_sync(self, *dit_models: nn.Module):
@@ -261,43 +297,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 stack.enter_context(getattr(m, "no_sync", nullcontext)())
             yield
 
-    def configure_runtime(self, inference_config: Any) -> None:
-        """
-        将 InferenceConfig 落到 model_args（单次调用 generate._parse_args，避免 __init__ 与双次 parse）。
-
-        argv 顺序：场景最小 CLI → YAML 覆盖 → 量化固定 flag → 强制 task/ckpt_dir（后者覆盖前者）。
-        """
-        from wan.configs import WAN_CONFIGS
-        override = inference_config.model_dump(exclude_none=True)
-
-        allowed_attrs = self._allowed_generate_config_keys()
-        unknown_attrs = [key for key in override.keys() if key not in allowed_attrs]
-        if unknown_attrs:
-            raise SchemaValidateError(
-                f"illegal config attributes: {unknown_attrs}. \n"
-                f"supported config attributes: {sorted(allowed_attrs)}"
-            )
-
-        quant_overrides = {
-            "cfg_size": 1,
-            "ulysses_size": 1,
-            "ring_size": 1,
-            "tp_size": 1,
-            "vae_parallel": False,
-            "t5_fsdp": False,
-            "dit_fsdp": False,
-            "use_attentioncache": False,
-            "use_rainfusion": False,
-        }
-        argv = self._build_default_generate_cli()
-        argv.extend(self._namespace_to_argv(override))
-        argv.extend(self._namespace_to_argv(quant_overrides))
-        argv.extend(["--task", self.scene_task, "--ckpt_dir", str(self.model_path)])
-
-        self.model_args = self._parse_args_from_generate(argv)
-        self.model_args.task_config = TASK_TYPES[self.scene_task]
-        self.model_args.param_dtype = WAN_CONFIGS[self.scene_task].param_dtype
-
+    # ===== 分区 5：私有专家子适配器装配 =====
     def _bind_expert_sub_adapters(self, expert_modules: Dict[str, nn.Module]) -> None:
         """
         绑定内部 expert 子适配器。
@@ -328,6 +328,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             return Wan2_2HighNoiseSubAdapter(self, expert_name)
         return Wan2_2ExpertSubAdapter(self, expert_name)
 
+    # ===== 分区 6：私有参数桥接（配置与解析） =====
     def _allowed_generate_config_keys(self) -> frozenset[str]:
         """generate 支持的 inference_config 键（进程内探测一次，不随每次 quant 重复 parse）。"""
         cls = type(self)
@@ -343,10 +344,14 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         须满足 generate._validate_args 对当前 scene_task 的约束（如 ti2v 的 size）。
         """
         cli_args = [
-            "--task", self.scene_task,
-            "--ckpt_dir", str(self.model_path),
-            "--prompt", EXAMPLE_PROMPT[self.scene_task]["prompt"],
-            "--size", DEFAULT_SIZE[self.scene_task],
+            "--task",
+            self.scene_task,
+            "--ckpt_dir",
+            str(self.model_path),
+            "--prompt",
+            EXAMPLE_PROMPT[self.scene_task]["prompt"],
+            "--size",
+            DEFAULT_SIZE[self.scene_task],
         ]
         if "image" in EXAMPLE_PROMPT[self.scene_task]:
             cli_args.extend(["--image", EXAMPLE_PROMPT[self.scene_task]["image"]])
@@ -355,7 +360,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
     @staticmethod
     def _namespace_to_argv(namespace_dict: Dict[str, Any]) -> List[str]:
         """
-        将 Namespace 风格的 dict 转回 CLI 列表。
+        将 Namespace 风格的 dict 转回 CLI 列表（供 _parse_args_from_generate 使用）。
 
         None 不传（走 argparse 默认）；store_true 类 bool 仅在 True 时加 flag；
         offload_model 在推理侧为 str2bool，需显式传 true/false 才能表达 False。
@@ -402,6 +407,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         finally:
             sys.argv = original_argv
 
+    # ===== 分区 7：私有运行时与缓存装配 =====
     def _check_import_dependency(self):
         try:
             from PIL import Image
@@ -424,7 +430,8 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             logging.basicConfig(
                 level=logging.INFO,
                 format="[%(asctime)s] %(levelname)s: %(message)s",
-                handlers=[logging.StreamHandler(stream=sys.stdout)])
+                handlers=[logging.StreamHandler(stream=sys.stdout)],
+            )
         else:
             logging.basicConfig(level=logging.ERROR)
 
@@ -471,17 +478,25 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
 
         if i2v:
             config_low = self._build_attention_cache_config(
-                args, len(transformer_low.blocks), tuned=True,
+                args,
+                len(transformer_low.blocks),
+                tuned=True,
             )
             config_high = self._build_attention_cache_config(
-                args, len(transformer_high.blocks), tuned=False,
+                args,
+                len(transformer_high.blocks),
+                tuned=False,
             )
         else:
             config_high = self._build_attention_cache_config(
-                args, len(transformer_high.blocks), tuned=True,
+                args,
+                len(transformer_high.blocks),
+                tuned=True,
             )
             config_low = self._build_attention_cache_config(
-                args, len(transformer_low.blocks), tuned=False,
+                args,
+                len(transformer_low.blocks),
+                tuned=False,
             )
         cache_low = CacheAgent(config_low)
         cache_high = CacheAgent(config_high)
@@ -504,7 +519,10 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         if len(transformers) == 2:
             transformer_low, transformer_high = transformers
             self._setup_dual_expert_attention_cache(
-                args, transformer_low, transformer_high, i2v=dual_i2v,
+                args,
+                transformer_low,
+                transformer_high,
+                i2v=dual_i2v,
             )
         elif len(transformers) == 1:
             self._setup_single_transformer_attention_cache(args, transformers[0])
@@ -513,10 +531,32 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 f"expected 1 or 2 DiT transformers, got {len(transformers)}",
             )
 
+    def _generate_video(
+        self,
+        prompt: str,
+        image_path: Optional[str],
+        inference_config: Any = None,
+    ) -> None:
+        """Wan2.2 场景子类实现具体视频生成。"""
+        raise NotImplementedError(
+            f"{type(self).__name__} must implement _generate_video() for its Wan2.2 task.",
+        )
+
+    def _build_wan_pipeline(
+        self,
+        args,
+        cfg,
+        device: int,
+        rank: int,
+    ) -> None:
+        """子类实现：按场景创建 WanT2V/WanI2V/WanTI2V pipeline。"""
+        raise NotImplementedError(
+            f"{type(self).__name__} must implement _build_wan_pipeline() for its Wan2.2 task.",
+        )
+
     def _load_pipeline(self):
         from PIL import Image
-        import wan
-        from wan.configs import MAX_AREA_CONFIGS, WAN_CONFIGS
+        from wan.configs import WAN_CONFIGS
         from wan.utils.prompt_extend import DashScopePromptExpander, QwenPromptExpander
 
         rank = int(os.getenv("RANK", 0))
@@ -534,18 +574,14 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         if args.use_prompt_extend:
             if args.prompt_extend_method == "dashscope":
                 prompt_expander = DashScopePromptExpander(
-                    model_name=args.prompt_extend_model,
-                    task=args.task,
-                    is_vl=args.image is not None)
+                    model_name=args.prompt_extend_model, task=args.task, is_vl=args.image is not None
+                )
             elif args.prompt_extend_method == "local_qwen":
                 prompt_expander = QwenPromptExpander(
-                    model_name=args.prompt_extend_model,
-                    task=args.task,
-                    is_vl=args.image is not None,
-                    device=rank)
+                    model_name=args.prompt_extend_model, task=args.task, is_vl=args.image is not None, device=rank
+                )
             else:
-                raise UnsupportedError(
-                    f"Unsupported prompt_extend_method: %r" % args.prompt_extend_method)
+                raise UnsupportedError("Unsupported prompt_extend_method: %r" % args.prompt_extend_method)
 
         cfg = WAN_CONFIGS[args.task]
 
@@ -565,10 +601,8 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
             logging.info("Extending prompt ...")
             if rank == 0:
                 prompt_output = prompt_expander(
-                    args.prompt,
-                    image=img,
-                    tar_lang=args.prompt_extend_target_lang,
-                    seed=args.base_seed)
+                    args.prompt, image=img, tar_lang=args.prompt_extend_target_lang, seed=args.base_seed
+                )
                 if not prompt_output.status:
                     logging.info("Extending prompt failed: %r" % prompt_output.message)
                     logging.info("Falling back to original prompt.")
@@ -585,30 +619,31 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
 
         self._build_wan_pipeline(args, cfg, device, rank)
 
+    # ===== 分区 8：量化扩展接口 =====
     # ===== OnlineQuaRotInterface =====
     def get_online_rotation_configs(self, model: Optional[nn.Module] = None):
         """
         返回在线旋转配置，配置 q_rot 和 k_rot 为旋转矩阵替换。
-        
+
         如果提供了 model，会在此方法中直接给 WanSelfAttention 和 WanCrossAttention 挂载 q_rot 和 k_rot Identity 模块。
-        
+
         Args:
             model: 可选的模型实例，如果提供，会在此方法中挂载 Identity 模块
-        
+
         Returns:
             Dict[str, RotationConfig]: 模块名到旋转配置的映射
         """
         configs = {}
-        
+
         # 如果提供了 model，直接挂载 Identity 模块
         if model is not None:
             for name, module in model.named_modules():
                 module_type = module.__class__.__name__
-                
+
                 # 只处理目标模块类型
                 if module_type not in ["WanSelfAttention", "WanCrossAttention"]:
                     continue
-                
+
                 try:
                     # 创建并挂载 q_rot 和 k_rot Identity 模块
                     if not hasattr(module, 'q_rot'):
@@ -618,10 +653,10 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                     get_logger().debug(f"Registered q_rot and k_rot Identity modules for {name}")
                 except Exception as e:
                     get_logger().warning(f"Failed to register rotation modules for {name}: {str(e)}")
-        
+
         # 配置旋转，q_rot 和 k_rot 使用相同的随机数种子，确保生成相同的旋转矩阵
         shared_seed = 1234  # q_rot 和 k_rot 共享的随机数种子
-        
+
         # 遍历模型找到所有目标模块并配置旋转
         target_model = model if model is not None else getattr(self, 'transformer', None)
         if target_model is None:
@@ -630,11 +665,11 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 target_model = self.low_noise_model
             elif hasattr(self, 'high_noise_model') and self.high_noise_model is not None:
                 target_model = self.high_noise_model
-        
+
         if target_model is None:
             get_logger().warning("No model provided and transformer not available, returning empty rotation configs")
             return configs
-        
+
         # 获取 head_dim - 从第一个 attention 模块获取
         head_dim = None
         for name, module in target_model.named_modules():
@@ -642,7 +677,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 if hasattr(module, 'head_dim'):
                     head_dim = module.head_dim
                     break
-        
+
         if head_dim is None:
             # 尝试从 transformer 配置获取
             if hasattr(target_model, 'dim') and hasattr(target_model, 'num_heads'):
@@ -654,11 +689,11 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         # 使用全局 head_dim 为所有目标模块配置旋转
         for name, module in target_model.named_modules():
             module_type = module.__class__.__name__
-            
+
             # 只处理目标模块类型
             if module_type not in ["WanSelfAttention", "WanCrossAttention"]:
                 continue
-            
+
             # 配置 q_rot
             q_rot_path = f"{name}.q_rot" if name else "q_rot"
             configs[q_rot_path] = OnlineQuaRotInterface.RotationConfig(
@@ -667,9 +702,9 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
                 block_size=-1,
                 seed=shared_seed,
-                dtype=torch.bfloat16
+                dtype=torch.bfloat16,
             )
-            
+
             # 配置 k_rot（使用相同的种子，确保与 q_rot 使用相同的旋转矩阵）
             k_rot_path = f"{name}.k_rot" if name else "k_rot"
             configs[k_rot_path] = OnlineQuaRotInterface.RotationConfig(
@@ -678,13 +713,15 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 rotation_mode=OnlineQuaRotInterface.QuaRotMode.HADAMARD,
                 block_size=-1,
                 seed=shared_seed,
-                dtype=torch.bfloat16
+                dtype=torch.bfloat16,
             )
-        
+
         return configs
 
     # ===== FA3QuantAdapterInterface =====
-    def inject_fa3_placeholders(self, root_name: str, root_module: nn.Module, should_inject: Callable[[str], bool]) -> None:
+    def inject_fa3_placeholders(
+        self, root_name: str, root_module: nn.Module, should_inject: Callable[[str], bool]
+    ) -> None:
         """为 Wan 模型的 WanSelfAttention 和 WanCrossAttention 安装 FA3 占位，并包裹 forward 调用这些占位。
 
         - 在每个目标模块下注入子模块：fa3_q, fa3_k, fa3_v
@@ -697,14 +734,14 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         def _wrap_self_attention_forward(module: nn.Module):
             """包裹 WanSelfAttention 的 forward 方法"""
             original_forward = module.forward
-            
+
             # 动态导入必要的函数
             # rope_apply 在 wan.modules.model 中定义
             wan_model_module = import_module(original_forward.__module__)
             rope_apply = getattr(wan_model_module, 'rope_apply', None)
             if rope_apply is None:
                 raise ImportError(f"Could not find rope_apply in {original_forward.__module__}")
-            
+
             # attention 从 wan.modules.attention 导入（相对导入 .attention）
             module_parts = original_forward.__module__.rsplit('.', 1)
             if len(module_parts) == 2:
@@ -721,15 +758,15 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 raise ImportError(f"Could not determine attention module path from {original_forward.__module__}")
 
             def new_forward(
-                    self,
-                    x,
-                    seq_lens,
-                    grid_sizes,
-                    freqs,
-                    args=None,
-                    rainfusion_config=None,
-                    t_idx=None,
-                ):
+                self,
+                x,
+                seq_lens,
+                grid_sizes,
+                freqs,
+                args=None,
+                rainfusion_config=None,
+                t_idx=None,
+            ):
                 b, s, n, d = *x.shape[:2], self.num_heads, self.head_dim
 
                 # query, key, value function
@@ -777,7 +814,7 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         def _wrap_cross_attention_forward(module: nn.Module):
             """包裹 WanCrossAttention 的 forward 方法"""
             original_forward = module.forward
-            
+
             # 动态导入必要的函数
             # attention 从 wan.modules.attention 导入（相对导入 .attention）
             module_parts = original_forward.__module__.rsplit('.', 1)
@@ -795,11 +832,11 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
                 raise ImportError(f"Could not determine attention module path from {original_forward.__module__}")
 
             def new_forward(
-                    self,
-                    x,
-                    context,
-                    context_lens,
-                ):
+                self,
+                x,
+                context,
+                context_lens,
+            ):
                 b, n, d = x.size(0), self.num_heads, self.head_dim
 
                 # compute query, key, value
@@ -836,29 +873,29 @@ class Wan2_2BaseModelAdapter(BaseModelAdapter,
         # 遍历并注入占位符
         for name, module in root_module.named_modules():
             module_type = module.__class__.__name__
-            
+
             # 检查是否是目标模块类型
             if module_type not in ["WanSelfAttention", "WanCrossAttention"]:
                 continue
-            
+
             full_name = f"{root_name}.{name}" if root_name else name
             if not should_inject(full_name):
                 continue
-            
+
             if name == "":
                 prefix = ""
             else:
                 prefix = f"{name}."
-            
+
             # 为该模块注入占位符
             root_module.set_submodule(f"{prefix}fa3_q", FA3QuantPlaceHolder(ratio=0.9999))
             root_module.set_submodule(f"{prefix}fa3_k", FA3QuantPlaceHolder(ratio=0.9999))
             root_module.set_submodule(f"{prefix}fa3_v", FA3QuantPlaceHolder(ratio=1.0))
-            
+
             # 包裹对应的 forward 方法
             if module_type == "WanSelfAttention":
                 _wrap_self_attention_forward(module)
             elif module_type == "WanCrossAttention":
                 _wrap_cross_attention_forward(module)
-            
+
             get_logger().info(f"Injected FA3 placeholders for {full_name}")
