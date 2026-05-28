@@ -19,8 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-"""Flex Smooth Quantization Processor (Refactored)"""
-
 import torch
 import torch.distributed as dist
 import torch.nn as nn
@@ -56,6 +54,7 @@ from ..smooth_base import BaseSmoothProcessor
 from .api import flex_smooth_quant, flex_awq_ssz
 from .interface import FlexSmoothQuantInterface
 
+"""Flex Smooth Quantization Processor (Refactored)"""
 
 class FlexSmoothBaseProcessorConfig(AutoProcessorConfig):
     """Base configuration class for Flex processors, defining common fields and validation rules"""

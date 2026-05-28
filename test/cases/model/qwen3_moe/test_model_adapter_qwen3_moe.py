@@ -167,7 +167,7 @@ class TestQwen3MoeModelAdapter(unittest.TestCase):
             mock_model = nn.Linear(10, 10)
             adapter._enable_kv_cache = MagicMock(return_value=None)
 
-            result = adapter.enable_kv_cache(model=mock_model, need_kv_cache=True)
+            adapter.enable_kv_cache(model=mock_model, need_kv_cache=True)
 
             # 验证_enable_kv_cache被调用
             adapter._enable_kv_cache.assert_called_once_with(mock_model, True)

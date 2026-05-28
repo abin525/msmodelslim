@@ -19,10 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-"""
-DPLayerWiseRunner 的单元测试
-"""
-
 import os
 import unittest
 from dataclasses import dataclass, replace
@@ -42,12 +38,15 @@ from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.utils.exception import UnsupportedError
 
+"""
+DPLayerWiseRunner 的单元测试
+"""
 
 def is_npu_available():
     """检查NPU是否可用"""
     try:
         import torch_npu
-        return torch.npu.is_available()
+        return torch_npu.npu.is_available()
     except ImportError:
         return False
 
@@ -361,7 +360,6 @@ class TestDistributedWorker(unittest.TestCase):
         layer_runner_path = 'msmodelslim.core.runner.layer_wise_runner'
         with patch('torch.distributed.get_rank', return_value=0), \
                 patch('torch.distributed.is_initialized', return_value=False), \
-                patch(f'{runner_path}.dist.destroy_process_group') as mock_destroy, \
                 patch(f'{runner_path}.dist.is_initialized') as mock_is_initialized, \
                 patch(f'{runner_path}.setup_distributed') as mock_setup, \
                 patch.object(DPLayerWiseRunner, 'generated_schedule') as mock_schedule, \
