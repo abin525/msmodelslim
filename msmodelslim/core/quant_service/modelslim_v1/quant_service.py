@@ -26,6 +26,7 @@ import torch
 from msmodelslim.format.compressed_tensors_format.compressed_tensors import CompressedTensorsQuantFormatConfig
 from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
 
+from msmodelslim.processor.base import AutoProcessorConfig
 from msmodelslim.core.const import RunnerType, DeviceType
 from msmodelslim.core.context import ContextManager, IContextFactory
 from msmodelslim.core.quant_service import KeyInfoPersistenceInfra
@@ -38,7 +39,8 @@ from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
 from .quant_config import ModelslimV1QuantConfig
-from .save import AscendV1Config, DistributedAscendV1Config, MindIEFormatConfig
+from msmodelslim.format.interface import QuantFormatConfig
+from .save import AscendV1Config, MindIEFormatConfig
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
 
 
@@ -53,35 +55,26 @@ class ModelslimV1QuantServiceConfig(QuantServiceConfig):
 )  # 4-level: msmodelslim.core.quant_service.modelslim_v1
 class ModelslimV1QuantService(IQuantService):
     backend_name: str = "modelslim_v1"
-
-    #: 保存格式 ``type``（新流程为 ``QuantSaveProcessorConfig.format.type``；
-    #: 旧流程为 ``AscendV1Config`` / ``MindIEFormatConfig`` 等顶层 ``type``）到流程类别与实现类的映射。
-    SAVE_FORMAT_ROUTING_TABLE: Dict[str, Type[Any]] = {
-        "compressed_tensors": CompressedTensorsQuantFormatConfig,
+    #: 旧 format type → 旧 processor config（字段与对应 QuantFormatConfig 子类对齐）
+    SAVE_FORMAT_PROCESSOR_ROUTING: Dict[str, Type[AutoProcessorConfig]] = {
         "ascendv1_saver": AscendV1Config,
-        "ascendv1_saver_distributed": DistributedAscendV1Config,
         "mindie_format_saver": MindIEFormatConfig,
     }
 
-    def _normalize_save_processor_config(self, save_cfg: Any) -> Any:
-        if not isinstance(save_cfg, QuantSaveProcessorConfig):
-            raise SchemaValidateError(
-                "save_cfg must be a QuantSaveProcessorConfig",
-                action="Please make sure the save_cfg is a QuantSaveProcessorConfig",
-            )
-        fmt = save_cfg.format
-        fmt_type = fmt.type
-        cls_type = type(fmt)
+    def _build_save_processor_config(
+        self, format_cfg: QuantFormatConfig, save_path: Optional[Path] = None
+    ) -> AutoProcessorConfig:
+        processor_cls = self.SAVE_FORMAT_PROCESSOR_ROUTING.get(format_cfg.type)
+        if processor_cls is None:
+            proc = QuantSaveProcessorConfig(type="saver", format=format_cfg)
+            if save_path is not None:
+                proc.set_save_directory(str(save_path))
+            return proc
 
-        if fmt_type in self.SAVE_FORMAT_ROUTING_TABLE and cls_type != self.SAVE_FORMAT_ROUTING_TABLE[fmt_type]:
-            cfg_cls = self.SAVE_FORMAT_ROUTING_TABLE[fmt_type]
-
-            out = cfg_cls.model_validate(fmt.model_dump(mode="python"))
-            if save_cfg.save_directory:
-                out.set_save_directory(save_cfg.save_directory)
-
-            return out
-        return save_cfg
+        proc = processor_cls.model_validate(format_cfg.model_dump(mode="python"))
+        if save_path is not None:
+            proc.set_save_directory(str(save_path))
+        return proc
 
     def __init__(
         self,
@@ -155,19 +148,6 @@ class ModelslimV1QuantService(IQuantService):
             raise SchemaValidateError(
                 "device must be a DeviceType", action="Please make sure the device is a DeviceType"
             )
-
-        spec = quant_config.spec
-        if isinstance(spec, dict) and spec.get("save"):
-            save_list = []
-            for save_cfg in spec["save"]:
-                save_format_type = save_cfg["type"]
-                if save_format_type not in self.SAVE_FORMAT_ROUTING_TABLE:
-                    raise UnsupportedError(
-                        f"Unknown save format type: {save_format_type!r}",
-                        action=f"Use one of {sorted(self.SAVE_FORMAT_ROUTING_TABLE)}",
-                    )
-                save_list.append(dict(type="saver", format=save_cfg))
-            spec["save"] = save_list
 
         return self.quant_process(
             ModelslimV1QuantConfig.from_base(quant_config), model_adapter, save_path, device, device_indices
@@ -248,7 +228,9 @@ class ModelslimV1QuantService(IQuantService):
                 runner.add_processor(processor_cfg=process_cfg)
             if save_path is not None:
                 for save_cfg in quant_config.spec.save:
-                    runner.add_processor(processor_cfg=self._normalize_save_processor_config(save_cfg))
+                    runner.add_processor(
+                        processor_cfg=self._build_save_processor_config(save_cfg, save_path)
+                    )
             runner.run(calib_data=dataset, device=device, device_indices=device_indices)
         get_logger().info("==========QUANTIZATION: END==========")
 
