@@ -18,16 +18,18 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-import functools
-from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import Field
+import functools
+from typing import Annotated, Any, Dict, List, Literal, Optional
+
+from pydantic import Field, AfterValidator
 from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.context import get_current_context
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from msmodelslim.processor.analysis.unary_operator.metrics.factory import UnaryAnalysisMethodFactory
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError
@@ -41,7 +43,7 @@ class UnaryAnalysisProcessorConfig(AutoProcessorConfig):
         default="kurtosis",
         description="Analysis method: quantile | std | kurtosis",
     )
-    patterns: List[str] = Field(
+    patterns: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
         default_factory=lambda: ["*"],
         description="Layer name patterns to analyze",
     )
@@ -77,9 +79,7 @@ class UnaryAnalysisProcessor(AutoSessionProcessor):
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         all_layers = self._analysis_method.get_target_layers(request.module, request.name)
-        self._target_layers = self._analysis_method.filter_layers_by_patterns(
-            all_layers, self.config.patterns
-        )
+        self._target_layers = self._analysis_method.filter_layers_by_patterns(all_layers, self.config.patterns)
         get_logger().debug(
             "UnaryAnalysisProcessor preprocess: %d target layers (metrics=%s)",
             len(self._target_layers),
@@ -90,7 +90,7 @@ class UnaryAnalysisProcessor(AutoSessionProcessor):
             get_logger().warning(
                 f"No target layers/modules found matching the specified patterns for {request.name}. "
                 f"Please check the patterns {self.config.patterns} and the model structure, to ensure it meets expectations."
-                )
+            )
 
         # Runner 按块下发 request（如 request.name='model.layers.0'），target_layers 是叶子 Linear 全名
         # 遍历当前块下属于 _target_layers 的 nn.Linear 子模块，逐个注册 hook
@@ -139,9 +139,9 @@ class UnaryAnalysisProcessor(AutoSessionProcessor):
 
         if not ctx["layer_analysis"].debug["layer_scores"] or len(ctx["layer_analysis"].debug["layer_scores"]) == 0:
             get_logger().warning(
-                f"No statistics collected. This may be caused by empty calibration data "
-                f"or incompatible patterns with the model structure."
-                )
+                "No statistics collected. This may be caused by empty calibration data "
+                "or incompatible patterns with the model structure."
+            )
 
     def get_layer_scores(self) -> List[Dict[str, Any]]:
         """Return the computed layer scores (for tests or when context is not used)."""
