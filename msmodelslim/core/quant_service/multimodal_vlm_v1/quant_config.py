@@ -28,10 +28,19 @@ from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception_decorator import exception_handler
 from msmodelslim.utils.validation.value import non_empty_string
 from ..interface import BaseQuantConfig
+from msmodelslim.core.quant_service.modelslim_v1.quant_config import PriorStageConfig
+from msmodelslim.processor.base import AutoProcessorConfigList
+from msmodelslim.core.quant_service.modelslim_v1.save.saver import AutoSaverConfigList
+from typing import List
+from pydantic import BaseModel
 
 
-class MultimodalVLMServiceConfig(ModelslimV1ServiceConfig):
+class MultimodalVLMServiceConfig(BaseModel):
     runner: RunnerType = RunnerType.LAYER_WISE
+    prior: List[PriorStageConfig] = Field(default_factory=list, description="前置阶段列表，每阶段含 process 与 dataset")
+    process: AutoProcessorConfigList = Field(default_factory=list)
+    save: AutoSaverConfigList = Field(default_factory=list)
+    dataset: str = Field(default='mix_calib.jsonl')
     default_text: str = Field(
         default="Describe this image in detail.",
         description="Default prompt used for image-only calibration data when text is not provided."

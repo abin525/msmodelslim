@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 
 from dataclasses import dataclass
-from typing import Dict, Any, Union
+from typing import Dict, Any, Union, List
 from pathlib import Path
 
 from pydantic import BaseModel, Field, model_validator
@@ -29,10 +29,13 @@ import torch.nn as nn
 
 from msmodelslim.core.const import RunnerType
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
-from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1QuantConfig, ModelslimV1ServiceConfig
+from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1QuantConfig
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception_decorator import exception_handler
 from .pipeline_interface import MultimodalPipelineInterface
+from msmodelslim.processor.base import AutoProcessorConfigList
+from msmodelslim.core.quant_service.modelslim_v1.quant_config import PriorStageConfig
+from msmodelslim.core.quant_service.modelslim_v1.save.saver import AutoSaverConfigList
 
 
 class DumpConfig(BaseModel):
@@ -55,8 +58,12 @@ class MultimodalSDConfig(BaseModel):
         return self.model_extra or {}
 
 
-class MultimodalSDServiceConfig(ModelslimV1ServiceConfig):
+class MultimodalSDServiceConfig(BaseModel):
     runner: RunnerType = RunnerType.LAYER_WISE
+    prior: List[PriorStageConfig] = Field(default_factory=list, description="前置阶段列表，每阶段含 process 与 dataset")
+    process: AutoProcessorConfigList = Field(default_factory=list)
+    save: AutoSaverConfigList = Field(default_factory=list)
+    dataset: str = Field(default='mix_calib.jsonl')
     # 支持直接传入字典作为配置，或使用 MultimodalSDConfig 实例
     multimodal_sd_config: Union[Dict[str, Any], MultimodalSDConfig] = Field(
         default_factory=lambda: MultimodalSDConfig().model_dump()
