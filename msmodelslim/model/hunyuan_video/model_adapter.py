@@ -75,7 +75,7 @@ class HunyuanVideoModelAdapter(
     1.公共流水线接口
     2.公共运行时配置
     3.公共校准执行
-    4.基类运行时通用辅助
+    4.运行时通用辅助
     5.私有参数桥接（配置与解析）
     6.私有运行时与缓存装配
     7.量化扩展接口
@@ -295,7 +295,7 @@ class HunyuanVideoModelAdapter(
 
         return _ctx()
 
-    # ===== 分区 4：基类运行时通用辅助 =====
+    # ===== 分区 4：运行时通用辅助 =====
     def _runtime_value(self, inference_config: Any, name: str) -> Any:
         """推理执行期通用取值钩子：优先 inference_config，回退到 model_args。"""
         val = getattr(inference_config, name, None)
