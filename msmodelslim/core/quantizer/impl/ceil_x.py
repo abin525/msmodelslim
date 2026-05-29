@@ -26,12 +26,12 @@ from pydantic import validate_call
 
 import msmodelslim.ir as qir
 from msmodelslim.ir.api import calculate_qparam, quantize, dequantize
-from msmodelslim.ir.qal import QABCRegistry, QStorage, QParam, QScope, QDType
+from msmodelslim.ir.qal import QABCRegistry, QStorage, QParam, QScheme, QScope, QDType
 from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserverConfig
 from msmodelslim.utils.exception import SpecError, SchemaValidateError
 from msmodelslim.utils.logging import logger_setter
 from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
-from ..base import AutoWeightQuantizer, QConfig
+from ..base import AutoWeightQuantizer, AutoActQuantizer, QConfig
 
 
 @QABCRegistry.multi_register(
@@ -116,3 +116,37 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
 
     def get_q_param(self) -> QParam:
         return self.w_q_param
+
+
+@QABCRegistry.multi_register(
+    dispatch_key=[
+        (qir.mxfp4_per_block_sym, "ceil_x"),
+    ],
+    abc_type=AutoActQuantizer,
+)
+class MXActPerBlockCeilX(AutoActQuantizer):
+    def __init__(self, config: QConfig):
+        super().__init__()
+        self.config = config
+        self.axes = config.ext.get("axes", -1)
+        if not isinstance(self.axes, (int, list)):
+            raise SchemaValidateError(f"Invalid value for 'axes': {self.axes}. Expected int or list[int].")
+        self.q_param = QParam(
+            scheme=QScheme(
+                dtype=config.dtype,
+                scope=config.scope,
+                symmetric=config.symmetric,
+            ),
+            ext={"axes": self.axes},
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x
+
+    def get_q_param(self) -> QParam:
+        if self.q_param is None:
+            return QParam(scheme=self.config.to_scheme())
+        return self.q_param
+
+    def is_data_free(self) -> bool:
+        return True

@@ -31,6 +31,7 @@ __all__ = [
     "WeightPerChannelGPTQ",
     "ActPerTensorNone",
     "MXWeightPerBlockCeilX",
+    "MXActPerBlockCeilX",
     "MXWeightDualScaleMinmax",
     "MXActDualScaleMinmax",
 ]
@@ -48,4 +49,4 @@ from .impl.ssz import WeightPerChannelSsz
 from .impl.gptq import WeightPerChannelGPTQ
 from .impl.none import ActPerTensorNone
 from .impl.dualscale import MXWeightDualScaleMinmax, MXActDualScaleMinmax
-from .impl.ceil_x import MXWeightPerBlockCeilX
+from .impl.ceil_x import MXWeightPerBlockCeilX, MXActPerBlockCeilX
