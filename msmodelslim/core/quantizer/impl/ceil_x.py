@@ -34,13 +34,6 @@ from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
 from ..base import AutoWeightQuantizer, QConfig
 
 
-def _sync_max_val(max_val: torch.Tensor) -> torch.Tensor:
-    """Synchronize max_val across distributed ranks (all-reduce max)."""
-    if torch.distributed.is_initialized():
-        torch.distributed.all_reduce(max_val, op=torch.distributed.ReduceOp.MAX)
-    return max_val
-
-
 @QABCRegistry.multi_register(
     dispatch_key=[
         (qir.mxfp4_per_block_sym, "ceil_x"),
@@ -111,9 +104,6 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
 
         self.minmax_block_observer.update(weight_value, sync=self.sync, shared_exp_axes=shared_exp_axes)
         min_val, max_val = self.minmax_block_observer.get_min_max()
-
-        # sync max_val across ranks when distributed
-        max_val = _sync_max_val(max_val)
 
         # ceil_x search: find best value by MSE if enabled
         if self.config.ext.get("ceil_x_search", False):
@@ -200,7 +190,3 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
 
     def is_data_free(self) -> bool:
         return True
-
-    def enable_sync(self):
-        super().enable_sync()
-        self.minmax_block_observer.enable_sync()
