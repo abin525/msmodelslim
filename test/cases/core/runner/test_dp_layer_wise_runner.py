@@ -26,7 +26,7 @@ from typing import List, Any, Generator, Literal
 from typing import Optional
 from unittest.mock import patch, MagicMock
 
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
