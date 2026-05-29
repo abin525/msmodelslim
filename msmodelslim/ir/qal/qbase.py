@@ -96,6 +96,7 @@ class QScope(str, Enum):
     PER_GROUP = "per_group"
     PER_BLOCK = "per_block"
     PER_TOKEN = "per_token"
+    PER_CHANNEL_COMPRESSIBLE = "per_channel_compressible"
     PD_MIX = "pd_mix"
     PER_HEAD = "per_head"
     DUAL_SCALE = "dual_scale"
