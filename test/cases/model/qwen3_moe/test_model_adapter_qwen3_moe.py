@@ -23,7 +23,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph import AdapterConfig
