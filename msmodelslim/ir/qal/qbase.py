@@ -92,6 +92,7 @@ class QDType(str, Enum):
 class QScope(str, Enum):
     PER_TENSOR = "per_tensor"
     PER_CHANNEL = "per_channel"
+    PER_CHANNEL_COMPRESSIBLE = "per_channel_compressible"
     PER_GROUP = "per_group"
     PER_BLOCK = "per_block"
     PER_TOKEN = "per_token"
