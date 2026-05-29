@@ -31,7 +31,6 @@ from .const import (
     int8_per_tensor_asym,
     int8_per_tensor_sym,
     int8_per_channel_sym,
-    int8_per_channel_compressible_sym,
 )
 
 
@@ -83,15 +82,3 @@ class W8A8StaticFakeQuantLinear(AutoFakeQuantLinear):
         )
         weight_q_dq = dequantize(QStorage(dtype=QDType.INT8, value=self.weight.data).T, w_q_param).T
         return F.linear(x_q_dq.value, weight_q_dq.value, self.bias)
-
-
-@QABCRegistry.multi_register(
-    dispatch_key=[
-        (int8_per_tensor_asym, int8_per_channel_compressible_sym),
-        (int8_per_tensor_sym, int8_per_channel_compressible_sym),  # 也以非对称量化表示
-    ],
-    abc_type=AutoFakeQuantLinear
-)
-@logger_setter()
-class W8A8StaticCompressibleFakeQuantLinear(W8A8StaticFakeQuantLinear):
-    pass
