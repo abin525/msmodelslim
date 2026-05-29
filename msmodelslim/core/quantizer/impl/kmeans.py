@@ -81,34 +81,6 @@ def quantize(tensor: QStorage, q_param: QParam) -> QStorage:
 
     return tensor.same_like(input_tensor).to(q_dtype)
 
-
-def quantize(tensor: QStorage, q_param: QParam) -> QStorage:
-    scale = q_param.ext["scale"]
-    offset = q_param.ext["offset"] if "offset" in q_param.ext else torch.zeros_like(scale)
-    inplace = q_param.ext.get("inplace", False)
-    input_tensor = tensor.value
-    if inplace:
-        input_tensor = input_tensor.div_(scale).add_(offset).round_()
-    else:
-        input_tensor = (input_tensor / scale + offset).round_()
-
-    # int4与int8 input_tensor.clamp_范围不同
-    q_dtype = q_param.scheme.dtype
-    if q_dtype not in [QDType.INT4, QDType.INT8]:
-        raise TypeError("q_param.scheme.dtype: {} is not in [QDType.INT4, QDType.INT8]".format(q_dtype))
-    if q_dtype == QDType.INT4:
-        quant_bitwidth = 4
-    elif q_dtype == QDType.INT8:
-        quant_bitwidth = 8
-    else:
-        raise ValueError("q_param.scheme.dtype must be INT4 or INT8")
-
-    max_bound = 2 ** (quant_bitwidth - 1) - 1
-    min_bound = -max_bound - 1
-    input_tensor = input_tensor.clamp_(min=min_bound, max=max_bound)
-
-    return tensor.same_like(input_tensor).to(q_dtype)
-
 class QuantizerLUT(nn.Module):
     def __init__(self, bits, lut_len=-1):
         super().__init__()
