@@ -48,7 +48,7 @@ from ..common import (
     FlexAWQSSZContext,
     StatsCollector,
     SubgraphRegistry,
-    StatKey
+    StatKey,
 )
 from ..smooth_base import BaseSmoothProcessor
 from .api import flex_smooth_quant, flex_awq_ssz
@@ -57,8 +57,9 @@ from .interface import FlexSmoothQuantInterface
 
 class FlexSmoothBaseProcessorConfig(AutoProcessorConfig):
     """Base configuration class for Flex processors, defining common fields and validation rules"""
+
     type: Literal["_abstract_flex_smooth_base_"] = "_abstract_flex_smooth_base_"
-    
+
     alpha: Annotated[float, AfterValidator(validate_normalized_value)] = None
     beta: Annotated[float, AfterValidator(validate_normalized_value)] = None
     enable_subgraph_type: Annotated[list, AfterValidator(is_string_list)] = Field(
@@ -70,11 +71,13 @@ class FlexSmoothBaseProcessorConfig(AutoProcessorConfig):
 
 class FlexSmoothQuantProcessorConfig(FlexSmoothBaseProcessorConfig):
     """FlexSmoothQuant processor configuration"""
+
     type: Literal["flex_smooth_quant"] = "flex_smooth_quant"
 
 
 class FlexAWQSSZProcessorConfig(FlexSmoothBaseProcessorConfig):
     """FlexAWQSSZ processor configuration"""
+
     qconfig: LinearQConfig = Field(description="量化配置")
     type: Literal["flex_awq_ssz"] = "flex_awq_ssz"
 
@@ -88,7 +91,7 @@ class FlexAWQSSZProcessorConfig(FlexSmoothBaseProcessorConfig):
                 action=(
                     "Please provide qconfig parameter in the YAML configuration, "
                     "including act and weight quantization settings"
-                )
+                ),
             )
         return values
 
@@ -97,17 +100,17 @@ class FlexStatsCollector(StatsCollector):
     """
     Flex smooth statistics collector
     """
-    
+
     def __init__(self):
         super().__init__()
         self.dist_helper: Optional[DistHelper] = None
         # 为每个模块名称创建observer，用于收集channel_max统计
         self.observers: Dict[str, MsMinMaxObserver] = {}
-    
+
     def set_dist_helper(self, dist_helper: Optional[DistHelper]):
         """设置分布式辅助类"""
         self.dist_helper = dist_helper
-    
+
     def create_hook(self, name: str, subgraph_type: str = None) -> Callable:
         def stats_hook(module: nn.Linear, input_tensor: tuple, output: Any) -> None:
             # 有的路由专家可能采集不到激活，需要跳过
@@ -152,11 +155,7 @@ class FlexStatsCollector(StatsCollector):
         if not dist.is_initialized() or dist.get_world_size() <= 1:
             return
         world_size = dist.get_world_size()
-        my_tensor_keys = {
-            k
-            for k, st in self.act_stats.items()
-            if st.get(StatKey.TENSOR)
-        }
+        my_tensor_keys = {k for k, st in self.act_stats.items() if st.get(StatKey.TENSOR)}
         gathered_key_sets: List[Optional[set]] = [None] * world_size
         dist.all_gather_object(gathered_key_sets, my_tensor_keys)
         key_sets = [s for s in gathered_key_sets if s is not None]
@@ -164,10 +163,7 @@ class FlexStatsCollector(StatsCollector):
             return
         keys_to_sync = sorted(set.intersection(*key_sets))
         if not keys_to_sync:
-            get_logger().info(
-                "sync_act_stats: no module keys with non-empty "
-                "TENSOR on all ranks; skip gather."
-            )
+            get_logger().info("sync_act_stats: no module keys with non-empty TENSOR on all ranks; skip gather.")
             return
         show_bar = dist.get_rank() == 0
         bar_desc = f"sync_act_stats (on_cpu={on_cpu})"
@@ -197,9 +193,7 @@ class FlexStatsCollector(StatsCollector):
                 if hasattr(torch, "npu") and torch.npu.is_available():
                     buf = buf.to(f"npu:{torch.npu.current_device()}")
             sync_base_operation(buf, op="max")
-            self.act_stats[name][StatKey.STAT_KEY_SMOOTH_SCALE] = buf.to(
-                device=sm.device, dtype=sm.dtype
-            )
+            self.act_stats[name][StatKey.STAT_KEY_SMOOTH_SCALE] = buf.to(device=sm.device, dtype=sm.dtype)
 
             # 更新进度条
             if show_bar:
@@ -211,7 +205,7 @@ class FlexStatsCollector(StatsCollector):
                 on_cpu,
                 len(keys_to_sync),
             )
-    
+
     def clear_stats(self) -> None:
         super().clear_stats()
         for observer in self.observers.values():
@@ -219,7 +213,7 @@ class FlexStatsCollector(StatsCollector):
         self.observers.clear()
 
 
-class FlexSmoothBaseProcessor(BaseSmoothProcessor):    
+class FlexSmoothBaseProcessor(BaseSmoothProcessor):
     def __init__(self, model: nn.Module, config: FlexSmoothBaseProcessorConfig, adapter: object, **kwargs):
         super().__init__(model, config, adapter)
         self.config = config
@@ -236,9 +230,9 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
         if dist.is_initialized():
             self.dist_helper = DistHelper(request.module, prefix=request.name)
             self.stats_collector.set_dist_helper(self.dist_helper)
-        
+
         super().preprocess(request)
-    
+
     def postprocess(self, request: BatchProcessRequest) -> None:
         # 同步激活统计信息，必须在super().postprocess(request)清理资源之前执行
         self.stats_collector.sync_act_stats(on_cpu=False)
@@ -254,26 +248,24 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
                 '%s does not implement FlexSmoothQuantInterface. Fallback to default model adapter logic (hook-based auto-detect). '
                 'To use model-specific config, ensure %s inherits from FlexSmoothQuantInterface and implements the methods defined by the interface',
                 adapter.__class__.__name__,
-                adapter.__class__.__name__
+                adapter.__class__.__name__,
             )
             self.is_defalut_adapter = True
 
     def _worker_fn(self, idx) -> None:
-        adapter_config = self.sorted_configs[idx-1]
+        adapter_config = self.sorted_configs[idx - 1]
         priority = self.SUBGRAPH_PRIORITY.get(adapter_config.subgraph_type, 999)
-        module_name = adapter_config.mapping.source \
-            if adapter_config.mapping.source else adapter_config.mapping.targets[0]
-        get_logger().debug(
-            "  %d. %s (priority: %d) - %s", idx, adapter_config.subgraph_type, priority, module_name
+        module_name = (
+            adapter_config.mapping.source if adapter_config.mapping.source else adapter_config.mapping.targets[0]
         )
+        get_logger().debug("  %d. %s (priority: %d) - %s", idx, adapter_config.subgraph_type, priority, module_name)
         self._process_single_subgraph(adapter_config)
 
     def _process_subgraphs_by_priority(self) -> None:
         """Process subgraphs in priority order"""
         get_logger().debug("Starting smoothing application")
         self.sorted_configs = sorted(
-            self.adapter_config,
-            key=lambda x: self.SUBGRAPH_PRIORITY.get(x.subgraph_type, 999)
+            self.adapter_config, key=lambda x: self.SUBGRAPH_PRIORITY.get(x.subgraph_type, 999)
         )
 
         if not self.sorted_configs:
@@ -283,7 +275,7 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
         with DistributedTaskScheduler(self.model) as scheduler:
             for idx, adapter_config in enumerate(self.sorted_configs, start=1):
                 m = adapter_config.mapping
-                is_non_fusion = (m.source is None and m.targets is not None)
+                is_non_fusion = m.source is None and m.targets is not None
                 has_non_shared_module = False
                 if self.dist_helper is not None:
                     module_names = []
@@ -291,17 +283,16 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
                         module_names.append(m.source)
                     if m.targets is not None:
                         module_names.extend(m.targets)
-                    has_non_shared_module = any(
-                        not self.dist_helper.is_shared(name) for name in module_names
-                    )
-                scheduler.submit(fn=self._worker_fn,
-                                args=(idx,),
-                                dependencies=([m.source] if m.source else []) + list(m.targets),
-                                parallel=not (is_non_fusion or has_non_shared_module),
-                                )
-            
+                    has_non_shared_module = any(not self.dist_helper.is_shared(name) for name in module_names)
+                scheduler.submit(
+                    fn=self._worker_fn,
+                    args=(idx,),
+                    dependencies=([m.source] if m.source else []) + list(m.targets),
+                    parallel=not (is_non_fusion or has_non_shared_module),
+                )
+
             scheduler.run()
-            
+
         self.sorted_configs = None
 
 
@@ -309,21 +300,18 @@ class FlexSmoothBaseProcessor(BaseSmoothProcessor):
 @logger_setter(prefix="msmodelslim.processor.flex_smooth_quant")
 class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
     """FlexSmoothQuant Processor"""
-    
+
     def apply_smooth_algorithm(self, subgraph_obj: Any, linear_names: List[str]) -> None:
         """Apply FlexSmoothQuant algorithm"""
         subgraph_type = SubgraphRegistry.get_name(type(subgraph_obj))
         config = FlexSmoothQuantConfig(
-            alpha=self.config.alpha,
-            beta=self.config.beta,
-            extra_config=getattr(subgraph_obj, 'extra_config', None)
+            alpha=self.config.alpha, beta=self.config.beta, extra_config=getattr(subgraph_obj, 'extra_config', None)
         )
         smooth_context = self._build_smooth_context(linear_names)
         if smooth_context is None:
             get_logger().warning(
-                "No statistics collected for %s subgraph, skipping. "
-                "This may happen for unused MOE experts.",
-                subgraph_type
+                "No statistics collected for %s subgraph, skipping. This may happen for unused MOE experts.",
+                subgraph_type,
             )
             return
         scales = flex_smooth_quant(subgraph_obj, config, smooth_context)
@@ -370,10 +358,10 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
             get_logger().debug(
                 "Failed to get activation smooth scale from linear name %s. "
                 "This may happen for unused subgraphs (e.g., unactivated MOE experts).",
-                linear_name
+                linear_name,
             )
             return None
-        
+
         # 创建 FlexSmoothQuantContext
         smooth_context = FlexSmoothQuantContext(
             version=1,
@@ -388,21 +376,16 @@ class FlexSmoothQuantProcessor(FlexSmoothBaseProcessor):
 @logger_setter(prefix="msmodelslim.processor.flex_awq_ssz")
 class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
     """FlexAWQSSZ Processor"""
-    
+
     def apply_smooth_algorithm(self, subgraph_obj: Any, linear_names: List[str]) -> None:
         """Apply FlexAWQSSZ algorithm"""
         subgraph_type = SubgraphRegistry.get_name(type(subgraph_obj))
-        config = FlexAWQSSZConfig(
-            alpha=self.config.alpha,
-            beta=self.config.beta,
-            qconfig=self.config.qconfig
-        )
+        config = FlexAWQSSZConfig(alpha=self.config.alpha, beta=self.config.beta, qconfig=self.config.qconfig)
         smooth_context = self._build_smooth_context(linear_names)
         if smooth_context is None:
             get_logger().warning(
-                "No statistics collected for %s subgraph, skipping. "
-                "This may happen for unused MOE experts.",
-                subgraph_type
+                "No statistics collected for %s subgraph, skipping. This may happen for unused MOE experts.",
+                subgraph_type,
             )
             return
         flex_awq_ssz(subgraph_obj, config, smooth_context)
@@ -437,14 +420,11 @@ class FlexAWQSSZProcessor(FlexSmoothBaseProcessor):
             get_logger().debug(
                 "Failed to get activation tensors from linear name %s. "
                 "This may happen for unused subgraphs (e.g., unactivated MOE experts).",
-                linear_name
+                linear_name,
             )
             return None
 
         # 创建 FlexAWQSSZContext
-        smooth_context = FlexAWQSSZContext(
-            version=1,
-            tensors=tensors
-        )
+        smooth_context = FlexAWQSSZContext(version=1, tensors=tensors)
 
         return smooth_context
