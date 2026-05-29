@@ -121,14 +121,14 @@ class FlexStatsCollector(StatsCollector):
 
             if name not in self.act_stats:
                 self.act_stats[name] = {}
-            statis_dict = self.act_stats[name]
+            module_stats = self.act_stats[name]
 
             # 收集tensor用于后续算法
             cpu_tensor = tensor.to("cpu").reshape(-1, tensor.shape[-1])
-            if StatKey.TENSOR not in statis_dict:
-                statis_dict[StatKey.TENSOR] = [cpu_tensor]
+            if StatKey.TENSOR not in module_stats:
+                module_stats[StatKey.TENSOR] = [cpu_tensor]
             else:
-                statis_dict[StatKey.TENSOR].append(cpu_tensor)
+                module_stats[StatKey.TENSOR].append(cpu_tensor)
 
             if name not in self.observers:
                 observer_config = MinMaxObserverConfig(dim=0, keepdim=False)
@@ -136,7 +136,7 @@ class FlexStatsCollector(StatsCollector):
             abs_tensor = tensor.abs()
             self.observers[name].update(abs_tensor)
             _, channel_max = self.observers[name].get_min_max()
-            statis_dict[StatKey.STAT_KEY_SMOOTH_SCALE] = channel_max
+            module_stats[StatKey.STAT_KEY_SMOOTH_SCALE] = channel_max
 
         return stats_hook
 
