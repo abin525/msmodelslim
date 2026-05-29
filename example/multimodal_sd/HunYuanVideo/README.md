@@ -188,7 +188,7 @@ msmodelslim quant \
     --model_path /path/to/hunyuan_float_weights \
     --save_path /path/to/hunyuan_quantized_weights \
     --device npu \
-    --model_type hunyuan_video \
+    --model_type HunyuanVideo \
     --quant_type w8a8f8 \
     --trust_remote_code True
 ```
