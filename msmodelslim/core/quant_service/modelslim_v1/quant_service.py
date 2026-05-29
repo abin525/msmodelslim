@@ -20,12 +20,10 @@ See the Mulan PSL v2 for more details.
 """
 
 from pathlib import Path
-from typing import Dict, Optional, Literal, List, Type
+from typing import Optional, Literal, List
 
 import torch
-from msmodelslim.processor.save.processor import QuantSaveProcessorConfig
 
-from msmodelslim.processor.base import AutoProcessorConfig
 from msmodelslim.core.const import RunnerType, DeviceType
 from msmodelslim.core.context import ContextManager, IContextFactory
 from msmodelslim.core.quant_service import KeyInfoPersistenceInfra
@@ -38,9 +36,8 @@ from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
 from .quant_config import ModelslimV1QuantConfig
-from msmodelslim.format.base import QuantFormatConfig
-from .save import AscendV1Config, MindIEFormatConfig
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
+from ..save_processor_router import build_save_processor_config
 
 
 class ModelslimV1QuantServiceConfig(QuantServiceConfig):
@@ -54,26 +51,6 @@ class ModelslimV1QuantServiceConfig(QuantServiceConfig):
 )  # 4-level: msmodelslim.core.quant_service.modelslim_v1
 class ModelslimV1QuantService(IQuantService):
     backend_name: str = "modelslim_v1"
-    #: 旧 format type → 旧 processor config（字段与对应 QuantFormatConfig 子类对齐）
-    SAVE_FORMAT_PROCESSOR_ROUTING: Dict[str, Type[AutoProcessorConfig]] = {
-        "ascendv1_saver": AscendV1Config,
-        "mindie_format_saver": MindIEFormatConfig,
-    }
-
-    def _build_save_processor_config(
-        self, format_cfg: QuantFormatConfig, save_path: Optional[Path] = None
-    ) -> AutoProcessorConfig:
-        processor_cls = self.SAVE_FORMAT_PROCESSOR_ROUTING.get(format_cfg.type)
-        if processor_cls is None:
-            proc = QuantSaveProcessorConfig(type="saver", format=format_cfg)
-            if save_path is not None:
-                proc.set_save_directory(str(save_path))
-            return proc
-
-        proc = processor_cls.model_validate(format_cfg.model_dump(mode="python"))
-        if save_path is not None:
-            proc.set_save_directory(str(save_path))
-        return proc
 
     def __init__(
         self,
@@ -227,7 +204,7 @@ class ModelslimV1QuantService(IQuantService):
                 runner.add_processor(processor_cfg=process_cfg)
             if save_path is not None:
                 for save_cfg in quant_config.spec.save:
-                    runner.add_processor(processor_cfg=self._build_save_processor_config(save_cfg, save_path))
+                    runner.add_processor(processor_cfg=build_save_processor_config(save_cfg, save_path))
             runner.run(calib_data=dataset, device=device, device_indices=device_indices)
         get_logger().info("==========QUANTIZATION: END==========")
 

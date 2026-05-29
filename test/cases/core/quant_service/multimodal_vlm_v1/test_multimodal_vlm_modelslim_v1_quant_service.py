@@ -165,6 +165,7 @@ class TestMultimodalVLMModelslimV1QuantService:
         # 至少会调用一次日志接口，确保路径被真实执行
         assert mock_get_logger.return_value.info.called
 
+    @patch("msmodelslim.core.quant_service.multimodal_vlm_v1.quant_service.build_save_processor_config")
     @patch("msmodelslim.core.quant_service.multimodal_vlm_v1.quant_service.get_logger")
     @patch("msmodelslim.core.quant_service.multimodal_vlm_v1.quant_service.LayerWiseRunner")
     @patch("msmodelslim.core.quant_service.multimodal_vlm_v1.quant_service.torch")
@@ -175,6 +176,7 @@ class TestMultimodalVLMModelslimV1QuantService:
             mock_torch,
             mock_runner_cls,
             mock_get_logger,
+            mock_build_save_processor_config,
     ):
         """
         完整流程测试（带 save_path & NPU 设备）：
@@ -197,6 +199,9 @@ class TestMultimodalVLMModelslimV1QuantService:
 
         quant_cfg = Mock()
         quant_cfg.spec = spec
+
+        routed_save_cfgs: List[Mock] = [Mock(), Mock()]
+        mock_build_save_processor_config.side_effect = routed_save_cfgs
 
         # LayerWiseRunner 返回的 runner mock
         runner = Mock()
@@ -224,13 +229,16 @@ class TestMultimodalVLMModelslimV1QuantService:
         assert self.dataset_loader.default_text == "default prompt"
         self.dataset_loader.get_dataset_by_name.assert_called_once_with("mock_dataset_path")
 
-        # save_path 有效时，save_cfg 需要被更新目录，并附加到最终 process 列表
+        # save_path 有效时，save_cfg 需要被更新目录，并通过路由转换为 processor config
         for save_cfg in save_cfgs:
             save_cfg.set_save_directory.assert_called_once_with(self.save_path)
+        assert mock_build_save_processor_config.call_count == len(save_cfgs)
+        for save_cfg in save_cfgs:
+            mock_build_save_processor_config.assert_any_call(save_cfg, self.save_path)
 
         # Runner 创建与 Processor 注册
         mock_runner_cls.assert_called_once_with(adapter=self.model_adapter, offload_device="cpu")
-        expected_calls = [call(processor_cfg=cfg) for cfg in process_cfgs + save_cfgs]
+        expected_calls = [call(processor_cfg=cfg) for cfg in process_cfgs + routed_save_cfgs]
         runner.add_processor.assert_has_calls(expected_calls, any_order=False)
 
         # 最终量化执行

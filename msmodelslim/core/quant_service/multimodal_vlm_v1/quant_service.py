@@ -36,6 +36,7 @@ from msmodelslim.utils.seed import seed_all
 from msmodelslim.core.context import ContextManager, IContextFactory
 from .quant_config import MultimodalVLMModelslimV1QuantConfig
 from ..interface import BaseQuantConfig, IQuantService, QuantServiceConfig
+from ..save_processor_router import build_save_processor_config
 
 
 class MultimodalVLMModelslimV1QuantServiceConfig(QuantServiceConfig):
@@ -191,18 +192,10 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         dataset = self.dataset_loader.get_dataset_by_name(dataset_path)
         get_logger().info(f"Prepared dataset from {dataset_path} successfully")
 
-        final_process_cfg = quant_config.spec.process.copy()
-
-        # Note: MoE conversion is now handled automatically in model_adapter during layer loading
-        # No need for separate MoeConverterProcessor
-
         if save_path is not None:
             get_logger().info(f"==========QUANTIZATION: Prepare Persistence==========")
             for save_cfg in quant_config.spec.save:
                 save_cfg.set_save_directory(save_path)
-
-            # Register save processors
-            final_process_cfg += quant_config.spec.save
             get_logger().info(f"Prepared persistence to {save_path} successfully")
 
         get_logger().info(f"==========QUANTIZATION: Run Quantization==========")
@@ -227,9 +220,13 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         ctx = self.context_factory.create()
         get_logger().info(f"Created runner LayerWiseRunner successfully")
         with ContextManager(ctx=ctx):
-            # Add all processors
-            for process_cfg in final_process_cfg:
+            for process_cfg in quant_config.spec.process:
                 runner.add_processor(processor_cfg=process_cfg)
+            if save_path is not None:
+                for save_cfg in quant_config.spec.save:
+                    runner.add_processor(
+                        processor_cfg=build_save_processor_config(save_cfg, save_path)
+                    )
 
             # Run quantization
             runner.run(calib_data=dataset, device=device)

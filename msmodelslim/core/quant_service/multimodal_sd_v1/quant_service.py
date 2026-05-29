@@ -18,7 +18,6 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-import copy
 import functools
 import os
 from pathlib import Path
@@ -37,6 +36,7 @@ from msmodelslim.core.context import IContextFactory, ContextManager
 from .pipeline_interface import MultimodalPipelineInterface
 from .quant_config import MultimodalSDModelslimV1QuantConfig, MultiExpertQuantConfig
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
+from ..save_processor_router import build_save_processor_config
 
 
 class MultimodalSDModelslimV1QuantServiceConfig(QuantServiceConfig):
@@ -118,13 +118,10 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             else:
                 expert_save_path = save_path
 
-            final_process_cfg = copy.copy(quant_config.spec.process)
-
             if expert_save_path is not None:
                 get_logger().warning(f"========== QUANTIZATION: Prepare Save Path ==========")
                 for save_cfg in quant_config.spec.save:
                     save_cfg.set_save_directory(expert_save_path)
-                final_process_cfg += quant_config.spec.save
                 get_logger().warning(f"prepare Persistence to {expert_save_path} success")
 
             if quant_config.spec.runner != "layer_wise":
@@ -133,8 +130,13 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             runner = LayerWiseRunner(adapter=model_adapter)
             ctx = self.context_factory.create()
             with ContextManager(ctx=ctx):
-                for process_cfg in final_process_cfg:
+                for process_cfg in quant_config.spec.process:
                     runner.add_processor(processor_cfg=process_cfg)
+                if expert_save_path is not None:
+                    for save_cfg in quant_config.spec.save:
+                        runner.add_processor(
+                            processor_cfg=build_save_processor_config(save_cfg, expert_save_path)
+                        )
 
                 try:
                     model_adapter.apply_quantization(
