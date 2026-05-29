@@ -34,6 +34,7 @@ import msmodelslim.ir as qir
 from msmodelslim.ir.qal import QABCRegistry, QDType, QStorage, QParam, QScope, QScheme
 from msmodelslim.utils.exception import SpecError
 from msmodelslim.utils.logging import logger_setter
+from msmodelslim import logger as msmodelslim_logger
 from ..base import AutoWeightQuantizer, QConfig
 
 
@@ -47,7 +48,6 @@ def verify(src_data, dec_data):
     data_range = torch.max(src_data) - torch.min(src_data)
     diff = src_data - dec_data
     max_diff = torch.max(abs(diff))
-    #print("abs err={:.8G}".format(max_diff))
     mse = torch.mean(diff ** 2)
     nrmse = torch.sqrt(mse) / data_range
     psnr = 20 * torch.log10(data_range) - 10 * torch.log10(mse)
@@ -116,10 +116,9 @@ class QuantizerLUT(nn.Module):
         
         if lut_len > 0:
             self.lut_len = torch.tensor(lut_len)
-            # print(f"lut len: {self.lut_len}, bits: {np.log2(lut_len)}")
         else:
             self.lut_len = torch.tensor(2 ** bits)
-
+        msmodelslim_logger.debug(f"lut len: {self.lut_len}, bits: {np.log2(lut_len)}")
         # kmeans for each block with a size of (128, 256)
         self.rows_per_group = 128
         self.cols_per_group = 256
@@ -128,7 +127,6 @@ class QuantizerLUT(nn.Module):
     def match_table(self, x, luts):
         err = np.full_like(x, np.inf)
         xq = np.zeros_like(x)
-        # key = np.zeros_like(x)
 
         for idx in range(len(luts)):
             cur_lut = luts[idx]
@@ -136,7 +134,7 @@ class QuantizerLUT(nn.Module):
             mask = (cur_err < err)
             err[mask] = cur_err[mask]
             xq[mask] = cur_lut
-            # key[mask] = idx
+            
         return xq
 
     def quant(self, x, H, cores=32):
@@ -166,7 +164,6 @@ class QuantizerLUT(nn.Module):
                 
         # weighted kmeans
         res = ckmeans_mt(x_total, k=self.lut_len.item(), y=e_total, cores=cores)
-        # res = ckmeans(x_block, k=self.lut_len.item(), y=energy_block)
         centers = res.centers
 
         # round centers to int8
@@ -240,7 +237,6 @@ class WeightPerChannelKmeans(AutoWeightQuantizer):
             x = x.reshape((-1, x.shape[-1]))
         x = x.t()
         self.inp = x
-        # print(f"x shape: {x.shape}")
        
         self.H *= self.nsamples / (self.nsamples + tmp)
         self.nsamples += tmp
@@ -283,19 +279,13 @@ class WeightPerChannelKmeans(AutoWeightQuantizer):
         W[:, dead] = 0
 
         YQ, scales = self.quantizer.quant(W, H, self.config.ext['kmeans_thread'])
-        # print(f"threads: {self.config.ext['kmeans_thread']}")
-        # print(f"YQ shape: {YQ.shape}, dtype: {YQ.dtype}")
-        # print(f"Scales shape: {scales.shape}, dtype: {scales.dtype}")
 
         # per-channel int8 dequantization
         Q = YQ * scales
         YQ = YQ.type(torch.int8)
-        # print(f"YQ shape: {YQ.shape}, dtype: {YQ.dtype}")
-        # print(f"Scales shape: {scales.shape}, dtype: {scales.dtype}")
 
-        #torch.cuda.synchronize()
         torch.npu.synchronize()
-        # print('time %.2f' % (time.time() - tick))
+        msmodelslim_logger.debug(f"kmeans time: {time.time() - tick}")
 
         self.w_q_param = QParam(
                             scheme=QScheme(
@@ -310,13 +300,6 @@ class WeightPerChannelKmeans(AutoWeightQuantizer):
         self.w_q_storage = QStorage(dtype=self.w_q_param.scheme.dtype, value=YQ)
 
         Q = Q.reshape(self.weight.value.shape).to(self.weight.value.dtype)
-
-        # out1 = torch.matmul(W, self.inp)
-        # out2 = torch.matmul(Q, self.inp)
-        # print("output error:", torch.mean(torch.abs(out2 - out1)))
-        # print("output nrmse:", verify(out1, out2)[-1])
-        # print("weight nrmse:", verify(W, Q)[-1], '\n')
-
 
 
     def get_q_storage(self) -> QStorage:
