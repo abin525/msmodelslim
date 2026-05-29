@@ -95,7 +95,7 @@ from .const import int8_per_tensor_sym, int8_per_channel_sym, int8_per_token_sym
     int4_per_channel_asym, int4_per_token_sym, int4_per_group_sym, int4_per_group_asym, int4_per_tensor_asym, \
     int4_per_token_asym, int8_pd_mix_asym, mxfp4_per_block_sym, mxfp4_dual_scale_sym, mxfp8_per_block_sym, \
     fp8_e4m3_per_token_sym, fp8_e4m3_per_tensor_sym, fp8_e4m3_per_channel_sym, float_per_tensor_sym, \
-    int8_per_head_sym
+    int8_per_head_sym, fp8_e4m3_per_head_sym
 from .flatquant import FlatQuantOnlineWrapper, FlatQuantOnlineHookIR
 from .non_fusion_smooth_quant_ir import NonFusionSmoothQuantWrapper
 from .quarot import QuarotOnlineRotationInfo, QuarotOfflineRotationInfo, QuarotOnlineHeadRotationWrapper, \

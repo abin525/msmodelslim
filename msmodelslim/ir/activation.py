@@ -26,12 +26,13 @@ from msmodelslim.ir.api import fake_quantize
 from msmodelslim.ir.qal import QABCRegistry, QScheme, QScope, QDType, QParam, QStorage
 from msmodelslim.utils.logging import logger_setter
 from .auto import AutoFakeQuantActivation
-from .const import int8_per_head_sym
+from .const import int8_per_head_sym, fp8_e4m3_per_head_sym
 
 
 @QABCRegistry.multi_register(
     dispatch_key=[
         int8_per_head_sym,
+        fp8_e4m3_per_head_sym,
     ],
     abc_type=AutoFakeQuantActivation
 )
