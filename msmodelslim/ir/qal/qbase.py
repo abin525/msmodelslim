@@ -62,9 +62,7 @@ def _get_format_params(elem_format):
 
     # 计算 max_norm
     if elem_format == "mxfp8_e4m3":
-        max_norm = (
-            2**emax * 1.75
-        )  # (1 + fraction) * 2 ^ (e-bias) fraction = 2^(-1) + 2^(-2)
+        max_norm = 2**emax * 1.75  # (1 + fraction) * 2 ^ (e-bias) fraction = 2^(-1) + 2^(-2)
     else:
         # 注意：当 mbits == 0 时此式可能无效，但当前所有格式 mbits >= 3
         max_norm = 2**emax * float(2 ** (mbits - 1) - 1) / (2 ** (mbits - 2))

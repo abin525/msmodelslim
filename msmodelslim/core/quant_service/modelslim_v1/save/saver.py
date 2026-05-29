@@ -84,9 +84,7 @@ def _convert_hookir_to_wrapper(module: nn.Module) -> None:
                     wrapper = hook.wrapper_module(sub_module)
                     # 将wrapper替换模块
                     module.set_submodule(name, wrapper)
-                    get_logger().info(
-                        "Converted %s to wrapper for module: %s", type(hook), name
-                    )
+                    get_logger().info("Converted %s to wrapper for module: %s", type(hook), name)
 
 
 class AutoSaverProcessor(AutoSessionProcessor):
@@ -153,7 +151,6 @@ class AutoSaverProcessor(AutoSessionProcessor):
         pass
 
     def post_run(self) -> None:
-
         for name, sub_module in self.model.named_modules(memo=self.processed_modules):
             self.on_float_module(name, sub_module)
 
@@ -166,9 +163,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
         # 处理hookir转换
         _convert_hookir_to_wrapper(module)
 
-        for name, sub_module in module.named_modules(
-            memo=self.processed_modules, prefix=prefix
-        ):
+        for name, sub_module in module.named_modules(memo=self.processed_modules, prefix=prefix):
             self._process_module_maybe_wrapper_ir(name, sub_module)
 
     @abstractmethod
@@ -179,136 +174,94 @@ class AutoSaverProcessor(AutoSessionProcessor):
         pass
 
     def on_w8a8_static(self, prefix: str, module: qir.W8A8StaticFakeQuantLinear):
-        raise NotImplementedError(
-            f"You should implement the on_w8a8_static method for {self.__class__.__name__}"
-        )
+        raise NotImplementedError(f"You should implement the on_w8a8_static method for {self.__class__.__name__}")
 
-    def on_w8a8_static_compressible(
-        self, prefix: str, module: qir.W8A8StaticCompressibleFakeQuantLinear
-    ):
+    def on_w8a8_static_compressible(self, prefix: str, module: qir.W8A8StaticCompressibleFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w8a8_static_compressible method for {self.__class__.__name__}"
         )
 
-    def on_w8a16_static_per_channel(
-        self, prefix: str, module: qir.W8A16StaticPerChannelFakeQuantLinear
-    ):
+    def on_w8a16_static_per_channel(self, prefix: str, module: qir.W8A16StaticPerChannelFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w8a16_static_per_channel method for {self.__class__.__name__}"
         )
 
-    def on_w8a16_static_per_group(
-        self, prefix: str, module: qir.W8A16StaticPerGroupFakeQuantLinear
-    ):
+    def on_w8a16_static_per_group(self, prefix: str, module: qir.W8A16StaticPerGroupFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w8a16_static_per_group method for {self.__class__.__name__}"
         )
 
-    def on_w8a8_dynamic_per_channel(
-        self, prefix: str, module: qir.W8A8DynamicPerChannelFakeQuantLinear
-    ):
+    def on_w8a8_dynamic_per_channel(self, prefix: str, module: qir.W8A8DynamicPerChannelFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w8a8_dynamic_per_channel method for {self.__class__.__name__}"
         )
 
     def on_w8a8_pd_mix(self, prefix: str, module: qir.W8A8PDMixFakeQuantLinear):
-        raise NotImplementedError(
-            f"You should implement the on_w8a8_pd_mix method for {self.__class__.__name__}"
-        )
+        raise NotImplementedError(f"You should implement the on_w8a8_pd_mix method for {self.__class__.__name__}")
 
-    def on_w8a8_dynamic_per_group(
-        self, prefix: str, module: qir.W8A8DynamicPerGroupFakeQuantLinear
-    ):
+    def on_w8a8_dynamic_per_group(self, prefix: str, module: qir.W8A8DynamicPerGroupFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w8a8_dynamic_per_group method for {self.__class__.__name__}"
         )
 
-    def on_wfp8afp8_dynamic_per_channel(
-        self, prefix: str, module: qir.WFP8AFP8DynamicPerChannelFakeQuantLinear
-    ):
+    def on_wfp8afp8_dynamic_per_channel(self, prefix: str, module: qir.WFP8AFP8DynamicPerChannelFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_wfp8afp8_dynamic_per_channel method for {self.__class__.__name__}"
         )
 
-    def on_w4a4_dynamic_per_channel(
-        self, prefix: str, module: qir.W4A4DynamicPerChannelFakeQuantLinear
-    ):
+    def on_w4a4_dynamic_per_channel(self, prefix: str, module: qir.W4A4DynamicPerChannelFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w4a4_dynamic_per_channel method for {self.__class__.__name__}"
         )
 
-    def on_w4a4_dynamic_per_group(
-        self, prefix: str, module: qir.W4A4DynamicPerGroupFakeQuantLinear
-    ):
+    def on_w4a4_dynamic_per_group(self, prefix: str, module: qir.W4A4DynamicPerGroupFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w4a4_dynamic_per_group method for {self.__class__.__name__}"
         )
 
-    def on_w4a4_mx_dynamic_per_block(
-        self, prefix: str, module: qir.W4A4MXDynamicPerBlockFakeQuantLinear
-    ):
+    def on_w4a4_mx_dynamic_per_block(self, prefix: str, module: qir.W4A4MXDynamicPerBlockFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w4a4_mx_dynamic_per_block method for {self.__class__.__name__}"
         )
 
-    def on_w8a8_mx_dynamic_per_block(
-        self, prefix: str, module: qir.W8A8MXDynamicPerBlockFakeQuantLinear
-    ):
+    def on_w8a8_mx_dynamic_per_block(self, prefix: str, module: qir.W8A8MXDynamicPerBlockFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w8a8_mx_dynamic_per_block method for {self.__class__.__name__}"
         )
 
-    def on_w4a8_mx_dynamic_per_block(
-        self, prefix: str, module: qir.W4A8MXDynamicPerBlockFakeQuantLinear
-    ):
+    def on_w4a8_mx_dynamic_per_block(self, prefix: str, module: qir.W4A8MXDynamicPerBlockFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w4a8_mx_dynamic_per_block method for {self.__class__.__name__}"
         )
 
-    def on_w4a4_mx_dynamic_dual_scale(
-        self, prefix: str, module: qir.W4A4MXDynamicDualScaleFakeQuantLinear
-    ):
+    def on_w4a4_mx_dynamic_dual_scale(self, prefix: str, module: qir.W4A4MXDynamicDualScaleFakeQuantLinear):
         raise NotImplementedError(
             f"You should implement the on_w4a4_mx_dynamic_dual_scale method for {self.__class__.__name__}"
         )
 
     def on_w4a8_dynamic(self, prefix: str, module: qir.W4A8DynamicFakeQuantLinear):
-        raise NotImplementedError(
-            f"You should implement the on_w4a8_dynamic method for {self.__class__.__name__}"
-        )
+        raise NotImplementedError(f"You should implement the on_w4a8_dynamic method for {self.__class__.__name__}")
 
     def on_float_linear(self, prefix: str, module: nn.Linear):
-        raise NotImplementedError(
-            f"You should implement the on_linear method for {self.__class__.__name__}"
-        )
+        raise NotImplementedError(f"You should implement the on_linear method for {self.__class__.__name__}")
 
     def on_float_module(self, prefix: str, module: nn.Module):
-        raise NotImplementedError(
-            f"You should implement the on_float_module method for {self.__class__.__name__}"
-        )
+        raise NotImplementedError(f"You should implement the on_float_module method for {self.__class__.__name__}")
 
     def on_dynamic_cache(self, prefix: str, module: qir.FakeQuantDynamicCache):
-        raise NotImplementedError(
-            f"You should implement the on_dynamic_cache method for {self.__class__.__name__}"
-        )
+        raise NotImplementedError(f"You should implement the on_dynamic_cache method for {self.__class__.__name__}")
 
-    def on_activation_per_head(
-        self, prefix: str, module: qir.FakeQuantActivationPerHead
-    ):
+    def on_activation_per_head(self, prefix: str, module: qir.FakeQuantActivationPerHead):
         raise NotImplementedError(
             f"You should implement the on_activation_per_head method for {self.__class__.__name__}"
         )
 
-    def on_activation_per_token(
-        self, prefix: str, module: qir.FakeQuantActivationPerToken
-    ):
+    def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
         raise NotImplementedError(
             f"You should implement the on_activation_per_token method for {self.__class__.__name__}"
         )
 
-    def on_rotation_wrapper(
-        self, prefix: str, module: qir.QuarotOnlineHeadRotationWrapper
-    ):
+    def on_rotation_wrapper(self, prefix: str, module: qir.QuarotOnlineHeadRotationWrapper):
         """
         处理RotationWrapper类型的模块。
 
@@ -322,9 +275,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
         # 只处理被包装的模块，旋转矩阵由全局逻辑处理
         self._process_module(prefix, module.wrapped_module)
 
-    def on_kronecker_rotation_wrapper(
-        self, prefix: str, module: qir.QuarotOnlineKroneckerRotationWrapper
-    ):
+    def on_kronecker_rotation_wrapper(self, prefix: str, module: qir.QuarotOnlineKroneckerRotationWrapper):
         """
         处理KroneckerRotationWrapper类型的模块。
 
@@ -338,9 +289,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
         # 只处理被包装的模块，旋转矩阵由全局逻辑处理
         self._process_module(prefix, module.wrapped_module)
 
-    def on_quarot_extra_info_wrapper(
-        self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR
-    ):
+    def on_quarot_extra_info_wrapper(self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR):
         """
         处理 QuaRot 额外信息（全局旋转矩阵等）的导出。
         子类应实现：将 rotation_info 写入独立 safetensors，并在 JSON 中写入 optional.quarot.global_rotation 路径。
@@ -361,9 +310,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
         """
         self._process_module(prefix, module.wrapped_module)
 
-    def on_non_fusion_smooth_quant_wrapper(
-        self, prefix: str, module: qir.NonFusionSmoothQuantWrapper
-    ):
+    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
         """
         Args:
             prefix: 模块名称前缀
@@ -402,13 +349,9 @@ class AutoSaverProcessor(AutoSessionProcessor):
         self._process_module(prefix, module)
 
     def on_w16a16s(self, prefix: str, module: qir.W16A16sLinear):
-        raise NotImplementedError(
-            f"You should implement the on_w16a16s method for {self.__class__.__name__}"
-        )
+        raise NotImplementedError(f"You should implement the on_w16a16s method for {self.__class__.__name__}")
 
-    def on_online_rotation_wrapper(
-        self, prefix: str, module: qir.OnlineRotationWrapper
-    ):
+    def on_online_rotation_wrapper(self, prefix: str, module: qir.OnlineRotationWrapper):
         """
         处理OnlineRotationWrapper类型的模块。
 

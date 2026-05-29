@@ -52,9 +52,7 @@ def copy_files(input_path, output_path):
     @param output_path: 目标目录
     """
     for file in os.listdir(input_path):
-        if not any(
-            (file.endswith(subfix) for subfix in [".json", ".py", ".txt", ".jinja"])
-        ):
+        if not any((file.endswith(subfix) for subfix in [".json", ".py", ".txt", ".jinja"])):
             continue
 
         if any((file.endswith(subfix) for subfix in ["index.json"])):
@@ -83,9 +81,7 @@ def remove_quantization_config(output_path):
         if "quantization_config" in config_data:
             del config_data["quantization_config"]
             removed = True
-        if "text_config" in config_data and isinstance(
-            config_data["text_config"], dict
-        ):
+        if "text_config" in config_data and isinstance(config_data["text_config"], dict):
             if "quantization_config" in config_data["text_config"]:
                 del config_data["text_config"]["quantization_config"]
                 removed = True
@@ -150,9 +146,7 @@ ASCENDV1_SAFETENSORS_NAME = "quant_model_weights.safetensors"
 
 
 @QABCRegistry.register(dispatch_key=AscendV1Config, abc_class=AutoSessionProcessor)
-@logger_setter(
-    prefix="msmodelslim.saver.ascend_v1"
-)  # 4-level: msmodelslim.core.quant_service.modelslim_v1
+@logger_setter(prefix="msmodelslim.saver.ascend_v1")  # 4-level: msmodelslim.core.quant_service.modelslim_v1
 class AscendV1Saver(AutoSaverProcessor):
     """
     ascendV1 量化模型保存器。该保存器将量化模型保存为AscendV1格式。
@@ -190,11 +184,7 @@ class AscendV1Saver(AutoSaverProcessor):
         self.json_append = dict()
         self.metadata = dict()
         self.json_optional_infos: Dict[str, BaseModel] = dict()
-        self.save_directory = (
-            self.get_rank_save_directory()
-            if dist.is_initialized()
-            else config.save_directory
-        )
+        self.save_directory = self.get_rank_save_directory() if dist.is_initialized() else config.save_directory
         self.optional_save_directory = os.path.join(config.save_directory, "optional")
         self.json_writer = JsonWriter(self.save_directory, ASCENDV1_DESC_JSON_NAME)
         self.safetensors_writer = self.get_safetensors_writer(config)
@@ -216,7 +206,6 @@ class AscendV1Saver(AutoSaverProcessor):
         """Rank merge for distributed save is implemented in DistributedAscendV1Saver."""
 
     def post_run(self) -> None:
-
         _convert_hookir_to_wrapper(self.model)
         for name, sub_module in self.model.named_modules(memo=self.processed_modules):
             self._process_module_maybe_wrapper_ir(name, sub_module)
@@ -233,10 +222,7 @@ class AscendV1Saver(AutoSaverProcessor):
         self.json_writer.write("group_size", self.group_size)
         self.json_writer.write(
             "optional",
-            {
-                scope: scope_info.model_dump(mode="json")
-                for scope, scope_info in self.json_optional_infos.items()
-            },
+            {scope: scope_info.model_dump(mode="json") for scope, scope_info in self.json_optional_infos.items()},
         )
 
         self.json_writer.close()
@@ -251,9 +237,7 @@ class AscendV1Saver(AutoSaverProcessor):
         remove_quantization_config(self.config.save_directory)
 
         if isinstance(self.adapter, AscendV1SaveInterface):
-            self.adapter.ascendv1_save_postprocess(
-                self.model, self.config.save_directory
-            )
+            self.adapter.ascendv1_save_postprocess(self.model, self.config.save_directory)
 
     def get_safetensors_writer(self, config: AscendV1Config) -> SafetensorsWriter:
         if config.part_file_size > 0:
@@ -283,9 +267,7 @@ class AscendV1Saver(AutoSaverProcessor):
                     type(adapter).__name__,
                     e,
                 )
-        logger.warning(
-            "Can not resolve torch_dtype from model config, using False as default."
-        )
+        logger.warning("Can not resolve torch_dtype from model config, using False as default.")
         return False
 
     def write_tensor(self, prefix: str, desc: str, tensor: torch.Tensor):
@@ -297,269 +279,145 @@ class AscendV1Saver(AutoSaverProcessor):
 
         with torch.device(module.weight.device):
             input_scale, input_offset = module.input_scale, module.input_offset
-            input_scale = (
-                input_scale.unsqueeze(0) if input_scale.ndim == 0 else input_scale
-            )
-            input_offset = (
-                input_offset.unsqueeze(0) if input_offset.ndim == 0 else input_offset
-            )
+            input_scale = input_scale.unsqueeze(0) if input_scale.ndim == 0 else input_scale
+            input_offset = input_offset.unsqueeze(0) if input_offset.ndim == 0 else input_offset
             weight_scale = module.weight_scale
             quant_weight = module.weight
             deq_scale = input_scale * weight_scale
             deq_scale = deq_scale.squeeze(1) if deq_scale.ndim > 1 else deq_scale
-            fp_weight_bias = (
-                module.bias
-                if module.bias is not None
-                else torch.zeros(module.weight.shape[0])
-            )
-            fp_weight_bias = (
-                fp_weight_bias.unsqueeze(1) if deq_scale.ndim > 1 else fp_weight_bias
-            )
-            correction = quant_weight.to(torch.float32).sum(dim=1) * input_offset.to(
-                torch.float32
-            )
+            fp_weight_bias = module.bias if module.bias is not None else torch.zeros(module.weight.shape[0])
+            fp_weight_bias = fp_weight_bias.unsqueeze(1) if deq_scale.ndim > 1 else fp_weight_bias
+            correction = quant_weight.to(torch.float32).sum(dim=1) * input_offset.to(torch.float32)
             correction = correction.unsqueeze(1) if deq_scale.ndim > 1 else correction
-            quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(
-                torch.int32
-            )
-            deq_scale_to_write = deqscale2int64_by_dtype(
-                deq_scale.to(torch.float32), self._global_torch_dtype_is_bf16
-            )
+            quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(torch.int32)
+            deq_scale_to_write = deqscale2int64_by_dtype(deq_scale.to(torch.float32), self._global_torch_dtype_is_bf16)
             self.write_tensor(prefix + ".weight", "W8A8", quant_weight.to(torch.int8))
-            self.write_tensor(
-                prefix + ".quant_bias", "W8A8", quant_bias.to(torch.int32)
-            )
-            self.write_tensor(
-                prefix + ".input_scale", "W8A8", input_scale.to(torch.float32)
-            )
-            self.write_tensor(
-                prefix + ".input_offset", "W8A8", input_offset.to(torch.float32)
-            )
+            self.write_tensor(prefix + ".quant_bias", "W8A8", quant_bias.to(torch.int32))
+            self.write_tensor(prefix + ".input_scale", "W8A8", input_scale.to(torch.float32))
+            self.write_tensor(prefix + ".input_offset", "W8A8", input_offset.to(torch.float32))
             self.write_tensor(prefix + ".deq_scale", "W8A8", deq_scale_to_write)
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-    def on_w8a8_static_compressible(
-        self, prefix: str, module: qir.W8A8StaticCompressibleFakeQuantLinear
-    ):
+    def on_w8a8_static_compressible(self, prefix: str, module: qir.W8A8StaticCompressibleFakeQuantLinear):
         self.update_quant_type("W8A8S")
 
         with torch.device(module.weight.device):
             input_scale, input_offset = module.input_scale, module.input_offset
-            input_scale = (
-                input_scale.unsqueeze(0) if input_scale.ndim == 0 else input_scale
-            )
-            input_offset = (
-                input_offset.unsqueeze(0) if input_offset.ndim == 0 else input_offset
-            )
+            input_scale = input_scale.unsqueeze(0) if input_scale.ndim == 0 else input_scale
+            input_offset = input_offset.unsqueeze(0) if input_offset.ndim == 0 else input_offset
             weight_scale = module.weight_scale
             quant_weight = module.weight
             deq_scale = input_scale * weight_scale
             deq_scale = deq_scale.squeeze(1) if deq_scale.ndim > 1 else deq_scale
-            fp_weight_bias = (
-                module.bias
-                if module.bias is not None
-                else torch.zeros(module.weight.shape[0])
-            )
-            fp_weight_bias = (
-                fp_weight_bias.unsqueeze(1) if deq_scale.ndim > 1 else fp_weight_bias
-            )
-            correction = quant_weight.to(torch.float32).sum(dim=1) * input_offset.to(
-                torch.float32
-            )
+            fp_weight_bias = module.bias if module.bias is not None else torch.zeros(module.weight.shape[0])
+            fp_weight_bias = fp_weight_bias.unsqueeze(1) if deq_scale.ndim > 1 else fp_weight_bias
+            correction = quant_weight.to(torch.float32).sum(dim=1) * input_offset.to(torch.float32)
             correction = correction.unsqueeze(1) if deq_scale.ndim > 1 else correction
-            quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(
-                torch.int32
-            )
-            deq_scale_to_write = deqscale2int64_by_dtype(
-                deq_scale.to(torch.float32), self._global_torch_dtype_is_bf16
-            )
+            quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(torch.int32)
+            deq_scale_to_write = deqscale2int64_by_dtype(deq_scale.to(torch.float32), self._global_torch_dtype_is_bf16)
             self.write_tensor(prefix + ".weight", "W8A8", quant_weight.to(torch.int8))
-            self.write_tensor(
-                prefix + ".quant_bias", "W8A8", quant_bias.to(torch.int32)
-            )
-            self.write_tensor(
-                prefix + ".input_scale", "W8A8", input_scale.to(torch.float32)
-            )
-            self.write_tensor(
-                prefix + ".input_offset", "W8A8", input_offset.to(torch.float32)
-            )
+            self.write_tensor(prefix + ".quant_bias", "W8A8", quant_bias.to(torch.int32))
+            self.write_tensor(prefix + ".input_scale", "W8A8", input_scale.to(torch.float32))
+            self.write_tensor(prefix + ".input_offset", "W8A8", input_offset.to(torch.float32))
             self.write_tensor(prefix + ".deq_scale", "W8A8", deq_scale_to_write)
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "W8A8", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "W8A8", module.bias.to(torch.float32))
 
-    def on_w8a16_static_per_channel(
-        self, prefix: str, module: qir.W8A16StaticPerChannelFakeQuantLinear
-    ):
+    def on_w8a16_static_per_channel(self, prefix: str, module: qir.W8A16StaticPerChannelFakeQuantLinear):
         self.update_quant_type("W8A16")
 
         with torch.device(module.weight.device):
-            weight_scale = (
-                module.weight_scale.unsqueeze(-1)
-                if module.weight_scale.ndim == 1
-                else module.weight_scale
-            )
+            weight_scale = module.weight_scale.unsqueeze(-1) if module.weight_scale.ndim == 1 else module.weight_scale
             weight_offset = (
-                module.weight_offset.unsqueeze(-1)
-                if module.weight_offset.ndim == 1
-                else module.weight_offset
+                module.weight_offset.unsqueeze(-1) if module.weight_offset.ndim == 1 else module.weight_offset
             )
             self.write_tensor(prefix + ".weight", "W8A16", module.weight.to(torch.int8))
-            self.write_tensor(
-                prefix + ".weight_scale", "W8A16", weight_scale.to(torch.float32)
-            )
-            self.write_tensor(
-                prefix + ".weight_offset", "W8A16", weight_offset.to(torch.float32)
-            )
+            self.write_tensor(prefix + ".weight_scale", "W8A16", weight_scale.to(torch.float32))
+            self.write_tensor(prefix + ".weight_offset", "W8A16", weight_offset.to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-    def on_w8a16_static_per_group(
-        self, prefix: str, module: qir.W8A16StaticPerGroupFakeQuantLinear
-    ):
+    def on_w8a16_static_per_group(self, prefix: str, module: qir.W8A16StaticPerGroupFakeQuantLinear):
         self.update_quant_type("W8A16")
         self.group_size = module.group_size
 
         with torch.device(module.weight.device):
-            weight_scale = (
-                module.weight_scale.unsqueeze(-1)
-                if module.weight_scale.ndim == 1
-                else module.weight_scale
-            )
+            weight_scale = module.weight_scale.unsqueeze(-1) if module.weight_scale.ndim == 1 else module.weight_scale
             weight_offset = (
-                module.weight_offset.unsqueeze(-1)
-                if module.weight_offset.ndim == 1
-                else module.weight_offset
+                module.weight_offset.unsqueeze(-1) if module.weight_offset.ndim == 1 else module.weight_offset
             )
             self.write_tensor(prefix + ".weight", "W8A16", module.weight.to(torch.int8))
-            self.write_tensor(
-                prefix + ".weight_scale", "W8A16", weight_scale.to(torch.float32)
-            )
-            self.write_tensor(
-                prefix + ".weight_offset", "W8A16", weight_offset.to(torch.float32)
-            )
+            self.write_tensor(prefix + ".weight_scale", "W8A16", weight_scale.to(torch.float32))
+            self.write_tensor(prefix + ".weight_offset", "W8A16", weight_offset.to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-    def on_w8a8_dynamic_per_channel(
-        self, prefix: str, module: qir.W8A8DynamicPerChannelFakeQuantLinear
-    ):
+    def on_w8a8_dynamic_per_channel(self, prefix: str, module: qir.W8A8DynamicPerChannelFakeQuantLinear):
         self.update_quant_type("W8A8_DYNAMIC")
 
         with torch.device(module.weight.device):
             weight_scale = module.weight_scale.unsqueeze(-1)
-            self.write_tensor(
-                prefix + ".weight", "W8A8_DYNAMIC", module.weight.to(torch.int8)
-            )
-            self.write_tensor(
-                prefix + ".weight_scale", "W8A8_DYNAMIC", weight_scale.to(torch.float32)
-            )
+            self.write_tensor(prefix + ".weight", "W8A8_DYNAMIC", module.weight.to(torch.int8))
+            self.write_tensor(prefix + ".weight_scale", "W8A8_DYNAMIC", weight_scale.to(torch.float32))
             self.write_tensor(
                 prefix + ".weight_offset",
                 "W8A8_DYNAMIC",
                 torch.zeros_like(weight_scale).to(torch.float32),
             )
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w8a8_pd_mix(self, prefix: str, module: qir.W8A8PDMixFakeQuantLinear):
         self.update_quant_type("W8A8_MIX")
 
         with torch.device(module.weight.device):
             input_scale, input_offset = module.input_scale, module.input_offset
-            input_scale = (
-                input_scale.unsqueeze(0) if input_scale.ndim == 0 else input_scale
-            )
-            input_offset = (
-                input_offset.unsqueeze(0) if input_offset.ndim == 0 else input_offset
-            )
+            input_scale = input_scale.unsqueeze(0) if input_scale.ndim == 0 else input_scale
+            input_offset = input_offset.unsqueeze(0) if input_offset.ndim == 0 else input_offset
             weight_scale = module.weight_scale
             quant_weight = module.weight
             deq_scale = input_scale * weight_scale
             deq_scale = deq_scale.squeeze(1) if deq_scale.ndim > 1 else deq_scale
-            fp_weight_bias = (
-                module.bias
-                if module.bias is not None
-                else torch.zeros(module.weight.shape[0])
-            )
-            fp_weight_bias = (
-                fp_weight_bias.unsqueeze(1) if deq_scale.ndim > 1 else fp_weight_bias
-            )
-            correction = quant_weight.to(torch.float32).sum(dim=1) * input_offset.to(
-                torch.float32
-            )
+            fp_weight_bias = module.bias if module.bias is not None else torch.zeros(module.weight.shape[0])
+            fp_weight_bias = fp_weight_bias.unsqueeze(1) if deq_scale.ndim > 1 else fp_weight_bias
+            correction = quant_weight.to(torch.float32).sum(dim=1) * input_offset.to(torch.float32)
             correction = correction.unsqueeze(1) if deq_scale.ndim > 1 else correction
-            quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(
-                torch.int32
-            )
-            deq_scale_to_write = deqscale2int64_by_dtype(
-                deq_scale.to(torch.float32), self._global_torch_dtype_is_bf16
-            )
-            self.write_tensor(
-                prefix + ".weight", "W8A8_MIX", quant_weight.to(torch.int8)
-            )
-            self.write_tensor(
-                prefix + ".quant_bias", "W8A8_MIX", quant_bias.to(torch.int32)
-            )
-            self.write_tensor(
-                prefix + ".input_scale", "W8A8_MIX", input_scale.to(torch.float32)
-            )
-            self.write_tensor(
-                prefix + ".input_offset", "W8A8_MIX", input_offset.to(torch.float32)
-            )
+            quant_bias = torch.round(fp_weight_bias / deq_scale - correction).to(torch.int32)
+            deq_scale_to_write = deqscale2int64_by_dtype(deq_scale.to(torch.float32), self._global_torch_dtype_is_bf16)
+            self.write_tensor(prefix + ".weight", "W8A8_MIX", quant_weight.to(torch.int8))
+            self.write_tensor(prefix + ".quant_bias", "W8A8_MIX", quant_bias.to(torch.int32))
+            self.write_tensor(prefix + ".input_scale", "W8A8_MIX", input_scale.to(torch.float32))
+            self.write_tensor(prefix + ".input_offset", "W8A8_MIX", input_offset.to(torch.float32))
             self.write_tensor(prefix + ".deq_scale", "W8A8_MIX", deq_scale_to_write)
 
             weight_scale = weight_scale.unsqueeze(-1)
-            self.write_tensor(
-                prefix + ".weight_scale", "W8A8_MIX", weight_scale.to(torch.float32)
-            )
+            self.write_tensor(prefix + ".weight_scale", "W8A8_MIX", weight_scale.to(torch.float32))
             self.write_tensor(
                 prefix + ".weight_offset",
                 "W8A8_MIX",
                 torch.zeros_like(weight_scale).to(torch.float32),
             )
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-    def on_w8a8_dynamic_per_group(
-        self, prefix: str, module: qir.W8A8DynamicPerGroupFakeQuantLinear
-    ):
+    def on_w8a8_dynamic_per_group(self, prefix: str, module: qir.W8A8DynamicPerGroupFakeQuantLinear):
         self.update_quant_type("W8A8_DYNAMIC")
         self.group_size = module.group_size
 
         with torch.device(module.weight.device):
             weight_scale = module.weight_scale
-            self.write_tensor(
-                prefix + ".weight", "W8A8_DYNAMIC", module.weight.to(torch.int8)
-            )
-            self.write_tensor(
-                prefix + ".weight_scale", "W8A8_DYNAMIC", weight_scale.to(torch.float32)
-            )
+            self.write_tensor(prefix + ".weight", "W8A8_DYNAMIC", module.weight.to(torch.int8))
+            self.write_tensor(prefix + ".weight_scale", "W8A8_DYNAMIC", weight_scale.to(torch.float32))
             self.write_tensor(
                 prefix + ".weight_offset",
                 "W8A8_DYNAMIC",
                 torch.zeros_like(weight_scale).to(torch.float32),
             )
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-    def on_wfp8afp8_dynamic_per_channel(
-        self, prefix: str, module: qir.WFP8AFP8DynamicPerChannelFakeQuantLinear
-    ):
+    def on_wfp8afp8_dynamic_per_channel(self, prefix: str, module: qir.WFP8AFP8DynamicPerChannelFakeQuantLinear):
         self.update_quant_type("WFP8AFP8_DYNAMIC")
         with torch.device(module.weight.device):
             weight_scale = module.weight_scale.unsqueeze(-1)
@@ -579,13 +437,9 @@ class AscendV1Saver(AutoSaverProcessor):
                 torch.zeros_like(weight_scale).to(torch.float32),
             )
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-    def on_w8a8_mx_dynamic_per_block(
-        self, prefix: str, module: qir.W8A8MXDynamicPerBlockFakeQuantLinear
-    ):
+    def on_w8a8_mx_dynamic_per_block(self, prefix: str, module: qir.W8A8MXDynamicPerBlockFakeQuantLinear):
         self.update_quant_type("W8A8_MXFP8")
 
         with torch.device(module.weight.device):
@@ -605,9 +459,7 @@ class AscendV1Saver(AutoSaverProcessor):
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_w4a8_dynamic(self, prefix: str, module: qir.W4A8DynamicFakeQuantLinear):
         self.update_quant_type("W4A8_DYNAMIC")
@@ -622,56 +474,38 @@ class AscendV1Saver(AutoSaverProcessor):
                 "W4A8_DYNAMIC",
                 w4a8_pack_int4(module.weight.to(torch.int8)),
             )
-            self.write_tensor(
-                prefix + ".weight_scale", "W4A8_DYNAMIC", weight_scale.to(torch.float32)
-            )
+            self.write_tensor(prefix + ".weight_scale", "W4A8_DYNAMIC", weight_scale.to(torch.float32))
             self.write_tensor(
                 prefix + ".weight_offset",
                 "W4A8_DYNAMIC",
                 torch.zeros_like(weight_scale).to(torch.float32),
             )
-            self.write_tensor(
-                prefix + ".scale_bias", "W4A8_DYNAMIC", scale_bias.to(torch.float32)
-            )
+            self.write_tensor(prefix + ".scale_bias", "W4A8_DYNAMIC", scale_bias.to(torch.float32))
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-    def on_w4a4_dynamic_per_channel(
-        self, prefix: str, module: qir.W4A4DynamicPerChannelFakeQuantLinear
-    ):
+    def on_w4a4_dynamic_per_channel(self, prefix: str, module: qir.W4A4DynamicPerChannelFakeQuantLinear):
         self.update_quant_type("W4A4_DYNAMIC")
 
         with torch.device(module.weight.device):
             weight_scale = module.weight_scale.unsqueeze(-1)
             weight_offset = module.weight_offset.unsqueeze(-1)
-            self.write_tensor(
-                prefix + ".weight", "W4A4_DYNAMIC", module.weight.to(torch.int8)
-            )
-            self.write_tensor(
-                prefix + ".weight_scale", "W4A4_DYNAMIC", weight_scale.to(torch.float32)
-            )
+            self.write_tensor(prefix + ".weight", "W4A4_DYNAMIC", module.weight.to(torch.int8))
+            self.write_tensor(prefix + ".weight_scale", "W4A4_DYNAMIC", weight_scale.to(torch.float32))
             self.write_tensor(
                 prefix + ".weight_offset",
                 "W4A4_DYNAMIC",
                 weight_offset.to(torch.float32),
             )
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-    def on_w4a4_dynamic_per_group(
-        self, prefix: str, module: qir.W4A4DynamicPerGroupFakeQuantLinear
-    ):
+    def on_w4a4_dynamic_per_group(self, prefix: str, module: qir.W4A4DynamicPerGroupFakeQuantLinear):
         self.update_quant_type("W4A4_DYNAMIC")
         self.group_size = module.group_size
 
         with torch.device(module.weight.device):
-            self.write_tensor(
-                prefix + ".weight", "W4A4_DYNAMIC", module.weight.to(torch.int8)
-            )
+            self.write_tensor(prefix + ".weight", "W4A4_DYNAMIC", module.weight.to(torch.int8))
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W4A4_DYNAMIC",
@@ -683,13 +517,9 @@ class AscendV1Saver(AutoSaverProcessor):
                 module.weight_offset.to(torch.float32),
             )
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-    def on_w4a4_mx_dynamic_per_block(
-        self, prefix: str, module: qir.W4A4MXDynamicPerBlockFakeQuantLinear
-    ):
+    def on_w4a4_mx_dynamic_per_block(self, prefix: str, module: qir.W4A4MXDynamicPerBlockFakeQuantLinear):
         self.update_quant_type("W4A4_MXFP4")
 
         with torch.device(module.weight.device):
@@ -697,9 +527,7 @@ class AscendV1Saver(AutoSaverProcessor):
                 raise SchemaValidateError("w_axes must be int or list[int].")
             weight_scale = module.weight_scale
             self.group_size = 32
-            self.write_tensor(
-                prefix + ".weight", "W4A4_MXFP4", pack_fp4_to_uint8(module.weight.cpu())
-            )
+            self.write_tensor(prefix + ".weight", "W4A4_MXFP4", pack_fp4_to_uint8(module.weight.cpu()))
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W4A4_MXFP4",
@@ -707,13 +535,9 @@ class AscendV1Saver(AutoSaverProcessor):
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-    def on_w4a4_mx_dynamic_dual_scale(
-        self, prefix: str, module: qir.W4A4MXDynamicDualScaleFakeQuantLinear
-    ):
+    def on_w4a4_mx_dynamic_dual_scale(self, prefix: str, module: qir.W4A4MXDynamicDualScaleFakeQuantLinear):
         self.update_quant_type("W4A4_MXFP4_DUALSCALE")
 
         with torch.device(module.weight.device):
@@ -745,9 +569,7 @@ class AscendV1Saver(AutoSaverProcessor):
                     module.bias.to(torch.float32),
                 )
 
-    def on_w4a8_mx_dynamic_per_block(
-        self, prefix: str, module: qir.W4A8MXDynamicPerBlockFakeQuantLinear
-    ):
+    def on_w4a8_mx_dynamic_per_block(self, prefix: str, module: qir.W4A8MXDynamicPerBlockFakeQuantLinear):
         self.update_quant_type("W4A8_MXFP")
 
         with torch.device(module.weight.device):
@@ -755,9 +577,7 @@ class AscendV1Saver(AutoSaverProcessor):
                 raise SchemaValidateError("w_axes must be int or list[int].")
             weight_scale = module.weight_scale
             self.group_size = 32
-            self.write_tensor(
-                prefix + ".weight", "W4A8_MXFP", pack_fp4_to_uint8(module.weight.cpu())
-            )
+            self.write_tensor(prefix + ".weight", "W4A8_MXFP", pack_fp4_to_uint8(module.weight.cpu()))
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W4A8_MXFP",
@@ -765,9 +585,7 @@ class AscendV1Saver(AutoSaverProcessor):
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:
-                self.write_tensor(
-                    prefix + ".bias", "FLOAT", module.bias.to(torch.float32)
-                )
+                self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
     def on_float_linear(self, prefix: str, module: nn.Linear):
         self.update_quant_type("FLOAT")
@@ -782,19 +600,11 @@ class AscendV1Saver(AutoSaverProcessor):
         prefix_list = prefix.split(".")
         prefix_no_last = ".".join(prefix_list[:-1])
         if "key_states" in prefix_list[-1]:
-            self.write_tensor(
-                prefix_no_last + ".k_proj.kv_cache_scale", "C8", module.kv_cache_scale
-            )
-            self.write_tensor(
-                prefix_no_last + ".k_proj.kv_cache_offset", "C8", module.kv_cache_offset
-            )
+            self.write_tensor(prefix_no_last + ".k_proj.kv_cache_scale", "C8", module.kv_cache_scale)
+            self.write_tensor(prefix_no_last + ".k_proj.kv_cache_offset", "C8", module.kv_cache_offset)
         elif "value_states" in prefix_list[-1]:
-            self.write_tensor(
-                prefix_no_last + ".v_proj.kv_cache_scale", "C8", module.kv_cache_scale
-            )
-            self.write_tensor(
-                prefix_no_last + ".v_proj.kv_cache_offset", "C8", module.kv_cache_offset
-            )
+            self.write_tensor(prefix_no_last + ".v_proj.kv_cache_scale", "C8", module.kv_cache_scale)
+            self.write_tensor(prefix_no_last + ".v_proj.kv_cache_offset", "C8", module.kv_cache_offset)
         else:
             raise ValueError(f"Unknown dynamic cache prefix: {prefix}")
         self.json_append["kv_cache_type"] = "C8"
@@ -806,9 +616,7 @@ class AscendV1Saver(AutoSaverProcessor):
         for name, param in module.named_parameters(recurse=False, prefix=prefix):
             self.write_tensor(name, "W16A16S", param)
 
-    def on_activation_per_head(
-        self, prefix: str, module: qir.FakeQuantActivationPerHead
-    ):
+    def on_activation_per_head(self, prefix: str, module: qir.FakeQuantActivationPerHead):
         scale = module.input_scale.to(torch.float32).unsqueeze(-1)
         # 对于1维张量（fa_k.scale, fa_v.scale），转化为2维（与fa_q.scale对齐维数）
         if scale.dim() == 1:
@@ -818,9 +626,7 @@ class AscendV1Saver(AutoSaverProcessor):
         self.write_tensor(prefix + ".offset", "FAQuant", offset)
         self.json_append["fa_quant_type"] = "FAKQuant"
 
-    def on_activation_per_token(
-        self, prefix: str, module: qir.FakeQuantActivationPerToken
-    ):
+    def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
         # 对于 per-token 动态量化，保存 quant_type 标签
         from msmodelslim.ir.qal import QDType, QScope
 
@@ -829,24 +635,14 @@ class AscendV1Saver(AutoSaverProcessor):
         parent_prefix = prefix.rsplit(".", 1)[0]
         quant_type_key = parent_prefix + ".quant_type"
 
-        if (
-            module.x_q_scheme.dtype == QDType.FP8_E4M3
-            and module.x_q_scheme.scope == QScope.PER_TOKEN
-        ):
+        if module.x_q_scheme.dtype == QDType.FP8_E4M3 and module.x_q_scheme.scope == QScope.PER_TOKEN:
             self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
-        elif (
-            module.x_q_scheme.dtype == QDType.INT8
-            and module.x_q_scheme.scope == QScope.PER_TOKEN
-        ):
+        elif module.x_q_scheme.dtype == QDType.INT8 and module.x_q_scheme.scope == QScope.PER_TOKEN:
             self.json_writer.write(quant_type_key, "INT8_DYNAMIC")
         else:
-            raise SchemaValidateError(
-                f"FakeQuantActivationPerToken Unsupported dtype: {module.x_q_scheme.dtype}"
-            )
+            raise SchemaValidateError(f"FakeQuantActivationPerToken Unsupported dtype: {module.x_q_scheme.dtype}")
 
-    def on_online_rotation_wrapper(
-        self, prefix: str, module: qir.OnlineRotationWrapper
-    ):
+    def on_online_rotation_wrapper(self, prefix: str, module: qir.OnlineRotationWrapper):
         """
         处理OnlineRotationWrapper类型的模块。
         """
@@ -854,9 +650,7 @@ class AscendV1Saver(AutoSaverProcessor):
         # 保存旋转矩阵，标签为 FLOAT
         self.write_tensor(f"{prefix}", "FLOAT", rotation_matrix.clone())
 
-    def on_rotation_wrapper(
-        self, prefix: str, module: qir.QuarotOnlineHeadRotationWrapper
-    ):
+    def on_rotation_wrapper(self, prefix: str, module: qir.QuarotOnlineHeadRotationWrapper):
         """
         处理RotationWrapper类型的模块。
 
@@ -867,13 +661,9 @@ class AscendV1Saver(AutoSaverProcessor):
             module: RotationWrapper模块实例
         """
         self.quarot_info = module.rotation_info
-        self.safetensors_writer.write(
-            f"{prefix}.heads_rotation", self.quarot_info.heads_rotation.clone()
-        )
+        self.safetensors_writer.write(f"{prefix}.heads_rotation", self.quarot_info.heads_rotation.clone())
 
-    def on_kronecker_rotation_wrapper(
-        self, prefix: str, module: qir.QuarotOnlineKroneckerRotationWrapper
-    ):
+    def on_kronecker_rotation_wrapper(self, prefix: str, module: qir.QuarotOnlineKroneckerRotationWrapper):
         """
         处理KroneckerRotationWrapper类型的模块。
 
@@ -893,9 +683,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.quarot_info.kronecker_rotation_n.clone(),
         )
 
-    def on_quarot_extra_info_wrapper(
-        self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR
-    ):
+    def on_quarot_extra_info_wrapper(self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR):
         """
         导出 QuaRot 全局旋转矩阵到独立 safetensors 文件，并在 JSON 中写入 optional.quarot.global_rotation 路径。
         module.rotation_info 类型为 QuarotOfflineRotationInfo，其唯一成员 global_rotation 为 torch.Tensor。
@@ -904,18 +692,12 @@ class AscendV1Saver(AutoSaverProcessor):
         offline_info: qir.QuarotOfflineRotationInfo = module.rotation_info
         scope = "quarot"
         scope_tensor_file_name = f"{scope}.safetensors"
-        scope_tensor_file_path = os.path.join(
-            self.optional_save_directory, scope_tensor_file_name
-        )
-        relative_file_path = os.path.relpath(
-            scope_tensor_file_path, self.save_directory
-        )
+        scope_tensor_file_path = os.path.join(self.optional_save_directory, scope_tensor_file_name)
+        relative_file_path = os.path.relpath(scope_tensor_file_path, self.save_directory)
         writer = SafetensorsWriter(logger=logger, file_path=scope_tensor_file_path)
         writer.write("global_rotation", offline_info.global_rotation)
         writer.close()
-        scope_info = QuaRotOptionalScopeInfo(
-            rotation_map={"global_rotation": relative_file_path}
-        )
+        scope_info = QuaRotOptionalScopeInfo(rotation_map={"global_rotation": relative_file_path})
         self.json_optional_infos.setdefault(scope, scope_info)
 
     def on_flat_clip_wrapper(self, prefix: str, module: qir.FlatQuantOnlineWrapper):
@@ -948,13 +730,9 @@ class AscendV1Saver(AutoSaverProcessor):
             save_trans = module.save_trans
             for key, trans in save_trans.items():
                 self.write_tensor(f"{prefix}.{key}", self.desc_quant, trans)
-            self.write_tensor(
-                f"{prefix}.clip_ratio", self.desc_quant, module.clip_factor
-            )
+            self.write_tensor(f"{prefix}.clip_ratio", self.desc_quant, module.clip_factor)
 
-    def on_non_fusion_smooth_quant_wrapper(
-        self, prefix: str, module: qir.NonFusionSmoothQuantWrapper
-    ):
+    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
         wrapped_module = module.wrapped_module
         self.write_tensor(prefix + ".div.mul_scale", "FLOAT", module.scales)
         prefix = prefix + ".linear"
@@ -966,15 +744,14 @@ class AscendV1Saver(AutoSaverProcessor):
         if self.model_quant_type not in self.QUANT_TYPE_PRIORITY:
             self.model_quant_type = quant_type
             return
-        if self.QUANT_TYPE_PRIORITY.index(quant_type) > self.QUANT_TYPE_PRIORITY.index(
-            self.model_quant_type
-        ):
+        if self.QUANT_TYPE_PRIORITY.index(quant_type) > self.QUANT_TYPE_PRIORITY.index(self.model_quant_type):
             self.model_quant_type = quant_type
 
     def _process_module(self, prefix: str, module: nn.Module):
         if isinstance(self.adapter, AscendV1SaveInterface):
             self.processed_modules.add(module)
-            prefix, module = self.adapter.ascendv1_save_module_preprocess(
-                prefix, module, self.model
-            ) or (prefix, module)
+            prefix, module = self.adapter.ascendv1_save_module_preprocess(prefix, module, self.model) or (
+                prefix,
+                module,
+            )
         super()._process_module(prefix=prefix, module=module)
