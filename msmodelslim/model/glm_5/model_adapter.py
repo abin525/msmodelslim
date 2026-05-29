@@ -82,7 +82,7 @@ class GLM5ModelAdapter(  # pylint: disable=too-many-ancestors
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
         torch.set_default_dtype(torch.bfloat16)
         self.config.num_hidden_layers = 79
-        get_logger().info("Model with %d layers totally", self.config.num_hidden_layers)
+        get_logger().info("Model with %s layers totally", self.config.num_hidden_layers)
 
         origin = self.config.num_hidden_layers
 
@@ -96,7 +96,7 @@ class GLM5ModelAdapter(  # pylint: disable=too-many-ancestors
         model.load_state_dict(state_dict)
         auto_convert_module_fp8_to_bf16("", model, str(self.model_path))
         model.eval()
-        get_logger().info("Create model with %d layers successfully at first", self.config.num_hidden_layers)
+        get_logger().info("Create model with %s layers successfully at first", self.config.num_hidden_layers)
         return model
 
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
@@ -213,12 +213,7 @@ class GLM5ModelAdapter(  # pylint: disable=too-many-ancestors
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
-        elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
-            expert_num = self.config.n_routed_experts
-        else:
-            expert_num = 0
+        expert_start, expert_end = _get_expert_range(self.config)
 
         for layer_idx in range(self.config.num_hidden_layers):
             # OKV_b融合的映射配置：o_proj -> kv_b_proj
@@ -291,7 +286,7 @@ class GLM5ModelAdapter(  # pylint: disable=too-many-ancestors
                 adapter_config.extend([AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping_config_shared)])
 
                 # MOE FFN 层：Routed Experts
-                for expert in range(expert_num):
+                for expert in range(expert_start, expert_end):
                     up_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.up_proj'
                     down_proj = 'model.layers.' + str(layer_idx) + '.mlp.experts.' + str(expert) + '.down_proj'
                     up_down_mapping_config_expert = MappingConfig(source=up_proj, targets=[down_proj])
@@ -371,7 +366,7 @@ class GLM5ModelAdapter(  # pylint: disable=too-many-ancestors
             # these initializations is not necessary because we will load it from the state_dict
             # and these initializations will cost too much time because the GLM-5's decoder layer is too large
             with patch.object(nn.Linear, 'reset_parameters', lambda _self: None):
-                get_logger().info('Creating decoder layer %d', idx)
+                get_logger().info("Creating decoder layer %s", idx)
                 module_list: nn.ModuleList = model.model.layers
                 template_module = module_list[0]
                 decoder = template_module.__class__(layer_id=idx, args=self.config)
@@ -381,7 +376,7 @@ class GLM5ModelAdapter(  # pylint: disable=too-many-ancestors
                 auto_convert_module_fp8_to_bf16(name, decoder, str(self.model_path))
                 decoder.eval()
                 module_list.append(decoder)
-                get_logger().info('Create decoder layer %d successfully', idx)
+                get_logger().info("Create decoder layer %s successfully", idx)
         return decoder
 
     def generate_decoder_layer(self, model: nn.Module):
