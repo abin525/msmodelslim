@@ -22,17 +22,16 @@ See the Mulan PSL v2 for more details.
 from typing import Optional
 
 import torch
-import torch.nn as nn
+from torch import nn
 from pydantic import validate_call
 
 import math
 import time
 import numpy as np
-from ckmeans_1d_dp import ckmeans, ckmeans_mt
+from ckmeans_1d_dp import ckmeans_mt
 
 import msmodelslim.ir as qir
 from msmodelslim.ir.qal import QABCRegistry, QDType, QStorage, QParam, QScope, QScheme
-from msmodelslim.utils.exception import SpecError
 from msmodelslim.utils.logging import logger_setter
 from msmodelslim import logger as msmodelslim_logger
 from ..base import AutoWeightQuantizer, QConfig
@@ -48,7 +47,7 @@ def verify(src_data, dec_data):
     data_range = torch.max(src_data) - torch.min(src_data)
     diff = src_data - dec_data
     max_diff = torch.max(abs(diff))
-    mse = torch.mean(diff ** 2)
+    mse = torch.mean(diff**2)
     nrmse = torch.sqrt(mse) / data_range
     psnr = 20 * torch.log10(data_range) - 10 * torch.log10(mse)
     return max_diff, psnr, nrmse
@@ -56,7 +55,9 @@ def verify(src_data, dec_data):
 
 def quantize(tensor: QStorage, q_param: QParam) -> QStorage:
     scale = q_param.ext["scale"]
-    offset = q_param.ext["offset"] if "offset" in q_param.ext else torch.zeros_like(scale)
+    offset = (
+        q_param.ext["offset"] if "offset" in q_param.ext else torch.zeros_like(scale)
+    )
     inplace = q_param.ext.get("inplace", False)
     input_tensor = tensor.value
     if inplace:
@@ -67,7 +68,11 @@ def quantize(tensor: QStorage, q_param: QParam) -> QStorage:
     # int4与int8 input_tensor.clamp_范围不同
     q_dtype = q_param.scheme.dtype
     if q_dtype not in [QDType.INT4, QDType.INT8]:
-        raise TypeError("q_param.scheme.dtype: {} is not in [QDType.INT4, QDType.INT8]".format(q_dtype))
+        raise TypeError(
+            "q_param.scheme.dtype: {} is not in [QDType.INT4, QDType.INT8]".format(
+                q_dtype
+            )
+        )
     if q_dtype == QDType.INT4:
         quant_bitwidth = 4
     elif q_dtype == QDType.INT8:
@@ -81,16 +86,19 @@ def quantize(tensor: QStorage, q_param: QParam) -> QStorage:
 
     return tensor.same_like(input_tensor).to(q_dtype)
 
+
 class QuantizerLUT(nn.Module):
     def __init__(self, bits, lut_len=-1):
         super().__init__()
         self.bits = bits
-        
+
         if lut_len > 0:
             self.lut_len = torch.tensor(lut_len)
         else:
-            self.lut_len = torch.tensor(2 ** bits)
-        msmodelslim_logger.debug(f"lut len: {self.lut_len}, bits: {np.log2(lut_len)}")
+            self.lut_len = torch.tensor(2**bits)
+        msmodelslim_logger.debug(
+            "lut len: %s, bits: %s", self.lut_len, np.log2(lut_len)
+        )
         # kmeans for each block with a size of (128, 256)
         self.rows_per_group = 128
         self.cols_per_group = 256
@@ -103,10 +111,10 @@ class QuantizerLUT(nn.Module):
         for idx in range(len(luts)):
             cur_lut = luts[idx]
             cur_err = np.abs(x - cur_lut)
-            mask = (cur_err < err)
+            mask = cur_err < err
             err[mask] = cur_err[mask]
             xq[mask] = cur_lut
-            
+
         return xq
 
     def quant(self, x, H, cores=32):
@@ -123,17 +131,28 @@ class QuantizerLUT(nn.Module):
         energy_np = H.diag().cpu().numpy()
         xq_np = np.zeros_like(x_np)
 
-        x_total = np.zeros((math.ceil(x.shape[0]/self.rows_per_group)*math.ceil(x.shape[1]/self.cols_per_group), self.rows_per_group*self.cols_per_group))
+        x_total = np.zeros(
+            (
+                math.ceil(x.shape[0] / self.rows_per_group)
+                * math.ceil(x.shape[1] / self.cols_per_group),
+                self.rows_per_group * self.cols_per_group,
+            )
+        )
         e_total = np.zeros_like(x_total)
         # per-block kmeans
         for i1 in range(0, x.shape[0], self.rows_per_group):
             i2 = min(i1 + self.rows_per_group, x.shape[0])
             for j1 in range(0, x.shape[1], self.cols_per_group):
                 j2 = min(j1 + self.cols_per_group, x.shape[1])
-                idx = i1//self.rows_per_group*math.ceil(x.shape[1]/self.cols_per_group)+j1//self.cols_per_group
+                idx = (
+                    i1
+                    // self.rows_per_group
+                    * math.ceil(x.shape[1] / self.cols_per_group)
+                    + j1 // self.cols_per_group
+                )
                 x_total[idx] = x_np[i1:i2, j1:j2].flatten()
-                e_total[idx] = np.tile(energy_np[j1:j2], i2-i1)
-                
+                e_total[idx] = np.tile(energy_np[j1:j2], i2 - i1)
+
         # weighted kmeans
         res = ckmeans_mt(x_total, k=self.lut_len.item(), y=e_total, cores=cores)
         centers = res.centers
@@ -146,14 +165,19 @@ class QuantizerLUT(nn.Module):
             i2 = min(i1 + self.rows_per_group, x.shape[0])
             for j1 in range(0, x.shape[1], self.cols_per_group):
                 j2 = min(j1 + self.cols_per_group, x.shape[1])
-                idx = i1//self.rows_per_group*math.ceil(x.shape[1]/self.cols_per_group)+j1//self.cols_per_group
+                idx = (
+                    i1
+                    // self.rows_per_group
+                    * math.ceil(x.shape[1] / self.cols_per_group)
+                    + j1 // self.cols_per_group
+                )
 
                 # map to the nearest centers (todo: use gptq)
                 xq_block = self.match_table(x_total[idx], centers[idx])
 
                 # copy to xq_np
-                xq_np[i1:i2, j1:j2] = xq_block.reshape(i2-i1, j2-j1)
-        
+                xq_np[i1:i2, j1:j2] = xq_block.reshape(i2 - i1, j2 - j1)
+
         xq = torch.from_numpy(xq_np).to(x)
 
         return xq, scales
@@ -161,9 +185,12 @@ class QuantizerLUT(nn.Module):
 
 @QABCRegistry.multi_register(
     dispatch_key=[
-        (qir.int8_per_channel_compressible_sym, "kmeans"),  # 注册为int8对称per-channel KMeans量化器
+        (
+            qir.int8_per_channel_compressible_sym,
+            "kmeans",
+        ),  # 注册为int8对称per-channel KMeans量化器
     ],
-    abc_type=AutoWeightQuantizer
+    abc_type=AutoWeightQuantizer,
 )
 @logger_setter(__name__)
 @logger_setter(__name__)
@@ -187,8 +214,16 @@ class WeightPerChannelKmeans(AutoWeightQuantizer):
         self.w_q_param: Optional[QParam] = None  # 量化参数
         self.w_q_storage: Optional[QStorage] = None  # 量化后的权重存储
         self.is_quantized = False  # 标记是否已完成量化
-        
-        self.quantizer = QuantizerLUT(self.config.ext['wbits'], lut_len=self.config.ext['lut_len'])
+        self.inp = None
+        self.H = None
+        self.nsamples = 0
+        self.dev = None
+        self.rows = 0
+        self.columns = 0
+
+        self.quantizer = QuantizerLUT(
+            self.config.ext["wbits"], lut_len=self.config.ext["lut_len"]
+        )
 
     def forward(self, x: Optional[torch.Tensor] = None) -> torch.Tensor:
         """
@@ -200,7 +235,7 @@ class WeightPerChannelKmeans(AutoWeightQuantizer):
         Returns:
             torch.Tensor: 权重张量
         """
-        
+
         if len(x.shape) == 2:
             x = x.unsqueeze(0)
         tmp = x.shape[0]
@@ -209,7 +244,7 @@ class WeightPerChannelKmeans(AutoWeightQuantizer):
             x = x.reshape((-1, x.shape[-1]))
         x = x.t()
         self.inp = x
-       
+
         self.H *= self.nsamples / (self.nsamples + tmp)
         self.nsamples += tmp
         x = math.sqrt(2 / self.nsamples) * x.float()
@@ -218,9 +253,10 @@ class WeightPerChannelKmeans(AutoWeightQuantizer):
         # 返回权重（用于推理）
         return self.weight.value
 
-
     @validate_call(config=dict(arbitrary_types_allowed=True))
-    def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
+    def init_weight(
+        self, weight: QStorage, bias: Optional[torch.Tensor] = None
+    ) -> None:
         """
         初始化权重和偏置
 
@@ -232,13 +268,12 @@ class WeightPerChannelKmeans(AutoWeightQuantizer):
         self.bias = bias
 
         self.dev = self.weight.value.device
-        
+
         self.rows = self.weight.value.shape[0]
         self.columns = self.weight.value.shape[1]
         self.H = torch.zeros((self.columns, self.columns), device=self.dev)
         self.nsamples = 0
 
-    
     def cal_q_para_storage(self) -> None:
         W = self.weight.value.data.clone()
         W = W.float()
@@ -250,29 +285,28 @@ class WeightPerChannelKmeans(AutoWeightQuantizer):
         H[dead, dead] = 1
         W[:, dead] = 0
 
-        YQ, scales = self.quantizer.quant(W, H, self.config.ext['kmeans_thread'])
+        YQ, scales = self.quantizer.quant(W, H, self.config.ext["kmeans_thread"])
 
         # per-channel int8 dequantization
         Q = YQ * scales
         YQ = YQ.type(torch.int8)
 
         torch.npu.synchronize()
-        msmodelslim_logger.debug(f"kmeans time: {time.time() - tick}")
+        msmodelslim_logger.debug("kmeans time: %s", time.time() - tick)
 
         self.w_q_param = QParam(
-                            scheme=QScheme(
-                                dtype=QDType.INT8,
-                                scope=QScope.PER_CHANNEL_COMPRESSIBLE,
-                                symmetric=True,
-                            ),
-                            ext={
-                                "scale": scales.squeeze(),
-                            }
-                        )
+            scheme=QScheme(
+                dtype=QDType.INT8,
+                scope=QScope.PER_CHANNEL_COMPRESSIBLE,
+                symmetric=True,
+            ),
+            ext={
+                "scale": scales.squeeze(),
+            },
+        )
         self.w_q_storage = QStorage(dtype=self.w_q_param.scheme.dtype, value=YQ)
 
         Q = Q.reshape(self.weight.value.shape).to(self.weight.value.dtype)
-
 
     def get_q_storage(self) -> QStorage:
         """
