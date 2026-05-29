@@ -29,9 +29,16 @@ from msmodelslim.ir.api import calculate_qparam, quantize, dequantize
 from msmodelslim.ir.qal import QABCRegistry, QStorage, QParam, QScope, QDType
 from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserverConfig
 from msmodelslim.utils.exception import SpecError, SchemaValidateError
-from msmodelslim.utils.logging import logger_setter
+from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
 from ..base import AutoWeightQuantizer, QConfig
+
+
+def _sync_max_val(max_val: torch.Tensor) -> torch.Tensor:
+    """Synchronize max_val across distributed ranks (all-reduce max)."""
+    if torch.distributed.is_initialized():
+        torch.distributed.all_reduce(max_val, op=torch.distributed.ReduceOp.MAX)
+    return max_val
 
 
 @QABCRegistry.multi_register(
@@ -53,22 +60,34 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
 
         self.config = config
 
-        self.axes = config.ext.get("axes", -1)
-        if not isinstance(self.axes, (int, list)):
-            raise SchemaValidateError(f"Invalid value for 'axes': {self.axes}. Expected int or list[int].")
+        self.raw_axes = config.ext.get("axes", -1)
+        if not isinstance(self.raw_axes, (int, list)):
+            raise SchemaValidateError(f"Invalid value for 'axes': {self.raw_axes}. Expected int or list[int].")
         self.block_size = config.dtype.mx_finfo.block_size
 
         # ceil_x value: max_val is rounded up to the nearest multiple of this value
         self.ceil_x_value = config.ext.get("ceil_x_value", 6.0)
 
+        # observer for computing min/max per block
+        minmax_config = MinMaxBlockObserverConfig(axes=self.raw_axes)
+        self.minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
+
+        self.weight: Optional[QStorage] = None
         self.w_q_param: Optional[QParam] = None
         self.w_q_storage: Optional[QStorage] = None
+        self.w_q_storage_orig: Optional[QStorage] = None
+        self.axes: list = []
         self._orig_shape = None
         self._padded_shape = None
+        self.is_quantized = False
 
     def forward(self, x: Optional[torch.Tensor] = None) -> torch.Tensor:
-        if self.w_q_storage is None:
+        if self.weight is None:
             raise SpecError("No weight was set", action="please call init_weight first")
+
+        if not self.is_quantized:
+            self._quantize()
+            self.is_quantized = True
 
         dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
         dequant_value = undo_reshape_to_blocks(dequant_value, self._padded_shape, self._orig_shape, self.axes)
@@ -76,10 +95,11 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
 
     @validate_call(config=dict(arbitrary_types_allowed=True))
     def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
-        minmax_config = MinMaxBlockObserverConfig(axes=self.axes)
-        minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
-        weight_value = weight.value.detach()
-        axes = self.axes
+        self.weight = weight
+
+    def _quantize(self) -> None:
+        weight_value = self.weight.value.detach()
+        axes = self.raw_axes
         axes = [axes] if isinstance(axes, int) else axes
         axes = [x + weight_value.ndim if x < 0 else x for x in axes]
 
@@ -87,10 +107,17 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         shared_exp_axes = [x + 1 for x in axes_] if self.block_size > 0 else axes_
         self._orig_shape = orig_shape
         self._padded_shape = padded_shape
+        self.axes = axes
 
-        minmax_block_observer.update(weight_value, sync=self.sync, shared_exp_axes=shared_exp_axes)
+        self.minmax_block_observer.update(weight_value, sync=self.sync, shared_exp_axes=shared_exp_axes)
+        min_val, max_val = self.minmax_block_observer.get_min_max()
 
-        min_val, max_val = minmax_block_observer.get_min_max()
+        # sync max_val across ranks when distributed
+        max_val = _sync_max_val(max_val)
+
+        # ceil_x search: find best value by MSE if enabled
+        if self.config.ext.get("ceil_x_search", False):
+            self.ceil_x_value = self._search_best_ceil_x_value(weight_value, min_val, max_val)
 
         # ceil_x: round max_val up to the nearest multiple of ceil_x_value
         max_val = torch.ceil(max_val / self.ceil_x_value) * self.ceil_x_value
@@ -103,16 +130,77 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
             symmetric=self.config.symmetric,
             axes=self.config.ext.get("axes"),
         )
-        self.w_q_param.ext["axes"] = self.axes
+        self.w_q_param.ext["axes"] = self.raw_axes
         self.w_q_storage = quantize(QStorage(QDType.FLOAT, weight_value), self.w_q_param)
+        # keep w_q_storage in block shape for forward(); store original shape separately
+        w_q_storage_orig_value = undo_reshape_to_blocks(
+            self.w_q_storage.value.clone(), self._padded_shape, self._orig_shape, axes
+        )
+        self.w_q_storage_orig = QStorage(self.w_q_storage.dtype, w_q_storage_orig_value)
         dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
         dequant_value = undo_reshape_to_blocks(dequant_value, self._padded_shape, self._orig_shape, axes)
-        self.w_q_storage.value = undo_reshape_to_blocks(
-            self.w_q_storage.value, self._padded_shape, self._orig_shape, axes
+
+    def _search_best_ceil_x_value(
+        self,
+        weight_value: torch.Tensor,
+        min_val: torch.Tensor,
+        max_val: torch.Tensor,
+    ) -> float:
+        search_min = self.config.ext.get("ceil_x_search_min", 6.0)
+        search_max = self.config.ext.get("ceil_x_search_max", 12.0)
+        search_step = self.config.ext.get("ceil_x_search_step", 0.25)
+
+        num_steps = int(round((search_max - search_min) / search_step)) + 1
+        candidates = [search_min + i * search_step for i in range(num_steps)]
+
+        best_mse = float("inf")
+        best_value = self.ceil_x_value
+
+        for value in candidates:
+            max_val_ceil = torch.ceil(max_val / value) * value
+            q_param = calculate_qparam(
+                min_val=min_val,
+                max_val=max_val_ceil,
+                q_dtype=QDType(self.config.dtype),
+                q_scope=QScope(self.config.scope),
+                symmetric=self.config.symmetric,
+                axes=self.config.ext.get("axes"),
+            )
+            q_param.ext["axes"] = self.raw_axes  # raw value for metadata
+            q_storage = quantize(QStorage(QDType.FLOAT, weight_value), q_param)
+            recon = dequantize(q_storage, q_param).value
+            mse = ((weight_value - recon) ** 2).mean().item()
+
+            if mse < best_mse:
+                best_mse = mse
+                best_value = value
+
+        get_logger().info(
+            "ceil_x search: best value=%.2f (MSE=%.8f), range=[%.1f, %.1f] step=%.2f",
+            best_value,
+            best_mse,
+            search_min,
+            search_max,
+            search_step,
         )
+        return best_value
 
     def get_q_storage(self) -> QStorage:
-        return self.w_q_storage
+        if self.w_q_storage is None:
+            _ = self.forward(None)
+        return self.w_q_storage_orig
 
     def get_q_param(self) -> QParam:
+        if self.w_q_param is None:
+            _ = self.forward(None)
         return self.w_q_param
+
+    def support_distributed(self) -> bool:
+        return True
+
+    def is_data_free(self) -> bool:
+        return True
+
+    def enable_sync(self):
+        super().enable_sync()
+        self.minmax_block_observer.enable_sync()
