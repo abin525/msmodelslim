@@ -29,8 +29,16 @@ __all__ = [
     "MXWeightPerBlockMinmax",
     "MXActPerBlockMinmax",
     "WeightPerChannelGPTQ",
+<<<<<<< lut
     "WeightPerChannelKmeans",
-    "ActPerTensorNone"
+    "ActPerTensorNone",
+    "MXWeightDualScaleMinmax",
+    "MXActDualScaleMinmax"
+=======
+    "ActPerTensorNone",
+    "MXWeightDualScaleMinmax",
+    "MXActDualScaleMinmax"
+>>>>>>> master
 ]
 
 from .impl.histogram import ActPerTensorHistogram
@@ -39,4 +47,9 @@ from .impl.minmax import ActPerTokenMinmax, ActPerTensorMinmax, WeightPerChannel
 from .impl.ssz import WeightPerChannelSsz
 from .impl.gptq import WeightPerChannelGPTQ
 from .impl.none import ActPerTensorNone
+<<<<<<< lut
+from .impl.dualscale import MXWeightDualScaleMinmax, MXActDualScaleMinmax
 from .impl.kmeans import WeightPerChannelKmeans
+=======
+from .impl.dualscale import MXWeightDualScaleMinmax, MXActDualScaleMinmax
+>>>>>>> master
