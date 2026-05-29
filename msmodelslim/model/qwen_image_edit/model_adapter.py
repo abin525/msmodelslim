@@ -4,6 +4,9 @@
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
 Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+This file includes code from Qwen-Image and HuggingFace,
+licensed under the Apache License, Version 2.0.
+Copyright 2025 Qwen-Image Team, The HuggingFace Team. All rights reserved.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
