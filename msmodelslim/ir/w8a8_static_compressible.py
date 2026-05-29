@@ -20,9 +20,10 @@ See the Mulan PSL v2 for more details.
 """
 
 from msmodelslim.ir.qal import QABCRegistry
-from msmodelslim.ir import AutoFakeQuantLinear
 from msmodelslim.utils.logging import logger_setter
-from msmodelslim.ir.w8a8_static import W8A8StaticFakeQuantLinear
+
+from .auto import AutoFakeQuantLinear
+from .w8a8_static import W8A8StaticFakeQuantLinear
 from .const import (
     int8_per_tensor_asym,
     int8_per_tensor_sym,
@@ -35,7 +36,7 @@ from .const import (
         (int8_per_tensor_asym, int8_per_channel_compressible_sym),
         (int8_per_tensor_sym, int8_per_channel_compressible_sym),  # 也以非对称量化表示
     ],
-    abc_type=AutoFakeQuantLinear
+    abc_type=AutoFakeQuantLinear,
 )
 @logger_setter()
 class W8A8StaticCompressibleFakeQuantLinear(W8A8StaticFakeQuantLinear):
