@@ -364,6 +364,28 @@ spec:
 | type | 保存器类型标识 | 固定值"ascendv1_saver"，用于标识这是一个Ascend格式保存器 |
 | part_file_size | 分片文件大小 | 分片文件的大小，单位为GB |
 
+##### compressed_tensors
+
+**作用**: 保存为 compressed-tensors 格式，输出与 [vLLM compressed-tensors](https://github.com/vllm-project/compressed-tensors) 生态对齐，便于 vLLM 等推理框架直接加载。
+
+**配置示例**:
+
+```yaml
+spec:
+  save:
+    - type: "compressed_tensors"   # 保存器类型：compressed-tensors 格式
+      part_file_size: 4            # 分片文件大小（GB）
+```
+
+**字段说明**:
+
+| 字段名 | 作用 | 说明 |
+|--------|------|------|
+| type | 保存器类型标识 | 固定值 `"compressed_tensors"` |
+| part_file_size | 分片文件大小 | 分片文件的大小，单位为 GB，默认 `4` |
+
+详细说明（端到端导出流程、张量命名规范、quantization_config 字段等）请参阅 [compressed_tensors 量化落盘格式](../../quantization_format/compressed_tensors.md)。
+
 #### dataset - 校准数据集配置
 
 **作用**: 指定校准数据集文件名，将会从lab_calib目录下匹配使用的校准集。
