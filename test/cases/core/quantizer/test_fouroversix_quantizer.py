@@ -148,7 +148,7 @@ class TestWeightFouroverSixQuantizer:
         quantizer = WeightFouroverSixQuantizer(standard_config)
         q_param = quantizer.get_q_param()
         assert q_param is not None
-        assert q_param.scheme.dtype.name == "mxfp4"
+        assert q_param.scheme.dtype.name == "MXFP4"
         assert q_param.scheme.scope.name == "per_block"
 
     @pytest.mark.parametrize(
