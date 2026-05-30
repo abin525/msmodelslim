@@ -1,17 +1,17 @@
 # 量化配置
 apiversion: multimodal_sd_modelslim_v1
 metadata:
-  config_id: wan2_2_w4a4c8_mxfp4_i2v
-  score: 0.95
-  verified_model_types:
-    - Wan2.2-I2V-A14B
-    - Wan2.2
-    - Wan2_2
+  config_id: wan2_2_w4a4f8_mxfp_i2v
+  score: 90
+  verified_tags:
+    Wan2.2-I2V-A14B:
+      - - MindIE-SD
+        - Atlas_350
   label:
     w_bit: 4
     a_bit: 4
     is_sparse: False
-    kv_cache: False
+    fa_quant: True
 
 w4a4_include: &w4a4_include
   - "*"
@@ -66,6 +66,9 @@ spec:
           symmetric: True        # default is True
           method: "minmax"       # default is minmax
       include: *w8a8_include
+    - type: "online_quarot"
+      include:
+        - "*.self_attn.*"
     - type: "fa3_quant"
       qconfig:
         dtype: "fp8_e4m3"
@@ -88,4 +91,3 @@ spec:
       # 模型加载参数
       convert_model_dtype: True
       task: "i2v-A14B"
-      # sample_steps: 2
