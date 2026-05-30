@@ -1,17 +1,17 @@
 # 量化配置
 apiversion: multimodal_sd_modelslim_v1
 metadata:
-  config_id: wan2_2_w4a4c8_mxfp4_i2v
+  config_id: wan2_2_w4a4c8_mxfp4_ti2v
   score: 0.95
-  verified_model_types:
-    - Wan2.2-I2V-A14B
-    - Wan2.2
-    - Wan2_2
+  verified_tags:
+    Wan2.2-TI2V-5B:
+      - - MindIE-SD
+        - Atlas_350
   label:
     w_bit: 4
     a_bit: 4
     is_sparse: False
-    kv_cache: False
+    fa_quant: True
 
 w4a4_include: &w4a4_include
   - "*"
@@ -87,5 +87,5 @@ spec:
       prompt: "Summer beach vacation style, a white cat wearing sunglasses sits on a surfboard. The fluffy-furred feline gazes directly at the camera with a relaxed expression. Blurred beach scenery forms the background featuring crystal-clear waters, distant green hills, and a blue sky dotted with white clouds. The cat assumes a naturally relaxed posture, as if savoring the sea breeze and warm sunlight. A close-up shot highlights the feline's intricate details and the refreshing atmosphere of the seaside."
       # 模型加载参数
       convert_model_dtype: True
-      task: "i2v-A14B"
-      # sample_steps: 2
+      task: "ti2v-5B"
+      size: "1280*704"

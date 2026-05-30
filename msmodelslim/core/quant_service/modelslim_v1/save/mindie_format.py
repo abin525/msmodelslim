@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import functools
 import inspect
 import os
@@ -42,7 +43,8 @@ from msmodelslim.ir.qal import QDType, QScope
 from .saver import AutoSaverProcessor, AutoSaverBaseConfig
 from .utils.json import JsonWriter
 from .utils.safetensors import SafetensorsWriter, BufferedSafetensorsWriter
-from .utils.pack import w4a8_pack_int4, process_scale, pack_fp4_to_uint8
+from .utils.pack import pack_fp4_to_uint8
+
 
 def copy_files(input_path, output_path):
     """
@@ -102,6 +104,7 @@ class MindIEFormatConfig(AutoSaverBaseConfig):
     此时则会生成safetensors index文件，用于记录各个权重所处的safetensors文件。
 
     """
+
     type: Literal['mindie_format_saver'] = "mindie_format_saver"
     save_directory: str = Field(default=".", exclude=True)
     part_file_size: int = 4
@@ -109,6 +112,7 @@ class MindIEFormatConfig(AutoSaverBaseConfig):
 
     def set_save_directory(self, save_directory: str):
         self.save_directory = str(save_directory)
+
 
 DEFAULT_DESC_JSON_NAME = "quant_model_description.json"
 DEFAULT_SAFETENSORS_NAME = "quant_model_weight.safetensors"
@@ -134,7 +138,8 @@ def save_this_rank_only():
         # check function signature
         if inspect.signature(func).parameters.keys() != {'self', 'prefix', 'module'}:
             raise SchemaValidateError(
-                f"Function {func.__name__} has incorrect signature that cannot be decorated by save_this_rank_only")
+                f"Function {func.__name__} has incorrect signature that cannot be decorated by save_this_rank_only"
+            )
 
         @functools.wraps(func)
         def wrapper(self_instance: 'MindIEFormatSaver', prefix: str, module: nn.Module) -> None:
@@ -191,8 +196,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             model_quant_type = self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type']
             self.json_writer.file_name = f"quant_model_description_{model_quant_type.lower()}.json"
             self.safetensors_writer.file_path = os.path.join(
-                self.save_directory,
-                f"quant_model_weight_{model_quant_type.lower()}.safetensors"
+                self.save_directory, f"quant_model_weight_{model_quant_type.lower()}.safetensors"
             )
 
         self.json_writer.close()
@@ -221,7 +225,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
                 logger=logger,
                 max_gb_size=config.part_file_size,
                 save_directory=self.save_directory,
-                save_prefix=DEFAULT_SAFETENSORS_NAME.removesuffix('.safetensors')
+                save_prefix=DEFAULT_SAFETENSORS_NAME.removesuffix('.safetensors'),
             )
         elif config.part_file_size == 0:
             return SafetensorsWriter(
@@ -229,8 +233,9 @@ class MindIEFormatSaver(AutoSaverProcessor):
                 file_path=os.path.join(self.save_directory, DEFAULT_SAFETENSORS_NAME),
             )
         else:
-            raise SchemaValidateError("The save parameter part_file_size must be greater than or equal to 0."
-                                      "Please check.")
+            raise SchemaValidateError(
+                "The save parameter part_file_size must be greater than or equal to 0.Please check."
+            )
 
     def get_rank_save_directory(self) -> str:
         return os.path.join(self.config.save_directory, f"rank_{dist.get_rank()}")
@@ -275,15 +280,15 @@ class MindIEFormatSaver(AutoSaverProcessor):
             weight_scale = module.weight_scale.unsqueeze(-1)
             self.write_tensor(prefix + ".weight", "W8A8_DYNAMIC", module.weight.to(torch.int8))
             self.write_tensor(prefix + ".weight_scale", "W8A8_DYNAMIC", weight_scale.to(torch.float32))
-            self.write_tensor(prefix + ".weight_offset", "W8A8_DYNAMIC",
-                              torch.zeros_like(weight_scale).to(torch.float32))
+            self.write_tensor(
+                prefix + ".weight_offset", "W8A8_DYNAMIC", torch.zeros_like(weight_scale).to(torch.float32)
+            )
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
         if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
         self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8_DYNAMIC"
-
 
     @save_this_rank_only()
     def on_w8a8_mx_dynamic_per_block(self, prefix: str, module: qir.W8A8MXDynamicPerBlockFakeQuantLinear):
@@ -296,7 +301,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W8A8_MXFP8",
-                (weight_scale.squeeze(dim=module.w_axes) + 127).to(torch.uint8)
+                (weight_scale.squeeze(dim=module.w_axes) + 127).to(torch.uint8),
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:
@@ -317,10 +322,12 @@ class MindIEFormatSaver(AutoSaverProcessor):
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W4A4_MXFP4_DUALSCALE",
-                (weight_scale.squeeze(dim=module.w_axes) + 127).cpu().to(torch.uint8)
+                (weight_scale.squeeze(dim=module.w_axes) + 127).cpu().to(torch.uint8),
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
-            self.write_tensor(prefix + ".weight_dual_scale", "W4A4_MXFP4_DUALSCALE", weight_dual_scale.cpu().to(torch.float32))
+            self.write_tensor(
+                prefix + ".weight_dual_scale", "W4A4_MXFP4_DUALSCALE", weight_dual_scale.cpu().to(torch.float32)
+            )
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
@@ -334,11 +341,11 @@ class MindIEFormatSaver(AutoSaverProcessor):
                 raise SchemaValidateError("w_axes must be int or list[int].")
             weight_scale = module.weight_scale
             self.group_size = 32
-            self.write_tensor(prefix + ".weight", "W4A4_MXFP4", module.weight.cpu().to(torch.float8_e4m3fn))
+            self.write_tensor(prefix + ".weight", "W4A4_MXFP4", pack_fp4_to_uint8(module.weight.cpu()))
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W4A4_MXFP4",
-                (weight_scale.squeeze(dim=module.w_axes) + 127).to(torch.uint8)
+                (weight_scale.squeeze(dim=module.w_axes) + 127).to(torch.uint8),
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:
@@ -367,8 +374,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
 
     def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
         # 对于FP8 per-token动态量化，保存quant_type标签
-        if (module.x_q_scheme.dtype == QDType.FP8_E4M3 and 
-            module.x_q_scheme.scope == QScope.PER_TOKEN):
+        if module.x_q_scheme.dtype == QDType.FP8_E4M3 and module.x_q_scheme.scope == QScope.PER_TOKEN:
             # 保存格式为 self_attn.quant_type，而不是 fa3_q.quant_type
             # 提取父路径，例如 model.layers.0.self_attn.fa3_q -> model.layers.0.self_attn
             parent_prefix = prefix.rsplit('.', 1)[0]

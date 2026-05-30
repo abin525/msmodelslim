@@ -3,15 +3,15 @@ apiversion: multimodal_sd_modelslim_v1
 metadata:
   config_id: wan2_2_w4a4c8_mxfp4_t2v
   score: 0.95
-  verified_model_types:
-    - Wan2.2-T2V-A14B
-    - Wan2_2
-    - Wan2.2
+  verified_tags:
+    Wan2.2-T2V-A14B:
+      - - MindIE-SD
+        - Atlas_350
   label:
     w_bit: 4
     a_bit: 4
     is_sparse: False
-    kv_cache: False
+    fa_quant: True
 
 w4a4_include: &w4a4_include
   - "*"
