@@ -23,13 +23,11 @@ from __future__ import annotations
 
 # pylint: disable=duplicate-code
 
-from typing import Any, Literal, Type, get_args, get_origin
+from typing import Any, Literal, Optional, Type, get_args, get_origin
 
 from msmodelslim.format.base import QuantFormatConfig
 from msmodelslim.format.interface import IFormat
 from msmodelslim.format.interface import ExportContext
-from msmodelslim.infra.io.default_json_export_writer_creator import DefaultJsonExportWriterCreator
-from msmodelslim.infra.io.default_safetensors_export_writer_creator import DefaultSafetensorsExportWriterCreator
 
 _REGISTRY: dict[Type[QuantFormatConfig], Type[IFormat]] = {}
 
@@ -48,8 +46,8 @@ def register_quant_format(config_cls: Type[QuantFormatConfig], format_cls: Type[
 def create_quant_format(
     processor_config: Any,
     ctx: ExportContext,
-    json_writer_infra: DefaultJsonExportWriterCreator | None = None,
-    safetensors_writer_infra: DefaultSafetensorsExportWriterCreator | None = None,
+    json_writer_creator_infra: Optional[Any] = None,
+    safetensors_writer_creator_infra: Optional[Any] = None,
 ) -> IFormat:
     """构造格式实例；writer 在 ``pre_run`` → ``prepare_export`` 中创建。"""
     _ensure_builtin_quant_formats_registered()
@@ -64,8 +62,8 @@ def create_quant_format(
     return format_cls(
         format_config,
         ctx,
-        json_writer_infra or DefaultJsonExportWriterCreator(),
-        safetensors_writer_infra or DefaultSafetensorsExportWriterCreator(),
+        safetensors_writer_creator_infra,
+        json_writer_creator_infra,
     )
 
 
