@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 
 from typing import Any, List, Type, ClassVar, Union, Set, Literal, get_origin, get_args
 
-from pydantic import BaseModel, ConfigDict, BeforeValidator, TypeAdapter, Field, model_validator, SerializeAsAny
+from pydantic import BaseModel, BeforeValidator, TypeAdapter, Field, model_validator, SerializeAsAny
 from torch import nn
 from typing_extensions import Annotated
 from typing_extensions import Self
@@ -35,8 +35,6 @@ from msmodelslim.utils.logging import get_logger
 class AutoProcessorConfig(BaseModel):
     type: str
 
-    model_config = ConfigDict(extra="forbid")
-
     _registry: ClassVar[Set[Type[Self]]] = set()
 
     @classmethod
@@ -45,17 +43,14 @@ class AutoProcessorConfig(BaseModel):
             raise TypeError(f"Must provide a type field for {cls.__bases__}'s subclass")
 
         cls._registry.add(cls)
-        get_logger().debug(f"Add subclass {cls.__name__} to registry")
+        get_logger().debug("Add subclass %s to registry", cls.__name__)
 
         return super().__pydantic_init_subclass__(**kwargs)
 
     @model_validator(mode='wrap')
     @classmethod
     def _validate_subclass(cls: Type['AutoProcessorConfig'], value: Any, handler: Any) -> 'AutoProcessorConfig':
-        union_type = TypeAdapter(Annotated[
-                                     Union[tuple(cls._registry)],
-                                     Field(discriminator='type')
-                                 ])
+        union_type = TypeAdapter(Annotated[Union[tuple(cls._registry)], Field(discriminator='type')])
         # 检查 cls 的 type 字段是否是 Literal 且值以 _ 开头
         type_field = cls.model_fields.get('type')
         is_literal_with_underscore = False
@@ -63,10 +58,7 @@ class AutoProcessorConfig(BaseModel):
             type_annotation = type_field.annotation
             if get_origin(type_annotation) is Literal:
                 literal_args = get_args(type_annotation)
-                is_literal_with_underscore = any(
-                    isinstance(arg, str) and arg.startswith('_')
-                    for arg in literal_args
-                )
+                is_literal_with_underscore = any(isinstance(arg, str) and arg.startswith('_') for arg in literal_args)
         if is_literal_with_underscore or cls not in cls._registry:
             # 排除 type 字段以 _ 开头的配置
             return union_type.validate_python(value)
@@ -88,8 +80,7 @@ def validate_auto_processor_config_list(v: Any) -> List['AutoProcessorConfig']:
 
 
 AutoProcessorConfigList = Annotated[
-    List[SerializeAsAny[AutoProcessorConfig]],
-    BeforeValidator(validate_auto_processor_config_list)
+    List[SerializeAsAny[AutoProcessorConfig]], BeforeValidator(validate_auto_processor_config_list)
 ]
 
 
@@ -98,9 +89,6 @@ class AutoSessionProcessor(BaseProcessor):
     """
     会话基础处理器。
     """
-
-    def __init__(self, model: nn.Module):
-        super().__init__(model)
 
     def __repr__(self):
         return self.__class__.__name__
