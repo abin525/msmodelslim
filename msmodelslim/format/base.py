@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Literal, Type
+from typing import Callable, Dict, Literal, Set, Type
 
 from abc import abstractmethod
 from pydantic import BaseModel, Field
@@ -29,6 +29,7 @@ from torch import nn
 
 import msmodelslim.ir as qir
 from msmodelslim.format.interface import ExportContext, IFormat
+from msmodelslim.utils.logging import get_logger
 
 ModuleHandler = Callable[[str, nn.Module], None]
 
@@ -45,22 +46,12 @@ class QuantFormatConfig(BaseModel):
 
 
 class QuantFormatBase(IFormat):
-    """Base class: traversal + handler map; subclasses decide how to open IO writers via ``_open_writers``."""
+    """Base class: module traversal + handler map; IO writers are owned by subclasses."""
 
-    def __init__(
-        self,
-        config: QuantFormatConfig,
-        ctx: ExportContext,
-        json_writer_creator_infra: Any | None = None,
-        safetensors_writer_creator_infra: Any | None = None,
-    ) -> None:
+    def __init__(self, config: QuantFormatConfig, ctx: ExportContext) -> None:
         self.config = config
         self.ctx = ctx
-        self._json_writer_creator_infra = json_writer_creator_infra
-        self._safetensors_writer_creator_infra = safetensors_writer_creator_infra
-        self.json_writer: Any = None
-        self.safetensors_writer: Any = None
-        self.processed_modules: set[nn.Module] = set()
+        self.processed_modules: Set[nn.Module] = set()
         self._module_handler_map = self.build_module_handler_map()
 
     def process_module_tensors(self, prefix: str, module: nn.Module) -> None:
@@ -68,20 +59,8 @@ class QuantFormatBase(IFormat):
             self._process_module_maybe_wrapper_ir(name, sub_module)
 
     def finalize_export(self, model: nn.Module) -> None:
-        """Close open export writers after all modules have been processed.
-
-        Safetensors and JSON writers opened during ``prepare_export`` are flushed
-        and released here. Subclasses should call ``super().finalize_export(model)``
-        before writing format-specific metadata (for example ``config.json``).
-
-        :param model: The quantized model whose tensors were exported.
-        """
-        if self.safetensors_writer is not None:
-            self.safetensors_writer.close()
-            self.safetensors_writer = None
-        if self.json_writer is not None:
-            self.json_writer.close()
-            self.json_writer = None
+        """Subclasses release format-specific writers and metadata here."""
+        pass
 
     def merge_ranks(self) -> None:
         pass

@@ -1,9 +1,38 @@
-# SPDX-License-Identifier: Apache-2.0
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+
+Portions of this file are derived from ``compressed_tensors.quantization.quant_args``
+(https://github.com/neuralmagic/compressed-tensors), which includes code originally
+contributed to the vLLM project. See the SPDX notice below and
+``msmodelslim/Third_Party_Open_Source_Software_Notice``.
+"""
+
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Apache-2.0 licensed portions above remain under Apache-2.0.
+# Huawei modifications to this file are licensed under Mulan PSL v2.
 
 import warnings
 from enum import Enum
-from typing import Any
+from typing import Any, Dict, List, Optional, Union
 
 import torch
 from compressed_tensors.quantization.quant_args import FP8_E4M3_DATA
@@ -82,7 +111,7 @@ class ActivationOrdering(Aliasable, str, Enum):
     STATIC = "static"
 
     @staticmethod
-    def get_aliases() -> dict[str, str]:
+    def get_aliases() -> Dict[str, str]:
         return {
             "dynamic": "group",
             "static": "weight",
@@ -113,21 +142,21 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
     num_bits: int = 8
     type: QuantizationType = QuantizationType.INT
     symmetric: bool = True
-    group_size: int | None = None
-    strategy: QuantizationStrategy | None = None
-    block_structure: list[int] | None = None
-    dynamic: DynamicType | bool = False
-    actorder: ActivationOrdering | bool | None = None
-    scale_dtype: TorchDtype | None = None
-    zp_dtype: TorchDtype | None = None
-    observer: str | None = Field(
+    group_size: Optional[int] = None
+    strategy: Optional[QuantizationStrategy] = None
+    block_structure: Optional[List[int]] = None
+    dynamic: Union[DynamicType, bool] = False
+    actorder: Optional[Union[ActivationOrdering, bool]] = None
+    scale_dtype: Optional[TorchDtype] = None
+    zp_dtype: Optional[TorchDtype] = None
+    observer: Optional[str] = Field(
         default=None,
         description=(
             "Determines the method of computing quantization parameters (scales and "
             "zero-points). Defaults to min-max when not using dynamic quantization"
         ),
     )
-    observer_kwargs: dict[str, Any] = Field(
+    observer_kwargs: Dict[str, Any] = Field(
         default_factory=dict,
         description=(
             "optional dict of kwargs to be passed directly to torch quantization "
@@ -149,7 +178,7 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
         return value
 
     @field_validator("group_size", mode="before")
-    def validate_group(cls, value) -> int | None:
+    def validate_group(cls, value) -> Optional[int]:
         if value is None:
             return value
 
@@ -162,7 +191,7 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
         return value
 
     @field_validator("block_structure", mode="before")
-    def validate_block_structure(cls, value) -> list[int] | None:
+    def validate_block_structure(cls, value) -> Optional[List[int]]:
         if value is None:
             return value
         # For backward compatibility, allow string format "2x4", "8x16", etc.
@@ -186,14 +215,14 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
         )
 
     @field_validator("strategy", mode="before")
-    def validate_strategy(cls, value) -> QuantizationStrategy | None:
+    def validate_strategy(cls, value) -> Optional[QuantizationStrategy]:
         if isinstance(value, str):
             return QuantizationStrategy(value.lower())
 
         return value
 
     @field_validator("actorder", mode="before")
-    def validate_actorder(cls, value) -> ActivationOrdering | None:
+    def validate_actorder(cls, value) -> Optional[ActivationOrdering]:
         if isinstance(value, bool):
             return ActivationOrdering.GROUP if value else None
 
@@ -203,7 +232,7 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
         return value
 
     @field_validator("dynamic", mode="before")
-    def validate_dynamic(cls, value) -> DynamicType | bool:
+    def validate_dynamic(cls, value) -> Union[DynamicType, bool]:
         if isinstance(value, str):
             return DynamicType(value.lower())
         return value
