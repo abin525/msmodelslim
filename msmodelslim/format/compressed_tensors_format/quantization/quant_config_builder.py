@@ -1,14 +1,32 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-"""从量化后的 QIR 模型反向推导 compressed-tensors ``QuantizationConfig``。"""
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+
+从量化后的 QIR 模型反向推导 compressed-tensors ``QuantizationConfig``。
+"""
 
 from __future__ import annotations
 
 import json
 import re
 from collections import defaultdict
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Set
 
 import msmodelslim.ir as qir
 from msmodelslim import logger
@@ -52,14 +70,14 @@ def infer_config_groups(model: nn.Module) -> Dict[str, QuantizationScheme]:
 
 def infer_targets(model: nn.Module) -> List[str]:
     """从模型中出现的 QIR 量化层推断 ``targets``（当前均为 Linear 替换）。"""
-    targets: set[str] = set()
+    targets: Set[str] = set()
     for module in model.modules():
         if isinstance(module, qir.AutoFakeQuantLinear):
             targets.add("Linear")
     return sorted(targets) or ["Linear"]
 
 
-def build_scheme_from_module(module: nn.Module, targets: List[str]) -> QuantizationScheme | None:
+def build_scheme_from_module(module: nn.Module, targets: List[str]) -> Optional[QuantizationScheme]:
     """
     由 QIR 模块实例构造对应的 ``QuantizationScheme``。
     """
@@ -73,7 +91,7 @@ def build_scheme_from_module(module: nn.Module, targets: List[str]) -> Quantizat
 def apply_runtime_overrides(scheme: QuantizationScheme, module: nn.Module) -> QuantizationScheme:
     """根据模块上实际的量化参数覆盖 preset 中的静态默认值。"""
     updates: Dict[str, Any] = {}
-     
+
     if scheme.weights is not None:
         w_updates: Dict[str, Any] = {}
         w_scheme = _resolve_w_scheme(module)
@@ -86,16 +104,11 @@ def apply_runtime_overrides(scheme: QuantizationScheme, module: nn.Module) -> Qu
             w_updates["observer"] = _resolve_weight_observer(module)
         if w_updates:
             updates["weights"] = scheme.weights.model_copy(update=w_updates)
-     
 
     if scheme.input_activations is not None and scheme.input_activations.dynamic:
-        updates["input_activations"] = scheme.input_activations.model_copy(
-            update={"observer": None}
-        )
-     
+        updates["input_activations"] = scheme.input_activations.model_copy(update={"observer": None})
 
     return scheme.model_copy(update=updates) if updates else scheme
-
 
 
 def infer_root_format(config_groups: Dict[str, QuantizationScheme]) -> str:
@@ -106,7 +119,6 @@ def infer_root_format(config_groups: Dict[str, QuantizationScheme]) -> str:
         fmt = scheme.format.value if isinstance(scheme.format, QuantizationFormat) else str(scheme.format)
         if fmt not in formats:
             formats.append(fmt)
-     
 
     if len(formats) > 1:
         root_format = QuantizationFormat.mixed_precision.value
@@ -118,7 +130,7 @@ def infer_root_format(config_groups: Dict[str, QuantizationScheme]) -> str:
         return root_format
     if len(formats) == 1:
         return formats[0]
-     
+
     return QuantizationFormat.int_quantized.value
 
 
@@ -127,7 +139,7 @@ def infer_ignore(model: nn.Module) -> List[str]:
     与官方 ``QuantizationConfig.from_pretrained`` 对齐：
     仅忽略「与已量化层同类型、但本身未量化」的模块（当前即未量化的 ``nn.Linear``）。
     """
-    quantized_types: set[str] = set()
+    quantized_types: Set[str] = set()
     ignore_by_type: Dict[str, List[str]] = defaultdict(list)
 
     for name, module in model.named_modules():
@@ -153,7 +165,7 @@ def infer_ignore(model: nn.Module) -> List[str]:
     return ignore_patterns
 
 
-def _resolve_w_scheme(module: nn.Module) -> QScheme | None:
+def _resolve_w_scheme(module: nn.Module) -> Optional[QScheme]:
     scheme = getattr(module, "w_scheme", None)
     if isinstance(scheme, QScheme):
         return scheme
@@ -173,6 +185,7 @@ def _resolve_weight_observer(module: nn.Module) -> str:
     if isinstance(method, str) and method:
         return method
     return "minmax"
+
 
 def _scheme_key(scheme: QuantizationScheme) -> str:
     return json.dumps(scheme.model_dump(), sort_keys=True)
@@ -225,4 +238,3 @@ def _compress_module_names_to_regex(module_names: List[str]) -> List[str]:
     if not regex_body:
         return []
     return [f"re:{regex_body}(?![.\\w])"]
-
