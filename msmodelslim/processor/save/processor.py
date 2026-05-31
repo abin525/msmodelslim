@@ -101,9 +101,6 @@ class QuantSaveProcessor(AutoSessionProcessor):
             DefaultSafetensorsExportWriterCreator(),
         )
 
-    def support_distributed(self) -> bool:
-        return self._format.support_distributed()
-
     def pre_run(self) -> None:
         self._format.prepare_export()
 
@@ -114,8 +111,6 @@ class QuantSaveProcessor(AutoSessionProcessor):
 
     def post_run(self) -> None:
         self._format.finalize_export(self.model)
-        if self.support_distributed():
-            self._format.merge_ranks()
 
 
 __all__ = [
