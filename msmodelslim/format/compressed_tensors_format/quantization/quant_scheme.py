@@ -1,8 +1,27 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-"""
-compressed-tensors QuantizationScheme 预设，与 msmodelslim QIR 模块一一对应。
+# Copyright (c) 2021-present Neuralmagic Inc. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Portions of this file are derived from compressed_tensors.quantization.quant_scheme
+# (https://github.com/neuralmagic/compressed-tensors).
+# See msmodelslim/Third_Party_Open_Source_Software_Notice.
+#
+# Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+"""compressed-tensors QuantizationScheme 预设，与 msmodelslim QIR 模块一一对应。
 
 每个 PRESET 名称对应 ``msmodelslim.ir`` 中一个 ``AutoFakeQuantLinear`` 子类；
 ``QIR_MODULE_PRESET_MAP`` 提供 QIR 类型 → preset 名称的反向索引。
@@ -11,9 +30,10 @@ compressed-tensors QuantizationScheme 预设，与 msmodelslim QIR 模块一一�
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Dict, Type
+from typing import Dict, List, Optional, Type
 from msmodelslim import logger
 from msmodelslim.format.compressed_tensors_format.config.base import QuantizationFormat
+from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.format.compressed_tensors_format.quantization.quant_args import (
     QuantizationArgs,
     QuantizationStrategy,
@@ -23,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from torch import nn
 
 import msmodelslim.ir as qir
+
 # MX block 量化默认 block/group 大小，与 QDType.mx_finfo.block_size 一致。
 _MX_BLOCK_SIZE = 32
 # INT4 group 量化常用默认 group_size（可被模块上的 group_size 覆盖）。
@@ -46,28 +67,22 @@ class QuantizationScheme(BaseModel):
     :param format: 层压缩格式
     """
 
-    targets: list[str]
-    weights: QuantizationArgs | None = None
-    input_activations: QuantizationArgs | None = None
-    output_activations: QuantizationArgs | None = None
-    format: QuantizationFormat | None = None
+    targets: List[str]
+    weights: Optional[QuantizationArgs] = None
+    input_activations: Optional[QuantizationArgs] = None
+    output_activations: Optional[QuantizationArgs] = None
+    format: Optional[QuantizationFormat] = None
 
     @model_validator(mode="after")
-    def validate_model_after(model: "QuantizationScheme") -> "QuantizationScheme":
-        inputs = model.input_activations
-        outputs = model.output_activations
-        weights = model.weights
-        fmt = model.format
+    def validate_model_after(self) -> "QuantizationScheme":
+        inputs = self.input_activations
+        outputs = self.output_activations
+        weights = self.weights
+        fmt = self.format
 
         if inputs is not None:
-            if (
-                inputs.strategy == QuantizationStrategy.GROUP
-                and inputs.dynamic is True
-            ):
-                raise NotImplementedError(
-                    "Static and local group-wise activation "
-                    "quantization is not supported"
-                )
+            if inputs.strategy == QuantizationStrategy.GROUP and inputs.dynamic is True:
+                raise NotImplementedError("Static and local group-wise activation quantization is not supported")
 
             if inputs.strategy not in (
                 QuantizationStrategy.TOKEN,
@@ -77,8 +92,7 @@ class QuantizationScheme(BaseModel):
                 QuantizationStrategy.ATTN_HEAD,
             ):
                 raise NotImplementedError(
-                    f"Using {inputs.strategy} strategy is not supported for "
-                    "activation quantization"
+                    f"Using {inputs.strategy} strategy is not supported for activation quantization"
                 )
 
             if inputs.actorder is not None:
@@ -88,9 +102,7 @@ class QuantizationScheme(BaseModel):
             raise ValueError("Cannot apply actorder to output activations")
 
         if fmt == QuantizationFormat.mixed_precision:
-            raise ValueError(
-                "mixed-precision cannot be set as a format for a QuantizationScheme"
-            )
+            raise ValueError("mixed-precision cannot be set as a format for a QuantizationScheme")
 
         if (
             inputs
@@ -107,12 +119,12 @@ class QuantizationScheme(BaseModel):
                 inputs.group_size,
             )
 
-        return model
+        return self
 
     model_config = ConfigDict(extra="forbid")
 
 
-def scheme_for_qir_module(module: nn.Module, targets: list[str] | None = None) -> QuantizationScheme | None:
+def scheme_for_qir_module(module: nn.Module, targets: Optional[List[str]] = None) -> Optional[QuantizationScheme]:
     """由 QIR 模块实例构造对应的 ``QuantizationScheme``。"""
     preset = QIR_MODULE_PRESET_MAP.get(type(module))
     if preset is None:
@@ -120,15 +132,14 @@ def scheme_for_qir_module(module: nn.Module, targets: list[str] | None = None) -
     return preset_name_to_scheme(preset, targets or ["Linear"])
 
 
-def preset_name_to_scheme(name: str, targets: list[str]) -> QuantizationScheme:
+def preset_name_to_scheme(name: str, targets: List[str]) -> QuantizationScheme:
     """由 preset 名称构造 ``QuantizationScheme``。"""
     name = name.upper()
     if name not in PRESET_SCHEMES:
         available = list(PRESET_SCHEMES.keys())
-        logger.error("Unknown preset scheme %s, available presets: %s", name, available)
-        raise KeyError(
-            f"Unknown preset scheme name {name}, "
-            f"available names: {available}"
+        raise SchemaValidateError(
+            f"Unknown preset scheme name {name}, available names: {available}",
+            action="Check QIR_MODULE_PRESET_MAP and PRESET_SCHEMES configuration.",
         )
     scheme_args = deepcopy(PRESET_SCHEMES[name])
     return QuantizationScheme(targets=targets, **scheme_args)
