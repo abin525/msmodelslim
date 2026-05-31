@@ -2,18 +2,46 @@
 # -*- coding: UTF-8 -*-
 
 """
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+
 compressed-tensors QuantizationScheme 预设，与 msmodelslim QIR 模块一一对应。
 
 每个 PRESET 名称对应 ``msmodelslim.ir`` 中一个 ``AutoFakeQuantLinear`` 子类；
 ``QIR_MODULE_PRESET_MAP`` 提供 QIR 类型 → preset 名称的反向索引。
+
+Portions of this file are derived from ``compressed_tensors.quantization.quant_scheme``
+(https://github.com/neuralmagic/compressed-tensors), which includes code originally
+contributed to the vLLM project. See the SPDX notice below and
+``msmodelslim/Third_Party_Open_Source_Software_Notice``.
 """
+
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Apache-2.0 licensed portions above remain under Apache-2.0.
+# Huawei modifications to this file are licensed under Mulan PSL v2.
 
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Dict, Type
+from typing import Dict, List, Optional, Type
 from msmodelslim import logger
 from msmodelslim.format.compressed_tensors_format.config.base import QuantizationFormat
+from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.format.compressed_tensors_format.quantization.quant_args import (
     QuantizationArgs,
     QuantizationStrategy,
@@ -46,11 +74,11 @@ class QuantizationScheme(BaseModel):
     :param format: 层压缩格式
     """
 
-    targets: list[str]
-    weights: QuantizationArgs | None = None
-    input_activations: QuantizationArgs | None = None
-    output_activations: QuantizationArgs | None = None
-    format: QuantizationFormat | None = None
+    targets: List[str]
+    weights: Optional[QuantizationArgs] = None
+    input_activations: Optional[QuantizationArgs] = None
+    output_activations: Optional[QuantizationArgs] = None
+    format: Optional[QuantizationFormat] = None
 
     @model_validator(mode="after")
     def validate_model_after(model: "QuantizationScheme") -> "QuantizationScheme":
@@ -112,7 +140,9 @@ class QuantizationScheme(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-def scheme_for_qir_module(module: nn.Module, targets: list[str] | None = None) -> QuantizationScheme | None:
+def scheme_for_qir_module(
+    module: nn.Module, targets: Optional[List[str]] = None
+) -> Optional[QuantizationScheme]:
     """由 QIR 模块实例构造对应的 ``QuantizationScheme``。"""
     preset = QIR_MODULE_PRESET_MAP.get(type(module))
     if preset is None:
@@ -120,15 +150,14 @@ def scheme_for_qir_module(module: nn.Module, targets: list[str] | None = None) -
     return preset_name_to_scheme(preset, targets or ["Linear"])
 
 
-def preset_name_to_scheme(name: str, targets: list[str]) -> QuantizationScheme:
+def preset_name_to_scheme(name: str, targets: List[str]) -> QuantizationScheme:
     """由 preset 名称构造 ``QuantizationScheme``。"""
     name = name.upper()
     if name not in PRESET_SCHEMES:
         available = list(PRESET_SCHEMES.keys())
-        logger.error("Unknown preset scheme %s, available presets: %s", name, available)
-        raise KeyError(
-            f"Unknown preset scheme name {name}, "
-            f"available names: {available}"
+        raise SchemaValidateError(
+            f"Unknown preset scheme name {name}, available names: {available}",
+            action="Check QIR_MODULE_PRESET_MAP and PRESET_SCHEMES configuration.",
         )
     scheme_args = deepcopy(PRESET_SCHEMES[name])
     return QuantizationScheme(targets=targets, **scheme_args)

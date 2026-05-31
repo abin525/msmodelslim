@@ -1,7 +1,25 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-"""与 ``compressed_tensors.quantization.quant_config`` 对齐的量化配置模型。"""
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+
+与 ``compressed_tensors.quantization.quant_config`` 对齐的量化配置模型。
+"""
 
 from __future__ import annotations
 
@@ -29,6 +47,12 @@ from msmodelslim.format.compressed_tensors_format.quantization.quant_scheme impo
 from pydantic import BaseModel, ConfigDict, Field
 from torch import nn
 
+__all__ = [
+    "QuantizationStatus",
+    "QuantizationConfig",
+    "DEFAULT_QUANTIZATION_METHOD",
+]
+
 DEFAULT_QUANTIZATION_METHOD = "compressed-tensors"
 
 
@@ -47,7 +71,7 @@ class QuantizationConfig(BaseModel):
 
     config_groups: Dict[str, Union[QuantizationScheme, List[str]]]
     quant_method: str = DEFAULT_QUANTIZATION_METHOD
-    format: str | QuantizationFormat = QuantizationFormat.int_quantized
+    format: Union[str, QuantizationFormat] = QuantizationFormat.int_quantized
     quantization_status: QuantizationStatus = QuantizationStatus.COMPRESSED
     global_compression_ratio: Optional[float] = None
     ignore: Optional[List[str]] = Field(default_factory=list)
@@ -95,10 +119,3 @@ class QuantizationConfig(BaseModel):
             TRANSFORM_CONFIG_NAME: {},
             **qconfig_data,
         }
-
-
-__all__ = [
-    "QuantizationStatus",
-    "QuantizationConfig",
-    "DEFAULT_QUANTIZATION_METHOD",
-]

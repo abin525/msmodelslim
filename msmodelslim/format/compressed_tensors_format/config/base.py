@@ -17,7 +17,19 @@ EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
 MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
+
+Portions of this file (``QuantizationFormat``) are derived from
+``compressed_tensors.config.base.CompressionFormat``
+(https://github.com/neuralmagic/compressed-tensors), which includes code originally
+contributed to the vLLM project. See the SPDX notice below and
+``msmodelslim/Third_Party_Open_Source_Software_Notice``.
 """
+
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Apache-2.0 licensed portions above remain under Apache-2.0.
+# Huawei modifications to this file are licensed under Mulan PSL v2.
 
 
 from enum import Enum, unique
