@@ -17,8 +17,19 @@ EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
 MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
+
+Portions of this file (``QuantizationFormat``) are derived from
+``compressed_tensors.config.base.CompressionFormat``
+(https://github.com/neuralmagic/compressed-tensors).
+Copyright (c) 2021-present Neuralmagic Inc. All Rights Reserved.
+See the SPDX notice below and ``msmodelslim/Third_Party_Open_Source_Software_Notice``.
 """
 
+# SPDX-FileCopyrightText: Copyright (c) 2021-present Neuralmagic Inc.
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Apache-2.0 licensed portions above remain under Apache-2.0.
+# Huawei modifications to this file are licensed under Mulan PSL v2.
 
 from enum import Enum, unique
 
@@ -27,6 +38,8 @@ SPARSITY_CONFIG_NAME = "sparsity_config"
 TRANSFORM_CONFIG_NAME = "transform_config"
 COMPRESSION_VERSION_NAME = "version"
 QUANTIZATION_METHOD_NAME = "quant_method"
+# Written to config.json ``version``; aligned with compressed-tensors schema.
+DEFAULT_COMPRESSION_VERSION = "0.13.0"
 
 
 @unique
@@ -52,4 +65,5 @@ __all__ = [
     "TRANSFORM_CONFIG_NAME",
     "COMPRESSION_VERSION_NAME",
     "QUANTIZATION_METHOD_NAME",
+    "DEFAULT_COMPRESSION_VERSION",
 ]
