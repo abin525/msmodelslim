@@ -656,9 +656,9 @@ class KimiK25ModelAdapter(
 
         for name, module in root_module.named_modules():
             if 'Attention' in module.__class__.__name__ and should_inject(f"{root_name}.{name}" if root_name else name):
-                root_module.set_submodule(f"{name}.fa_q", FA3QuantPlaceHolder(ratio=0.9999))
+                # root_module.set_submodule(f"{name}.fa_q", FA3QuantPlaceHolder(ratio=0.9999))
                 root_module.set_submodule(f"{name}.fa_k", FA3QuantPlaceHolder(ratio=0.9999))
-                root_module.set_submodule(f"{name}.fa_v", FA3QuantPlaceHolder(ratio=1.0))
+                root_module.set_submodule(f"{name}.fa_v", FA3QuantPlaceHolder(ratio=0.9999))
                 _wrap_attention_forward(module)
 
     def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:

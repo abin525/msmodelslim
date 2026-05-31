@@ -57,11 +57,11 @@ spec:
     - type: "fa3_quant"
       qconfig:
         dtype: "fp8_e4m3"
-        scope: "per_tensor"
+        scope: "per_head"
         symmetric: True
         method: "minmax"
       include:
-        - "*self_attn"
+        - "*"
 
   dataset: calibImages
   save:

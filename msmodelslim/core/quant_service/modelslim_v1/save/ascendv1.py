@@ -521,10 +521,13 @@ class AscendV1Saver(AutoSaverProcessor):
         # 对于1维张量（fa_k.scale, fa_v.scale），转化为2维（与fa_q.scale对齐维数）
         if scale.dim() == 1:
             scale = scale.unsqueeze(-1)
-        offset = torch.zeros_like(scale, dtype=torch.int8)
+        # offset = torch.zeros_like(scale, dtype=torch.int8)
         self.write_tensor(prefix + ".scale", "FAQuant", scale)
-        self.write_tensor(prefix + ".offset", "FAQuant", offset)
+        # self.write_tensor(prefix + ".offset", "FAQuant", offset)
         self.json_append['fa_quant_type'] = "FAKQuant"
+        parent_prefix = prefix.rsplit('.', 1)[0]
+        quant_type_key = parent_prefix + ".quant_type"
+        self.json_writer.write(quant_type_key, "FP8_MIX")
 
     def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
         # 对于 per-token 动态量化，保存 quant_type 标签
