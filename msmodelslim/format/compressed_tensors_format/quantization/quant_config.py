@@ -1,6 +1,15 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+#
+# Portions of this file are derived from compressed_tensors.quantization.quant_config
+# (https://github.com/neuralmagic/compressed-tensors).
+# See msmodelslim/Third_Party_Open_Source_Software_Notice.
+#
+# Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
 """与 ``compressed_tensors.quantization.quant_config`` 对齐的量化配置模型。"""
 
 from __future__ import annotations
@@ -11,6 +20,7 @@ from typing import Any, Dict, List, Optional, Union
 from msmodelslim import logger
 from msmodelslim.format.compressed_tensors_format.config.base import (
     COMPRESSION_VERSION_NAME,
+    DEFAULT_COMPRESSION_VERSION,
     QUANTIZATION_METHOD_NAME,
     SPARSITY_CONFIG_NAME,
     TRANSFORM_CONFIG_NAME,
@@ -28,6 +38,12 @@ from msmodelslim.format.compressed_tensors_format.quantization.quant_scheme impo
 )
 from pydantic import BaseModel, ConfigDict, Field
 from torch import nn
+
+__all__ = [
+    "QuantizationStatus",
+    "QuantizationConfig",
+    "DEFAULT_QUANTIZATION_METHOD",
+]
 
 DEFAULT_QUANTIZATION_METHOD = "compressed-tensors"
 
@@ -47,7 +63,7 @@ class QuantizationConfig(BaseModel):
 
     config_groups: Dict[str, Union[QuantizationScheme, List[str]]]
     quant_method: str = DEFAULT_QUANTIZATION_METHOD
-    format: str | QuantizationFormat = QuantizationFormat.int_quantized
+    format: Union[str, QuantizationFormat] = QuantizationFormat.int_quantized
     quantization_status: QuantizationStatus = QuantizationStatus.COMPRESSED
     global_compression_ratio: Optional[float] = None
     ignore: Optional[List[str]] = Field(default_factory=list)
@@ -82,23 +98,13 @@ class QuantizationConfig(BaseModel):
             ignore=infer_ignore(model),
         )
 
-
     def to_quantization_config_dict(self) -> Dict[str, Any]:
         """生成写入 ``config.json`` 的 ``quantization_config`` 字段内容。"""
-        import compressed_tensors
-
         qconfig_data = self.model_dump(exclude={"quant_method"})
         return {
-            COMPRESSION_VERSION_NAME: compressed_tensors.__version__,
+            COMPRESSION_VERSION_NAME: DEFAULT_COMPRESSION_VERSION,
             QUANTIZATION_METHOD_NAME: DEFAULT_QUANTIZATION_METHOD,
             SPARSITY_CONFIG_NAME: {},
             TRANSFORM_CONFIG_NAME: {},
             **qconfig_data,
         }
-
-
-__all__ = [
-    "QuantizationStatus",
-    "QuantizationConfig",
-    "DEFAULT_QUANTIZATION_METHOD",
-]
