@@ -1,14 +1,31 @@
-# SPDX-License-Identifier: Apache-2.0
-# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+# Copyright (c) 2021 - present / Neuralmagic, Inc. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Portions of this file are derived from ``compressed_tensors.quantization.quant_args``
+# (https://github.com/neuralmagic/compressed-tensors).
+# See ``msmodelslim/Third_Party_Open_Source_Software_Notice``.
+#
+# Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 import warnings
 from enum import Enum
-from typing import Any
+from typing import Any, Dict, List, Optional, Union
 
 import torch
-from compressed_tensors.quantization.quant_args import FP8_E4M3_DATA
-from compressed_tensors.utils import Aliasable
-from compressed_tensors.utils.type import TorchDtype
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -17,6 +34,23 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+
+# Minimal shims forked from compressed_tensors.utils / quant_args; see Third_Party notice.
+TorchDtype = Union[str, torch.dtype]
+
+
+class Aliasable:
+    @staticmethod
+    def get_aliases() -> Dict[str, str]:
+        return {}
+
+
+class _FP8E4M3Data:
+    dtype = getattr(torch, "float8_e4m3fn", torch.float16)
+
+
+FP8_E4M3_DATA = _FP8E4M3Data()
 
 
 __all__ = [
@@ -44,7 +78,7 @@ class QuantizationStrategy(str, Enum):
     CHANNEL = "channel"
     GROUP = "group"
     BLOCK = "block"
-    TOKEN = "token"
+    TOKEN = "token"  # nosec B105 - quantization strategy name, not a credential
     TENSOR_GROUP = "tensor_group"
     ATTN_HEAD = "attn_head"
 
@@ -82,7 +116,7 @@ class ActivationOrdering(Aliasable, str, Enum):
     STATIC = "static"
 
     @staticmethod
-    def get_aliases() -> dict[str, str]:
+    def get_aliases() -> Dict[str, str]:
         return {
             "dynamic": "group",
             "static": "weight",
@@ -113,21 +147,21 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
     num_bits: int = 8
     type: QuantizationType = QuantizationType.INT
     symmetric: bool = True
-    group_size: int | None = None
-    strategy: QuantizationStrategy | None = None
-    block_structure: list[int] | None = None
-    dynamic: DynamicType | bool = False
-    actorder: ActivationOrdering | bool | None = None
-    scale_dtype: TorchDtype | None = None
-    zp_dtype: TorchDtype | None = None
-    observer: str | None = Field(
+    group_size: Optional[int] = None
+    strategy: Optional[QuantizationStrategy] = None
+    block_structure: Optional[List[int]] = None
+    dynamic: Union[DynamicType, bool] = False
+    actorder: Optional[Union[ActivationOrdering, bool]] = None
+    scale_dtype: Optional[TorchDtype] = None
+    zp_dtype: Optional[TorchDtype] = None
+    observer: Optional[str] = Field(
         default=None,
         description=(
             "Determines the method of computing quantization parameters (scales and "
             "zero-points). Defaults to min-max when not using dynamic quantization"
         ),
     )
-    observer_kwargs: dict[str, Any] = Field(
+    observer_kwargs: Dict[str, Any] = Field(
         default_factory=dict,
         description=(
             "optional dict of kwargs to be passed directly to torch quantization "
@@ -142,6 +176,7 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
         return str(dtype)
 
     @field_validator("type", mode="before")
+    @classmethod
     def validate_type(cls, value) -> QuantizationType:
         if isinstance(value, str):
             return QuantizationType(value.lower())
@@ -149,20 +184,20 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
         return value
 
     @field_validator("group_size", mode="before")
-    def validate_group(cls, value) -> int | None:
+    @classmethod
+    def validate_group(cls, value) -> Optional[int]:
         if value is None:
             return value
 
         if value < -1:
             raise ValueError(
-                f"Invalid group size {value}. Use group_size > 0 for "
-                "strategy='group' and group_size = -1 for 'channel'"
+                f"Invalid group size {value}. Use group_size > 0 for strategy='group' and group_size = -1 for 'channel'"
             )
 
         return value
 
     @field_validator("block_structure", mode="before")
-    def validate_block_structure(cls, value) -> list[int] | None:
+    def validate_block_structure(cls, value) -> Optional[List[int]]:
         if value is None:
             return value
         # For backward compatibility, allow string format "2x4", "8x16", etc.
@@ -170,30 +205,24 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
             try:
                 return [int(x) for x in value.split("x")]
             except Exception:
-                raise ValueError(
-                    f"Invalid block_structure '{value}'. Must be a list of ints "
-                    "[rows, cols]."
-                )
+                raise ValueError(f"Invalid block_structure '{value}'. Must be a list of ints [rows, cols].")
         if isinstance(value, (list, tuple)):
             if len(value) != 2 or not all(isinstance(v, int) for v in value):
-                raise ValueError(
-                    f"Invalid block_structure '{value}'. Must be a list of ints "
-                    "[rows, cols]."
-                )
+                raise ValueError(f"Invalid block_structure '{value}'. Must be a list of ints [rows, cols].")
             return list(value)
-        raise ValueError(
-            f"Invalid block_structure '{value}'. Must be a list of ints [rows, cols]."
-        )
+        raise ValueError(f"Invalid block_structure '{value}'. Must be a list of ints [rows, cols].")
 
     @field_validator("strategy", mode="before")
-    def validate_strategy(cls, value) -> QuantizationStrategy | None:
+    @classmethod
+    def validate_strategy(cls, value) -> Optional[QuantizationStrategy]:
         if isinstance(value, str):
             return QuantizationStrategy(value.lower())
 
         return value
 
     @field_validator("actorder", mode="before")
-    def validate_actorder(cls, value) -> ActivationOrdering | None:
+    @classmethod
+    def validate_actorder(cls, value) -> Optional[ActivationOrdering]:
         if isinstance(value, bool):
             return ActivationOrdering.GROUP if value else None
 
@@ -203,22 +232,23 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
         return value
 
     @field_validator("dynamic", mode="before")
-    def validate_dynamic(cls, value) -> DynamicType | bool:
+    @classmethod
+    def validate_dynamic(cls, value) -> Union[DynamicType, bool]:
         if isinstance(value, str):
             return DynamicType(value.lower())
         return value
 
     @model_validator(mode="after")
-    def validate_model_after(model: "QuantizationArgs") -> "QuantizationArgs":
+    def validate_model_after(self) -> "QuantizationArgs":
         # extract user-passed values from dictionary
-        strategy = model.strategy
-        group_size = model.group_size
-        block_structure = model.block_structure
-        actorder = model.actorder
-        dynamic = model.dynamic
-        observer = model.observer
-        dynamic = model.dynamic
-        zp_dtype = model.zp_dtype
+        strategy = self.strategy
+        group_size = self.group_size
+        block_structure = self.block_structure
+        actorder = self.actorder
+        dynamic = self.dynamic
+        observer = self.observer
+        dynamic = self.dynamic
+        zp_dtype = self.zp_dtype
 
         # infer strategy
         if strategy is None:
@@ -236,22 +266,16 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
 
         # validate token strategy
         if strategy == QuantizationStrategy.TOKEN and not dynamic:
-            raise ValueError(
-                "Cannot perform static token quantization, please use `dynamic=True`"
-            )
+            raise ValueError("Cannot perform static token quantization, please use `dynamic=True`")
 
         # validate group strategy
         if strategy in (QuantizationStrategy.GROUP, QuantizationStrategy.TENSOR_GROUP):
             if group_size is None or group_size <= 0:
-                raise ValueError(
-                    f"strategy {strategy} requires group_size to be "
-                    "set to a positive value"
-                )
+                raise ValueError(f"strategy {strategy} requires group_size to be set to a positive value")
         if (
             group_size is not None
             and group_size > 0
-            and strategy
-            not in (QuantizationStrategy.GROUP, QuantizationStrategy.TENSOR_GROUP)
+            and strategy not in (QuantizationStrategy.GROUP, QuantizationStrategy.TENSOR_GROUP)
         ):
             raise ValueError("group_size requires strategy to be set to 'group'")
 
@@ -259,9 +283,9 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
         has_block_strategy = strategy == QuantizationStrategy.BLOCK
         has_block_structure = block_structure is not None
         if has_block_strategy and not has_block_structure:
-            raise ValueError(f"Block strategy requires block structure\n{model}")
+            raise ValueError(f"Block strategy requires block structure\n{self}")
         if has_block_structure and not has_block_strategy:
-            raise ValueError(f"Block structure requires block strategy\n{model}")
+            raise ValueError(f"Block structure requires block strategy\n{self}")
 
         # validate activation ordering and strategy
         if actorder is not None and strategy not in (
@@ -269,8 +293,7 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
             QuantizationStrategy.TENSOR_GROUP,
         ):
             raise ValueError(
-                "Must use group or tensor_group quantization strategy in "
-                "order to apply activation ordering"
+                "Must use group or tensor_group quantization strategy in order to apply activation ordering"
             )
 
         # infer observer w.r.t. dynamic
@@ -282,24 +305,15 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
                 QuantizationStrategy.GROUP,
             )
             if strategy not in supported_strategies:
-                raise ValueError(
-                    f"One of {supported_strategies} must be used for dynamic quant."
-                )
+                raise ValueError(f"One of {supported_strategies} must be used for dynamic quant.")
 
-            if (
-                dynamic == DynamicType.LOCAL
-                and strategy != QuantizationStrategy.TENSOR_GROUP
-            ):
+            if dynamic == DynamicType.LOCAL and strategy != QuantizationStrategy.TENSOR_GROUP:
                 raise ValueError("local is only supported for strategy tensor_group")
 
             if observer is not None:
                 if dynamic is True:  # checking if dynamic is True, not "local"
-                    if (
-                        observer != "memoryless"
-                    ):  # avoid annoying users with old configs
-                        warnings.warn(
-                            "No observer is used for dynamic quant., setting to None"
-                        )
+                    if observer != "memoryless":  # avoid annoying users with old configs
+                        warnings.warn("No observer is used for dynamic quant., setting to None")
                     observer = None
             else:
                 if dynamic == DynamicType.LOCAL:
@@ -310,16 +324,16 @@ class QuantizationArgs(BaseModel, use_enum_values=True):
             observer = "memoryless_minmax"
 
         if zp_dtype is None:
-            if model.num_bits == 4 and model.type == QuantizationType.FLOAT:
+            if self.num_bits == 4 and self.type == QuantizationType.FLOAT:
                 zp_dtype = FP8_E4M3_DATA.dtype
             else:
-                zp_dtype = model.pytorch_dtype()
+                zp_dtype = self.pytorch_dtype()
 
         # write back modified values
-        model.strategy = strategy
-        model.observer = observer
-        model.zp_dtype = zp_dtype
-        return model
+        self.strategy = strategy
+        self.observer = observer
+        self.zp_dtype = zp_dtype
+        return self
 
     def pytorch_dtype(self) -> torch.dtype:
         if self.type == QuantizationType.FLOAT:
