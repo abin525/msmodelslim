@@ -342,7 +342,7 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 
 #### save - 保存器配置字段
 
-**作用**: 定义量化结果的保存器列表。
+**作用**: 定义量化结果的保存器列表。modelslim_v1 当前支持 `ascendv1_saver`（昇腾推理，默认）、`compressed_tensors`（vLLM 等 HF 生态）两种保存器，格式对比见 [格式支持矩阵](../../quantization_formats/README.md)。
 
 ##### ascendv1_saver
 
@@ -363,6 +363,64 @@ spec:
 |--------|------|------|
 | type | 保存器类型标识 | 固定值"ascendv1_saver"，用于标识这是一个Ascend格式保存器 |
 | part_file_size | 分片文件大小 | 分片文件的大小，单位为GB |
+
+##### compressed_tensors
+
+**作用**: 保存为 [compressed-tensors](../../quantization_formats/compressed_tensors.md) 格式，面向 HuggingFace 生态推理框架（如 vLLM）。量化元数据写入 `config.json` 的 `quantization_config` 字段，权重写入 `model*.safetensors`。
+
+**适用场景**:
+
+- 目标推理框架为 vLLM 等支持 HF `quantization_config` 的引擎
+- 当前支持 **W8A8 静态量化**（`act.scope: "per_tensor"`）与 **W8A8 动态量化**（`act.scope: "per_token"`）
+
+**配置示例**:
+
+```yaml
+spec:
+  save:
+    - type: "compressed_tensors"   # 保存器类型：保存为 compressed-tensors 格式
+      part_file_size: 4            # 分片文件大小（GB），0 表示不分片
+```
+
+**字段说明**:
+
+| 字段名 | 作用 | 说明 |
+|--------|------|------|
+| type | 保存器类型标识 | 固定值 `"compressed_tensors"` |
+| part_file_size | 分片文件大小 | 分片文件的大小，单位为 GB；`0` 表示不分片 |
+
+**使用限制**:
+
+- 当前仅支持线性层量化，不支持 KV Cache 量化
+- 不支持分布式导出
+
+格式协议与张量命名详见 [compressed-tensors 格式说明](../../quantization_formats/compressed_tensors.md)。
+
+**完整配置示例**（W8A8 静态量化 + compressed-tensors 保存）:
+
+```yaml
+apiversion: modelslim_v1
+
+spec:
+  process:
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "per_tensor"      # W8A8 Static：激活静态量化
+          dtype: "int8"
+          symmetric: False
+          method: "minmax"
+        weight:
+          scope: "per_channel"
+          dtype: "int8"
+          symmetric: True
+          method: "minmax"
+      include: ["*"]
+
+  save:
+    - type: "compressed_tensors"
+      part_file_size: 4
+```
 
 #### dataset - 校准数据集配置
 
