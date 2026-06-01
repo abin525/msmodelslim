@@ -312,7 +312,7 @@ class KimiK2ModelAdapter(DefaultModelAdapter,
         for _, module in model.named_modules():
             if isinstance(module, qir.W4A8DynamicFakeQuantLinear):
                 use_w4a8 = True
-            if isinstance(module, qir.FakeQuantActivationPerHead):
+            if isinstance(module, (qir.INT8FakeQuantActivationPerHead, qir.FP8FakeQuantActivationPerHead)):
                 use_c8 = True
             if use_w4a8 and use_c8:
                 break

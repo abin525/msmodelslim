@@ -604,7 +604,7 @@ class TestDeepSeekV3ModelAdapter(unittest.TestCase):
                     mock_w4a8.__class__ = qir.W4A8DynamicFakeQuantLinear
                     model_with_c8.linear1 = mock_w4a8
                     mock_c8 = nn.Module()
-                    mock_c8.__class__ = qir.FakeQuantActivationPerHead
+                    mock_c8.__class__ = qir.INT8FakeQuantActivationPerHead
                     model_with_c8.activation1 = mock_c8
 
                     adapter.ascendv1_save_postprocess(model_with_c8, tmpdir)
