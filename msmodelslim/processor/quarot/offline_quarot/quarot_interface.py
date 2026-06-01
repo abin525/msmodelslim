@@ -24,7 +24,7 @@ from enum import Enum
 from abc import abstractmethod
 from dataclasses import dataclass
 
-from ..common.quarot_utils import QuaRotMode, create_rot
+from ..common.quarot_utils import QuaRotMode, create_rot, GLOBAL_DTYPE
 
 
 class RotSide(Enum):
