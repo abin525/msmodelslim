@@ -400,7 +400,7 @@ class Wan2Point1Adapter(
         if "t2i" in args.task and args.frame_num != 1:
             raise UnsupportedError("Unsupported frame_num %r for task %r" % (args.frame_num, args.task))
 
-        args.base_seed = args.base_seed if args.base_seed >= 0 else random.randint(0, sys.maxsize)  # noqa
+        args.base_seed = args.base_seed if args.base_seed >= 0 else random.randint(0, sys.maxsize)
         # Size check
         if args.size not in SUPPORTED_SIZES[args.task]:
             raise UnsupportedError(

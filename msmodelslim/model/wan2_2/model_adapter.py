@@ -497,7 +497,7 @@ class Wan2Point2Adapter(
         if args.frame_num is None:
             args.frame_num = cfg.frame_num
 
-        args.base_seed = args.base_seed if args.base_seed >= 0 else random.randint(0, sys.maxsize)  # noqa
+        args.base_seed = args.base_seed if args.base_seed >= 0 else random.randint(0, sys.maxsize)
 
         if not isinstance(args.sample_steps, int):
             raise SchemaValidateError(f"sample_steps must be an integer, got {type(args.sample_steps).__name__}")
