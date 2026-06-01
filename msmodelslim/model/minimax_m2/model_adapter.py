@@ -57,6 +57,7 @@ from ..interface_hub import (
     FlexSmoothQuantInterface,
     IterSmoothInterface,
     ModelSlimPipelineInterfaceV1,
+    QuaRotInterface,
 )
 
 
@@ -103,6 +104,7 @@ class MiniMaxM2ModelAdapter(
     ModelSlimPipelineInterfaceV1,
     FlexSmoothQuantInterface,
     IterSmoothInterface,
+    QuaRotInterface,
     AscendV1SaveInterface,
 ):
     """Model adapter for MiniMax-M2 quantization.
@@ -480,6 +482,101 @@ class MiniMaxM2ModelAdapter(
                 )
 
         return adapter_config
+
+    # ------------------------------------------------------------------ #
+    # QuaRot mapping
+    # ------------------------------------------------------------------ #
+
+    def get_ln_fuse_map(self) -> Tuple[Dict[str, List[str]], Dict[str, List[str]]]:
+        return {}, self._get_quarot_ln_fuse_map()
+
+    def get_bake_names(self) -> Tuple[List[str], List[str]]:
+        return [], []
+
+    def get_rotate_map(
+        self,
+        block_size: int,
+    ) -> Tuple[List[QuaRotInterface.RotatePair], List[QuaRotInterface.RotatePair]]:
+        hidden_size = getattr(self.config, "hidden_size")
+        head_dim = self._get_head_dim()
+
+        rot = QuaRotInterface.get_rotate_command(
+            size=hidden_size,
+            block_size=block_size,
+            mode=QuaRotInterface.QuaRotMode.HADAMARD,
+        )
+        rot_uv = QuaRotInterface.get_rotate_command(
+            size=head_dim,
+            block_size=block_size,
+            mode=QuaRotInterface.QuaRotMode.HADAMARD,
+        )
+
+        pre_run = QuaRotInterface.RotatePair(
+            left_rot={},
+            right_rot={"model.embed_tokens": rot},
+        )
+
+        left_rot: Dict[str, torch.Tensor] = {}
+        right_rot: Dict[str, torch.Tensor] = {"lm_head": rot}
+        left_rot_uv: Dict[str, torch.Tensor] = {}
+        right_rot_uv: Dict[str, torch.Tensor] = {}
+
+        num_layers = getattr(self.config, "num_hidden_layers", 62)
+        num_experts = getattr(self.config, "num_local_experts", 256)
+
+        for layer_idx in range(num_layers):
+            layer_prefix = f"model.layers.{layer_idx}"
+            right_rot.update(
+                {
+                    f"{layer_prefix}.self_attn.q_proj": rot,
+                    f"{layer_prefix}.self_attn.k_proj": rot,
+                    f"{layer_prefix}.self_attn.v_proj": rot,
+                    f"{layer_prefix}.block_sparse_moe.gate": rot,
+                }
+            )
+            left_rot[f"{layer_prefix}.self_attn.o_proj"] = rot
+
+            for expert_idx in range(num_experts):
+                expert_prefix = f"{layer_prefix}.block_sparse_moe.experts.{expert_idx}"
+                right_rot[f"{expert_prefix}.w1"] = rot
+                right_rot[f"{expert_prefix}.w3"] = rot
+                left_rot[f"{expert_prefix}.w2"] = rot
+
+            left_rot_uv[f"{layer_prefix}.self_attn.v_proj"] = rot_uv
+            right_rot_uv[f"{layer_prefix}.self_attn.o_proj"] = rot_uv
+
+        rotate_pairs = [
+            QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot),
+            QuaRotInterface.RotatePair(left_rot=left_rot_uv, right_rot=right_rot_uv),
+        ]
+        return [pre_run], rotate_pairs
+
+    def _get_quarot_ln_fuse_map(self) -> Dict[str, List[str]]:
+        ln_linear_map: Dict[str, List[str]] = {}
+        num_layers = getattr(self.config, "num_hidden_layers", 62)
+        num_experts = getattr(self.config, "num_local_experts", 256)
+
+        for layer_idx in range(num_layers):
+            layer_prefix = f"model.layers.{layer_idx}"
+            ln_linear_map[f"{layer_prefix}.input_layernorm"] = [
+                f"{layer_prefix}.self_attn.q_proj",
+                f"{layer_prefix}.self_attn.k_proj",
+                f"{layer_prefix}.self_attn.v_proj",
+            ]
+
+            moe_targets = [f"{layer_prefix}.block_sparse_moe.gate"]
+            for expert_idx in range(num_experts):
+                expert_prefix = f"{layer_prefix}.block_sparse_moe.experts.{expert_idx}"
+                moe_targets.extend([f"{expert_prefix}.w1", f"{expert_prefix}.w3"])
+            ln_linear_map[f"{layer_prefix}.post_attention_layernorm"] = moe_targets
+
+        ln_linear_map["model.norm"] = ["lm_head"]
+        return ln_linear_map
+
+    def _get_head_dim(self) -> int:
+        if hasattr(self.config, "head_dim"):
+            return int(self.config.head_dim)
+        return int(self.config.hidden_size // self.config.num_attention_heads)
 
     # ------------------------------------------------------------------ #
     # weight loading (prefix-scoped, FP8 -> BF16 dequant)
