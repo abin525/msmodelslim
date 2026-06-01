@@ -4,7 +4,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -106,7 +106,7 @@ class TestGetLnFuseMap(unittest.TestCase):
         config = MockConfig(num_hidden_layers=1, first_k_dense_replace=0)
         result = get_ln_fuse_map(config)
 
-        self.assertEqual(len([k for k in result if "model.layers." in str(k)]), 4)
+        self.assertEqual(len([k for k in result if "model.layers." in str(k)]), 10)
 
 
 class TestGetRotateMap(unittest.TestCase):

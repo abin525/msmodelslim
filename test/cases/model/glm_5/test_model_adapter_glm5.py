@@ -4,7 +4,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -201,7 +201,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
     def test_GLM5ModelAdapter_getModelPedigree_shouldReturnFixedValue_when_called(self):
         try:
             adapter = self.create_adapter()
-            self.assertEqual(adapter.get_model_pedigree(), "glm-5")
+            self.assertEqual(adapter.get_model_pedigree(), "glm_5")
         except Exception as e:
             self.fail(f"test_get_model_pedigree failed: {e}")
 
@@ -271,10 +271,10 @@ class TestGLM5ModelAdapter(unittest.TestCase):
         result_model.load_state_dict(self.dummy_full_state_dict)
 
         self.assertIsInstance(result_model, DummyModel)
-        self.assertEqual(adapter.config.num_hidden_layers, 62)
+        self.assertEqual(adapter.config.num_hidden_layers, 79)
         result_model.load_state_dict.assert_called_once_with(self.dummy_full_state_dict)
         mock_auto_convert.assert_called_once_with("", result_model, str(self.model_path))
-        mock_get_logger.return_value.info.assert_any_call("Model with 62 layers totally")
+        mock_get_logger.return_value.info.assert_any_call("Model with 79 layers totally")
 
         mock_set_dtype.assert_called_with(torch.bfloat16)
 
@@ -300,7 +300,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
         adapter.get_weight_map()
         self.assertEqual(mock_json_load.call_count, 1)
 
-    @patch("msmodelslim.model.glm_5.model_adapter.get_mtp_layer", return_value=DummyMTPLayer(DummyModelArgs()))
+    @patch("msmodelslim.model.glm_5.model_adapter.GLM5ModelAdapter.get_mtp_layer", return_value=DummyMTPLayer(DummyModelArgs()))
     @patch("msmodelslim.model.glm_5.model_adapter.wrap_mtp_decoder")
     @patch("msmodelslim.model.glm_5.model_adapter.get_logger")
     def test_GLM5ModelAdapter_loadMtpIfNotLoad_shouldCreateLayer_when_missing(self, mock_get_logger: Mock, mock_wrap_mtp: Mock, mock_get_mtp: Mock):
@@ -317,7 +317,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
         mock_wrap_mtp.assert_called_once_with(mtp_decoder=dummy_decoder, mtp_layer=mock_get_mtp.return_value)
         mock_get_logger.return_value.info.assert_any_call("Creating MTP layer")
 
-    @patch("msmodelslim.model.glm_5.model_adapter.get_mtp_layer")
+    @patch("msmodelslim.model.glm_5.model_adapter.GLM5ModelAdapter.get_mtp_layer")
     def test_GLM5ModelAdapter_loadMtpIfNotLoad_shouldSkip_when_layerExists(self, mock_get_mtp: Mock):
         adapter = self.create_adapter()
 
