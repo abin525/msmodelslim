@@ -129,8 +129,8 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
             )
         self.block_size = config.dtype.mx_finfo.block_size
 
-        # ceil_x value: max_val is rounded up to the nearest multiple of this value
-        self.ceil_x_value = config.ext.get("ceil_x_value", 6.0)
+        # ceil_x value: divisor in shared_exp = ceil(log2(max_val / ceil_x_value))
+        self.ceil_x_value = config.ext.get("ceil_x_value", 7.25)
 
         # observer for computing min/max per block
         minmax_config = MinMaxBlockObserverConfig(axes=self.raw_axes)
