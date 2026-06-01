@@ -4,7 +4,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -18,13 +18,12 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-import os
+
 import unittest
-from functools import lru_cache
-from unittest.mock import patch, MagicMock, mock_open
+from unittest.mock import patch, MagicMock
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.model.glm_5.convert_fp8_to_bf16 import (
     weight_dequant,
@@ -86,6 +85,7 @@ class TestWeightDequant(unittest.TestCase):
 class TestGetInvWeightMap(unittest.TestCase):
     def setUp(self):
         self.model_path = "/fake/model/path"
+        get_inv_weight_map.cache_clear()
 
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.json_safe_load")
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.os.path.join")
@@ -138,8 +138,6 @@ class TestGetInvWeightMap(unittest.TestCase):
         self.assertEqual(result1, result2)
         self.assertEqual(mock_json_load.call_count, 1)
 
-        get_inv_weight_map.cache_clear()
-
 
 class TestGetInvTensor(unittest.TestCase):
     def setUp(self):
@@ -152,7 +150,9 @@ class TestGetInvTensor(unittest.TestCase):
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.get_valid_read_path")
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.os.path.join")
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.dist.is_initialized")
-    def test_get_inv_tensor_shouldReturnTensor_when_singleProcess(self, mock_dist_init, mock_join, mock_read_path, mock_safe_open):
+    def test_get_inv_tensor_shouldReturnTensor_when_singleProcess(
+        self, mock_dist_init, mock_join, mock_read_path, mock_safe_open
+    ):
         mock_dist_init.return_value = False
         mock_join.return_value = "/fake/model/path/model-00001.safetensors"
         mock_read_path.return_value = "/fake/model/path/model-00001.safetensors"
@@ -197,7 +197,9 @@ class TestAutoConvertModuleFp8ToBf16(unittest.TestCase):
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.get_inv_weight_map")
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.convert_module_fp8_to_bf16")
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.get_logger")
-    def test_auto_convert_module_fp8_to_bf16_shouldLogWarning_when_keyErrorInSubMap(self, mock_logger, mock_convert, mock_get_map):
+    def test_auto_convert_module_fp8_to_bf16_shouldLogWarning_when_keyErrorInSubMap(
+        self, mock_logger, mock_convert, mock_get_map
+    ):
         mock_get_map.return_value = {"sub_module.weight": "file.safetensors"}
 
         module = nn.Linear(128, 256)
@@ -226,7 +228,9 @@ class TestAutoConvertModuleFp8ToBf16(unittest.TestCase):
 
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.get_inv_weight_map")
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.convert_module_fp8_to_bf16")
-    def test_auto_convert_module_fp8_to_bf16_shouldFilterSubMap_when_moduleHasNoMatchingSubNames(self, mock_convert, mock_get_map):
+    def test_auto_convert_module_fp8_to_bf16_shouldFilterSubMap_when_moduleHasNoMatchingSubNames(
+        self, mock_convert, mock_get_map
+    ):
         mock_get_map.return_value = {"other_module.weight": "file.safetensors"}
 
         module = nn.Linear(128, 256)
