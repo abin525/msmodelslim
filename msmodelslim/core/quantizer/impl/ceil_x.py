@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details.
 from typing import Optional
 
 import torch
+from pydantic import BaseModel
 
 import msmodelslim.ir as qir
 from msmodelslim.ir.api import quantize, dequantize
@@ -31,6 +32,19 @@ from msmodelslim.utils.exception import SpecError, SchemaValidateError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
 from ..base import AutoWeightQuantizer, QConfig
+
+
+class CeilXExtConfig(BaseModel):
+    """Structured config for ceil_x quantization method, parsed from QConfig.ext."""
+
+    model_config = {"extra": "forbid"}
+
+    axes: object = -1
+    ceil_x_value: float = 7.25
+    search_enabled: bool = False
+    search_min: float = 6.0
+    search_max: float = 12.0
+    search_step: float = 0.25
 
 
 def ceil_x_qparam(
@@ -120,21 +134,19 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
                 action="Please use dtype: mxfp4 for ceil_x method",
             )
 
-        self.config = config
+        self.ceil_cfg = CeilXExtConfig.model_validate(config.ext)
 
-        self.raw_axes = config.ext.get("axes", -1)
-        if not isinstance(self.raw_axes, (int, list)):
+        if not isinstance(self.ceil_cfg.axes, (int, list)):
             raise SchemaValidateError(
-                f"Invalid value for 'axes': {self.raw_axes}. Expected int or list[int]."
+                f"Invalid value for 'axes': {self.ceil_cfg.axes}. Expected int or list[int]."
             )
         self.block_size = config.dtype.mx_finfo.block_size
 
-        # ceil_x value: divisor in shared_exp = ceil(log2(max_val / ceil_x_value))
-        self.ceil_x_value = config.ext.get("ceil_x_value", 7.25)
-
         # observer for computing min/max per block
-        minmax_config = MinMaxBlockObserverConfig(axes=self.raw_axes)
+        minmax_config = MinMaxBlockObserverConfig(axes=self.ceil_cfg.axes)
         self.minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
+
+        self.config = config
 
         self.weight: Optional[QStorage] = None
         self.w_q_param: Optional[QParam] = None
@@ -166,7 +178,7 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
 
     def _quantize(self) -> None:
         weight_value = self.weight.value.detach()
-        axes = self.raw_axes
+        axes = self.ceil_cfg.axes
         axes = [axes] if isinstance(axes, int) else axes
         axes = [x + weight_value.ndim if x < 0 else x for x in axes]
 
@@ -182,30 +194,30 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         min_val, max_val = self.minmax_block_observer.get_min_max()
 
         # ceil_x search: find best value by MSE if enabled
-        if self.config.ext.get("ceil_x_search", False):
-            self.ceil_x_value = ceil_x_search_best(
+        if self.ceil_cfg.search_enabled:
+            self.ceil_cfg.ceil_x_value = ceil_x_search_best(
                 weight_value,
                 min_val,
                 max_val,
                 q_dtype=QDType(self.config.dtype),
                 q_scope=QScope(self.config.scope),
                 symmetric=self.config.symmetric,
-                axes=self.config.ext.get("axes"),
-                search_min=self.config.ext.get("ceil_x_search_min", 6.0),
-                search_max=self.config.ext.get("ceil_x_search_max", 12.0),
-                search_step=self.config.ext.get("ceil_x_search_step", 0.25),
+                axes=self.ceil_cfg.axes,
+                search_min=self.ceil_cfg.search_min,
+                search_max=self.ceil_cfg.search_max,
+                search_step=self.ceil_cfg.search_step,
             )
 
         self.w_q_param = ceil_x_qparam(
             min_val=min_val,
             max_val=max_val,
-            ceil_x_value=self.ceil_x_value,
+            ceil_x_value=self.ceil_cfg.ceil_x_value,
             q_dtype=QDType(self.config.dtype),
             q_scope=QScope(self.config.scope),
             symmetric=self.config.symmetric,
-            axes=self.config.ext.get("axes"),
+            axes=self.ceil_cfg.axes,
         )
-        self.w_q_param.ext["axes"] = self.raw_axes
+        self.w_q_param.ext["axes"] = self.ceil_cfg.axes
         self.w_q_storage = quantize(
             QStorage(QDType.FLOAT, weight_value), self.w_q_param
         )
