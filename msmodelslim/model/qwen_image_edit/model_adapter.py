@@ -34,6 +34,7 @@ from types import MethodType
 from pathlib import Path
 from typing import Dict, Any, Generator, Tuple, Optional, Callable
 from importlib import import_module
+from types import MethodType
 
 import torch
 import torch.nn.functional as F
@@ -53,6 +54,49 @@ from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface
+
+
+# -------------------解决 diffuser 0.35.1 torch2.1 报错----------------
+def custom_op(
+    name,
+    fn=None,
+    /,
+    *,
+    mutates_args,
+    device_types=None,
+    schema=None,
+    tags=None,
+):
+    def decorator(func):
+        return func
+
+    if fn is not None:
+        return decorator(fn)
+
+    return decorator
+
+
+def register_fake(
+    op,
+    fn=None,
+    /,
+    *,
+    lib=None,
+    _stacklevel: int = 1,
+    allow_override: bool = False,
+):
+    def decorator(func):
+        return func
+
+    if fn is not None:
+        return decorator(fn)
+
+    return decorator
+
+
+torch.library.custom_op = custom_op
+torch.library.register_fake = register_fake
+# -----------------------------------------------------------------------
 
 # QwenImageTransformer2DModel (diffusers) uses blocks with "TransformerBlock" in class name
 # (e.g. BasicTransformerBlock). Match by keyword for visit/forward.
@@ -471,13 +515,9 @@ class QwenImageEditModelAdapter(
                 else:
                     # fallback: BNSD -> (B, N, S, D), then SDPA
                     q, k, v = joint_query, joint_key, joint_value
-                    attn_scale = getattr(attn, "scale", None)
-                    if isinstance(attn_scale, torch.Tensor):
-                        scale = attn_scale
-                    else:
-                        # If attn.scale is missing (None) fall back to sqrt(dk) rule.
-                        scale = attn_scale if attn_scale is not None else (q.shape[-1] ** -0.5)
-                    joint_hidden_states = F.scaled_dot_product_attention(  # pylint: disable=not-callable
+                    _scale = getattr(attn, "scale", None) or (q.shape[-1] ** -0.5)
+                    scale = _scale.item() if isinstance(_scale, torch.Tensor) else _scale
+                    joint_hidden_states = torch.nn.functional.scaled_dot_product_attention(
                         q, k, v, scale=scale, dropout_p=0.0
                     )
 
@@ -515,6 +555,7 @@ class QwenImageEditModelAdapter(
                 return hidden_states, encoder_hidden_states
 
             module.forward = MethodType(new_forward, module)
+            module.forward = MethodType(new_forward, module)
 
         for name, module in root_module.named_modules():
             if module.__class__.__name__ != QWEN_IMAGE_EDIT_ATTENTION_BLOCK_CLASS:
@@ -527,4 +568,4 @@ class QwenImageEditModelAdapter(
             root_module.set_submodule(f"{prefix}fa3_k", FA3QuantPlaceHolder(ratio=0.9999))
             root_module.set_submodule(f"{prefix}fa3_v", FA3QuantPlaceHolder(ratio=1.0))
             _wrap_block_forward(module)
-            get_logger().info("Injected FA3 placeholders for %s", full_name)
+            get_logger().info(f"Injected FA3 placeholders for {full_name}")
