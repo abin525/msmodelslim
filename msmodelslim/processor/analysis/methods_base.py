@@ -1,6 +1,5 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
-
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
@@ -18,11 +17,12 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import fnmatch
 from abc import ABC, abstractmethod
 from typing import Callable, Dict, Generic, List, TypeVar
 
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.utils.exception import UnsupportedError
 
@@ -54,21 +54,20 @@ class AnalysisTargetMatcher(ABC):
     @abstractmethod
     def _matches(self, module: nn.Module) -> bool:
         """当前 module 是否算作目标层。"""
-        ...
+        raise NotImplementedError
 
 
 class LayerAnalysisMethod(ABC):
-
     @property
     @abstractmethod
     def name(self) -> str:
         """Name of the analysis method"""
-        ...
+        raise NotImplementedError
 
     @abstractmethod
     def get_hook(self) -> Callable:
         """Get the hook function to collect data during model inference."""
-        ...
+        raise NotImplementedError
 
 
 TMethod = TypeVar("TMethod", bound=LayerAnalysisMethod)
@@ -91,8 +90,10 @@ class BaseMethodFactory(Generic[TMethod]):
         methods = self._get_methods()
         if method_name not in methods:
             supported = list(methods.keys())
-            raise UnsupportedError(f"Selected analysis method '{method_name}' is not supported.",
-                                      action=f"Please use a supported analysis method. Supported methods: {supported}")
+            raise UnsupportedError(
+                f"Selected analysis method '{method_name}' is not supported.",
+                action=f"Please use a supported analysis method. Supported methods: {supported}",
+            )
         return methods[method_name](**kwargs)
 
     def register_method(self, method_name: str, method_class: type[TMethod]) -> None:
@@ -102,4 +103,3 @@ class BaseMethodFactory(Generic[TMethod]):
 
     def get_supported_methods(self) -> List[str]:
         return list(self._get_methods().keys())
-     

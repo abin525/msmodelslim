@@ -18,7 +18,7 @@ See the Mulan PSL v2 for more details.
 
 from typing import Literal, Union, Any
 
-import torch.nn as nn
+from torch import nn
 from pydantic import model_validator
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -36,6 +36,7 @@ class AdaptRotationProcessorConfig(AutoProcessorConfig):
     Parent config for adapt_rotation: identified by type="adapt_rotation".
     The stage field (1 or 2) determines which concrete processor runs.
     """
+
     type: Literal["adapt_rotation"] = "adapt_rotation"
     stage: Literal[1, 2]
     stage_config: Union[AdaptRotationStage1ProcessorConfig, AdaptRotationStage2ProcessorConfig]
@@ -53,7 +54,9 @@ class AdaptRotationProcessorConfig(AutoProcessorConfig):
         allowed = (s1 | {"type", "stage"}) if stage_val == 1 else (s2 | {"type", "stage"})
         disallowed = set(data) - allowed
         if disallowed:
-            raise SchemaValidateError(f"stage={stage_val} allows only {sorted(allowed)}; got extra: {sorted(disallowed)}")
+            raise SchemaValidateError(
+                f"stage={stage_val} allows only {sorted(allowed)}; got extra: {sorted(disallowed)}"
+            )
         if stage_val == 1:
             stage_config = AdaptRotationStage1ProcessorConfig.model_validate(
                 {"type": "_adapt_rotation_stage1", **{k: data[k] for k in s1 if k in data}}

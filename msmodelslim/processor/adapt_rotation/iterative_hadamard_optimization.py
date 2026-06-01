@@ -30,12 +30,12 @@ def orthogonal_transform(A: torch.Tensor, B: torch.Tensor, iters: int = 100) -> 
     """Newton-Schulz iteration for orthogonal polar factor of A.T @ B. Returns (D, D)."""
     C = A.T @ B
     D = C.shape[0]
-    I = torch.eye(D, device=C.device, dtype=C.dtype)
+    I_matrix = torch.eye(D, device=C.device, dtype=C.dtype)
     norm = torch.linalg.norm(C)
     X = C / (norm + 1e-12)
     for _ in range(iters):
         XtX = X.T @ X
-        X = 0.5 * X @ (3 * I - XtX)
+        X = 0.5 * X @ (3 * I_matrix - XtX)
     return X
 
 
@@ -138,20 +138,19 @@ class HadamardOptimizer:
 
         for step in range(self.steps):
             get_logger().info(
-                f"Hadamard optimization step {step + 1}/{self.steps}, "
-                f"layers={len(fixed_layers)}, quant_dtype={self.quant_dtype}"
+                "Hadamard optimization step %d/%d, layers=%d, quant_dtype=%s",
+                step + 1,
+                self.steps,
+                len(fixed_layers),
+                self.quant_dtype,
             )
             A_all, B_all = [], []
             for layer_name in fixed_layers:
-                acts_full = activations_dict[layer_name].to(
-                    torch.float32
-                ).to(device)
+                acts_full = activations_dict[layer_name].to(torch.float32).to(device)
                 acts = acts_full[:max_samples, :]
                 projected = acts @ hadamard_matrix @ R_acc
                 projected = projected.to(device)
-                quantized = quant_tensor_sym_batched(
-                    projected, self.batch_size, self.quant_dtype
-                )
+                quantized = quant_tensor_sym_batched(projected, self.batch_size, self.quant_dtype)
                 A_all.append(projected)
                 B_all.append(quantized)
 
@@ -161,26 +160,20 @@ class HadamardOptimizer:
             R_step = orthogonal_transform(A_cat, B_cat)
             R_acc = R_acc @ R_step
             projected_final = A_cat @ R_step
-            quantized_final = quant_tensor_sym_batched(
-                projected_final, self.batch_size, self.quant_dtype
-            )
+            quantized_final = quant_tensor_sym_batched(projected_final, self.batch_size, self.quant_dtype)
             loss = reconstruction_loss(projected_final, quantized_final)
             if loss < best_loss:
                 best_loss = loss
                 best_R_acc = R_acc.clone()
                 no_improve = 0
-                get_logger().debug(f"  -> loss={loss:.6f} (new best)")
+                get_logger().debug("  -> loss=%f (new best)", loss)
             else:
                 no_improve += 1
-                get_logger().debug(f"  -> loss={loss:.6f}, no_improve={no_improve}/{self.patience}")
+                get_logger().debug("  -> loss=%f, no_improve=%d/%d", loss, no_improve, self.patience)
                 if step >= self.min_steps and no_improve >= self.patience:
-                    get_logger().debug(
-                        f"Early stop at step {step + 1}: no improvement for {self.patience} steps"
-                    )
+                    get_logger().debug("Early stop at step %d: no improvement for %d steps", step + 1, self.patience)
                     break
 
-        get_logger().info(
-            f"Hadamard optimization done: {step + 1} steps, best_loss={best_loss:.6f}"
-        )
+        get_logger().info("Hadamard optimization done: %d steps, best_loss=%f", step + 1, best_loss)
         H_adapted = hadamard_matrix @ best_R_acc
         return H_adapted

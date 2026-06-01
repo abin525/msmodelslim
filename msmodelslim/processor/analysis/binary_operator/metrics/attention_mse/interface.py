@@ -18,8 +18,9 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Union
+from typing import Callable, Union
 
 import torch
 
@@ -30,7 +31,6 @@ class AttentionMSEAnalysisInterface(ABC):
     @abstractmethod
     def get_attention_module_cls(self) -> str:
         """返回用于匹配注意力层的模块类（即需要挂 hook 的 attention 子模块）的字符串表示。"""
-        ...
 
     @abstractmethod
     def get_attention_output_extractor(self) -> Callable[[Union[tuple, torch.Tensor]], torch.Tensor]:
@@ -45,4 +45,3 @@ class AttentionMSEAnalysisInterface(ABC):
         返回值：
             用于敏感度分析的注意力输出张量。
         """
-        ...

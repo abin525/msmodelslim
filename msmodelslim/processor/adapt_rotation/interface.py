@@ -29,4 +29,3 @@ class AdaptRotationInterface(QuaRotInterface):
     def get_hidden_dim(self) -> int:
         """Return model hidden dimension used by AdaptRotation stage1."""
         raise NotImplementedError
-

@@ -32,7 +32,8 @@ from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.processor.quarot.offline_quarot.quarot_interface import QuaRotInterface
-from msmodelslim.processor.quarot.common.quarot_utils import fuse_ln_linear, is_power_of_two
+from msmodelslim.processor.quarot.common.quarot_utils import fuse_ln_linear
+from .config_validators import validate_block_size_value
 from .interface import AdaptRotationInterface
 from .iterative_hadamard_optimization import HadamardOptimizer
 
@@ -41,6 +42,7 @@ LAYER_TYPE_STR_MAX_LEN = 128
 
 class AdaptRotationStage1ProcessorConfig(BaseModel):
     """Internal config for stage1 (BaseModel, not in AutoProcessorConfig registry to avoid union recursion)."""
+
     model_config = ConfigDict(extra="forbid")
     type: Literal["_adapt_rotation_stage1"] = "_adapt_rotation_stage1"
     steps: int = Field(default=20, ge=1, le=1000, description="迭代优化步数")
@@ -74,22 +76,13 @@ class AdaptRotationStage1ProcessorConfig(BaseModel):
     @field_validator('block_size')
     @classmethod
     def validate_block_size(cls, v: int) -> int:
-        """校验 block_size：取值范围为-1或大于0且为2的幂的整数"""
-        if v == -1:
-            return v
-        if v <= 0 or not is_power_of_two(v):
-            raise SchemaValidateError(f"block_size must be -1 or a positive power of 2, got {v}")
-        return v
+        return validate_block_size_value(v)
 
 
 @logger_setter(prefix="msmodelslim.processor.adapt_rotation")
 class AdaptRotationStage1Processor(AutoSessionProcessor):
     def __init__(
-        self,
-        model: nn.Module,
-        config: AdaptRotationStage1ProcessorConfig,
-        adapter: AdaptRotationInterface,
-        **kwargs
+        self, model: nn.Module, config: AdaptRotationStage1ProcessorConfig, adapter: AdaptRotationInterface, **kwargs
     ) -> None:
         super().__init__(model)
         self.config = config
@@ -103,7 +96,7 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
             raise UnsupportedError(
                 f'{adapter.__class__.__name__} does not support AdaptRotationInterface',
                 action='AdaptRotationStage1Processor depends on AdaptRotationInterface. '
-                       'Please provide a valid model adapter which implements AdaptRotationInterface',
+                'Please provide a valid model adapter which implements AdaptRotationInterface',
             )
 
     def stat_tensor(self, name, tensor):
@@ -172,11 +165,7 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
         self._stat_hooks = []
         for name, m in request.module.named_modules():
             if isinstance(m, torch.nn.Linear) and any(layer in name for layer in self.config.layer_type):
-                self._stat_hooks.append(
-                    m.register_forward_hook(
-                        functools.partial(stat_input_hook, name=prefix + name)
-                    )
-                )
+                self._stat_hooks.append(m.register_forward_hook(functools.partial(stat_input_hook, name=prefix + name)))
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         """移除本层注册的前向钩子。"""
@@ -203,7 +192,7 @@ class AdaptRotationStage1Processor(AutoSessionProcessor):
         if not act_matrix:
             raise UnsupportedError(
                 "AdaptRotation stage1 collected no activations; act_dict is empty.",
-                action="Check layer_type config matches model layer names. "
+                action="Check layer_type config matches model layer names. ",
             )
 
         optimizer = HadamardOptimizer(

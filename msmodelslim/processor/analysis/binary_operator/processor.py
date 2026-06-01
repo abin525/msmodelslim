@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import functools
 from typing import Any, Callable, Dict, List, Literal, Optional
 
@@ -69,29 +70,16 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
         self.config = config
         self.adapter = adapter
         self.quant_processors = [AutoSessionProcessor.from_config(model, cfg, adapter) for cfg in config.configs]
-        self._analysis_method = BinaryAnalysisMethodFactory.create_method(
-            config.metrics, adapter=self.adapter
-        )
+        self._analysis_method = BinaryAnalysisMethodFactory.create_method(config.metrics, adapter=self.adapter)
         self._target_layers: List[str] = []
         self._float_layer_stats: Dict[str, Any] = {}
         self._quant_layer_stats: Dict[str, Any] = {}
         self._layer_scores: List[Dict[str, Any]] = []
         self._hook_handles: Dict[str, Any] = {}
 
-    def pre_run(self) -> None:
-        # 校验上下文机制
-        ctx = get_current_context()
-        if ctx is None:
-            raise UnexpectedError("No context is working.")
-
-        for processor in self.quant_processors:
-            processor.pre_run()
-
     def preprocess(self, request: BatchProcessRequest) -> None:
         all_layers = self._analysis_method.get_target_layers(request.module, request.name)
-        self._target_layers = self._analysis_method.filter_layers_by_patterns(
-            all_layers, self.config.patterns
-        )
+        self._target_layers = self._analysis_method.filter_layers_by_patterns(all_layers, self.config.patterns)
         get_logger().debug(
             "BinaryAnalysisProcessor preprocess: %d target layers (metrics=%s)",
             len(self._target_layers),
@@ -100,9 +88,11 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
 
         if len(self._target_layers) == 0:
             get_logger().warning(
-                f"No target layers/modules found matching the specified patterns for {request.name}. "
-                f"Please check the patterns {self.config.patterns} and the model structure, to ensure it meets expectations."
-                )
+                "No target layers/modules found matching the specified patterns for %s. "
+                "Please check the patterns %s and the model structure, to ensure it meets expectations.",
+                request.name,
+                self.config.patterns,
+            )
 
         hook_fn = self._analysis_method.get_hook()
         self._register_hooks_for_request(request, hook_fn, self._float_layer_stats)
@@ -116,6 +106,15 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
             handle = self._hook_handles.pop(k, None)
             if handle is not None:
                 handle.remove()
+
+    def pre_run(self) -> None:
+        # check context mechanism
+        current_ctx = get_current_context()
+        if current_ctx is None:
+            raise UnexpectedError("No context is working.")
+
+        for processor in self.quant_processors:
+            processor.pre_run()
 
     def process(self, request: BatchProcessRequest) -> None:
         for processor in self.quant_processors:
@@ -139,7 +138,7 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
             if k in self._float_layer_stats and k in self._quant_layer_stats and k in self._target_layers:
                 score = self._analysis_method.compute_score(self._float_layer_stats[k], self._quant_layer_stats[k])
                 self._layer_scores.append({"name": k, "score": score})
-                get_logger().debug(f"{k}: {score}")
+                get_logger().debug("%s: %f", k, score)
                 # 分数计算完成后删除激活状态，及时释放内存
                 del self._float_layer_stats[k]
                 del self._quant_layer_stats[k]
@@ -149,9 +148,9 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
             processor.post_run()
 
         ctx = get_current_context()
-        ctx["layer_analysis"].debug["layer_scores"] = self._layer_scores
-        ctx["layer_analysis"].debug["method"] = self._analysis_method.name
-        ctx["layer_analysis"].debug["patterns"] = self.config.patterns
+        ctx["layer_analysis"].debug["layer_scores"] = self._layer_scores  # pylint: disable=unsubscriptable-object, no-member
+        ctx["layer_analysis"].debug["method"] = self._analysis_method.name  # pylint: disable=unsubscriptable-object, no-member
+        ctx["layer_analysis"].debug["patterns"] = self.config.patterns  # pylint: disable=unsubscriptable-object, no-member
 
         get_logger().info(
             "BinaryAnalysisProcessor post_run: %d layer scores computed (%s)",
@@ -159,16 +158,15 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
             self._analysis_method.name,
         )
 
-        if not ctx["layer_analysis"].debug["layer_scores"] or len(ctx["layer_analysis"].debug["layer_scores"]) == 0:
+        if not ctx["layer_analysis"].debug["layer_scores"] or len(ctx["layer_analysis"].debug["layer_scores"]) == 0:  # pylint: disable=unsubscriptable-object
             get_logger().warning(
-                f"No statistics collected. This may be caused by empty calibration data "
-                f"or incompatible patterns with the model structure."
-                )
+                "No statistics collected. This may be caused by empty calibration data "
+                "or incompatible patterns with the model structure."
+            )
 
-    def _register_hooks_for_request(self, 
-                                    request: BatchProcessRequest, 
-                                    hook_fn: Callable, 
-                                    stats_dict: Dict[str, Any]) -> None:
+    def _register_hooks_for_request(
+        self, request: BatchProcessRequest, hook_fn: Callable, stats_dict: Dict[str, Any]
+    ) -> None:
         """
         为当前 request 块中属于 _target_layers 且非 nn.Linear 的子模块注册前向 hook。
         采集到的激活状态存储到stats_dict中。

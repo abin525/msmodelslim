@@ -19,11 +19,10 @@ See the Mulan PSL v2 for more details.
 from typing import List, Literal
 
 import torch
-import torch.nn as nn
+from torch import nn
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from msmodelslim.core.context import get_current_context
-from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.processor.quarot.offline_quarot.quarot_interface import (
     QuaRotInterface,
@@ -31,12 +30,14 @@ from msmodelslim.processor.quarot.offline_quarot.quarot_interface import (
     get_rotate_command,
 )
 from msmodelslim.processor.quarot.offline_quarot.quarot import QuaRotProcessor
-from msmodelslim.processor.quarot.common.quarot_utils import is_power_of_two
 from msmodelslim.utils.exception import SchemaValidateError
+
+from .config_validators import validate_block_size_value, validate_max_tp_size_value
 
 
 class AdaptRotationStage2ProcessorConfig(BaseModel):
     """Internal config for stage2 (BaseModel, not in AutoProcessorConfig registry to avoid union recursion)."""
+
     model_config = ConfigDict(extra="forbid")
     type: Literal["_adapt_rotation_stage2"] = "_adapt_rotation_stage2"
     online: bool = Field(default=False, description="是否启用在线旋转")
@@ -61,20 +62,12 @@ class AdaptRotationStage2ProcessorConfig(BaseModel):
     @field_validator('max_tp_size')
     @classmethod
     def validate_max_tp_size(cls, v: int) -> int:
-        """校验 max_tp_size：必须大于等于1且为2的幂"""
-        if v < 1 or not is_power_of_two(v):
-            raise SchemaValidateError(f"max_tp_size must be a positive power of 2 or equal to 1, got {v}")
-        return v
+        return validate_max_tp_size_value(v)
 
     @field_validator('block_size')
     @classmethod
     def validate_block_size(cls, v: int) -> int:
-        """校验 block_size：取值范围为-1或大于0且为2的幂的整数"""
-        if v == -1:
-            return v
-        if v <= 0 or not is_power_of_two(v):
-            raise SchemaValidateError(f"block_size must be -1 or a positive power of 2, got {v}")
-        return v
+        return validate_block_size_value(v)
 
 
 @logger_setter(prefix="msmodelslim.processor.adapt_rotation")
@@ -85,8 +78,11 @@ class AdaptRotationStage2Processor(QuaRotProcessor):
     replaced; rot_uv (head_dim) etc. remain as created by adapter.
     """
 
-    def __init__(self, model: nn.Module, config: AdaptRotationStage2ProcessorConfig, adapter: QuaRotInterface, **kwargs) -> None:
+    def __init__(
+        self, model: nn.Module, config: AdaptRotationStage2ProcessorConfig, adapter: QuaRotInterface, **kwargs
+    ) -> None:
         super().__init__(model, config, adapter, **kwargs)
+        self.rotate_pairs = []
 
     def _overlay_adapted_matrix(self, rotate_pairs: List[RotatePair], adapted_matrix: torch.Tensor) -> None:
         """
@@ -131,7 +127,7 @@ class AdaptRotationStage2Processor(QuaRotProcessor):
         # Overlay adapted matrix from context (hidden_size-dim only; rot_uv etc. unchanged)
         if adapted_matrix_from_ctx is not None:
             get_logger().info(
-                f"Overlaying stage1 adapted_matrix (shape={adapted_matrix_from_ctx.shape}) onto rotations"
+                "Overlaying stage1 adapted_matrix (shape=%s) onto rotations", adapted_matrix_from_ctx.shape
             )
             self._overlay_adapted_matrix(pre_run_pairs, adapted_matrix_from_ctx)
             self._overlay_adapted_matrix(self.rotate_pairs, adapted_matrix_from_ctx)

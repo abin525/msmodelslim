@@ -60,7 +60,7 @@ class BinaryOperatorLayerWiseProcessorConfig(AutoProcessorConfig):
 
 @QABCRegistry.register(dispatch_key=BinaryOperatorLayerWiseProcessorConfig, abc_class=AutoSessionProcessor)
 class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
-    """Per-block float vs quant output comparison. """
+    """Per-block float vs quant output comparison."""
 
     def __init__(
         self,
@@ -71,10 +71,7 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
         super().__init__(model)
         self.config = config
         self.adapter = adapter
-        self.quant_processors = [
-            AutoSessionProcessor.from_config(model, cfg, adapter)
-            for cfg in config.configs
-        ]
+        self.quant_processors = [AutoSessionProcessor.from_config(model, cfg, adapter) for cfg in config.configs]
         self._analysis_method = LayerWiseMethodFactory.create_method(config.metrics, adapter=self.adapter)
 
         self._layer_scores: List[Dict[str, Any]] = []
@@ -88,10 +85,7 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
 
     def process(self, request: BatchProcessRequest) -> None:
         # Safer restore: snapshot float parameters/buffers on CPU to avoid device memory spike.
-        float_state = {
-            k: v.detach().cpu().clone()
-            for k, v in request.module.state_dict().items()
-        }
+        float_state = {k: v.detach().cpu().clone() for k, v in request.module.state_dict().items()}
 
         # Quant forward (same inputs)
         for processor in self.quant_processors:
@@ -123,7 +117,6 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
 
         del quant_outputs, float_outputs
 
-
     def post_run(self) -> None:
         for processor in self.quant_processors:
             processor.post_run()
@@ -139,7 +132,7 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
             self.config.quant_modules,
         )
 
-        if ctx is None or not ctx.get("layer_analysis") or not ctx["layer_analysis"].debug.get("layer_scores"):
+        if ctx is None or not ctx.get("layer_analysis") or not ctx["layer_analysis"].debug.get("layer_scores"):  # pylint: disable=unsubscriptable-object, no-member
             get_logger().warning(
                 "No statistics collected. This may be caused by empty calibration data "
                 "or the processor not running on any blocks."
@@ -149,6 +142,6 @@ class BinaryOperatorLayerWiseProcessor(AutoSessionProcessor):
         ctx = get_current_context()
         if ctx is None:
             return
-        ctx["layer_analysis"].debug["layer_scores"] = layer_scores
-        ctx["layer_analysis"].debug["method"] = self._analysis_method.name
-        ctx["layer_analysis"].debug["quant_modules"] = list(self.config.quant_modules)
+        ctx["layer_analysis"].debug["layer_scores"] = layer_scores  # pylint: disable=unsubscriptable-object, no-member
+        ctx["layer_analysis"].debug["method"] = self._analysis_method.name  # pylint: disable=unsubscriptable-object, no-member
+        ctx["layer_analysis"].debug["quant_modules"] = list(self.config.quant_modules)  # pylint: disable=unsubscriptable-object, no-member
