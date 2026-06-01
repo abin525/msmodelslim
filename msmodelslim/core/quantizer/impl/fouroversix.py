@@ -147,6 +147,12 @@ class WeightFouroverSixQuantizer(AutoWeightQuantizer):
         round_up = int_part + 1
         round_down = int_part
         ties = torch.where(int_part % 2 == 0, round_up, round_down)
-        scale_e = torch.where(fractional_part > 0.5, round_up, torch.where(fractional_part < 0.5, round_down, ties))
+
+        eps = 1e-6
+        is_gt = fractional_part > 0.5 + eps
+        is_lt = fractional_part < 0.5 - eps
+        is_tie = torch.abs(fractional_part - 0.5) <= eps
+
+        scale_e = torch.where(is_gt, round_up, torch.where(is_lt, round_down, torch.where(is_tie, ties, round_down)))
 
         return scale_e
