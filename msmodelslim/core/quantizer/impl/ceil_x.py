@@ -41,7 +41,7 @@ class CeilXExtConfig(BaseModel):
 
     axes: object = -1
     ceil_x_value: float = 7.25
-    search_enabled: bool = False
+    enable_search: bool = False
     search_min: float = 6.0
     search_max: float = 12.0
     search_step: float = 0.25
@@ -194,7 +194,7 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         min_val, max_val = self.minmax_block_observer.get_min_max()
 
         # ceil_x search: find best value by MSE if enabled
-        if self.ceil_cfg.search_enabled:
+        if self.ceil_cfg.enable_search:
             self.ceil_cfg.ceil_x_value = ceil_x_search_best(
                 weight_value,
                 min_val,
