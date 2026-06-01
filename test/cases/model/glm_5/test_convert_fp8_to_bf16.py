@@ -86,6 +86,7 @@ class TestWeightDequant(unittest.TestCase):
 class TestGetInvWeightMap(unittest.TestCase):
     def setUp(self):
         self.model_path = "/fake/model/path"
+        get_inv_weight_map.cache_clear()
 
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.json_safe_load")
     @patch("msmodelslim.model.glm_5.convert_fp8_to_bf16.os.path.join")
@@ -137,8 +138,6 @@ class TestGetInvWeightMap(unittest.TestCase):
 
         self.assertEqual(result1, result2)
         self.assertEqual(mock_json_load.call_count, 1)
-
-        get_inv_weight_map.cache_clear()
 
 
 class TestGetInvTensor(unittest.TestCase):

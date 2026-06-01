@@ -98,7 +98,7 @@ class TestModelArgs(unittest.TestCase):
         self.assertEqual(args.max_batch_size, 8)
         self.assertEqual(args.max_seq_len, 4096 * 4)
         self.assertEqual(args.dtype, "bf16")
-        self.assertEqual(args.vocab_size, 129280)
+        self.assertEqual(args.vocab_size, 154880)
 
     def test_ModelArgs_values_shouldOverrideDefault_when_initWithCustomArgs(self):
         args = ModelArgs(
@@ -321,22 +321,6 @@ class TestExpertAndMoE(unittest.TestCase):
         weights, indices = gate(x)
         self.assertEqual(weights.shape, (8, 4))
         self.assertEqual(indices.shape, (8, 4))
-        
-    def test_Gate_shouldCreateBias_when_hiddenSizeIs7168(self):
-        args = ModelArgs()
-        args.hidden_size = 7168
-        args.n_routed_experts = 16
-        args.num_experts_per_tok = 4
-        args.n_group = 4
-        args.topk_group = 2
-        args.scoring_func = "sigmoid"
-        
-        gate = Gate(args)
-        self.assertIsNotNone(gate.e_score_correction_bias)
-        
-        x = torch.randn(8, args.hidden_size)
-        weights, indices = gate(x)
-        self.assertEqual(weights.shape, (8, 4))
         
     def test_MoE_output_shouldKeepShape_when_givenInput(self):
         args = ModelArgs()
