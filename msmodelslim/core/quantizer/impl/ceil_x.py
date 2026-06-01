@@ -24,8 +24,8 @@ from typing import Optional
 import torch
 
 import msmodelslim.ir as qir
-from msmodelslim.ir.api import calculate_qparam, quantize, dequantize
-from msmodelslim.ir.qal import QABCRegistry, QStorage, QParam, QScope, QDType
+from msmodelslim.ir.api import quantize, dequantize
+from msmodelslim.ir.qal import QABCRegistry, QStorage, QParam, QScheme, QScope, QDType
 from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserverConfig
 from msmodelslim.utils.exception import SpecError, SchemaValidateError
 from msmodelslim.utils.logging import logger_setter, get_logger
@@ -42,15 +42,21 @@ def ceil_x_qparam(
     symmetric: bool,
     axes: object,
 ) -> QParam:
-    """Compute quantization param with ceil_x applied to max_val."""
+    """Compute MXFP4 per-block quantization param with ceil_x applied to max_val."""
+    mx_finfo = q_dtype.mx_finfo
+    man_shift_bit = mx_finfo.mbits - 2
     max_val = torch.ceil(max_val / ceil_x_value) * ceil_x_value
-    return calculate_qparam(
-        min_val=min_val,
-        max_val=max_val,
-        q_dtype=q_dtype,
-        q_scope=q_scope,
-        symmetric=symmetric,
-        axes=axes,
+    shared_exp = torch.floor(
+        torch.log2(max_val / (1 - 0.5 ** (man_shift_bit + 2)) + 9.6e-7)
+    )
+    shared_exp = shared_exp - mx_finfo.emax
+    scale_emax = 2 ** (mx_finfo.scale_bits - 1) - 1
+    shared_exp = torch.clip(
+        shared_exp, -scale_emax - mx_finfo.emax, scale_emax - mx_finfo.emax
+    )
+    return QParam(
+        scheme=QScheme(dtype=q_dtype, scope=q_scope, symmetric=symmetric),
+        ext={"scale": shared_exp},
     )
 
 
@@ -67,53 +73,24 @@ def ceil_x_search_best(
     search_step: float = 0.25,
 ) -> float:
     """Search for the best ceil_x_value that minimizes MSE in the given range."""
-    mx_finfo = q_dtype.mx_finfo
-    man_shift_bit = mx_finfo.mbits - 2
-    fp_val_max = min(
-        2**mx_finfo.emax * float(2 ** (man_shift_bit + 1) - 1) / 2**man_shift_bit, 1e38
-    )
-    eps = 9.6e-7
-
     num_steps = int(round((search_max - search_min) / search_step)) + 1
     candidates = [search_min + i * search_step for i in range(num_steps)]
 
     best_mse = float("inf")
     best_value = search_min
 
-    inp_f32 = weight_value.to(torch.float32)
-    orig_abs = torch.abs(inp_f32)
-    orig_sign = torch.sign(inp_f32)
-
     for value in candidates:
-        max_val_ceil = torch.ceil(max_val / value) * value
-        q_param = calculate_qparam(
+        q_param = ceil_x_qparam(
             min_val=min_val,
-            max_val=max_val_ceil,
+            max_val=max_val,
+            ceil_x_value=value,
             q_dtype=q_dtype,
             q_scope=q_scope,
             symmetric=symmetric,
             axes=axes,
         )
-        shared_exp = q_param.ext["scale"]
-
-        # mxfp4 quantize: x_unsigned / 2^shared_exp → private_exp → mantissa → fp_value
-        x_biased = orig_abs / torch.exp2(shared_exp)
-        private_exp = torch.floor(torch.log2(x_biased + eps))
-        min_exp = -(2 ** (mx_finfo.ebits - 1)) + 2
-        private_exp = torch.clip(private_exp, min_exp, mx_finfo.emax)
-
-        mant_lshifted = x_biased / (2**private_exp) * (2**man_shift_bit)
-        mant_trunc = torch.floor(mant_lshifted + 0.5)
-        fp_value = mant_trunc / (2**man_shift_bit) * (2**private_exp)
-        fp_value = torch.clip(fp_value, -fp_val_max, fp_val_max)
-
-        # nan handling
-        ind_nan = shared_exp < -127
-        fp_value[torch.broadcast_to(ind_nan, fp_value.shape)] = 0
-
-        # mxfp4 dequantize: multiply by 2^shared_exp
-        recon = orig_sign * fp_value * torch.exp2(shared_exp)
-
+        q_storage = quantize(QStorage(QDType.FLOAT, weight_value), q_param)
+        recon = dequantize(q_storage, q_param).value
         mse = ((weight_value - recon) ** 2).mean().item()
 
         if mse < best_mse:
