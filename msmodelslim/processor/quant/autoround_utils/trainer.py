@@ -31,34 +31,33 @@ class BlockQuantTrainer:
     """
 
     def __init__(
-            self,
-            batch_size: int = 1,
-            iters: int = 2,
-            enable_minmax_tuning: bool = False,
-            enable_quanted_input: bool = True,
-            enable_ema_loss: bool = True,
-            lr: float = None,
-            minmax_lr: float = None,
-            sampler: str = 'rand',
-            seqlen: int = 2048,
-            gradient_accumulate_steps: int = 1,
-            batch_dim: int = 0,
-            amp: bool = False,
-            amp_dtype: torch.dtype = torch.float16,
-            not_use_best_mse: bool = False,
-            dynamic_max_gap: int = -1,
-            infer_bs_coeff: int = 1,
-            shared_cache_keys: tuple = (),
-            lr_scheduler=None
+        self,
+        batch_size: int = 1,
+        iters: int = 2,
+        enable_minmax_tuning: bool = False,
+        enable_quanted_input: bool = True,
+        enable_ema_loss: bool = True,
+        lr: float = None,
+        minmax_lr: float = None,
+        sampler: str = 'rand',
+        seqlen: int = 2048,
+        gradient_accumulate_steps: int = 1,
+        batch_dim: int = 0,
+        amp: bool = False,
+        amp_dtype: torch.dtype = torch.float16,
+        not_use_best_mse: bool = False,
+        dynamic_max_gap: int = -1,
+        infer_bs_coeff: int = 1,
+        shared_cache_keys: tuple = (),
+        lr_scheduler=None,
     ):
-
         self.enable_minmax_tuning = enable_minmax_tuning
         self.enable_quanted_input = enable_quanted_input
         self.enable_ema_loss = enable_ema_loss
         self.iters = iters
         if self.iters < 0:
             self.iters = 200
-            get_logger().info(f"The number of iterations is invalid, using default value: {self.iters}")
+            get_logger().info("The number of iterations is invalid, using default value: %s", self.iters)
         if iters == 0:
             self.lr = 5e-3
         else:
@@ -145,7 +144,7 @@ class BlockQuantTrainer:
             if "positional_inputs" in key:
                 continue
             if (key not in share_cache_keys or len(indices) == 1) and not isinstance(
-                    input_others[key], (str, bool, type(None))
+                input_others[key], (str, bool, type(None))
             ):
                 current_input_others[key] = None
                 if input_others[key] is not None:
@@ -155,7 +154,7 @@ class BlockQuantTrainer:
                     else:
                         try:
                             current_input_others[key] = torch.cat(current_input_others[key], dim=0)
-                        except TypeError as err:
+                        except TypeError:
                             pass
             else:
                 current_input_others[key] = input_others[key]
@@ -165,14 +164,14 @@ class BlockQuantTrainer:
     @torch.enable_grad()
     def train_block(self, block, input_ids, input_others, float_output, device):
         """训练模型块以优化量化参数
-        
+
         Args:
             block: 要训练的模型块
             input_ids: 输入ID
             input_others: 其他输入数据
             float_output: 原始浮点输出
             device: 计算设备
-            
+
         Returns:
             tuple: (量化输出, 原始输出)
         """
@@ -191,11 +190,12 @@ class BlockQuantTrainer:
         # 设置优化器
         if self.enable_minmax_tuning:
             optimizer = self.optimizer(
-                [{"params": round_params}, {"params": minmax_params, "lr": self.minmax_lr*self.lr_multiplier}],
-                lr=self.lr*self.lr_multiplier, weight_decay=0
+                [{"params": round_params}, {"params": minmax_params, "lr": self.minmax_lr * self.lr_multiplier}],
+                lr=self.lr * self.lr_multiplier,
+                weight_decay=0,
             )
         else:
-            optimizer = self.optimizer(round_params, lr=self.lr*self.lr_multiplier, weight_decay=0)
+            optimizer = self.optimizer(round_params, lr=self.lr * self.lr_multiplier, weight_decay=0)
 
         # 设置学习率调度器
         if self.lr_scheduler is None:
@@ -242,7 +242,7 @@ class BlockQuantTrainer:
                     num_elm = sum(id.numel() for id in current_input_ids)
 
             for tmp_step in range(self.gradient_accumulate_steps):
-                indices = whole_indices[tmp_step * self.batch_size: (tmp_step + 1) * self.batch_size]
+                indices = whole_indices[tmp_step * self.batch_size : (tmp_step + 1) * self.batch_size]
                 if len(indices) == 0:
                     indices = [0]
                 current_input_ids, current_input_others = self.sampling_inputs(
@@ -273,7 +273,7 @@ class BlockQuantTrainer:
                         output_q = block(current_input_ids, *current_input_tuple, **current_input_others)
                 else:
                     output_q = block(current_input_ids, *current_input_tuple, **current_input_others)
-                if isinstance(output_q, list) or isinstance(output_q, tuple):
+                if isinstance(output_q, (list, tuple)):
                     output_q = output_q[0]
 
                 output_q = self.to_device(output_q, device)  # 不加这个在npu上报错
@@ -282,11 +282,9 @@ class BlockQuantTrainer:
                     with autocast(device_type=device.split(":")[0], dtype=self.amp_dtype):
                         loss = mse_loss(output_q, current_output)
                 else:
-                    loss = mse_loss(
-                        output_q.to(torch.float32), current_output.to(torch.float32)
-                    )
+                    loss = mse_loss(output_q.to(torch.float32), current_output.to(torch.float32))
 
-                get_logger().debug(f"Loss for iter {i}: {total_loss}")
+                get_logger().debug("Loss for iter %s: %s", i, total_loss)
 
                 valid_mask = valid_mask.to(loss.device)
 
@@ -339,8 +337,12 @@ class BlockQuantTrainer:
             best_iter = last_best_iter
 
         # 打印logger信息
-        get_logger().info(f"Training completed for block, "
-                          f"loss iter 0: {init_loss:.6f} -> iter {best_iter}: {last_loss:.6f}")
+        get_logger().info(
+            "Training completed for block, loss iter 0: %s -> iter %s: %s",
+            init_loss,
+            best_iter,
+            last_loss,
+        )
 
         return best_params
 
@@ -358,11 +360,11 @@ class BlockQuantTrainer:
             return None
         if isinstance(inputs, torch.Tensor):
             return inputs.to(device)
-        if isinstance(inputs, dict) or isinstance(inputs, UserDict):
+        if isinstance(inputs, (UserDict, dict)):
             for inp in inputs.keys():
                 inputs[inp] = self.to_device(inputs[inp], device)
 
-        elif isinstance(inputs, list) or isinstance(inputs, tuple):
+        elif isinstance(inputs, (list, tuple)):
             if len(inputs) == 0:
                 return inputs
             inputs_res = []

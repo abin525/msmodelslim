@@ -19,12 +19,13 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 from collections import OrderedDict
 from collections.abc import Mapping
 from typing import Any, Generic, TypeVar, Set, List
 
 from wcmatch import fnmatch
+
+from msmodelslim.utils.logging import get_logger
 
 T = TypeVar('T')
 
@@ -80,3 +81,24 @@ class ConfigSet(Generic[T], Set):
     def unmatched_keys(self) -> Set[str]:
         unmatched_keys = set(self.cfg_set.keys()) - self.matched_patterns
         return unmatched_keys
+
+
+def warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
+    """Log a warning for include/exclude patterns that did not match any module."""
+    unmatched_keys = [key for key in config_set.unmatched_keys() if key != "*"]
+    if unmatched_keys:
+        get_logger().warning(
+            "These %s patterns are not matched any module, please ensure this is as expected: %s",
+            name,
+            unmatched_keys,
+        )
+
+
+def format_module_full_name(prefix: str, name: str) -> str:
+    """Build the full module name from a prefix and a relative module name."""
+    return f"{prefix}.{name}" if prefix else name
+
+
+def is_module_selected(full_name: str, include: ConfigSet, exclude: ConfigSet) -> bool:
+    """Return True if full_name matches include patterns and is not excluded."""
+    return full_name in include and full_name not in exclude

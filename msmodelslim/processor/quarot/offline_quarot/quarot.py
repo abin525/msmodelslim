@@ -19,11 +19,10 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 from typing import List, Literal, Dict
 
 import torch
-import torch.nn as nn
+from torch import nn
 from pydantic import field_validator
 
 import msmodelslim.ir as qir
@@ -35,7 +34,14 @@ from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from .laos_online import LAOSOnlineRotationProcessor
 from .quarot_interface import QuaRotInterface, RotSide, get_rotate_command
-from ..common.quarot_utils import fuse_ln_linear, rotate_linear, is_power_of_two, bake_mean_into_linear, rotate_weight
+from ..common.quarot_utils import (
+    fuse_ln_linear,
+    rotate_linear,
+    is_power_of_two,
+    bake_mean_into_linear,
+    rotate_weight,
+    validate_block_size_value,
+)
 
 
 class QuaRotProcessorConfig(AutoProcessorConfig):
@@ -58,12 +64,7 @@ class QuaRotProcessorConfig(AutoProcessorConfig):
     @field_validator('block_size')
     @classmethod
     def validate_block_size(cls, v):
-        """校验 block_size：取值范围为-1或大于0且为2的幂的整数"""
-        if v == -1:
-            return v
-        if v <= 0 or not is_power_of_two(v):
-            raise SchemaValidateError(f"block_size must be -1 or a positive power of 2, got {v}")
-        return v
+        return validate_block_size_value(v)
 
 
 @QABCRegistry.register(dispatch_key=QuaRotProcessorConfig, abc_class=AutoSessionProcessor)
@@ -76,10 +77,12 @@ class QuaRotProcessor(AutoSessionProcessor):
         self.fused_map = {}
         self.bake_names = []
         self.rotate_commands = []
+        self.rotate_pairs = []
         if not isinstance(adapter, QuaRotInterface):
-            raise UnsupportedError(f'{adapter.__class__.__name__} does not support QuaRot',
-                                   action='Please provide a valid model adapter '
-                                          'which implements QuaRotInterface')
+            raise UnsupportedError(
+                f'{adapter.__class__.__name__} does not support QuaRot',
+                action='Please provide a valid model adapter which implements QuaRotInterface',
+            )
         if self.config.online:
             self.online_processor = LAOSOnlineRotationProcessor(model, config, adapter)
 
@@ -90,7 +93,6 @@ class QuaRotProcessor(AutoSessionProcessor):
         return True
 
     def pre_run(self) -> None:
-
         pre_run_fused_ln, self.fused_map = self.adapter.get_ln_fuse_map()
         pre_run_bake_names, self.bake_names = self.adapter.get_bake_names()
         pre_run_pairs, self.rotate_pairs = self.adapter.get_rotate_map(block_size=self.config.block_size)
@@ -126,20 +128,19 @@ class QuaRotProcessor(AutoSessionProcessor):
                 "no global rotation matrix available for export (optional.quarot.global_rotation)."
             )
 
-    def _record_debug_info(self,pre_run_pairs, rotate_pairs):
+    def _record_debug_info(self, pre_run_pairs, rotate_pairs):
         from msmodelslim.core.context import get_current_context
 
         ctx = get_current_context()
 
         if ctx is not None and ctx.is_enable_debug():
-            ns = ctx["quarot_rotate_matrices"]
+            ns = ctx["quarot_rotate_matrices"]  # pylint: disable=unsubscriptable-object
 
             for pre_run in pre_run_pairs:
                 self._record_rotate_pair_mapping(pre_run, ns)
 
             for rotate_pair in rotate_pairs:
                 self._record_rotate_pair_mapping(rotate_pair, ns)
-
 
     def _record_rotate_pair_mapping(self, rotate_pair, ns):
         for side_name, rot_dict in [
@@ -206,16 +207,16 @@ class QuaRotProcessor(AutoSessionProcessor):
 
     def _fuse_norm(self, fused_map: Dict[str, str]):
         for key, value in fused_map.items():
-            get_logger().debug(f"start to fuse layer norm and linear: {key} and {value}")
+            get_logger().debug("start to fuse layer norm and linear: %s and %s", key, value)
             layernorms = []
-            if isinstance(key, list) or isinstance(key, tuple):
+            if isinstance(key, (list, tuple)):
                 for k in key:
                     layernorms.append(self.model.get_submodule(k))
             else:
                 layernorms.append(self.model.get_submodule(key))
             linears = []
 
-            if isinstance(value, list) or isinstance(value, tuple):
+            if isinstance(value, (list, tuple)):
                 for v in value:
                     linears.append(self.model.get_submodule(v))
             else:
@@ -223,34 +224,39 @@ class QuaRotProcessor(AutoSessionProcessor):
             try:
                 fuse_ln_linear(layernorms, linears)
             except UnsupportedError as e:
-                raise UnsupportedError("fuse layer norm and linear error!",
-                                    action=f"Please check the {key} and {value} size!") from e
-            get_logger().debug(f"successfully fuse layer norm and linear: {key} and {value}")
+                raise UnsupportedError(
+                    "fuse layer norm and linear error!", action=f"Please check the {key} and {value} size!"
+                ) from e
+            get_logger().debug("successfully fuse layer norm and linear: %s and %s", key, value)
 
     def _bake_mean(self, bake_names: List[str]):
         for name in bake_names:
-            get_logger().debug(f"start to bake mean into linear: {name}")
+            get_logger().debug("start to bake mean into linear: %s", name)
             mod = self.model.get_submodule(name)
             if isinstance(mod, torch.nn.Linear):
                 bake_mean_into_linear(mod)
-                get_logger().debug(f"successfully bake mean into linear: {name}")
+                get_logger().debug("successfully bake mean into linear: %s", name)
             else:
-                raise UnsupportedError("bake mean into linear error!",
-                                    action=f"Please check the {name} type and model adapter implementation!")
+                raise UnsupportedError(
+                    "bake mean into linear error!",
+                    action=f"Please check the {name} type and model adapter implementation!",
+                )
 
     def _rotate(self, rotate_commands: List[str]):
         for command in rotate_commands:
-            get_logger().debug(f"start to {command.side.value} rotate linear: {command.target}")
+            get_logger().debug("start to %s rotate linear: %s", command.side.value, command.target)
             try:
                 mod = self.model.get_submodule(command.target)
                 rotate_linear(mod, command.rot, command.side == RotSide.RIGHT)
-            except AttributeError as e:
+            except AttributeError:
                 path_list = command.target.split('.')
                 mod = self.model.get_submodule('.'.join(path_list[:-1]))
                 weight = getattr(mod, path_list[-1])
                 rotate_weight(weight, command.rot, command.side == RotSide.RIGHT)
             except UnsupportedError as e:
-                raise UnsupportedError(f"{command.side.value} rotate linear error!",
-                                    action=f"Please check whether the {command.target} size is equal \
-                                    to the rotate matrix size: {command.rot.shape[0]}!") from e
-            get_logger().debug(f"{command.side.value} rotate linear success: {command.target}")
+                raise UnsupportedError(
+                    f"{command.side.value} rotate linear error!",
+                    action=f"Please check whether the {command.target} size is equal \
+                                    to the rotate matrix size: {command.rot.shape[0]}!",
+                ) from e
+            get_logger().debug("%s rotate linear success: %s", command.side.value, command.target)

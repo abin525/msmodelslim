@@ -18,22 +18,17 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
+import importlib.util
 import math
 import torch
 import numpy as np
 from scipy.linalg import qr
 from torch.nn import Module
-from typing import Union, List, Dict, Any, Pattern
-from msmodelslim.utils.logging import get_logger
+from typing import Union, Pattern
 from msmodelslim.utils.exception import UnexpectedError
 
-npu_available = False
-try:
-    import torch_npu
-except ImportError:
-    pass
-else:
-    npu_available = True
+npu_available = importlib.util.find_spec("torch_npu") is not None
 
 
 def get_init_scale(w_smax, x_smax, alpha=0.5):
@@ -94,7 +89,6 @@ def set_require_grad_all(model, requires_grad):
     """设置模型所有参数的 requires_grad 属性"""
     for _, param in model.named_parameters():
         param.requires_grad = requires_grad
-    return
 
 
 def stat_input_hook(m, x, y, name, act_stats):
@@ -159,9 +153,8 @@ def move_tensors_to_device(data, device):
             return data.to(device)
         except RuntimeError as e:
             if "CUDA out of memory" in str(e):
-                raise UnexpectedError(
-                    f"CUDA out of memory occurred during the data transfer phase."
-                ) from e
+                raise UnexpectedError("CUDA out of memory occurred during the data transfer phase.") from e
+            raise
 
     elif isinstance(data, dict):
         return {key: move_tensors_to_device(value, device) for key, value in data.items()}
@@ -184,21 +177,10 @@ def empty_cache():
         torch.cuda.empty_cache()
 
 
-def get_module_by_name(model: Module, submodule_key: str, prefix: str=None) -> Module:
-    """根据名称路径获取模型中的子模块"""
-    if prefix is not None:
-        submodule_key = submodule_key[len(prefix) + 1:] 
-    module_tokens = submodule_key.split('.')
-    cur_mod = model
-    for s in module_tokens:
-        cur_mod = getattr(cur_mod, s)
-    return cur_mod
-
-
-def set_module_by_name(model: Module, submodule_key: str, module: Module, clone_hooks: bool = True, prefix: str=None):
+def set_module_by_name(model: Module, submodule_key: str, module: Module, clone_hooks: bool = True, prefix: str = None):
     """根据名称路径设置模型中的子模块，并可选择是否克隆原模块的钩子"""
     if prefix is not None:
-        submodule_key = submodule_key[len(prefix) + 1:] 
+        submodule_key = submodule_key[len(prefix) + 1 :]
     tokens = submodule_key.split('.')
     sub_tokens = tokens[:-1]
     cur_mod = model
@@ -210,32 +192,38 @@ def set_module_by_name(model: Module, submodule_key: str, module: Module, clone_
     setattr(cur_mod, tokens[-1], module)
 
 
+def _register_cloned_hooks(hooks_dict, register_func):
+    for hook_fn in hooks_dict.values():
+        try:
+            register_func(hook_fn)
+        except (TypeError, AttributeError):
+            continue
+
+
 def clone_module_hooks(source_module: Module, target_module: Module):
     """将源模块的前向、后向钩子克隆到目标模块"""
     hook_types = [
         ('_forward_pre_hooks', 'register_forward_pre_hook'),
         ('_forward_hooks', 'register_forward_hook'),
         ('_backward_pre_hooks', 'register_backward_pre_hook'),
-        ('_backward_hooks', 'register_backward_hook')
+        ('_backward_hooks', 'register_backward_hook'),
     ]
     for hook_attr, register_method in hook_types:
-        if hasattr(source_module, hook_attr):
-            hooks_dict = getattr(source_module, hook_attr, {})
-            if hooks_dict:
-                register_func = getattr(target_module, register_method, None)
-                if register_func:
-                    for hook_fn in hooks_dict.values():
-                        try:
-                            register_func(hook_fn)
-                        except (TypeError, AttributeError):
-                            continue
+        if not hasattr(source_module, hook_attr):
+            continue
+        hooks_dict = getattr(source_module, hook_attr, {})
+        if not hooks_dict:
+            continue
+        register_func = getattr(target_module, register_method, None)
+        if register_func:
+            _register_cloned_hooks(hooks_dict, register_func)
 
 
 def remove_after_substring(text, substring):
     """移除字符串中指定子串之后的部分，保留子串及其之前内容"""
     index = text.find(substring)
     if index != -1:
-        return text[:index + len(substring)]
+        return text[: index + len(substring)]
     return text
 
 

@@ -30,7 +30,7 @@ from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.quantizer.linear import LinearQuantizer, LinearQConfig
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
-from msmodelslim.utils.config_map import ConfigSet
+from msmodelslim.utils.config_map import ConfigSet, warning_unmatched_pattern
 from msmodelslim.utils.distributed import DistHelper, DistributedTaskScheduler
 from msmodelslim.utils.logging import get_logger, logger_setter
 
@@ -50,22 +50,14 @@ class LinearProcessorConfig(AutoProcessorConfig):
         return self
 
 
-def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
-    unmatched_keys = config_set.unmatched_keys()
-    unmatched_keys = list(filter(lambda x: x != "*", unmatched_keys))
-    if unmatched_keys:
-        get_logger().warning(
-            f"These {name} patterns are not matched any module, please ensure this is as expected: {unmatched_keys}")
-
-
 @QABCRegistry.register(dispatch_key=LinearProcessorConfig, abc_class=AutoSessionProcessor)
 @logger_setter(prefix="msmodelslim.processor.linear_quant")
 class LinearQuantProcessor(AutoSessionProcessor):
     def __init__(
-            self,
-            model: nn.Module,
-            config: LinearProcessorConfig,
-            adapter: Optional[object] = None,
+        self,
+        model: nn.Module,
+        config: LinearProcessorConfig,
+        adapter: Optional[object] = None,
     ):
         super().__init__(model)
         self.config = config
@@ -78,7 +70,7 @@ class LinearQuantProcessor(AutoSessionProcessor):
         """
         判断是否是data free场景
         通过检查 LinearQuantizer 是否data free场景
-        
+
         Returns:
             bool: 是否data free场景
         """
@@ -88,7 +80,7 @@ class LinearQuantProcessor(AutoSessionProcessor):
         """
         判断是否支持分布式
         通过检查 LinearQuantizer 是否支持分布式来判断
-        
+
         Returns:
             bool: 是否支持分布式
         """
@@ -97,8 +89,8 @@ class LinearQuantProcessor(AutoSessionProcessor):
         return temp_quantizer.support_distributed()
 
     def post_run(self) -> None:
-        _warning_unmatched_pattern("include", self.include)
-        _warning_unmatched_pattern("exclude", self.exclude)
+        warning_unmatched_pattern("include", self.include)
+        warning_unmatched_pattern("exclude", self.exclude)
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         # 在preprocess时创建DistHelper，传入prefix信息
@@ -116,7 +108,6 @@ class LinearQuantProcessor(AutoSessionProcessor):
 
     def _install_quantizer(self, prefix: str, module: nn.Module) -> None:
         for name, submodule in module.named_modules(prefix=prefix):
-
             if not isinstance(submodule, nn.Linear):
                 continue
 
@@ -136,11 +127,11 @@ class LinearQuantProcessor(AutoSessionProcessor):
     def _process_linear(self, full_name: str, module: nn.Linear) -> None:
         """
         处理线性层，判断是否需要启用同步操作
-        
+
         同步操作的启用条件：
         1. 分布式已启动 (dist.is_initialized())
         2. 该模块是共享的 (is_shared)
-        
+
         Args:
             full_name: 模块全名
             module: 线性层模块
@@ -177,7 +168,9 @@ class LinearQuantProcessor(AutoSessionProcessor):
         world_size = dist.get_world_size()
         get_logger().debug(
             "LinearQuantProcessor DTS: submitting %s shared data-free tasks, rank=%s/%s",
-            len(candidates), rank, world_size,
+            len(candidates),
+            rank,
+            world_size,
         )
 
         with DistributedTaskScheduler(self.model) as dts:

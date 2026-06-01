@@ -19,13 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
-__all__ = [
-    "FA3QuantAdapterInterface",
-    "FA3QuantPlaceHolder",
-    "FA3QuantProcessorConfig",
-    "FA3QuantProcessor"
-]
+__all__ = ["FA3QuantAdapterInterface", "FA3QuantPlaceHolder", "FA3QuantProcessorConfig", "FA3QuantProcessor"]
 
 from .interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from .processor import FA3QuantProcessorConfig, FA3QuantProcessor

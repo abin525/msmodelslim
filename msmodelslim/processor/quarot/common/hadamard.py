@@ -19,7 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 import os
 from typing import Tuple, Optional, Dict
 
@@ -51,10 +50,10 @@ HADAMARD_TXT_DATA_FILE_NAME: Dict[int, str] = {
 
 
 def txt_safe_load(
-        path: str,
-        extensions: Tuple[str, ...] = ("txt",),
-        size_max: int = MAX_READ_FILE_SIZE_1M,
-        check_user_stat: bool = True
+    path: str,
+    extensions: Tuple[str, ...] = ("txt",),
+    size_max: int = MAX_READ_FILE_SIZE_1M,
+    check_user_stat: bool = True,
 ) -> str:
     path = get_valid_read_path(path, extensions, size_max, check_user_stat)
 
@@ -73,8 +72,9 @@ def walsh_matrix(size: int, dtype: torch.dtype, device: torch.device) -> torch.T
     else:
         had = walsh_matrix(size // 2, dtype=dtype, device=device)
         had = torch.cat([torch.cat([had, had], dim=1), torch.cat([had, -had], dim=1)], dim=0)
-    binary_indices: torch.Tensor = torch.arange(size, device=device).unsqueeze(1).bitwise_xor(
-        torch.arange(size, device=device).unsqueeze(0))
+    binary_indices: torch.Tensor = (
+        torch.arange(size, device=device).unsqueeze(1).bitwise_xor(torch.arange(size, device=device).unsqueeze(0))
+    )
     sorted_indices: torch.Tensor = torch.argsort(torch.sum(binary_indices, dim=1))
     return had[sorted_indices]
 
@@ -103,7 +103,7 @@ def get_had_k(n: int, transpose: bool = False) -> Tuple[Optional[torch.FloatTens
             try:
                 mat: torch.FloatTensor = load_hadamard_matrix_from_txt(matrix_file)
             except Exception:
-                get_logger().warning(f"Failed to load hadamard matrix from {matrix_file}")
+                get_logger().warning("Failed to load hadamard matrix from %s", matrix_file)
                 continue
             had_k = mat.T if transpose else mat
             k = k_val

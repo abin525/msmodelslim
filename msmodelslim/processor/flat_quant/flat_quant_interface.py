@@ -18,11 +18,11 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from typing import Dict, List
 from abc import abstractmethod
 
 
 class FlatQuantInterface:
     @abstractmethod
-    def get_flatquant_subgraph() ->  List[Dict[str, object]]: 
-        ...
+    def get_flatquant_subgraph(self) -> List[Dict[str, object]]: ...

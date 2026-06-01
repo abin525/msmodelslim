@@ -58,11 +58,11 @@ def register_dtype(names):
     """
 
     def register(dtype):
-        if isinstance(names, (tuple, list)):	
-            for name in names:	
-                QUANT_FUNC_WITH_DTYPE[name] = dtype	
-        else:	
-            QUANT_FUNC_WITH_DTYPE[names] = dtype	
+        if isinstance(names, (tuple, list)):
+            for name in names:
+                QUANT_FUNC_WITH_DTYPE[name] = dtype
+        else:
+            QUANT_FUNC_WITH_DTYPE[names] = dtype
 
         return dtype
 
@@ -85,7 +85,7 @@ def get_quant_func(dtype, bits, sym):
         function: The quantization function corresponding to the specified parameters.
     """
     key = dtype
-    if key in QUANT_FUNC_WITH_DTYPE.keys():
+    if key in QUANT_FUNC_WITH_DTYPE:
         return QUANT_FUNC_WITH_DTYPE[key], key
 
     if sym:
@@ -93,7 +93,7 @@ def get_quant_func(dtype, bits, sym):
     else:
         key = dtype + "_asym"
 
-    if key in QUANT_FUNC_WITH_DTYPE.keys():
+    if key in QUANT_FUNC_WITH_DTYPE:
         return QUANT_FUNC_WITH_DTYPE[key], key
 
     raise ValueError(f"{dtype} is not supported")
@@ -101,19 +101,19 @@ def get_quant_func(dtype, bits, sym):
 
 @register_dtype("int_asym")
 def quant_tensor_asym(
-        tensor,
-        bits=4,
-        group_size=-1,
-        w_corr=0,
-        min_scale=1.0,
-        max_scale=1.0,
-        robust_quantile=0.998,
-        scale_dtype=torch.float16,
-        tensor_min=None,
-        tensor_max=None,
-        q_scale_thresh=1e-5,
-        output_qdq=True,
-        **kwargs
+    tensor,
+    bits=4,
+    group_size=-1,
+    w_corr=0,
+    min_scale=1.0,
+    max_scale=1.0,
+    robust_quantile=0.998,
+    scale_dtype=torch.float16,
+    tensor_min=None,
+    tensor_max=None,
+    q_scale_thresh=1e-5,
+    output_qdq=True,
+    **kwargs,
 ):
     """Quantize and de-quantize tensor asymmetrically. full range, credict goes to llamacpp community
 
@@ -142,7 +142,6 @@ def quant_tensor_asym(
         q_lo = torch.quantile(tensor.to(torch.float32), 1 - robust_quantile, dim=-1)
         q_hi = torch.quantile(tensor.to(torch.float32), robust_quantile, dim=-1)
 
-
         wmin_tmp = torch.clamp(q_lo, max=0)
         wmax_tmp = torch.clamp(q_hi, min=0)
 
@@ -161,7 +160,7 @@ def quant_tensor_asym(
     zp = zp.unsqueeze(dim=-1)
     int_w = round_ste(tensor / scale + w_corr)
 
-    q = torch.clamp(int_w + zp, 0, 2 ** bits - 1)
+    q = torch.clamp(int_w + zp, 0, 2**bits - 1)
     if not output_qdq:
         q = revert_tensor_by_pad(q, orig_shape=orig_shape, pad_len=pad_len)
         return q, scale, zp
@@ -173,20 +172,20 @@ def quant_tensor_asym(
 
 @register_dtype("int_sym")
 def quant_tensor_sym(
-        tensor,
-        bits=4,
-        group_size=-1,
-        w_corr=0,
-        min_scale=1.0,
-        max_scale=1.0,
-        robust_quantile=0.998,
-        scale_dtype=torch.float16,
-        tensor_min=None,
-        tensor_max=None,
-        q_scale_thresh=torch.finfo(torch.float32).eps,
-        output_qdq=True,
-        use_quantile=False,
-        **kwargs
+    tensor,
+    bits=4,
+    group_size=-1,
+    w_corr=0,
+    min_scale=1.0,
+    max_scale=1.0,
+    robust_quantile=0.998,
+    scale_dtype=torch.float16,
+    tensor_min=None,
+    tensor_max=None,
+    q_scale_thresh=torch.finfo(torch.float32).eps,
+    output_qdq=True,
+    use_quantile=False,
+    **kwargs,
 ):
     """Quantize and de-quantize tensor asymmetrically. full range, credict goes to llamacpp community
 
@@ -206,12 +205,10 @@ def quant_tensor_sym(
         Quantized and de-quantized tensor, scale, zero-point
     """
 
-
     tensor, orig_shape, pad_len = reshape_pad_tensor_by_group_size(tensor, group_size)
     maxq = 2 ** (bits - 1) - 1
 
     if tensor_min is None or tensor_max is None:
-
         if use_quantile and bits == 4:
             q_lo = torch.quantile(tensor.to(torch.float32), 1 - robust_quantile, dim=-1)
             q_hi = torch.quantile(tensor.to(torch.float32), robust_quantile, dim=-1)
@@ -234,9 +231,9 @@ def quant_tensor_sym(
     scale = scale.unsqueeze(dim=-1)
     zp = torch.full_like(scale, 0)
 
-    if isinstance(w_corr, torch.Tensor) and bits==4:
+    if isinstance(w_corr, torch.Tensor) and bits == 4:
         W_corr = torch.clamp(w_corr, min=-0.5, max=0.5)
-    elif isinstance(w_corr, torch.Tensor) and bits==8:
+    elif isinstance(w_corr, torch.Tensor) and bits == 8:
         W_corr = torch.clamp(w_corr, min=-1.0, max=1.0)
     else:
         W_corr = w_corr

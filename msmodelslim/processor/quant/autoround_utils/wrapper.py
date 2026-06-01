@@ -77,14 +77,14 @@ class WrapperLinear(torch.nn.Module):
     """
 
     def __init__(
-            self,
-            orig_layer,
-            enable_minmax_tuning=True,
-            enable_round_tuning=True,
-            enable_trainable_smooth=False,
-            enable_norm_bias_tuning=False,
-            config=None,
-            **kwargs,
+        self,
+        orig_layer,
+        enable_minmax_tuning=True,
+        enable_round_tuning=True,
+        enable_trainable_smooth=False,
+        enable_norm_bias_tuning=False,
+        config=None,
+        **kwargs,
     ):
         """Initializes the WrapperLinear module.
 
@@ -92,7 +92,7 @@ class WrapperLinear(torch.nn.Module):
             orig_layer (torch.nn.Module): The original layer to wrap.
             enable_minmax_tuning (bool): Whether to enable min-max scale tuning.
         """
-        super(WrapperLinear, self).__init__()
+        super().__init__()
         self.orig_layer = orig_layer
         self.enable_minmax_tuning = enable_minmax_tuning
         self.enable_round_tuning = enable_round_tuning
@@ -122,10 +122,10 @@ class WrapperLinear(torch.nn.Module):
 
         ##unwrapper weight
         if self.enable_trainable_smooth:
-            smooth_scale = best_params.get("smooth_scale", torch.ones((self.orig_layer.weight.shape[-1],),
-                                                                      dtype=self.orig_layer.weight.dtype))
-            q_weight, scale, zp = self._qdq_weight(v, min_scale, max_scale, smooth_scale,
-                                                   output_qdq=False)
+            smooth_scale = best_params.get(
+                "smooth_scale", torch.ones((self.orig_layer.weight.shape[-1],), dtype=self.orig_layer.weight.dtype)
+            )
+            q_weight, scale, zp = self._qdq_weight(v, min_scale, max_scale, smooth_scale, output_qdq=False)
         else:
             q_weight, scale, zp = self._qdq_weight(v, min_scale, max_scale, output_qdq=False)
 
@@ -168,13 +168,11 @@ class WrapperLinear(torch.nn.Module):
             self.orig_layer.bias.data.copy_(bias)
 
     def linear_forward(self, x, weight, bias):
-        """Performs the forward pass for a linear layer.
-        """
+        """Performs the forward pass for a linear layer."""
         return F.linear(x, weight, bias)
 
     def conv1d_forward(self, x, weight, bias):
-        """Performs the forward pass for a Conv1D layer.
-        """
+        """Performs the forward pass for a Conv1D layer."""
         size_out = x.size()[:-1] + (self.orig_layer.nf,)
         x = torch.addmm(bias, x.view(-1, x.size(-1)), weight)
         x = x.view(*size_out)
@@ -205,8 +203,9 @@ class WrapperLinear(torch.nn.Module):
         if self.enable_act_quant and self.train_with_act_quant:
             act_max = self.orig_layer.act_max if hasattr(self.orig_layer, "act_max") else None
             if self.enable_trainable_smooth:
-                x, _, _ = self._qdq_act(x, act_max_scale=self.act_max_scale, act_smooth_scale=self.act_smooth_scale,
-                                        act_max=act_max)
+                x, _, _ = self._qdq_act(
+                    x, act_max_scale=self.act_max_scale, act_smooth_scale=self.act_smooth_scale, act_max=act_max
+                )
             else:
                 x, _, _ = self._qdq_act(x, act_max_scale=self.act_max_scale, act_max=act_max)
 
@@ -229,8 +228,7 @@ class WrapperLinear(torch.nn.Module):
         weight_reshape = reshape_and_pad_tensor(orig_weight.data, orig_layer.group_size)
         self.weight_min = torch.clamp(weight_reshape.min(1)[0], max=0)
         self.weight_max = torch.clamp(weight_reshape.max(1)[0], min=0)
-        self._init_params(
-            "value", p_dtype, weight_reshape.shape, 0, self.enable_round_tuning)
+        self._init_params("value", p_dtype, weight_reshape.shape, 0, self.enable_round_tuning)
         # Min-max scale initialization
         shape = get_scale_shape(orig_weight, orig_layer.group_size)
         self._init_params("min_scale", p_dtype, shape, 1.0, self.enable_minmax_tuning)
@@ -292,10 +290,14 @@ class WrapperLinear(torch.nn.Module):
 
         if smooth_scale is not None:
             if "o_proj" in self.orig_layer.name and self.config.num_key_value_heads != self.config.num_attention_heads:
-                scale = smooth_scale.view(self.config.num_key_value_heads,
-                                          self.config.num_attention_heads // self.config.num_key_value_heads, -1)
+                scale = smooth_scale.view(
+                    self.config.num_key_value_heads,
+                    self.config.num_attention_heads // self.config.num_key_value_heads,
+                    -1,
+                )
                 scale_for_fusion = scale.mean(1).repeat_interleave(
-                    self.config.num_attention_heads // self.config.num_key_value_heads, dim=0)
+                    self.config.num_attention_heads // self.config.num_key_value_heads, dim=0
+                )
                 scale_for_fusion = scale_for_fusion.view(-1).contiguous()
                 weight = weight / scale_for_fusion.unsqueeze(0)
             else:
@@ -333,10 +335,14 @@ class WrapperLinear(torch.nn.Module):
         act_max_scale.data.clamp_(0, 1.0)
         if self.enable_trainable_smooth:
             if "o_proj" in self.orig_layer.name and self.config.num_key_value_heads != self.config.num_attention_heads:
-                scale = act_smooth_scale.view(self.config.num_key_value_heads,
-                                              self.config.num_attention_heads // self.config.num_key_value_heads, -1)
+                scale = act_smooth_scale.view(
+                    self.config.num_key_value_heads,
+                    self.config.num_attention_heads // self.config.num_key_value_heads,
+                    -1,
+                )
                 scale = scale.mean(1).repeat_interleave(
-                    self.config.num_attention_heads // self.config.num_key_value_heads, dim=0)
+                    self.config.num_attention_heads // self.config.num_key_value_heads, dim=0
+                )
                 scale = scale.view(-1).contiguous()
                 x_smoothed = x * scale
             else:
@@ -349,7 +355,8 @@ class WrapperLinear(torch.nn.Module):
                 q_scale_thresh=self.q_scale_thresh,
                 data_type=self.act_data_type,
                 max_scale=act_max_scale,
-                tensor_max=act_max)
+                tensor_max=act_max,
+            )
         else:
             x, scale, zp = self.act_quant_func(
                 x,

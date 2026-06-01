@@ -19,11 +19,10 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Callable, Any, List, Tuple, Dict
+from typing import Any, List, Tuple, Dict
 from enum import Enum
 from abc import abstractmethod
 from dataclasses import dataclass
-import torch
 
 from ..common.quarot_utils import QuaRotMode, create_rot
 
@@ -70,11 +69,9 @@ class QuaRotInterface:
     RotatePair = RotatePair
 
     @staticmethod
-    def get_rotate_command(mode: QuaRotMode,
-               size: int,
-               block_size: int = -1,
-               rot_step: int = 1,
-               eye_step: tuple = (-1,)):
+    def get_rotate_command(
+        mode: QuaRotMode, size: int, block_size: int = -1, rot_step: int = 1, eye_step: tuple = (-1,)
+    ):
         return create_rot(mode, size, block_size, rot_step, eye_step)
 
     @abstractmethod
@@ -137,4 +134,3 @@ class LAOSOnlineRotationInterface:
     @abstractmethod
     def get_layer_wise_up_down_pair(self, decoder_module):
         pass
-

@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 
 import torch
-import torch.nn as nn
+from torch import nn
 from msmodelslim.utils.exception import UnexpectedError, UnsupportedError, SchemaValidateError
 from msmodelslim.processor.flat_quant.flat_quant_utils.utils import get_init_weight, get_inverse
 
@@ -33,6 +33,8 @@ class SingleTransMatrix(nn.Module):
         self.size = size
         self._eval_mode = False
         self.direction = direction
+        self.matrix = None
+        self.matrix_inv_t = None
 
     def __repr__(self):
         return f"{self.__class__.__name__}(eval_mode={self._eval_mode}, matrix.shape={self.size})"
@@ -70,8 +72,7 @@ class SingleTransMatrix(nn.Module):
             return output.reshape(init_shape)
         else:
             raise SchemaValidateError(
-                f"Invalid transformation direction: {self.direction}. "
-                "Only 'left' or 'right' are supported."
+                f"Invalid transformation direction: {self.direction}. Only 'left' or 'right' are supported."
             )
 
     def get_save_params(self):
@@ -84,14 +85,14 @@ class SVDSingleTransMatrix(SingleTransMatrix):
 
     def __init__(self, size, direction="right", diag_relu=False):
         super().__init__(size, direction)
-        
+
         # 左正交矩阵 U（左乘方向）
         self.linear_u = nn.Linear(size, size, bias=False)
         self.linear_u.weight.data = get_init_weight(size).to(self.linear_u.weight)
         self.linear_u = nn.utils.parametrizations.orthogonal(
             self.linear_u, orthogonal_map="cayley", use_trivialization=False
         )
-        
+
         # 右正交矩阵 V（右乘方向）
         self.linear_v = nn.Linear(size, size, bias=False)
         self.linear_v.weight.data = get_init_weight(size).to(self.linear_v.weight)

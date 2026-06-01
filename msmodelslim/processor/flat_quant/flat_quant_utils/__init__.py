@@ -18,22 +18,6 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-__all__ = [
-    'FakeQuantizedLinear',
-    'FlatQuantizedLinear',
-    'FlatNormWrapper',
-    'ForwardMode',
-    'FakeQuantizedLinearConfig',
-    'WeightQuantizer',
-    'ActivationQuantizer',
-    'asym_quant',
-    'asym_dequant',
-    'GeneralMatrixTrans',
-    'SVDSingleTransMatrix',
-    'InvSingleTransMatrix',
-    'DiagonalTransMatrix'
-]
-
 
 from .fake_clip_quantizer import (
     WeightQuantizer,
@@ -47,38 +31,26 @@ from .flat_fake_quant_linear import (
     FlatFakeQuantLinearConfig,
     ForwardMode,
 )
-from .flat_quant_manager import FlatQuantLayerManager
+from .trans_matrix import GeneralMatrixTrans, SVDSingleTransMatrix, InvSingleTransMatrix, DiagonalTransMatrix
 
-from .structure_pair import (
-    StructurePair,
-    NormLinearPair,
-    MLPLinearLinearPair,
-    MLPNormLinearPair,
-    AttnLinearLinearPair,
-    AttnNormLinearPair,
-)
-from .trans_matrix import (
-    GeneralMatrixTrans,
-    SVDSingleTransMatrix,
-    InvSingleTransMatrix,
-    DiagonalTransMatrix
-)
+FakeQuantizedLinear = FlatFakeQuantLinear
+FlatQuantizedLinear = FlatFakeQuantLinear
+FakeQuantizedLinearConfig = FlatFakeQuantLinearConfig
 
-from .utils import (
-    get_decompose_dim,
-    get_init_scale,
-    get_init_weight,
-    get_n_set_parameters_byname,
-    set_require_grad_all,
-    stat_input_hook,
-    stat_tensor,
-    get_trainable_parameters,
-    get_para_names,
-    match_pattern,
-    move_tensors_to_device,
-    empty_cache,
-    get_module_by_name,
-    set_module_by_name,
-    clone_module_hooks,
-    remove_after_substring,
-)
+__all__ = [
+    'FakeQuantizedLinear',
+    'FlatQuantizedLinear',
+    'FlatFakeQuantLinear',
+    'FlatNormWrapper',
+    'ForwardMode',
+    'FakeQuantizedLinearConfig',
+    'FlatFakeQuantLinearConfig',
+    'WeightQuantizer',
+    'ActivationQuantizer',
+    'asym_quant',
+    'asym_dequant',
+    'GeneralMatrixTrans',
+    'SVDSingleTransMatrix',
+    'InvSingleTransMatrix',
+    'DiagonalTransMatrix',
+]
