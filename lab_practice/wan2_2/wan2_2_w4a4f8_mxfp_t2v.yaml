@@ -66,6 +66,11 @@ spec:
           symmetric: True        # default is True
           method: "minmax"       # default is minmax
       include: *w8a8_include
+    - type: "online_quarot"
+      include:
+        - "*.self_attn.*"
+      exclude:
+        - "*blocks.0.self_attn*"
     - type: "fa3_quant"
       qconfig:
         dtype: "fp8_e4m3"
@@ -74,6 +79,8 @@ spec:
         method: "minmax"
       include:
         - "*self_attn"
+      exclude:
+        - "*blocks.0.self_attn*"
   save:
     - type: "mindie_format_saver"
       part_file_size: 0
