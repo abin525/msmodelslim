@@ -78,34 +78,14 @@ class WeightFouroverSixQuantizer(AutoWeightQuantizer):
         max_per_block = weight_tensor.abs().max(axis=-1).values
 
         # 方案A: Scale to 6
-        scale_a = max_per_block / 6.0
-        scale_E_a = self.__nearest_neighbor_rounding_to_e8m0(scale_a)
-        scale_E_a = scale_E_a.unsqueeze(-1)
-        q_param_a = QParam(
-            scheme=QScheme(
-                dtype=self.config.dtype,
-                scope=self.config.scope,
-                symmetric=self.config.symmetric,
-            ),
-            ext={"scale": scale_E_a, "axes": self.axes, "block_size": self.block_size},
+        q_param_a, scale_E_a, quantized_weights_a, dequantized_weights_a = self.__quantize_with_scale(
+            max_per_block, weight_tensor, 6.0
         )
-        quantized_weights_a = quantize(QStorage(QDType.FLOAT, weight_tensor), q_param_a).value
-        dequantized_weights_a = dequantize(QStorage(self.config.dtype, quantized_weights_a), q_param_a).value
 
         # 方案B: Scale to 4
-        scale_b = max_per_block / 4.0
-        scale_E_b = self.__nearest_neighbor_rounding_to_e8m0(scale_b)
-        scale_E_b = scale_E_b.unsqueeze(-1)
-        q_param_b = QParam(
-            scheme=QScheme(
-                dtype=self.config.dtype,
-                scope=self.config.scope,
-                symmetric=self.config.symmetric,
-            ),
-            ext={"scale": scale_E_b, "axes": self.axes, "block_size": self.block_size},
+        q_param_b, scale_E_b, quantized_weights_b, dequantized_weights_b = self.__quantize_with_scale(
+            max_per_block, weight_tensor, 4.0
         )
-        quantized_weights_b = quantize(QStorage(QDType.FLOAT, weight_tensor), q_param_b).value
-        dequantized_weights_b = dequantize(QStorage(self.config.dtype, quantized_weights_b), q_param_b).value
 
         # 逐块计算MSE, 选择MSE较小的方案
         mse_a = torch.mean((weight_tensor - dequantized_weights_a) ** 2, dim=-1)
@@ -147,6 +127,28 @@ class WeightFouroverSixQuantizer(AutoWeightQuantizer):
         round_up = int_part + 1
         round_down = int_part
         ties = torch.where(int_part % 2 == 0, round_up, round_down)
-        scale_e = torch.where(fractional_part > 0.5, round_up, torch.where(fractional_part < 0.5, round_down, ties))
+
+        eps = 1e-6
+        is_gt = fractional_part > 0.5 + eps
+        is_lt = fractional_part < 0.5 - eps
+        is_tie = torch.abs(fractional_part - 0.5) <= eps
+
+        scale_e = torch.where(is_gt, round_up, torch.where(is_lt, round_down, torch.where(is_tie, ties, round_down)))
 
         return scale_e
+
+    def __quantize_with_scale(self, max_per_block: torch.Tensor, weight_tensor: torch.Tensor, ceil: float):
+        scale = max_per_block / ceil
+        scale_E = self.__nearest_neighbor_rounding_to_e8m0(scale)
+        scale_E = scale_E.unsqueeze(-1)
+        q_param = QParam(
+            scheme=QScheme(
+                dtype=self.config.dtype,
+                scope=self.config.scope,
+                symmetric=self.config.symmetric,
+            ),
+            ext={"scale": scale_E, "axes": self.axes, "block_size": self.block_size},
+        )
+        quantized_weights = quantize(QStorage(QDType.FLOAT, weight_tensor), q_param).value
+        dequantized_weights = dequantize(QStorage(self.config.dtype, quantized_weights), q_param).value
+        return q_param, scale_E, quantized_weights, dequantized_weights
