@@ -4,7 +4,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -28,10 +29,7 @@ from msmodelslim.model.plugin_factory.base_loader import BaseModelAdapterLoader
 
 class TestGlm5AdapterLoader(unittest.TestCase):
     def test_Glm5AdapterLoader_adapterClassPath_shouldBeGML5ModelAdapter_when_defined(self):
-        self.assertEqual(
-            Glm5AdapterLoader.ADAPTER_CLASS_PATH,
-            "msmodelslim.model.glm_5.model_adapter:GLM5ModelAdapter"
-        )
+        self.assertEqual(Glm5AdapterLoader.ADAPTER_CLASS_PATH, "msmodelslim.model.glm_5.model_adapter:GLM5ModelAdapter")
 
     def test_Glm5AdapterLoader_shouldInherit_when_fromBaseModelAdapterLoader(self):
         self.assertTrue(issubclass(Glm5AdapterLoader, BaseModelAdapterLoader))

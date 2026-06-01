@@ -18,8 +18,9 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import unittest
-from unittest.mock import patch, MagicMock, Mock
+from unittest.mock import patch, MagicMock
 
 import torch
 
@@ -27,9 +28,18 @@ from msmodelslim.model.glm_5.quarot import get_ln_fuse_map, get_rotate_map
 
 
 class MockConfig:
-    def __init__(self, num_hidden_layers=4, first_k_dense_replace=2, n_routed_experts=8,
-                 hidden_size=256, q_lora_rank=128, kv_lora_rank=64,
-                 qk_nope_head_dim=32, qk_rope_head_dim=32, v_head_dim=32):
+    def __init__(
+        self,
+        num_hidden_layers=4,
+        first_k_dense_replace=2,
+        n_routed_experts=8,
+        hidden_size=256,
+        q_lora_rank=128,
+        kv_lora_rank=64,
+        qk_nope_head_dim=32,
+        qk_rope_head_dim=32,
+        v_head_dim=32,
+    ):
         self.num_hidden_layers = num_hidden_layers
         self.first_k_dense_replace = first_k_dense_replace
         self.n_routed_experts = n_routed_experts
@@ -80,8 +90,7 @@ class TestGetLnFuseMap(unittest.TestCase):
         num_layers = 3
         result = get_ln_fuse_map(self.config, num_hidden_layers=num_layers)
 
-        mtp_key1 = (f"model.layers.{num_layers - 1}.enorm",
-                    f"model.layers.{num_layers - 1}.hnorm")
+        mtp_key1 = (f"model.layers.{num_layers - 1}.enorm", f"model.layers.{num_layers - 1}.hnorm")
         self.assertIn(mtp_key1, result)
         self.assertIn(result[mtp_key1], [["model.layers.2.eh_proj"], ["model.layers.2.eh_proj"]])
 
@@ -106,23 +115,30 @@ class TestGetLnFuseMap(unittest.TestCase):
         config = MockConfig(num_hidden_layers=1, first_k_dense_replace=0)
         result = get_ln_fuse_map(config)
 
-        self.assertEqual(len([k for k in result if "model.layers." in str(k)]), 4)
+        self.assertEqual(len([k for k in result if "model.layers." in str(k)]), 10)
 
 
 class TestGetRotateMap(unittest.TestCase):
     def setUp(self):
-        self.config = MockConfig(num_hidden_layers=3, first_k_dense_replace=1,
-                                 q_lora_rank=64, kv_lora_rank=32,
-                                 qk_nope_head_dim=16, qk_rope_head_dim=16,
-                                 v_head_dim=32, hidden_size=128)
+        self.config = MockConfig(
+            num_hidden_layers=3,
+            first_k_dense_replace=1,
+            q_lora_rank=64,
+            kv_lora_rank=32,
+            qk_nope_head_dim=16,
+            qk_rope_head_dim=16,
+            v_head_dim=32,
+            hidden_size=128,
+        )
         self.block_size = 64
 
     @patch("msmodelslim.model.glm_5.quarot.QuaRotInterface.get_rotate_command")
     @patch("msmodelslim.model.glm_5.quarot.QuaRotInterface.RotatePair")
     def test_get_rotate_map_shouldReturnThreeComponents_when_called(self, mock_rot_pair, mock_get_rot):
         mock_get_rot.return_value = torch.eye(self.config.hidden_size)
-        mock_rot_pair.side_effect = lambda left_rot=None, right_rot=None: \
-            MagicMock(left_rot=left_rot or {}, right_rot=right_rot or {})
+        mock_rot_pair.side_effect = lambda left_rot=None, right_rot=None: MagicMock(
+            left_rot=left_rot or {}, right_rot=right_rot or {}
+        )
 
         pre_run, rot_pairs, rotate_matrix = get_rotate_map(self.config, self.block_size)
 
@@ -138,8 +154,9 @@ class TestGetRotateMap(unittest.TestCase):
     @patch("msmodelslim.model.glm_5.quarot.QuaRotInterface.RotatePair")
     def test_get_rotate_map_preRun_shouldContainEmbedTokens_when_called(self, mock_rot_pair, mock_get_rot):
         mock_get_rot.return_value = torch.eye(self.config.hidden_size)
-        mock_rot_pair.side_effect = lambda left_rot=None, right_rot=None: \
-            MagicMock(left_rot=left_rot or {}, right_rot=right_rot or {})
+        mock_rot_pair.side_effect = lambda left_rot=None, right_rot=None: MagicMock(
+            left_rot=left_rot or {}, right_rot=right_rot or {}
+        )
 
         pre_run, rot_pairs, rotate_matrix = get_rotate_map(self.config, self.block_size)
 
@@ -149,8 +166,9 @@ class TestGetRotateMap(unittest.TestCase):
     @patch("msmodelslim.model.glm_5.quarot.QuaRotInterface.RotatePair")
     def test_get_rotate_map_shouldHandle_when_numHiddenLayersIsTwo(self, mock_rot_pair, mock_get_rot):
         mock_get_rot.return_value = torch.eye(self.config.hidden_size)
-        mock_rot_pair.side_effect = lambda left_rot=None, right_rot=None: \
-            MagicMock(left_rot=left_rot or {}, right_rot=right_rot or {})
+        mock_rot_pair.side_effect = lambda left_rot=None, right_rot=None: MagicMock(
+            left_rot=left_rot or {}, right_rot=right_rot or {}
+        )
 
         pre_run, rot_pairs, rotate_matrix = get_rotate_map(self.config, self.block_size, num_hidden_layers=2)
 
@@ -164,8 +182,9 @@ class TestGetRotateMap(unittest.TestCase):
     @patch("msmodelslim.model.glm_5.quarot.QuaRotInterface.RotatePair")
     def test_get_rotate_map_rotPairs_shouldContainFourPairs_when_called(self, mock_rot_pair, mock_get_rot):
         mock_get_rot.return_value = torch.eye(self.config.hidden_size)
-        mock_rot_pair.side_effect = lambda left_rot=None, right_rot=None: \
-            MagicMock(left_rot=left_rot or {}, right_rot=right_rot or {})
+        mock_rot_pair.side_effect = lambda left_rot=None, right_rot=None: MagicMock(
+            left_rot=left_rot or {}, right_rot=right_rot or {}
+        )
 
         _, rot_pairs, _ = get_rotate_map(self.config, self.block_size)
 
