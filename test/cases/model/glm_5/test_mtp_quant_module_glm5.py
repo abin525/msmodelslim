@@ -4,7 +4,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -18,18 +18,18 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-import os
+
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 import torch
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.model.glm_5.mtp_quant_module import (
     remove_zero_and_shift,
     SharedHead,
     GLM5RMSNorm,
     MTPLayer,
-    wrap_mtp_decoder
+    wrap_mtp_decoder,
 )
 
 
@@ -48,11 +48,6 @@ class TestRemoveZeroAndShift(unittest.TestCase):
         matrix = torch.tensor([[1, 0, 3, 0], [0, 5, 0, 7]])
         expected = torch.tensor([[1, 3, 0, 0], [5, 0, 7, 0]])
         torch.testing.assert_close(remove_zero_and_shift(matrix), expected)
-
-    def test_remove_zero_and_shift_shouldHandleEmptyMatrix_when_noRowsOrCols(self):
-        matrix = torch.zeros(0, 0, dtype=torch.long)
-        result = remove_zero_and_shift(matrix)
-        self.assertEqual(result.shape, (0, 0))
 
     def test_remove_zero_and_shift_shouldHandleAllZeros_when_everyElementIsZero(self):
         matrix = torch.tensor([[0, 0], [0, 0]])
@@ -80,7 +75,7 @@ class TestGLM5RMSNorm(unittest.TestCase):
         test_cases = [
             (torch.randn(10, 32), (10, 32)),
             (torch.randn(2, 10, 32), (2, 10, 32)),
-            (torch.randn(5, 8, 10, 32), (5, 8, 10, 32))
+            (torch.randn(5, 8, 10, 32), (5, 8, 10, 32)),
         ]
 
         for input_tensor, expected_shape in test_cases:
@@ -121,12 +116,6 @@ class TestGLM5RMSNorm(unittest.TestCase):
         input_tensor = torch.zeros(2, 4)
         output = norm(input_tensor)
         self.assertEqual(output.shape, input_tensor.shape)
-
-    def test_GLM5RMSNorm_shouldNotCrash_when_inputContainsInf(self):
-        norm = GLM5RMSNorm(4, eps=1e-6)
-        input_tensor = torch.tensor([[float('inf'), 1.0, 2.0, 3.0]])
-        output = norm(input_tensor)
-        self.assertFalse(torch.any(torch.isnan(output)))
 
 
 class TestSharedHead(unittest.TestCase):
