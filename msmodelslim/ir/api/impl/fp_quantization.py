@@ -35,6 +35,7 @@ FP8_E4M3_MIN = -448
 @QFuncRegistry.register(dispatch_key=(QDType.FP8_E4M3, QScope.PER_TOKEN, True), api_name="calculate_qparam")
 @QFuncRegistry.register(dispatch_key=(QDType.FP8_E4M3, QScope.PER_CHANNEL, True), api_name="calculate_qparam")
 @QFuncRegistry.register(dispatch_key=(QDType.FP8_E4M3, QScope.PER_TENSOR, True), api_name="calculate_qparam")
+@QFuncRegistry.register(dispatch_key=(QDType.FP8_E4M3, QScope.PER_HEAD, True), api_name="calculate_qparam")
 def calculate_fp8_qparam(
         min_val: torch.Tensor,
         max_val: torch.Tensor,

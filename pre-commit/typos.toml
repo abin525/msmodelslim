@@ -47,6 +47,7 @@
  	 dout = "dout"
  	 Pn = "Pn"
  	 arange = "arange"
+	 datas = "datas"
  	 
  	 [type.py]
  	 extend-glob = []
