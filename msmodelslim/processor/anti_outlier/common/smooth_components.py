@@ -19,17 +19,19 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 from abc import ABC, abstractmethod
 from typing import Optional, Dict, Any, Callable, List
 from enum import Enum
-import torch.nn as nn
+from torch import nn
 
-from msmodelslim.processor.anti_outlier.common.subgraph_type import LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph
-from msmodelslim.utils.logging import get_logger
 from msmodelslim.processor.anti_outlier.common.subgraph_type import (
-    UpDownSubgraph
+    LinearLinearSubgraph,
+    NonFusionSubgraph,
+    NormLinearSubgraph,
+    OVSubgraph,
 )
+from msmodelslim.utils.logging import get_logger
+from msmodelslim.processor.anti_outlier.common.subgraph_type import UpDownSubgraph
 
 
 class StatKey(str, Enum):
@@ -46,32 +48,38 @@ class StatKey(str, Enum):
     STAT_KEY_ARGS_AND_KWARGS = "args_and_kwargs"
 
 
-class HookManager:   
+class HookManager:
     def __init__(self, model: nn.Module):
         self.model = model
         self.hook_handles: List[Any] = []
-    
+
     def install_hook(self, module_name: str, hook_fn: Callable, subgraph_type: str = None) -> bool:
         module = self.model.get_submodule(module_name)
         handle = module.register_forward_hook(hook_fn)
         self.hook_handles.append(handle)
+        extra = f" (subgraph_type: {subgraph_type})" if subgraph_type else ""
         get_logger().debug(
-            f"Successfully installed hook for module {module_name}"
-            + (f" (subgraph_type: {subgraph_type})" if subgraph_type else "")
+            "Successfully installed hook for module %s%s",
+            module_name,
+            extra,
         )
         return True
-    
-    def install_pre_hook(self, module_name: str, hook_fn: Callable, subgraph_type: str = None, with_kwargs: bool = False) -> bool:
+
+    def install_pre_hook(
+        self, module_name: str, hook_fn: Callable, subgraph_type: str = None, with_kwargs: bool = False
+    ) -> bool:
         module = self.model.get_submodule(module_name)
         handle = module.register_forward_pre_hook(hook_fn, with_kwargs=with_kwargs)
         self.hook_handles.append(handle)
+        extra = f" (subgraph_type: {subgraph_type})" if subgraph_type else ""
         get_logger().debug(
-            f"Successfully installed pre-hook for module {module_name}"
-            + (f" (subgraph_type: {subgraph_type})" if subgraph_type else "")
+            "Successfully installed pre-hook for module %s%s",
+            module_name,
+            extra,
         )
         return True
-    
-    def remove_all_hooks(self) -> int:   
+
+    def remove_all_hooks(self) -> int:
         count = len(self.hook_handles)
         for handle in self.hook_handles:
             handle.remove()
@@ -83,11 +91,11 @@ class HookManager:
 class StatsCollector(ABC):
     def __init__(self):
         self.act_stats: Dict[str, Dict[str, Any]] = {}
-    
+
     @abstractmethod
     def create_hook(self, name: str, subgraph_type: str = None) -> Callable:
         pass
-    
+
     def clear_stats(self) -> None:
         self.act_stats.clear()
 
@@ -98,7 +106,7 @@ class SubgraphRegistry:
         LinearLinearSubgraph: "linear-linear",
         OVSubgraph: "ov",
         UpDownSubgraph: "up-down",
- 	    NonFusionSubgraph: "non-fusion"
+        NonFusionSubgraph: "non-fusion",
     }
 
     NAME_TO_HANDLER = {
@@ -109,19 +117,19 @@ class SubgraphRegistry:
     }
 
     SUPPORTED_TYPES = ["norm-linear", "linear-linear", "ov", "up-down"]
-    
+
     @classmethod
     def get_name(cls, subgraph_type: type) -> str:
         return cls.SUBGRAPH_TO_NAME.get(subgraph_type, "unknown")
-    
+
     @classmethod
     def get_handler_name(cls, subgraph_name: str) -> Optional[str]:
         return cls.NAME_TO_HANDLER.get(subgraph_name)
-    
+
     @classmethod
     def is_supported(cls, subgraph_name: str) -> bool:
         return subgraph_name in cls.SUPPORTED_TYPES
-    
+
     @classmethod
     def get_all_supported_types(cls) -> list:
         return cls.SUPPORTED_TYPES.copy()

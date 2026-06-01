@@ -19,13 +19,14 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from torch import nn as nn
+from torch import nn
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 if TYPE_CHECKING:
     from msmodelslim.ir import RMSNormBias
+
 
 class Subgraph:
     pass
@@ -36,8 +37,10 @@ class NonFusionSubgraph(Subgraph):
     """
     该子图代表了非融合操作符。
     """
+
     linears: List[nn.Linear]
     linear_names: Optional[List[str]] = None
+
 
 @dataclass
 class NormLinearSubgraph(Subgraph):
@@ -56,6 +59,7 @@ class NormLinearSubgraph(Subgraph):
     linears: List[nn.Linear]
     linear_names: Optional[List[str]] = None
 
+
 @dataclass
 class LinearLinearSubgraph(Subgraph):
     """
@@ -70,6 +74,7 @@ class LinearLinearSubgraph(Subgraph):
     linear2: nn.Linear
     linear1_name: Optional[str] = None
     linear2_name: Optional[str] = None
+
 
 @dataclass
 class OVSubgraph(Subgraph):
@@ -87,6 +92,7 @@ class OVSubgraph(Subgraph):
         num_attention_heads % key_value_heads == 0
 
     """
+
     o_proj: nn.Linear
     v_proj: nn.Linear
     num_attention_heads: int
@@ -94,6 +100,7 @@ class OVSubgraph(Subgraph):
     extra_config: Optional[Dict[str, Any]] = None
     o_proj_name: Optional[str] = None
     v_proj_name: Optional[str] = None
+
 
 @dataclass
 class UpDownSubgraph(Subgraph):

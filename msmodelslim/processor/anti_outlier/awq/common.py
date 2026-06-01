@@ -23,21 +23,23 @@ from dataclasses import dataclass, fields, is_dataclass
 from typing import Any, Optional
 
 import torch
-import torch.nn as nn
+from torch import nn
 
-from msmodelslim.core.context.interface import IContext, IValidatedState, get_current_context 
+from msmodelslim.core.context.interface import IContext, IValidatedState, get_current_context
 from msmodelslim.processor.anti_outlier.awq.best_scales_search import AWQSearcher
 
 AWQ_CONTEXT_NAMESPACE = "awq"
+
 
 def get_global_awq_stats() -> IValidatedState:
     global_context: Optional[IContext] = get_current_context()
     if global_context is None:
         raise RuntimeError("No global context found when trying to get AWQ context.")
-    awq_namespace = global_context[AWQ_CONTEXT_NAMESPACE]
+    awq_namespace = global_context[AWQ_CONTEXT_NAMESPACE]  # pylint: disable=unsubscriptable-object
     if awq_namespace is None:
         raise RuntimeError("No AWQ context namespace found in the global context.")
     return awq_namespace.state
+
 
 @dataclass
 class AWQConfig:
@@ -47,6 +49,7 @@ class AWQConfig:
         version: Config version for dispatch.
         awq_searcher: The AWQSearcher instance to use for scale searching.
     """
+
     version: int
     awq_searcher: AWQSearcher
 
@@ -60,6 +63,7 @@ class AWQContext:
         inspect_module: The module being used for loss computation.
         inspect_module_args: Cached intermediate arguments for the inspect module.
     """
+
     act_mean: torch.Tensor
     inspect_module: nn.Module
     inspect_module_args: Any
@@ -85,6 +89,7 @@ def offload(data: Any, device: Optional[torch.device] = torch.device("cpu")) -> 
             return data
         case _:
             return data
+
 
 def onload(data: Any, device: Optional[torch.device] = None) -> Any:
     """Recursively move all WrapperValue-wrapped tensors in a value tree to their onload device."""

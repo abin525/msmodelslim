@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Any, Callable, List, Optional
+from typing import Callable, Optional
 from collections.abc import MutableMapping
 import inspect
 
@@ -41,25 +41,25 @@ class AWQStatsCollector:
         self.global_stats: IValidatedState = get_global_awq_stats()
         self.hook_manager = HookManager(model=model)
         self._kwargs_installed_module_names: set[str] = set()
-    
+
     def observe_activation(self, module_name: str) -> None:
         hook_fn = self._make_mean_hook(module_name)
         self.hook_manager.install_hook(module_name, hook_fn)
-    
+
     def observe_kwargs(self, module_name: str) -> None:
         if module_name in self._kwargs_installed_module_names:
             return
         hook_fn = self._make_kwargs_hook(module_name)
         self.hook_manager.install_pre_hook(module_name, hook_fn, with_kwargs=True)
         self._kwargs_installed_module_names.add(module_name)
-    
+
     def get_activation_mean(self, module_name: str) -> Optional[torch.Tensor]:
         stat: Optional[MutableMapping] = self.global_stats.get(module_name)
         if stat is None:
             return None
         mean_tuple = stat.get(StatKey.STAT_KEY_MEAN)
         return mean_tuple[0] if mean_tuple else None
-    
+
     def get_block_kwargs(self, module_name: str) -> Optional[list]:
         stat: Optional[MutableMapping] = self.global_stats.get(module_name)
         if stat is None:
@@ -68,10 +68,10 @@ class AWQStatsCollector:
 
     def stop_observing(self) -> None:
         self.hook_manager.remove_all_hooks()
-    
+
     def clear_stats(self) -> None:
         self.global_stats.clear()
-    
+
     def _make_mean_hook(self, module_name: str) -> Callable:
         def activation_mean_hook(
             module: nn.Module,
@@ -82,7 +82,7 @@ class AWQStatsCollector:
             flat = activations.flatten(0, -2)
             current_count = flat.shape[0]
             current_mean = flat.mean(dim=0)
-            
+
             if module_name not in self.global_stats:
                 self.global_stats[module_name] = {}
 
@@ -100,10 +100,7 @@ class AWQStatsCollector:
         return activation_mean_hook
 
     def _make_kwargs_hook(self, module_name: str) -> Callable:
-        def parent_kwargs_hook(
-            module: nn.Module,
-            args: tuple[torch.Tensor, ...],
-            kwargs):
+        def parent_kwargs_hook(module: nn.Module, args: tuple[torch.Tensor, ...], kwargs):
             values = inspect.signature(module.forward).bind(*args, **kwargs)
             if module_name not in self.global_stats:
                 self.global_stats[module_name] = {}
@@ -111,4 +108,5 @@ class AWQStatsCollector:
             if StatKey.STAT_KEY_ARGS_AND_KWARGS not in stat_entry:
                 stat_entry[StatKey.STAT_KEY_ARGS_AND_KWARGS] = []
             stat_entry[StatKey.STAT_KEY_ARGS_AND_KWARGS].append(offload(values.arguments))
+
         return parent_kwargs_hook

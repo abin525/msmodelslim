@@ -26,5 +26,4 @@ from msmodelslim.core.graph.adapter_types import AdapterConfig
 
 class SmoothQuantInterface(ABC):
     @abstractmethod
-    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
-        ...
+    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]: ...

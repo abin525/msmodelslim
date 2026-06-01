@@ -20,11 +20,11 @@ See the Mulan PSL v2 for more details.
 """
 
 from typing import List
-import torch.nn as nn
 from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
 from msmodelslim.utils.logging import get_logger
 from .model_structure_retriever import collect_shared_input_modules, is_layernorm, _is_moe_module
 from msmodelslim.core.base.protocol import BatchProcessRequest
+
 
 def get_adapter_config_for_subgraph(request: BatchProcessRequest) -> List[AdapterConfig]:
     if request.module is None:
@@ -59,9 +59,8 @@ def get_adapter_config_for_subgraph(request: BatchProcessRequest) -> List[Adapte
                     )
                 )
         return subgraphs_list
-    except Exception as e: 
+    except Exception as e:
         get_logger().warning(
             "DefaultModelAdapter auto-detect subgraph structure failed: %s, returning empty config.", e
         )
         return []
-

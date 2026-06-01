@@ -17,15 +17,13 @@ EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
 MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
-"""
-
-"""
 Smooth quantization types and configurations
 
 This module contains data classes for smooth quantization algorithms including:
 - IterSmooth: Iterative Smooth algorithm types
 - FlexSmoothQuant: Flex Smooth Quantization algorithm types
 - FlexAWQSSZ: Flex AWQ SSZ algorithm types
+
 """
 
 from dataclasses import dataclass
@@ -40,6 +38,7 @@ if TYPE_CHECKING:
 @dataclass
 class SmoothQuantContext:
     """SmoothQuant runtime context"""
+
     version: int
     a_smooth_scale: torch.Tensor
     shift: torch.Tensor
@@ -48,6 +47,7 @@ class SmoothQuantContext:
 @dataclass
 class SmoothQuantConfig:
     """SmoothQuant algorithm configuration"""
+
     version: int = 1
     alpha: float = 0.5
     shift: bool = False
@@ -120,4 +120,3 @@ class FlexAWQSSZConfig:
 
 
 SmoothContext = Union[SmoothQuantContext, IterSmoothContext, FlexSmoothQuantContext, FlexAWQSSZContext]
-
