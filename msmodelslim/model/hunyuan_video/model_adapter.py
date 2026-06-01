@@ -23,6 +23,7 @@ import logging
 import random
 import sys
 import time
+from types import MethodType
 from importlib import import_module
 from pathlib import Path
 from typing import ClassVar, Optional, Dict, Any, Tuple, Generator, List, Literal, Callable
@@ -388,29 +389,17 @@ class HunyuanVideoModelAdapter(
 
     # ===== 分区 6：私有运行时与缓存装配 =====
     def _check_import_dependency(self):
-        try:
-            import hyvideo
-            from hyvideo.constants import (
-                PRECISION_TO_TYPE,
-                C_SCALE,
-                PROMPT_TEMPLATE_ENCODE,
-                PROMPT_TEMPLATE_ENCODE_VIDEO,
-                NEGATIVE_PROMPT,
-                PROMPT_TEMPLATE,
-                PRECISIONS,
-                NORMALIZATION_TYPE,
-                ACTIVATION_TYPE,
-                MODEL_BASE,
-                DATA_TYPE,
-                VAE_PATH,
-                TEXT_ENCODER_PATH,
-                TOKENIZER_PATH,
-                TEXT_PROJECTION,
-            )
-            from hyvideo.modules.models import HUNYUAN_VIDEO_CONFIG
-            from hyvideo.inference import HunyuanVideoSampler
-            from hyvideo.utils.file_utils import save_videos_grid
+        import importlib
 
+        try:
+            for mod in (
+                "hyvideo",
+                "hyvideo.constants",
+                "hyvideo.modules.models",
+                "hyvideo.inference",
+                "hyvideo.utils.file_utils",
+            ):
+                importlib.import_module(mod)
         except ImportError as e:
             # Concise import error message
             raise ImportError(
@@ -763,7 +752,7 @@ class HunyuanVideoModelAdapter(
 
                 return img, txt
 
-            module.forward = new_forward.__get__(module, module.__class__)
+            module.forward = MethodType(new_forward, module)
 
         def _wrap_single_forward(module: nn.Module):
             """包裹 MMSingleStreamBlock 的 forward 方法"""
@@ -880,7 +869,7 @@ class HunyuanVideoModelAdapter(
                 output = self.linear2(torch.cat((attn, self.mlp_act(mlp)), 2))
                 return x + apply_gate(output, gate=mod_gate)
 
-            module.forward = new_forward.__get__(module, module.__class__)
+            module.forward = MethodType(new_forward, module)
 
         # 遍历并注入占位符
         for name, module in root_module.named_modules():

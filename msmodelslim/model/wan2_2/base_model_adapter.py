@@ -28,6 +28,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from typing import Optional, Dict, Any, Tuple, Generator, List, Callable, ClassVar
 from importlib import import_module
+from types import MethodType
 
 import torch
 from torch import nn, distributed as dist
@@ -409,12 +410,17 @@ class Wan2_2BaseModelAdapter(
 
     # ===== 分区 7：私有运行时与缓存装配 =====
     def _check_import_dependency(self):
+        import importlib
+
         try:
-            from PIL import Image
-            import wan
-            from wan.configs import SUPPORTED_SIZES, WAN_CONFIGS
-            from wan.utils.prompt_extend import DashScopePromptExpander, QwenPromptExpander
-            from mindiesd import CacheConfig, CacheAgent
+            for mod in (
+                "PIL",
+                "wan",
+                "wan.configs",
+                "wan.utils.prompt_extend",
+                "mindiesd",
+            ):
+                importlib.import_module(mod)
         except ImportError as e:
             # Concise import error message
             raise ImportError(
@@ -809,7 +815,7 @@ class Wan2_2BaseModelAdapter(
                 x = self.o(x)
                 return x
 
-            module.forward = new_forward.__get__(module, module.__class__)
+            module.forward = MethodType(new_forward, module)
 
         def _wrap_cross_attention_forward(module: nn.Module):
             """包裹 WanCrossAttention 的 forward 方法"""
@@ -868,7 +874,7 @@ class Wan2_2BaseModelAdapter(
                 x = self.o(x)
                 return x
 
-            module.forward = new_forward.__get__(module, module.__class__)
+            module.forward = MethodType(new_forward, module)
 
         # 遍历并注入占位符
         for name, module in root_module.named_modules():
