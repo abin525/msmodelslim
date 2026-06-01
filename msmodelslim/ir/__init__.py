@@ -53,7 +53,8 @@ __all__ = [
     "OnlineRotationInputHookIR",
     "OnlineRotationOutputHookIR",
     "W16A16sLinear",
-    "FakeQuantActivationPerHead",
+    "INT8FakeQuantActivationPerHead",
+    "FP8FakeQuantActivationPerHead",
     "FakeQuantActivationPerToken",
     "FlatQuantOnlineWrapper",
     "FlatQuantOnlineHookIR",
@@ -84,7 +85,8 @@ __all__ = [
     "PDMixState",
 ]
 
-from .activation import FakeQuantActivationPerHead
+from .int8_activation_static import INT8FakeQuantActivationPerHead
+from .fp8_activation_static import FP8FakeQuantActivationPerHead
 from .activation_dynamic import FakeQuantActivationPerToken
 from .api.api_main import *
 from .attention import FakeQuantDynamicCache
@@ -94,7 +96,7 @@ from .const import int8_per_tensor_sym, int8_per_channel_sym, int8_per_token_sym
     int8_per_tensor_asym, int8_per_token_asym, int8_per_channel_asym, int4_per_tensor_sym, int4_per_channel_sym, \
     int4_per_channel_asym, int4_per_token_sym, int4_per_group_sym, int4_per_group_asym, int4_per_tensor_asym, \
     int4_per_token_asym, int8_pd_mix_asym, mxfp4_per_block_sym, mxfp4_dual_scale_sym, mxfp8_per_block_sym, \
-    fp8_e4m3_per_token_sym, fp8_e4m3_per_tensor_sym, fp8_e4m3_per_channel_sym, float_per_tensor_sym, \
+    fp8_e4m3_per_token_sym, fp8_e4m3_per_tensor_sym, fp8_e4m3_per_channel_sym, fp8_e4m3_per_channel_sym, float_per_tensor_sym, \
     int8_per_head_sym
 from .flatquant import FlatQuantOnlineWrapper, FlatQuantOnlineHookIR
 from .non_fusion_smooth_quant_ir import NonFusionSmoothQuantWrapper

@@ -26,17 +26,17 @@ from msmodelslim.ir.api import fake_quantize
 from msmodelslim.ir.qal import QABCRegistry, QScheme, QScope, QDType, QParam, QStorage
 from msmodelslim.utils.logging import logger_setter
 from .auto import AutoFakeQuantActivation
-from .const import int8_per_head_sym
+from .const import fp8_e4m3_per_head_sym
 
 
 @QABCRegistry.multi_register(
     dispatch_key=[
-        int8_per_head_sym,
+        fp8_e4m3_per_head_sym
     ],
     abc_type=AutoFakeQuantActivation
 )
 @logger_setter()
-class FakeQuantActivationPerHead(AutoFakeQuantActivation):
+class FP8FakeQuantActivationPerHead(AutoFakeQuantActivation):
     """对称 per-head 伪量化/反量化。
 
     输入形状: (batch_size, num_head, seq_len, head_dim)，按第 1 维做 per-head。
@@ -45,11 +45,12 @@ class FakeQuantActivationPerHead(AutoFakeQuantActivation):
 
     def __init__(self, x_q_param: QParam):
         super().__init__()
+        print(f"-------------fp8 activation static")
         self.x_q_scheme = x_q_param.scheme
 
         scale = x_q_param.ext.get("scale")
         if scale is None:
-            raise ValueError("`scale` is needed in ext but is missing for FakeQuantActivationPerHead")
+            raise ValueError("`scale` is needed in ext but is missing for FP8FakeQuantActivationPerHead")
 
         self.input_scale = nn.Parameter(scale, requires_grad=False)
 
