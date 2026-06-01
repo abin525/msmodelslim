@@ -19,6 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+from pathlib import Path
 from typing import Any, Literal
 
 from msmodelslim.format.base import QuantFormatConfig
@@ -88,7 +89,10 @@ class QuantSaveProcessor(AutoSessionProcessor):
         save_dir = str(getattr(config, "save_directory", "") or "")
         source_model_path = str(getattr(adapter, "model_path", "") or "")
         config.format.set_save_directory(save_dir)
-        ctx = ExportContext(save_dir, source_model_path=source_model_path)
+        ctx = ExportContext(
+            Path(save_dir),
+            source_model_path=Path(source_model_path) if source_model_path else None,
+        )
 
         self._format = create_quant_format(
             config,

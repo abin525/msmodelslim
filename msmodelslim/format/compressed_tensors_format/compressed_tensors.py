@@ -21,18 +21,33 @@ See the Mulan PSL v2 for more details.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Literal, Type, Callable
+import os
+from pathlib import Path
+from typing import Any, Callable, Dict, Literal, Optional, Type
 
+import torch
 from torch import nn
 
 import msmodelslim.ir as qir
 from msmodelslim import logger
 from msmodelslim.format.base import QuantFormatBase, QuantFormatConfig
+from msmodelslim.format.compressed_tensors_format.config.base import QUANTIZATION_CONFIG_NAME
+from msmodelslim.format.compressed_tensors_format.quantization.quant_config import QuantizationConfig
 from msmodelslim.format.interface import ExportContext
+from msmodelslim.utils.exception import ConfigError, InvalidModelError
+from msmodelslim.utils.security import (
+    SafeWriteUmask,
+    get_valid_read_path,
+    get_valid_write_path,
+    json_safe_dump,
+    json_safe_load,
+    safe_copy_file,
+)
 
 _HF_COPY_SUFFIXES = (".json", ".py", ".txt", ".jinja")
 _HF_SKIP_SUFFIXES = ("index.json",)
 _SAVE_PREFIX = "model"
+_WRITE_UMASK = 0o377
 
 
 class CompressedTensorsQuantFormatConfig(QuantFormatConfig):
@@ -47,17 +62,19 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
         self,
         config: QuantFormatConfig,
         ctx: ExportContext,
-        json_writer_infra: Any | None = None,
-        safetensors_writer_infra: Any | None = None,
+        safetensors_writer_creator_infra: Optional[Any] = None,
+        json_writer_creator_infra: Optional[Any] = None,  # factory compat; unused by this format
     ) -> None:
-        super().__init__(config, ctx, json_writer_infra, safetensors_writer_infra)
-        self.json_writer = None
+        super().__init__(config, ctx)
+        self._safetensors_writer_creator_infra = safetensors_writer_creator_infra
         self.safetensors_writer = None
 
     def prepare_export(self) -> None:
-        if self._safetensors_writer_infra is None:
-            logger.warning("Safetensors writer infra is not configured; compressed-tensors weight export is skipped.")
-            return
+        if self._safetensors_writer_creator_infra is None:
+            raise ConfigError(
+                "Safetensors writer infra is not configured; compressed-tensors export requires a safetensors writer.",
+                action="Ensure safetensors_writer_creator_infra is passed when creating the quant format.",
+            )
 
         part_file_size = int(getattr(self.config, "part_file_size", 4))
         save_directory = str(self.ctx.save_directory)
@@ -67,13 +84,11 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
             part_file_size,
             _SAVE_PREFIX,
         )
-        self.safetensors_writer = self._safetensors_writer_infra.create_safetensors_writer(
+        self.safetensors_writer = self._safetensors_writer_creator_infra.create_safetensors_writer(
             part_file_size,
             save_directory,
             _SAVE_PREFIX,
         )
-        self.processed_modules = set()
-        self._module_handler_map = self.build_module_handler_map()
 
     def support_distributed(self) -> bool:
         return False
@@ -86,26 +101,117 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
             nn.Module: self.on_float_module,
         }
 
-    def on_w8a8_static(self, name: str, module: nn.Module) -> None:
-        pass
-
-    def on_w8a8_dynamic_per_channel(self, name: str, module: nn.Module) -> None:
-        pass
-
-    def on_float_linear(self, name: str, module: nn.Module) -> None:
-        pass
-
-    def on_float_module(self, name: str, module: nn.Module) -> None:
-        pass
-
     def finalize_export(self, model: nn.Module) -> None:
-        super().finalize_export(model)
-        if self.json_writer is not None:
-            self.json_writer.close()
-            self.json_writer = None
-        if self.safetensors_writer is not None:
-            self.safetensors_writer.close()
-            self.safetensors_writer = None
+        try:
+            if self.ctx.source_model_path is not None:
+                self._copy_hf_files(str(self.ctx.source_model_path), str(self.ctx.save_directory))
+            self._update_config_json(model)
+            logger.info("Compressed-tensors export completed: %s", self.config.save_directory)
+        finally:
+            if self.safetensors_writer is not None:
+                self.safetensors_writer.close()
+                self.safetensors_writer = None
+
+    def on_w8a8_static(self, prefix: str, module: qir.W8A8StaticFakeQuantLinear) -> None:
+        with torch.device(module.weight.device):
+            if module.weight_scale is None:
+                raise InvalidModelError(
+                    f"{prefix}: missing weight_scale for compressed-tensors export",
+                    action="Ensure the QIR module has been calibrated before export.",
+                )
+
+            self.safetensors_writer.write(prefix + ".weight", module.weight.to(torch.int8))
+            self.safetensors_writer.write(prefix + ".weight_scale", module.weight_scale.unsqueeze(1))
+
+            if module.bias is not None:
+                self.safetensors_writer.write(prefix + ".bias", module.bias)
+
+            self.safetensors_writer.write(prefix + ".input_scale", module.input_scale.to(torch.float32))
+            if torch.any(module.input_offset != 0):
+                self.safetensors_writer.write(
+                    prefix + ".input_zero_point",
+                    module.input_offset,
+                )
+
+    def on_w8a8_dynamic_per_channel(self, prefix: str, module: qir.W8A8DynamicPerChannelFakeQuantLinear) -> None:
+        with torch.device(module.weight.device):
+            if module.weight_scale is None:
+                raise InvalidModelError(
+                    f"{prefix}: missing weight_scale for compressed-tensors export",
+                    action="Ensure the QIR module has been calibrated before export.",
+                )
+
+            ws = module.weight_scale
+            if ws.dim() == 1:
+                ws = ws.unsqueeze(-1)
+
+            self.safetensors_writer.write(prefix + ".weight", module.weight.to(torch.int8))
+            self.safetensors_writer.write(prefix + ".weight_scale", ws)
+
+            if module.bias is not None:
+                self.safetensors_writer.write(prefix + ".bias", module.bias)
+
+    def on_float_linear(self, prefix: str, module: nn.Linear) -> None:
+        logger.debug("Exporting float Linear layer (unquantized): %s", prefix)
+        return self.on_float_module(prefix, module)
+
+    def on_float_module(self, prefix: str, module: nn.Module) -> None:
+        for name, param in module.named_parameters(recurse=False, prefix=prefix):
+            self.safetensors_writer.write(name, param.detach())
+
+    def _copy_hf_files(self, input_path: str, output_path: str) -> None:
+        for file in os.listdir(input_path):
+            if not any(file.endswith(suffix) for suffix in _HF_COPY_SUFFIXES):
+                continue
+            if any(file.endswith(suffix) for suffix in _HF_SKIP_SUFFIXES):
+                continue
+            ori_file = os.path.join(input_path, file)
+            dest_file = os.path.join(output_path, file)
+            with SafeWriteUmask(umask=_WRITE_UMASK):
+                safe_copy_file(src_path=ori_file, dest_path=dest_file)
+
+    def _update_config_json(self, model: nn.Module) -> None:
+        config_path = os.path.join(self.config.save_directory, "config.json")
+        if not self._ensure_config_json_exists(config_path):
+            raise ConfigError(
+                f"config.json not found under {self.config.save_directory}",
+                action="Provide source_model_path with a valid config.json, or place config.json in save_directory.",
+            )
+
+        config_path = get_valid_read_path(config_path)
+        config_data = json_safe_load(config_path)
+        if not isinstance(config_data, dict):
+            raise ConfigError(
+                "Invalid config.json content, expected dict",
+                action="Ensure config.json is a valid JSON object.",
+            )
+
+        config_data[QUANTIZATION_CONFIG_NAME] = self._build_quantization_config(model)
+        write_path = get_valid_write_path(config_path, extensions=[".json"])
+        with SafeWriteUmask(umask=_WRITE_UMASK):
+            json_safe_dump(config_data, write_path, indent=2)
+        logger.info("Updated compressed-tensors quantization_config in %s", write_path)
+
+    def _ensure_config_json_exists(self, config_path: str) -> bool:
+        if os.path.exists(config_path):
+            return True
+
+        if self.ctx.source_model_path is not None:
+            src_config_path = Path(self.ctx.source_model_path) / "config.json"
+            if src_config_path.is_file():
+                write_path = get_valid_write_path(config_path, extensions=[".json"])
+                with SafeWriteUmask(umask=_WRITE_UMASK):
+                    safe_copy_file(src_path=str(src_config_path), dest_path=write_path)
+        return os.path.exists(config_path)
+
+    def _build_quantization_config(self, model: nn.Module) -> Dict[str, Any]:
+        qconfig = QuantizationConfig.from_model(model)
+        if qconfig is None:
+            raise InvalidModelError(
+                "No quantized QIR module found in model",
+                action="Ensure the model contains at least one supported QIR fake-quant module before export.",
+            )
+        return qconfig.to_quantization_config_dict()
 
 
 __all__ = [
