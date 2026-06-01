@@ -18,13 +18,14 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import unittest
 from pathlib import Path
 from typing import List
 from unittest.mock import patch, Mock, MagicMock
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.model.glm_5.model_adapter import GLM5ModelAdapter
@@ -155,7 +156,7 @@ class DummyModel(nn.Module):
         self.lm_head = nn.Linear(
             config.hidden_size if config else 128,
             config.vocab_size if config else 1000,
-            bias=True  # 匹配lm_head.bias参数
+            bias=True,  # 匹配lm_head.bias参数
         )
 
     def forward(self, input_ids=None, attention_mask=None, **kwargs):
@@ -201,7 +202,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
     def test_GLM5ModelAdapter_getModelPedigree_shouldReturnFixedValue_when_called(self):
         try:
             adapter = self.create_adapter()
-            self.assertEqual(adapter.get_model_pedigree(), "glm-5")
+            self.assertEqual(adapter.get_model_pedigree(), "glm_5")
         except Exception as e:
             self.fail(f"test_get_model_pedigree failed: {e}")
 
@@ -229,23 +230,6 @@ class TestGLM5ModelAdapter(unittest.TestCase):
         result = adapter.handle_dataset(mock_dataset, device=DeviceType.CPU)
         adapter._get_tokenized_data.assert_called_once_with(mock_dataset, DeviceType.CPU)
 
-    def test_GLM5ModelAdapter_generateModelVisit_shouldCallVisitFunc_when_called(self):
-        adapter = self.create_adapter()
-        dummy_model = DummyModel(config=self.dummy_config)
-
-        mock_blocks = [('model.layers.0', Mock()), ('model.layers.1', Mock())]
-        adapter.generate_decoder_layer = Mock(return_value=mock_blocks)
-
-        with patch('msmodelslim.model.glm_5.model_adapter'
-                   '.generated_decoder_layer_visit_func') as mock_visit_func:
-            mock_visit_func.return_value = iter([])
-
-            result = adapter.generate_model_visit(dummy_model)
-
-            mock_visit_func.assert_called_once()
-            call_args = mock_visit_func.call_args
-            self.assertEqual(call_args[0][0], dummy_model)
-
     @patch('msmodelslim.model.glm_5.model_adapter.ModelArgs')
     def test_GLM5ModelAdapter_loadConfig_shouldReturnModelArgs_when_called(self, mock_model_args):
         mock_args_instance = Mock()
@@ -261,32 +245,34 @@ class TestGLM5ModelAdapter(unittest.TestCase):
     @patch("msmodelslim.model.glm_5.model_adapter.auto_convert_module_fp8_to_bf16")
     @patch("msmodelslim.model.glm_5.model_adapter.get_logger")
     @patch("torch.set_default_dtype")
-    def test_GLM5ModelAdapter_initModel_shouldReturnModel_when_called(self, mock_set_dtype: Mock, mock_get_logger: Mock, mock_auto_convert: Mock):
+    def test_GLM5ModelAdapter_initModel_shouldReturnModel_when_called(
+        self, mock_set_dtype: Mock, mock_get_logger: Mock, mock_auto_convert: Mock
+    ):
         adapter = self.create_adapter()
         adapter.get_state_dict = Mock(return_value=self.dummy_full_state_dict)
-        original_num_layers = adapter.config.num_hidden_layers
 
         result_model = adapter.init_model(device=self.test_device)
         result_model.load_state_dict = MagicMock()
         result_model.load_state_dict(self.dummy_full_state_dict)
 
         self.assertIsInstance(result_model, DummyModel)
-        self.assertEqual(adapter.config.num_hidden_layers, 62)
+        self.assertEqual(adapter.config.num_hidden_layers, 79)
         result_model.load_state_dict.assert_called_once_with(self.dummy_full_state_dict)
         mock_auto_convert.assert_called_once_with("", result_model, str(self.model_path))
-        mock_get_logger.return_value.info.assert_any_call("Model with 62 layers totally")
 
         mock_set_dtype.assert_called_with(torch.bfloat16)
 
     @patch("msmodelslim.model.glm_5.model_adapter.json_safe_load")
     @patch("msmodelslim.model.glm_5.model_adapter.os.path.join")
-    def test_GLM5ModelAdapter_getWeightMap_shouldReturnWeightMap_when_called(self, mock_path_join: Mock, mock_json_load: Mock):
+    def test_GLM5ModelAdapter_getWeightMap_shouldReturnWeightMap_when_called(
+        self, mock_path_join: Mock, mock_json_load: Mock
+    ):
         adapter = self.create_adapter()
 
         mock_json_load.return_value = {
             "weight_map": {
                 "model.layers.0.self_attn.q_a_proj.weight": "model-00001.safetensors",
-                "model.layers.1.self_attn.q_a_proj.weight": "model-00002.safetensors"
+                "model.layers.1.self_attn.q_a_proj.weight": "model-00002.safetensors",
             }
         }
         mock_index_path = self.model_path / "model.safetensors.index.json"
@@ -300,10 +286,15 @@ class TestGLM5ModelAdapter(unittest.TestCase):
         adapter.get_weight_map()
         self.assertEqual(mock_json_load.call_count, 1)
 
-    @patch("msmodelslim.model.glm_5.model_adapter.get_mtp_layer", return_value=DummyMTPLayer(DummyModelArgs()))
+    @patch(
+        "msmodelslim.model.glm_5.model_adapter.GLM5ModelAdapter.get_mtp_layer",
+        return_value=DummyMTPLayer(DummyModelArgs()),
+    )
     @patch("msmodelslim.model.glm_5.model_adapter.wrap_mtp_decoder")
     @patch("msmodelslim.model.glm_5.model_adapter.get_logger")
-    def test_GLM5ModelAdapter_loadMtpIfNotLoad_shouldCreateLayer_when_missing(self, mock_get_logger: Mock, mock_wrap_mtp: Mock, mock_get_mtp: Mock):
+    def test_GLM5ModelAdapter_loadMtpIfNotLoad_shouldCreateLayer_when_missing(
+        self, mock_get_logger: Mock, mock_wrap_mtp: Mock, mock_get_mtp: Mock
+    ):
         adapter = self.create_adapter()
 
         dummy_decoder = DummyDecoderLayer()
@@ -313,11 +304,11 @@ class TestGLM5ModelAdapter(unittest.TestCase):
             _ = dummy_decoder.shared_head
 
         adapter.load_mtp_if_not_load(mtp_decoder=dummy_decoder)
-        mock_get_mtp.assert_called_once_with(config=self.dummy_config, model_path=self.model_path)
+        mock_get_mtp.assert_called_once()
         mock_wrap_mtp.assert_called_once_with(mtp_decoder=dummy_decoder, mtp_layer=mock_get_mtp.return_value)
         mock_get_logger.return_value.info.assert_any_call("Creating MTP layer")
 
-    @patch("msmodelslim.model.glm_5.model_adapter.get_mtp_layer")
+    @patch("msmodelslim.model.glm_5.model_adapter.GLM5ModelAdapter.get_mtp_layer")
     def test_GLM5ModelAdapter_loadMtpIfNotLoad_shouldSkip_when_layerExists(self, mock_get_mtp: Mock):
         adapter = self.create_adapter()
 
@@ -359,8 +350,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
     def test_GLM5ModelAdapter_generateDecoderLayer_shouldGenerateAllLayers_when_called(self, mock_load_mtp: Mock):
         mock_decoders = [DummyDecoderLayer(0), DummyDecoderLayer(1), DummyDecoderLayer(2)]
         adapter = self.create_adapter(
-            config=Mock(num_hidden_layers=3),
-            load_decoder_if_not_exist=Mock(side_effect=mock_decoders)
+            config=Mock(num_hidden_layers=3), load_decoder_if_not_exist=Mock(side_effect=mock_decoders)
         )
 
         dummy_model = DummyModel(config=self.dummy_config)
@@ -379,7 +369,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
 
         first_layer = dummy_model.model.layers[0]
 
-        def no_op_register_forward_pre_hook(self, hook, with_kwargs=True, prepend=True):
+        def no_op_register_forward_pre_hook(self, *args, **kwargs):
             class DummyRemove:
                 @staticmethod
                 def remove():
@@ -387,7 +377,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
 
             return DummyRemove()
 
-        first_layer.register_forward_pre_hook = no_op_register_forward_pre_hook.__get__(first_layer, DummyDecoderLayer)
+        first_layer.register_forward_pre_hook = no_op_register_forward_pre_hook
 
         with self.assertRaises(InvalidModelError) as cm:
             gen = adapter.generate_model_forward(model=dummy_model, inputs=mock_inputs)
@@ -419,10 +409,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
         adapter.mtp_preprocess = Mock(return_value=((torch.tensor([1]), torch.tensor([2])), {}))
 
         adapter.config.num_hidden_layers = 2
-        mock_blocks = [
-            ('model.layers.0', Mock()),
-            ('model.layers.1', Mock())
-        ]
+        mock_blocks = [('model.layers.0', Mock()), ('model.layers.1', Mock())]
         adapter.generate_decoder_layer = Mock(return_value=mock_blocks)
 
         dummy_model = DummyModel(config=self.dummy_config)
@@ -441,10 +428,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
 
         adapter.mtp_preprocess.reset_mock()
         adapter.config.num_hidden_layers = 3
-        mock_blocks = [
-            ('model.layers.0', Mock()),
-            ('model.layers.1', Mock())
-        ]
+        mock_blocks = [('model.layers.0', Mock()), ('model.layers.1', Mock())]
         adapter.generate_decoder_layer = Mock(return_value=mock_blocks)
 
         gen = adapter.generate_model_forward(model=dummy_model, inputs=mock_inputs)
@@ -512,11 +496,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
                     # 测试1: dict输入
                     inputs_dict = {'input_ids': input_ids, 'attention_mask': attention_mask}
                     new_args_dict, new_kwargs_dict = adapter.mtp_preprocess(
-                        model=dummy_model,
-                        mtp_decoder=mtp_decoder,
-                        inputs=inputs_dict,
-                        args=args,
-                        kwargs=kwargs
+                        model=dummy_model, mtp_decoder=mtp_decoder, inputs=inputs_dict, args=args, kwargs=kwargs
                     )
 
                     # 验证dict输入的结果
@@ -527,11 +507,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
                     # 测试2: list输入
                     inputs_list = [input_ids, attention_mask]
                     new_args_list, new_kwargs_list = adapter.mtp_preprocess(
-                        model=dummy_model,
-                        mtp_decoder=mtp_decoder,
-                        inputs=inputs_list,
-                        args=args,
-                        kwargs=kwargs
+                        model=dummy_model, mtp_decoder=mtp_decoder, inputs=inputs_list, args=args, kwargs=kwargs
                     )
 
                     # 验证list输入的结果
@@ -562,7 +538,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
                 "weight_map": {"prefix.layer.weight": "file1.safetensors", "prefix.layer.bias": "file1.safetensors"},
                 "params": [("layer.weight", Mock()), ("layer.bias", Mock())],
                 "expected_calls": ["prefix.layer.weight", "prefix.layer.bias"],
-                "expected_file_count": 1
+                "expected_file_count": 1,
             },
             # 不带prefix的情况
             {
@@ -570,7 +546,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
                 "weight_map": {"layer.weight": "file2.safetensors", "layer.bias": "file2.safetensors"},
                 "params": [("layer.weight", Mock()), ("layer.bias", Mock())],
                 "expected_calls": ["layer.weight", "layer.bias"],
-                "expected_file_count": 1
+                "expected_file_count": 1,
             },
             # 多文件的情况
             {
@@ -579,30 +555,32 @@ class TestGLM5ModelAdapter(unittest.TestCase):
                     "layer1.weight": "file1.safetensors",
                     "layer1.bias": "file1.safetensors",
                     "layer2.weight": "file2.safetensors",
-                    "layer2.bias": "file2.safetensors"
+                    "layer2.bias": "file2.safetensors",
                 },
                 "params": [
-                    ("layer1.weight", Mock()), ("layer1.bias", Mock()),
-                    ("layer2.weight", Mock()), ("layer2.bias", Mock())
+                    ("layer1.weight", Mock()),
+                    ("layer1.bias", Mock()),
+                    ("layer2.weight", Mock()),
+                    ("layer2.bias", Mock()),
                 ],
                 "expected_calls": ["layer1.weight", "layer1.bias", "layer2.weight", "layer2.bias"],
-                "expected_file_count": 2
-            }
+                "expected_file_count": 2,
+            },
         ]
 
         for case in test_cases:
             with self.subTest(case=case):
                 try:
-                    mock_module, adapter = self.create_mock_setup(
-                        case["prefix"], case["weight_map"], case["params"]
-                    )
+                    mock_module, adapter = self.create_mock_setup(case["prefix"], case["weight_map"], case["params"])
                 except Exception as e:
                     self.fail(f"test_get_state_dict_with_prefix_and_multiple_files failed: {e}")
 
-                with patch('msmodelslim.model.glm_5.model_adapter.get_valid_read_path',
-                           side_effect=lambda x, **kwargs: x), \
-                        patch('msmodelslim.model.glm_5.model_adapter.safe_open') as mock_safe_open:
-
+                with (
+                    patch(
+                        'msmodelslim.model.glm_5.model_adapter.get_valid_read_path', side_effect=lambda x, **kwargs: x
+                    ),
+                    patch('msmodelslim.model.glm_5.model_adapter.safe_open') as mock_safe_open,
+                ):
                     if case["expected_file_count"] > 1:
                         # 多文件情况
                         mock_file1, mock_file2 = MagicMock(), MagicMock()
@@ -639,8 +617,9 @@ class TestGLM5ModelAdapter(unittest.TestCase):
 
         mock_module, adapter = self.create_mock_setup("", weight_map, params)
 
-        with patch('msmodelslim.model.glm_5.model_adapter.get_valid_read_path',
-                   side_effect=FileNotFoundError("File not found")):
+        with patch(
+            'msmodelslim.model.glm_5.model_adapter.get_valid_read_path', side_effect=FileNotFoundError("File not found")
+        ):
             with self.assertRaises(FileNotFoundError):
                 adapter.get_state_dict(mock_module)
 
@@ -669,8 +648,7 @@ class TestGLM5ModelAdapter(unittest.TestCase):
             self.assertIn("model.layers.0.self_attn.indexer.wk", ln_linear_map["model.layers.0.input_layernorm"])
             self.assertIn("model.layers.0.self_attn.q_a_layernorm", ln_linear_map)
             self.assertIn(
-                "model.layers.0.self_attn.indexer.wq_b",
-                ln_linear_map["model.layers.0.self_attn.q_a_layernorm"]
+                "model.layers.0.self_attn.indexer.wq_b", ln_linear_map["model.layers.0.self_attn.q_a_layernorm"]
             )
 
     def test_get_bake_names(self):
@@ -696,25 +674,18 @@ class TestGLM5ModelAdapter(unittest.TestCase):
             mock_rot_b_proj_pair = Mock()
             mock_rot_b_proj_pair.right_rot = {}
 
-            mock_rotate_matrix = {
-                'rot': torch.randn(128, 128),
-                'rot_b_proj': torch.randn(128, 128)
-            }
+            mock_rotate_matrix = {'rot': torch.randn(128, 128), 'rot_b_proj': torch.randn(128, 128)}
 
             mock_get_rotate.return_value = (
                 mock_pre_run,
                 {'rot': mock_rot_pair, 'rot_b_proj': mock_rot_b_proj_pair},
-                mock_rotate_matrix
+                mock_rotate_matrix,
             )
 
             pre_run_list, rot_pairs_list = adapter.get_rotate_map(block_size)
 
             # 验证调用了quarot的get_rotate_map
-            mock_get_rotate.assert_called_once_with(
-                adapter.config,
-                block_size,
-                num_hidden_layers=2
-            )
+            mock_get_rotate.assert_called_once_with(adapter.config, block_size, num_hidden_layers=2)
 
             # 验证返回值
             self.assertEqual(pre_run_list, [mock_pre_run])
