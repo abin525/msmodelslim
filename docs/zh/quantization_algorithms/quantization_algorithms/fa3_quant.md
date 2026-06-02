@@ -16,13 +16,15 @@
 **核心思想：**
 
 1. **量化目标**：对注意力机制中的 Q、K、V 激活值进行多种粒度的量化。
-2. **量化粒度**：
-  - INT8
+2. **量化粒度**： 
+
+  - INT8  
   - FP8
 
 3. **量化时机**：在 Multi-head Latent Attention (MLA) 计算的关键位置插入量化节点
-4. **量化策略**：
-  - per-head：静态量化，对每个注意力头独立计算量化参数，适应不同 head 的激活分布差异。
+4. **量化策略**：  
+
+  - per-head：静态量化，对每个注意力头独立计算量化参数，适应不同 head 的激活分布差异  
   - per-token 动态量化
 
 **算法流程：**
@@ -144,9 +146,10 @@ spec:
 3. 如果存在 `fa_quant_type` 而不存在 `quant_type`，默认为 `QKV_INT8`。
 4. 如果为动态量化（`DYNAMIC`），则不存在对应激活值的 `scale` 及 `offset`。
 
-**quant_type 示例**
-- `Q_INT8_K_FP8_DYNAMIC_V_FP8`：Q 采用 INT8 静态量化，K 采用 FP8 动态量化，V 采用 FP8 静态量化。
-- `Q_FP8_DYNAMIC_KV_FP8`：Q 为 FP8 动态量化（不存在 `fa_q.scale/offset` 字段），KV 均采用 FP8 静态量化。
+**quant_type 示例**  
+
+- `Q_INT8_K_FP8_DYNAMIC_V_FP8`：Q 采用 INT8 静态量化，K 采用 FP8 动态量化，V 采用 FP8 静态量化。  
+- `Q_FP8_DYNAMIC_KV_FP8`：Q 为 FP8 动态量化（不存在 `fa_q.scale/offset` 字段），KV 均采用 FP8 静态量化。  
 - `FP8_DYNAMIC`：QKV 均采用 FP8 动态量化。
 
 ## 模型适配
