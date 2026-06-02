@@ -12,6 +12,7 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import pytest
 
 from msmodelslim.app.auto_tuning.practice_history_infra import (
@@ -62,7 +63,7 @@ class TestTuningHistoryInfra:
         history.append_history("p1", "e1")
         history.clear_records()
 
-        assert history.records == []
+        assert not history.records
         assert history.cleared is True
 
     # ---------- 边界情形 ----------
@@ -72,7 +73,7 @@ class TestTuningHistoryInfra:
         history = _ConcreteHistory()
         history.clear_records()
 
-        assert history.records == []
+        assert not history.records
         assert history.cleared is True
 
     # ---------- 异常情形 ----------
@@ -80,15 +81,17 @@ class TestTuningHistoryInfra:
     def test_tuning_history_infra_raises_type_error_when_instantiated_directly(self):
         """异常：直接实例化抽象类应抛 TypeError。"""
         with pytest.raises(TypeError):
-            TuningHistoryInfra()
+            TuningHistoryInfra()  # pylint: disable=abstract-class-instantiated
 
     def test_subclass_raises_type_error_when_append_history_not_implemented(self):
         """异常：子类未实现 append_history 应抛 TypeError。"""
+
         class _Incomplete(TuningHistoryInfra):
             def clear_records(self):
                 pass
+
         with pytest.raises(TypeError):
-            _Incomplete()
+            _Incomplete()  # pylint: disable=abstract-class-instantiated
 
 
 class TestTuningHistoryManagerInfra:
@@ -111,4 +114,4 @@ class TestTuningHistoryManagerInfra:
     def test_tuning_history_manager_infra_raises_type_error_when_instantiated_directly(self):
         """异常：直接实例化抽象类应抛 TypeError。"""
         with pytest.raises(TypeError):
-            TuningHistoryManagerInfra()
+            TuningHistoryManagerInfra()  # pylint: disable=abstract-class-instantiated

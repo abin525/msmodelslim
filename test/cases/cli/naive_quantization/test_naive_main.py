@@ -12,12 +12,12 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import tempfile
 from argparse import Namespace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 from msmodelslim.cli.naive_quantization.__main__ import get_dataset_dir, get_practice_dir, main
 
@@ -40,7 +40,7 @@ class TestGetPracticeDir:
         assert "lab_practice" in str(result)
 
 
-class TestGetDatasetDir:
+class TestGetDatasetDir:  # pylint: disable=duplicate-code
     """Test suite for get_dataset_dir — 解析校准数据集目录。"""
 
     def test_get_dataset_dir_returns_existing_path(self):
@@ -166,9 +166,7 @@ class TestMainDispatch:
     @patch("msmodelslim.cli.naive_quantization.__main__.QuantServiceProxy")
     @patch("msmodelslim.cli.naive_quantization.__main__.YamlPracticeManager")
     @patch("msmodelslim.cli.naive_quantization.__main__.discover_plugin_practice_dirs")
-    def test_main_parses_device_string_to_extract_indices(
-        self, mock_discover, mock_pm_cls, mock_qs_cls, mock_app_cls
-    ):
+    def test_main_parses_device_string_to_extract_indices(self, mock_discover, mock_pm_cls, mock_qs_cls, mock_app_cls):
         """边界：device='npu:0,1' 应被 parse_device_string 解析后传给 app.quant。"""
         mock_discover.return_value = []
         mock_pm_instance = MagicMock()

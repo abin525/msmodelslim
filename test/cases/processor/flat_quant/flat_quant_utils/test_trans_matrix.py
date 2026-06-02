@@ -12,6 +12,7 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import pytest
 import torch
 
@@ -27,6 +28,11 @@ from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError, Un
 
 class _ConcreteTransMatrix(SingleTransMatrix):
     """最小可用的 SingleTransMatrix 子类，固定返回单位矩阵。"""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.matrix = None
+        self.matrix_inv_t = None
 
     def get_matrix(self, inv_t=False):
         return torch.eye(self.size)
@@ -226,7 +232,7 @@ class TestDiagonalTransMatrix:
 
         params = m.get_save_params()
 
-        assert params == {}
+        assert not params
 
 
 class TestGeneralMatrixTrans:

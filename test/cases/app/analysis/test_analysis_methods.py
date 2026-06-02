@@ -192,7 +192,7 @@ class TestAnalysisMethods(unittest.TestCase):
         # 验证两个层的数据都正确存储
         self.assertIn(layer_name1, stats_dict)
         self.assertIn(layer_name2, stats_dict)
-        
+
         layer1_data = stats_dict.get(layer_name1, {})
         layer2_data = stats_dict.get(layer_name2, {})
         self.assertEqual(len(layer1_data.get('tensor', [])), 1)
@@ -345,7 +345,7 @@ class TestAnalysisMethods(unittest.TestCase):
 
         layer1_data = stats_dict.get(layer_name1, {})
         layer2_data = stats_dict.get(layer_name2, {})
-        
+
         # 验证每个层都有完整的统计数据
         for _, layer_data in [(layer_name1, layer1_data), (layer_name2, layer2_data)]:
             self.assertIn('shift', layer_data)

@@ -12,8 +12,8 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
-import pytest
-from unittest.mock import MagicMock, patch
+
+from unittest.mock import patch
 
 from msmodelslim.cli.__main__ import _normalize_analyze_argv, main
 
@@ -154,11 +154,8 @@ class TestMainDispatcher:
 
     @patch("msmodelslim.cli.__main__.sys")
     @patch("msmodelslim.cli.naive_quantization.__main__.main")
-    def test_main_dispatches_to_naive_quantization_when_command_is_quant(
-        self, mock_nq_main, mock_sys
-    ):
+    def test_main_dispatches_to_naive_quantization_when_command_is_quant(self, mock_nq_main, mock_sys):
         """主路径：command=quant 时应调用 cli.naive_quantization.__main__.main。"""
-        from argparse import Namespace
         mock_sys.argv = ["msmodelslim", "quant", "--model_type", "qwen3", "--model_path", "/x", "--save_path", "/y"]
         mock_nq_main.return_value = None
 
@@ -168,14 +165,16 @@ class TestMainDispatcher:
 
     @patch("msmodelslim.cli.__main__.sys")
     @patch("msmodelslim.cli.analysis.__main__.main")
-    def test_main_dispatches_to_analysis_when_command_is_analyze(
-        self, mock_a_main, mock_sys
-    ):
+    def test_main_dispatches_to_analysis_when_command_is_analyze(self, mock_a_main, mock_sys):
         """主路径：command=analyze 时应调用 cli.analysis.__main__.main。"""
-        from argparse import Namespace
         mock_sys.argv = [
-            "msmodelslim", "analyze", "linear", "--model_type", "qwen3",
-            "--model_path", "/x",
+            "msmodelslim",
+            "analyze",
+            "linear",
+            "--model_type",
+            "qwen3",
+            "--model_path",
+            "/x",
         ]
         mock_a_main.return_value = None
 
@@ -185,13 +184,19 @@ class TestMainDispatcher:
 
     @patch("msmodelslim.cli.__main__.sys")
     @patch("msmodelslim.cli.auto_tuning.__main__.main")
-    def test_main_dispatches_to_auto_tuning_when_command_is_tune(
-        self, mock_t_main, mock_sys
-    ):
+    def test_main_dispatches_to_auto_tuning_when_command_is_tune(self, mock_t_main, mock_sys):
         """主路径：command=tune 时应调用 cli.auto_tuning.__main__.main。"""
         mock_sys.argv = [
-            "msmodelslim", "tune", "--model_type", "qwen3",
-            "--model_path", "/x", "--save_path", "/y", "--config", "/p",
+            "msmodelslim",
+            "tune",
+            "--model_type",
+            "qwen3",
+            "--model_path",
+            "/x",
+            "--save_path",
+            "/y",
+            "--config",
+            "/p",
         ]
         mock_t_main.return_value = None
 

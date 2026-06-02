@@ -12,6 +12,7 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import tempfile
 from pathlib import Path
 
@@ -62,7 +63,7 @@ class TestEvaluateContext:
                 working_dir=Path(tmp),
             )
 
-        assert ctx.device_indices == []
+        assert not ctx.device_indices
 
     def test_evaluate_context_working_dir_accepts_string_path_when_caller_passes_string(self):
         """边界：working_dir 传字符串路径应自动转 Path。"""
@@ -90,13 +91,15 @@ class TestEvaluateServiceInfra:
     def test_evaluate_service_infra_raises_type_error_when_instantiated_directly(self):
         """异常：直接实例化抽象类应抛 TypeError。"""
         with pytest.raises(TypeError):
-            EvaluateServiceInfra()
+            EvaluateServiceInfra()  # pylint: disable=abstract-class-instantiated
 
     def test_subclass_with_full_impl_works_when_all_abstract_methods_implemented(self):
         """边界：完整实现的子类应可实例化。"""
+
         class _Concrete(EvaluateServiceInfra):
             def evaluate(self, context, evaluate_config, model_path):
                 return "ok"
+
         # 完整实现后不应再抛 TypeError
         instance = _Concrete()
         assert instance is not None

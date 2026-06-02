@@ -12,8 +12,8 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
-import torch
-import torch.nn as nn
+
+from torch import nn
 
 from msmodelslim.processor.flat_quant.flat_quant import FlatQuantProcessorConfig
 from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear import (

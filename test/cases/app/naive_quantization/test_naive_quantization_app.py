@@ -236,7 +236,7 @@ spec: {}
         old_umask = os.umask(0)
         try:
             os.umask(0o077)
-            config_file = Path(self.temp_dir) / "config.yaml"        
+            config_file = Path(self.temp_dir) / "config.yaml"
             config_file.write_text(config_yaml, encoding="utf-8")
         finally:
             os.umask(old_umask)

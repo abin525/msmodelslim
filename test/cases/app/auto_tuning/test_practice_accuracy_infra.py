@@ -12,6 +12,7 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import pytest
 
 from msmodelslim.app.auto_tuning.practice_accuracy_infra import (
@@ -100,17 +101,20 @@ class TestTuningAccuracyInfra:
     def test_tuning_accuracy_infra_raises_type_error_when_instantiated_directly(self):
         """异常：直接实例化抽象类应抛 TypeError。"""
         with pytest.raises(TypeError):
-            TuningAccuracyInfra()
+            TuningAccuracyInfra()  # pylint: disable=abstract-class-instantiated
 
     def test_subclass_raises_type_error_when_get_accuracy_count_not_implemented(self):
         """异常：子类未实现 get_accuracy_count 应抛 TypeError。"""
+
         class _Incomplete(TuningAccuracyInfra):
             def get_accuracy(self, practice, evaluation_config):
                 return None
+
             def append_accuracy(self, practice, evaluation_config, evaluation):
                 pass
+
         with pytest.raises(TypeError):
-            _Incomplete()
+            _Incomplete()  # pylint: disable=abstract-class-instantiated
 
 
 class TestTuningAccuracyManagerInfra:
@@ -133,4 +137,4 @@ class TestTuningAccuracyManagerInfra:
     def test_tuning_accuracy_manager_infra_raises_type_error_when_instantiated_directly(self):
         """异常：直接实例化抽象类应抛 TypeError。"""
         with pytest.raises(TypeError):
-            TuningAccuracyManagerInfra()
+            TuningAccuracyManagerInfra()  # pylint: disable=abstract-class-instantiated

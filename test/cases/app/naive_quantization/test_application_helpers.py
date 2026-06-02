@@ -12,6 +12,7 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -33,9 +34,7 @@ class TestBuildQuantTips:
 
     def test_build_quant_tips_returns_default_message_when_no_quant_no_change_no_best_practice(self):
         """主路径：Q0C0B0 时应返回默认值 + 默认实践的提示。"""
-        result = _build_quant_tips(
-            TipsType.Q0C0B0, "qwen3", QuantType.W8A8, "default_practice_id"
-        )
+        result = _build_quant_tips(TipsType.Q0C0B0, "qwen3", QuantType.W8A8, "default_practice_id")
 
         assert "No quant_type" in result
         assert "default_practice_id" in result
@@ -43,26 +42,20 @@ class TestBuildQuantTips:
 
     def test_build_quant_tips_returns_empty_string_when_q1c0b1(self):
         """主路径：Q1C0B1（找到最佳实践且未变更）应返回空串（无需额外提示）。"""
-        result = _build_quant_tips(
-            TipsType.Q1C0B1, "qwen3", QuantType.W8A8, "best_practice_id"
-        )
+        result = _build_quant_tips(TipsType.Q1C0B1, "qwen3", QuantType.W8A8, "best_practice_id")
 
         assert result == ""
 
     def test_build_quant_tips_includes_model_type_when_no_best_practice(self):
         """主路径：Q1C0B0 时提示应包含 model_type。"""
-        result = _build_quant_tips(
-            TipsType.Q1C0B0, "qwen3", QuantType.W4A8, "default_id"
-        )
+        result = _build_quant_tips(TipsType.Q1C0B0, "qwen3", QuantType.W4A8, "default_id")
 
         assert "qwen3" in result
         assert "w4a8" in result  # quant_type 渲染为小写
 
     def test_build_quant_tips_includes_quant_type_when_changed(self):
         """主路径：Q1C1B0 时提示应包含 quant_type（被变更的）。"""
-        result = _build_quant_tips(
-            TipsType.Q1C1B0, "llama", QuantType.W8A8S, "default_id"
-        )
+        result = _build_quant_tips(TipsType.Q1C1B0, "llama", QuantType.W8A8S, "default_id")
 
         assert "W8A8S" in result or "default" in result
 
@@ -90,6 +83,7 @@ class TestGetConfig:
         from msmodelslim.app.naive_quantization.application import NaiveQuantizationApplication
         from msmodelslim.core.quant_service import IQuantService
         from msmodelslim.model import IModelFactory
+
         practice_manager = MagicMock()
         practice_manager.iter_config = MagicMock(side_effect=iter_configs)
         return NaiveQuantizationApplication(
@@ -110,17 +104,16 @@ class TestGetConfig:
     def test_get_config_returns_config_when_first_iteration_matches(self):
         """场景 1：iter_config 第一个 config 就匹配时应返回。"""
         from msmodelslim.core.practice.interface import ScenarioTagMatch
-        from msmodelslim.core.const import QuantType
         from msmodelslim.app.naive_quantization import application as app_module
 
         cfg = self._make_practice_config()
 
         def iter_factory(_):
             return iter([cfg])  # 每次返回新 iter
+
         app = self._make_app(iter_configs=iter_factory)
 
-        with patch.object(app_module.NaiveQuantizationApplication, "check_config",
-                          return_value=ScenarioTagMatch.MATCH):
+        with patch.object(app_module.NaiveQuantizationApplication, "check_config", return_value=ScenarioTagMatch.MATCH):
             result, tips = app.get_config("qwen3", "Qwen3-32B", quant_type=QuantType.W8A8)
 
         assert result is cfg
@@ -129,7 +122,6 @@ class TestGetConfig:
     def test_get_config_uses_default_pedigree_fallback_when_model_pedigree_unknown(self):
         """场景 2：模型 pedigree 找不到时降级到 default pedigree。"""
         from msmodelslim.core.practice.interface import ScenarioTagMatch
-        from msmodelslim.core.const import QuantType
         from msmodelslim.app.naive_quantization import application as app_module
 
         cfg_default = self._make_practice_config()
@@ -139,11 +131,11 @@ class TestGetConfig:
                 return iter([])
             else:
                 return iter([cfg_default])
+
         app = self._make_app(iter_configs=iter_factory)
 
         # scenario 1 iter 为空 → 0 次 check；scenario 2 只有 1 次 check（应返回 MATCH）
-        with patch.object(app_module.NaiveQuantizationApplication, "check_config",
-                          return_value=ScenarioTagMatch.MATCH):
+        with patch.object(app_module.NaiveQuantizationApplication, "check_config", return_value=ScenarioTagMatch.MATCH):
             result, tips = app.get_config("qwen3", "Qwen3-32B", quant_type=QuantType.W8A8)
 
         assert result is cfg_default
@@ -152,17 +144,20 @@ class TestGetConfig:
     def test_get_config_falls_back_to_default_quant_type_when_specified_missing(self):
         """场景 3：指定 quant_type 找不到时降级到默认 quant_type。"""
         from msmodelslim.core.practice.interface import ScenarioTagMatch
-        from msmodelslim.core.const import QuantType
         from msmodelslim.app.naive_quantization import application as app_module
 
         cfg_default = self._make_practice_config()
 
         def iter_factory(_):
             return iter([cfg_default])
+
         app = self._make_app(iter_configs=iter_factory)
 
-        with patch.object(app_module.NaiveQuantizationApplication, "check_config",
-                          side_effect=[ScenarioTagMatch.NO_MATCH, ScenarioTagMatch.MATCH]):
+        with patch.object(
+            app_module.NaiveQuantizationApplication,
+            "check_config",
+            side_effect=[ScenarioTagMatch.NO_MATCH, ScenarioTagMatch.MATCH],
+        ):
             result, tips = app.get_config("qwen3", "Qwen3-32B", quant_type=QuantType.W4A8)
 
         assert result is cfg_default
@@ -171,16 +166,16 @@ class TestGetConfig:
     def test_get_config_raises_unsupported_when_nothing_found(self):
         """场景 4：所有 iter 都无结果时应抛 UnsupportedError。"""
         from msmodelslim.core.practice.interface import ScenarioTagMatch
-        from msmodelslim.core.const import QuantType
         from msmodelslim.app.naive_quantization import application as app_module
-        from msmodelslim.utils.exception import UnsupportedError
 
         def iter_factory(pedigree):
             return iter([])
+
         app = self._make_app(iter_configs=iter_factory)
 
-        with patch.object(app_module.NaiveQuantizationApplication, "check_config",
-                          return_value=ScenarioTagMatch.NO_MATCH):
+        with patch.object(
+            app_module.NaiveQuantizationApplication, "check_config", return_value=ScenarioTagMatch.NO_MATCH
+        ):
             with pytest.raises(UnsupportedError):
                 app.get_config("qwen3", "Qwen3-32B", quant_type=QuantType.W8A8)
 
@@ -193,10 +188,12 @@ class TestGetConfig:
 
         def iter_factory(_):
             return iter([cfg1])
+
         app = self._make_app(iter_configs=iter_factory)
 
-        with patch.object(app_module.NaiveQuantizationApplication, "check_config",
-                          return_value=ScenarioTagMatch.STANDBY):
+        with patch.object(
+            app_module.NaiveQuantizationApplication, "check_config", return_value=ScenarioTagMatch.STANDBY
+        ):
             result, tips = app.get_config("qwen3", "Qwen3-32B")
 
         assert result is cfg1
@@ -246,6 +243,7 @@ class TestValidateDeviceIndex:
         # CPU-only 环境下 NPU 分支不可测；用 try-except 兜底
         try:
             import torch as _t
+
             if hasattr(_t, "npu"):
                 # NPU 可用时跑：单卡下 [0,1] 应触发越界
                 with pytest.raises(SchemaValidateError):

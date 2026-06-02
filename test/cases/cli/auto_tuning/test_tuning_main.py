@@ -12,11 +12,11 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 from argparse import Namespace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 from msmodelslim.cli.auto_tuning.__main__ import get_dataset_dir, get_practice_dir, main
 
@@ -65,8 +65,14 @@ class TestAutoTuningMain:
     @patch("msmodelslim.cli.auto_tuning.__main__.ServiceOrientedEvaluateService")
     @patch("msmodelslim.cli.auto_tuning.__main__.YamlTuningPlanManager")
     def test_main_invokes_application_tune_with_parsed_args(
-        self, mock_plan_cls, mock_eval_cls, mock_pm_cls, mock_hist_cls,
-        mock_acc_cls, mock_strat_cls, mock_app_cls,
+        self,
+        mock_plan_cls,
+        mock_eval_cls,
+        mock_pm_cls,
+        mock_hist_cls,
+        mock_acc_cls,
+        mock_strat_cls,
+        mock_app_cls,
     ):
         """主路径：main 应构造 AutoTuningApplication 并调用 tune。"""
         mock_app_instance = MagicMock()
@@ -91,8 +97,14 @@ class TestAutoTuningMain:
     @patch("msmodelslim.cli.auto_tuning.__main__.ServiceOrientedEvaluateService")
     @patch("msmodelslim.cli.auto_tuning.__main__.YamlTuningPlanManager")
     def test_main_parses_timeout_string_when_provided(
-        self, mock_plan_cls, mock_eval_cls, mock_pm_cls, mock_hist_cls,
-        mock_acc_cls, mock_strat_cls, mock_app_cls,
+        self,
+        mock_plan_cls,
+        mock_eval_cls,
+        mock_pm_cls,
+        mock_hist_cls,
+        mock_acc_cls,
+        mock_strat_cls,
+        mock_app_cls,
     ):
         """边界：timeout 字符串应被 AutoTuningApplication.tune 接收（内部转换）。"""
         mock_app_instance = MagicMock()

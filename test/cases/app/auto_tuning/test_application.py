@@ -12,17 +12,14 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
-import datetime
+
 import tempfile
 from pathlib import Path
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock
 
 import pytest
 
 from msmodelslim.app.auto_tuning.application import AutoTuningApplication
-from msmodelslim.app.auto_tuning.evaluation_service_infra import (
-    EvaluateContext,
-)
 from msmodelslim.app.auto_tuning.model_info_interface import ModelInfoInterface
 from msmodelslim.app.auto_tuning.plan_manager_infra import (
     TuningPlanConfig,
@@ -37,12 +34,10 @@ from msmodelslim.app.auto_tuning.practice_history_infra import (
     TuningHistoryManagerInfra,
 )
 from msmodelslim.app.auto_tuning.practice_manager_infra import PracticeManagerInfra
-from msmodelslim.core.const import DeviceType
 from msmodelslim.core.quant_service import IQuantService
 from msmodelslim.core.tune_strategy import (
     ITuningStrategy,
     ITuningStrategyFactory,
-    StrategyConfig,
     EvaluateResult,
     EvaluateAccuracy,
 )
@@ -51,6 +46,7 @@ from msmodelslim.utils.exception import SchemaValidateError, SecurityError
 
 
 # ----------------------- 测试夹具 -----------------------
+
 
 def _make_plan():
     """构造 plan：用 MagicMock 代替 strategy/evaluation 避免插件注册检查。"""
@@ -116,16 +112,25 @@ def _make_model_adapter(pedigree=None, model_type_name="Qwen3-32B"):
                 self._name = name
                 self._p = p
                 self._t = t
+
             def get_model_pedigree(self):
                 return self._p
+
             def get_model_type(self):
                 return self._t
+
             @property
-            def model_type(self): return self._t
+            def model_type(self):
+                return self._t
+
             @property
-            def model_path(self): return Path("/fake")
+            def model_path(self):
+                return Path("/fake")
+
             @property
-            def trust_remote_code(self): return False
+            def trust_remote_code(self):
+                return False
+
         return _AdapterWithInfo("FakeAdapter", pedigree, model_type_name)
     return a
 
@@ -151,7 +156,9 @@ def _make_eval_service(eval_result=None):
 def _make_practice_manager(supports_save=True, save_record=None):
     p = MagicMock(spec=PracticeManagerInfra)
     p.is_saving_supported = MagicMock(return_value=supports_save)
-    p.save_practice = MagicMock(side_effect=lambda model_pedigree, practice: save_record.append((model_pedigree, practice)))
+    p.save_practice = MagicMock(
+        side_effect=lambda model_pedigree, practice: save_record.append((model_pedigree, practice))
+    )
     return p
 
 
@@ -175,7 +182,7 @@ def _build_app(
         # 默认策略：第一次 send 就 StopIteration（让 _tune 走成功路径）
         def gen():
             yield MagicMock(name="practice")
-            return
+
         strategy = _make_strategy(gen)
     if save_practice_record is None:
         save_practice_record = []
@@ -195,11 +202,13 @@ def _build_app(
 class _ConcretePlanManager(TuningPlanManagerInfra):
     def __init__(self, plan):
         self._plan = plan
+
     def get_plan_by_id(self, plan_id):
         return self._plan
 
 
 # ----------------------- 测试类 -----------------------
+
 
 class TestAutoTuningApplicationTune:
     """Test suite for AutoTuningApplication.tune — 主流程 + 校验。"""
@@ -281,7 +290,8 @@ class TestAutoTuningApplicationTune:
         adapter = _make_model_adapter(pedigree="qwen3")
         save_record = []
         app = _build_app(
-            adapter, save_practice_record=save_record,
+            adapter,
+            save_practice_record=save_record,
             practice_manager_supports=False,
         )
 
@@ -293,7 +303,7 @@ class TestAutoTuningApplicationTune:
                 plan_id="plan-001",
             )
 
-        assert save_record == []
+        assert not save_record
 
     def test_tune_skips_saving_when_adapter_does_not_implement_model_info_interface(self):
         """边界：adapter 不是 ModelInfoInterface 子类时跳过 save_practice。"""
@@ -309,7 +319,7 @@ class TestAutoTuningApplicationTune:
                 plan_id="plan-001",
             )
 
-        assert save_record == []
+        assert not save_record
 
     def test_tune_uses_cache_when_accuracy_record_exists_for_practice(self):
         """边界：Path 1 — get_accuracy 返回非 None 时跳过 quantize+evaluate。"""
@@ -323,7 +333,7 @@ class TestAutoTuningApplicationTune:
         # 拼装 app（用 eval_result 作为缓存命中结果）
         def gen():
             yield MagicMock(name="practice")
-            return
+
         strategy = _make_strategy(gen)
         save_record = []
 
@@ -363,7 +373,7 @@ class TestAutoTuningApplicationTune:
 
         def gen():
             yield MagicMock(name="practice")
-            return
+
         strategy = _make_strategy(gen)
         app = AutoTuningApplication(
             plan_manager=_ConcretePlanManager(_make_plan()),
@@ -439,6 +449,7 @@ class TestAutoTuningApplicationTune:
     def test_tune_raises_security_error_when_model_path_does_not_exist(self):
         """异常：model_path 的父目录不存在应抛 SecurityError。"""
         import uuid
+
         adapter = _make_model_adapter()
         app = _build_app(adapter)
 

@@ -12,6 +12,7 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import pytest
 import torch
 
@@ -20,13 +21,11 @@ from msmodelslim.processor.flat_quant.flat_quant_utils.fake_clip_quantizer impor
     WeightQuantizer,
     asym_dequant,
     asym_quant,
-    asym_quant_dequant,
     get_maxq,
     get_qmin_qmax,
     round_ste,
     sym_dequant,
     sym_quant,
-    sym_quant_dequant,
 )
 from msmodelslim.utils.exception import UnsupportedError
 
@@ -251,15 +250,14 @@ class TestWeightQuantizer:
         x = torch.randn(4, 4) * 0.1  # 小值便于量化
 
         try:
-            result = w.find_params(x)
+            w.find_params(x)
         except AttributeError:
             # 内部需要 maxq 初始化
             w.maxq = torch.tensor(7.0)  # 4-bit sym
             w.scale = torch.tensor([1.0])
-            result = w.find_params(x)
+            w.find_params(x)
 
         # 不强制检查返回值结构（实现细节），只确保不抛错
-        assert result is not None or result is None  # any return is fine
 
     def test_find_params_returns_dict_when_per_tensor(self):
         """主路径：perchannel=False 时 find_params 也应能工作。"""
@@ -268,10 +266,9 @@ class TestWeightQuantizer:
         w.scale = torch.tensor([1.0])
         x = torch.randn(4, 4) * 0.1
 
-        result = w.find_params(x)
+        w.find_params(x)
 
         # 不强制结果内容
-        assert result is not None or result is None
 
     def test_apply_wclip_returns_clipped_weight_when_lwc_enabled(self):
         """主路径：lwc=True 时 apply_wclip 应返回 clamp 后的 weight。"""

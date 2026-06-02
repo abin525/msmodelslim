@@ -12,12 +12,11 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import re
 
-import numpy as np
-import pytest
 import torch
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.processor.flat_quant.flat_quant_utils.utils import (
     clone_module_hooks,
@@ -298,7 +297,7 @@ class TestConvertOutputsToInputs:
 
     def test_convert_outputs_to_inputs_returns_empty_list_for_empty_input(self):
         """边界：空输入返回空列表。"""
-        assert convert_outputs_to_inputs([]) == []
+        assert not convert_outputs_to_inputs([])
 
 
 class TestGetModuleByName:
@@ -306,12 +305,15 @@ class TestGetModuleByName:
 
     def test_get_module_by_name_returns_nested_module_when_path_is_valid(self):
         """主路径：按点分路径返回嵌套子模块。"""
+
         class _Sub(nn.Module):
             pass
+
         class _Top(nn.Module):
             def __init__(self):
                 super().__init__()
                 self.layer1 = _Sub()
+
         model = _Top()
 
         result = get_module_by_name(model, "layer1")
@@ -320,12 +322,15 @@ class TestGetModuleByName:
 
     def test_get_module_by_name_strips_prefix_when_prefix_provided(self):
         """边界：prefix 应在查找前从 key 中去除。"""
+
         class _Sub(nn.Module):
             pass
+
         class _Top(nn.Module):
             def __init__(self):
                 super().__init__()
                 self.layer1 = _Sub()
+
         model = _Top()
 
         result = get_module_by_name(model, "model.layer1", prefix="model")
@@ -334,14 +339,18 @@ class TestGetModuleByName:
 
     def test_set_module_by_name_replaces_nested_module_when_path_valid(self):
         """主路径：按路径替换子模块。"""
+
         class _SubA(nn.Module):
             pass
+
         class _SubB(nn.Module):
             pass
+
         class _Top(nn.Module):
             def __init__(self):
                 super().__init__()
                 self.layer1 = _SubA()
+
         model = _Top()
 
         set_module_by_name(model, "layer1", _SubB())
@@ -375,7 +384,7 @@ class TestGetNSetParametersByname:
 
         result = get_n_set_parameters_byname(model, ["nonexistent_name"])
 
-        assert result == []
+        assert not result
 
 
 class TestStatTensor:
@@ -409,15 +418,18 @@ class TestCloneModuleHooks:
 
     def test_clone_module_hooks_copies_forward_hooks_when_source_has_hooks(self):
         """主路径：源模块的 forward_hooks 应被克隆到目标。"""
+
         class _M(nn.Module):
             def forward(self, x):
                 return x
+
         src = _M()
         tgt = _M()
         called = []
 
-        def hook(module, input, output):
-            called.append(input)
+        def hook(module, input_data, output):
+            called.append(input_data)
+
         src.register_forward_hook(hook)
 
         clone_module_hooks(src, tgt)

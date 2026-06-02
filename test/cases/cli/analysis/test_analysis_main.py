@@ -12,6 +12,7 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 from argparse import Namespace
 from unittest.mock import patch
 
@@ -20,12 +21,13 @@ import pytest
 from msmodelslim.cli.analysis.__main__ import get_dataset_dir, main
 
 
-class TestGetDatasetDir:
+class TestGetDatasetDir:  # pylint: disable=duplicate-code
     """Test suite for get_dataset_dir — analysis 模块数据集目录解析。"""
 
     def test_get_dataset_dir_returns_existing_path(self):
         """主路径：返回路径应存在。"""
         from pathlib import Path
+
         result = get_dataset_dir()
 
         assert isinstance(result, Path)
@@ -56,12 +58,10 @@ class TestAnalysisMain:
     @patch("msmodelslim.cli.analysis.__main__.LayerAnalysisApplication")
     @patch("msmodelslim.cli.analysis.__main__.LoggingAnalysisResultDisplayer")
     @patch("msmodelslim.cli.analysis.__main__.YamlAnalysisPipelineLoader")
-    def test_main_dispatches_to_linear_scope_when_scope_is_linear(
-        self, mock_pl_cls, mock_disp_cls, mock_app_cls
-    ):
+    def test_main_dispatches_to_linear_scope_when_scope_is_linear(self, mock_pl_cls, mock_disp_cls, mock_app_cls):
         """主路径：scope=linear 时应构造 LinearArgs 并调用 analyze。"""
-        mock_app = MagicMock() if False else None
         from unittest.mock import MagicMock
+
         mock_pl_instance = MagicMock()
         mock_pl_cls.return_value = mock_pl_instance
         mock_disp_instance = MagicMock()
@@ -70,7 +70,7 @@ class TestAnalysisMain:
         mock_app_cls.return_value = mock_app_instance
 
         args = self._make_args(scope="linear", metrics="kurtosis")
-        result = main(args)
+        main(args)
 
         # analyze 应被调用
         mock_app_instance.analyze.assert_called_once()
@@ -81,11 +81,10 @@ class TestAnalysisMain:
     @patch("msmodelslim.cli.analysis.__main__.LayerAnalysisApplication")
     @patch("msmodelslim.cli.analysis.__main__.LoggingAnalysisResultDisplayer")
     @patch("msmodelslim.cli.analysis.__main__.YamlAnalysisPipelineLoader")
-    def test_main_dispatches_to_layer_scope_when_scope_is_layer(
-        self, mock_pl_cls, mock_disp_cls, mock_app_cls
-    ):
+    def test_main_dispatches_to_layer_scope_when_scope_is_layer(self, mock_pl_cls, mock_disp_cls, mock_app_cls):
         """主路径：scope=layer 时应构造 LayerArgs。"""
         from unittest.mock import MagicMock
+
         mock_pl_cls.return_value = MagicMock()
         mock_disp_cls.return_value = MagicMock()
         mock_app_instance = MagicMock()
@@ -99,11 +98,10 @@ class TestAnalysisMain:
     @patch("msmodelslim.cli.analysis.__main__.LayerAnalysisApplication")
     @patch("msmodelslim.cli.analysis.__main__.LoggingAnalysisResultDisplayer")
     @patch("msmodelslim.cli.analysis.__main__.YamlAnalysisPipelineLoader")
-    def test_main_dispatches_to_attn_scope_when_scope_is_attn(
-        self, mock_pl_cls, mock_disp_cls, mock_app_cls
-    ):
+    def test_main_dispatches_to_attn_scope_when_scope_is_attn(self, mock_pl_cls, mock_disp_cls, mock_app_cls):
         """主路径：scope=attn 时应构造 AttnArgs。"""
         from unittest.mock import MagicMock
+
         mock_pl_cls.return_value = MagicMock()
         mock_disp_cls.return_value = MagicMock()
         mock_app_instance = MagicMock()

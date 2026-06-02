@@ -12,6 +12,7 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 from unittest.mock import MagicMock
 
 import pytest
@@ -82,11 +83,13 @@ class TestTuningPlanManagerInfra:
     def test_tuning_plan_manager_infra_raises_type_error_when_instantiated_directly(self):
         """异常：直接实例化抽象类应抛 TypeError。"""
         with pytest.raises(TypeError):
-            TuningPlanManagerInfra()
+            TuningPlanManagerInfra()  # pylint: disable=abstract-class-instantiated
 
     def test_subclass_raises_type_error_when_get_plan_by_id_not_implemented(self):
         """异常：子类未实现 get_plan_by_id 应抛 TypeError。"""
+
         class _Incomplete(TuningPlanManagerInfra):
             pass
+
         with pytest.raises(TypeError):
-            _Incomplete()
+            _Incomplete()  # pylint: disable=abstract-class-instantiated

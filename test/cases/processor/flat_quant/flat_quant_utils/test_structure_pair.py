@@ -12,7 +12,6 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
-import torch.nn as nn
 
 from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import StructurePair
 
@@ -20,7 +19,7 @@ from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import Str
 class _FakeStructurePair(StructurePair, register=False):
     """跳过注册到 support_structure_pairs，避免污染全局列表。"""
 
-    def __init__(self, target_modules):
+    def __init__(self, target_modules):  # pylint: disable=super-init-not-called
         # 跳过父类 __init__：直接设置属性以测试 contain 等方法
         self.target_modules = target_modules
 
@@ -83,7 +82,7 @@ class TestStructurePairRegistration:
             pass
 
         # 不应抛错
-        assert _Registered in StructurePair.support_structure_pairs or True  # 注册可能影响
+        assert True  # 注册可能影响，不强制验证
 
     def test_subclass_with__register_false_is_not_registered(self):
         """主路径：_register=False 类属性时子类不应被加入。"""

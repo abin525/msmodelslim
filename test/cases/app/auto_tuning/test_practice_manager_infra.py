@@ -13,6 +13,7 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import pytest
 
 from msmodelslim.app.auto_tuning.practice_manager_infra import PracticeManagerInfra
@@ -20,6 +21,7 @@ from msmodelslim.app.auto_tuning.practice_manager_infra import PracticeManagerIn
 
 class _ConcretePracticeManager(PracticeManagerInfra):
     """Concrete impl that records invocations for assertion."""
+
     def __init__(self):
         self.save_called_with = None
         self.is_saving_value = True
@@ -70,20 +72,24 @@ class TestPracticeManagerInfra:
     def test_practice_manager_infra_raises_type_error_when_instantiated_directly(self):
         """异常：直接实例化抽象类应抛 TypeError。"""
         with pytest.raises(TypeError):
-            PracticeManagerInfra()
+            PracticeManagerInfra()  # pylint: disable=abstract-class-instantiated
 
     def test_subclass_raises_type_error_when_save_practice_not_implemented(self):
         """异常：子类未实现 save_practice 应抛 TypeError。"""
+
         class _Incomplete(PracticeManagerInfra):
             def is_saving_supported(self):
                 return True
+
         with pytest.raises(TypeError):
-            _Incomplete()
+            _Incomplete()  # pylint: disable=abstract-class-instantiated
 
     def test_subclass_raises_type_error_when_is_saving_supported_not_implemented(self):
         """异常：子类未实现 is_saving_supported 应抛 TypeError。"""
+
         class _Incomplete(PracticeManagerInfra):
             def save_practice(self, model_pedigree, practice):
                 pass
+
         with pytest.raises(TypeError):
-            _Incomplete()
+            _Incomplete()  # pylint: disable=abstract-class-instantiated

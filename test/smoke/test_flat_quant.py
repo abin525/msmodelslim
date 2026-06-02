@@ -12,45 +12,37 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import os
 import shutil
 import tempfile
-from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.processor.flat_quant.flat_quant import (
     FlatQuantProcessor,
     FlatQuantProcessorConfig,
-    QuantStrategyConfig,
     npu_available,
 )
 from msmodelslim.processor.flat_quant.flat_quant_interface import FlatQuantInterface
-from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear import (
-    FlatFakeQuantLinear,
-    ForwardMode,
-)
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.quantizer.linear import LinearQConfig
 from msmodelslim.core.quantizer.base import QConfig
 from msmodelslim.ir.qal import QDType, QScope
-from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import StructurePair
 
 
 def _make_qconfig():
     """最小可用的 LinearQConfig（floating 模式不真正量化）。"""
-    return LinearQConfig(
-        weight=QConfig(dtype=QDType.FLOAT, scope=QScope.PER_TENSOR, symmetric=True, method="none")
-    )
+    return LinearQConfig(weight=QConfig(dtype=QDType.FLOAT, scope=QScope.PER_TENSOR, symmetric=True, method="none"))
 
 
 class _FlatQuantSubgraphAdapter(FlatQuantInterface):
     """最小 FlatQuantInterface 实现：返回空 subgraph（不注册任何 PAI，验证流程通畅即可）。"""
 
-    def get_flatquant_subgraph(self):
+    def get_flatquant_subgraph(self):  # pylint: disable=arguments-differ
         # 返回一个最小的结构配置：让 register_layer_pairs 至少能跑过
         # 而不需要真实的 Norm+Linear 命名（model.layers[0] 是 Linear）
         return [
@@ -88,7 +80,6 @@ def _make_request(module, name, datas, outputs):
 
 def _make_processor(model, config):
     """构造 FlatQuantProcessor，mock adapter 以免要求真实模型注册。"""
-    from msmodelslim.processor.flat_quant.trainer import LayerTrainer
     adapter = _FlatQuantSubgraphAdapter()
     with patch("msmodelslim.processor.flat_quant.flat_quant.LayerTrainer", autospec=True):
         proc = FlatQuantProcessor(model=model, config=config, adapter=adapter)
@@ -97,11 +88,14 @@ def _make_processor(model, config):
 
 @pytest.mark.smoke
 @pytest.mark.xfail(reason="Full pipeline requires real Norm+Linear model + real PAI class, not a mock adapter")
-@pytest.mark.parametrize("test_device, test_dtype", [
-    pytest.param("cpu", torch.float32),
-    pytest.param("npu", torch.float16, marks=pytest.mark.skipif(not npu_available, reason="NPU not available")),
-    pytest.param("npu", torch.bfloat16, marks=pytest.mark.skipif(not npu_available, reason="NPU not available")),
-])
+@pytest.mark.parametrize(
+    "test_device, test_dtype",
+    [
+        pytest.param("cpu", torch.float32),
+        pytest.param("npu", torch.float16, marks=pytest.mark.skipif(not npu_available, reason="NPU not available")),
+        pytest.param("npu", torch.bfloat16, marks=pytest.mark.skipif(not npu_available, reason="NPU not available")),
+    ],
+)
 def test_flat_quant_processor_runs_full_pipeline_when_config_is_minimal(test_device, test_dtype):
     """Smoke：FlatQuantProcessor 应能完整跑过 preprocess→process→postprocess，模型结构正确转换。"""
     tmp_dir = tempfile.mkdtemp()
@@ -188,4 +182,3 @@ def test_flat_quant_processor_pre_run_sets_model_to_eval_mode():
     proc.pre_run()
 
     assert not model.training
-

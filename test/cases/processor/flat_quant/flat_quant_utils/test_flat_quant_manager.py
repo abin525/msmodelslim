@@ -12,10 +12,9 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
-from unittest.mock import MagicMock
 
 import pytest
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear import ForwardMode
 from msmodelslim.processor.flat_quant.flat_quant_utils.flat_quant_manager import FlatQuantLayerManager
@@ -25,9 +24,10 @@ from msmodelslim.utils.exception import SchemaValidateError
 
 class _FakeStructurePair(StructurePair):
     """最简 StructurePair 子类，跳过真实 wrap/rollback 逻辑。"""
+
     pair_type = "fake"
 
-    def __init__(self, name="fake_pair"):
+    def __init__(self, name="fake_pair"):  # pylint: disable=super-init-not-called
         # 跳过父类 __init__ 避免 torch 参数注册要求
         self.name = name
         self.wrap_called = False

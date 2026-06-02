@@ -12,6 +12,7 @@ You may obtain a copy of Mulan PSL v2 at:
          http://license.coscl.org.cn/MulanPSL2
 -------------------------------------------------------------------------
 """
+
 import pytest
 
 from msmodelslim.app.auto_tuning.model_info_interface import ModelInfoInterface
@@ -79,20 +80,24 @@ class TestModelInfoInterface:
     def test_model_info_interface_raises_type_error_when_instantiated_directly(self):
         """异常：直接实例化抽象类应抛 TypeError。"""
         with pytest.raises(TypeError):
-            ModelInfoInterface()
+            ModelInfoInterface()  # pylint: disable=abstract-class-instantiated
 
     def test_subclass_raises_type_error_when_get_model_pedigree_not_implemented(self):
         """异常：子类未实现 get_model_pedigree 应抛 TypeError。"""
+
         class _Incomplete(ModelInfoInterface):
             def get_model_type(self):
                 return "x"
+
         with pytest.raises(TypeError):
-            _Incomplete()
+            _Incomplete()  # pylint: disable=abstract-class-instantiated
 
     def test_subclass_raises_type_error_when_get_model_type_not_implemented(self):
         """异常：子类未实现 get_model_type 应抛 TypeError。"""
+
         class _Incomplete(ModelInfoInterface):
             def get_model_pedigree(self):
                 return "x"
+
         with pytest.raises(TypeError):
-            _Incomplete()
+            _Incomplete()  # pylint: disable=abstract-class-instantiated
