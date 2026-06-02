@@ -32,8 +32,14 @@ import msmodelslim.ir as qir
 from msmodelslim import logger
 from msmodelslim.format.base import QuantFormatBase, QuantFormatConfig
 from msmodelslim.format.compressed_tensors_format.config.base import QUANTIZATION_CONFIG_NAME
-from msmodelslim.format.compressed_tensors_format.compressed_tensors_writer_infra import (
-    CompressedTensorSafetensorsWriterCreatorInfra,
+from msmodelslim.format.compressed_tensors_format.compressed_tensors_json_reader_factory_infra import (
+    CompressedTensorJsonReaderFactoryInfra,
+)
+from msmodelslim.format.compressed_tensors_format.compressed_tensors_json_writer_factory_infra import (
+    CompressedTensorJsonWriterFactoryInfra,
+)
+from msmodelslim.format.compressed_tensors_format.compressed_tensors_safetensors_writer_factory_infra import (
+    CompressedTensorSafetensorsWriterFactoryInfra,
     CompressedTensorSafetensorsWriterInfra,
 )
 from msmodelslim.format.compressed_tensors_format.quantization.quant_config import QuantizationConfig
@@ -43,8 +49,6 @@ from msmodelslim.utils.security import (
     SafeWriteUmask,
     get_valid_read_path,
     get_valid_write_path,
-    json_safe_dump,
-    json_safe_load,
     safe_copy_file,
 )
 
@@ -66,18 +70,32 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
         self,
         config: QuantFormatConfig,
         ctx: ExportContext,
-        safetensors_writer_creator_infra: CompressedTensorSafetensorsWriterCreatorInfra,
-        json_writer_creator_infra: Any = None,  # factory compat; unused by this format
+        safetensors_writer_factory_infra: CompressedTensorSafetensorsWriterFactoryInfra,
+        json_writer_factory_infra: CompressedTensorJsonWriterFactoryInfra,
+        json_reader_factory_infra: CompressedTensorJsonReaderFactoryInfra,
     ) -> None:
         super().__init__(config, ctx)
-        del json_writer_creator_infra
-        if not isinstance(safetensors_writer_creator_infra, CompressedTensorSafetensorsWriterCreatorInfra):
+        if not isinstance(safetensors_writer_factory_infra, CompressedTensorSafetensorsWriterFactoryInfra):
             raise SchemaValidateError(
-                "safetensors_writer_creator_infra must be CompressedTensorSafetensorsWriterCreatorInfra, "
-                f"got {type(safetensors_writer_creator_infra).__name__}",
-                action="Pass a valid safetensors writer creator when creating CompressedTensorsQuantFormat.",
+                "safetensors_writer_factory_infra must be CompressedTensorSafetensorsWriterFactoryInfra, "
+                f"got {type(safetensors_writer_factory_infra).__name__}",
+                action="Pass a valid safetensors writer factory when creating CompressedTensorsQuantFormat.",
             )
-        self._safetensors_writer_creator_infra = safetensors_writer_creator_infra
+        if not isinstance(json_writer_factory_infra, CompressedTensorJsonWriterFactoryInfra):
+            raise SchemaValidateError(
+                "json_writer_factory_infra must be CompressedTensorJsonWriterFactoryInfra, "
+                f"got {type(json_writer_factory_infra).__name__}",
+                action="Pass DefaultJsonWriterFactory when creating CompressedTensorsQuantFormat.",
+            )
+        if not isinstance(json_reader_factory_infra, CompressedTensorJsonReaderFactoryInfra):
+            raise SchemaValidateError(
+                "json_reader_factory_infra must be CompressedTensorJsonReaderFactoryInfra, "
+                f"got {type(json_reader_factory_infra).__name__}",
+                action="Pass DefaultJsonReaderFactory when creating CompressedTensorsQuantFormat.",
+            )
+        self._safetensors_writer_factory_infra = safetensors_writer_factory_infra
+        self._json_writer_factory_infra = json_writer_factory_infra
+        self._json_reader_factory_infra = json_reader_factory_infra
         self.safetensors_writer: Optional[CompressedTensorSafetensorsWriterInfra] = None
 
     def prepare_export(self) -> None:
@@ -89,7 +107,7 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
             part_file_size,
             _SAVE_PREFIX,
         )
-        self.safetensors_writer = self._safetensors_writer_creator_infra.create_safetensors_writer(
+        self.safetensors_writer = self._safetensors_writer_factory_infra.create_safetensors_writer(
             part_file_size,
             save_directory,
             _SAVE_PREFIX,
@@ -168,8 +186,9 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
                 action="Provide source_model_path with a valid config.json, or place config.json in save_directory.",
             )
 
-        config_path = get_valid_read_path(config_path)
-        config_data = json_safe_load(config_path)
+        read_path = get_valid_read_path(config_path)
+        reader = self._json_reader_factory_infra.create_json_reader(read_path)
+        config_data = reader.load()
         if not isinstance(config_data, dict):
             raise ConfigError(
                 "Invalid config.json content, expected dict",
@@ -178,8 +197,8 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
 
         config_data[QUANTIZATION_CONFIG_NAME] = self._build_quantization_config(model)
         write_path = get_valid_write_path(config_path, extensions=[".json"])
-        with SafeWriteUmask(umask=_WRITE_UMASK):
-            json_safe_dump(config_data, write_path, indent=2)
+        writer = self._json_writer_factory_infra.create_json_writer(write_path)
+        writer.dump(config_data, indent=2)
         logger.info("Updated compressed-tensors quantization_config in %s", write_path)
 
     def _ensure_config_json_exists(self, config_path: str) -> bool:
@@ -190,8 +209,9 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
             src_config_path = Path(self.ctx.source_model_path) / "config.json"
             if src_config_path.is_file():
                 write_path = get_valid_write_path(config_path, extensions=[".json"])
-                with SafeWriteUmask(umask=_WRITE_UMASK):
-                    safe_copy_file(src_path=str(src_config_path), dest_path=write_path)
+                src_reader = self._json_reader_factory_infra.create_json_reader(str(src_config_path))
+                writer = self._json_writer_factory_infra.create_json_writer(write_path)
+                writer.dump(src_reader.load(), indent=2)
         return os.path.exists(config_path)
 
     def _build_quantization_config(self, model: nn.Module) -> Dict[str, Any]:

@@ -23,10 +23,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
+import torch
 
-class AscendV1JsonWriterInfra(ABC):
+
+class AscendV1SafetensorsWriterInfra(ABC):
     @abstractmethod
-    def write(self, prefix: str, desc: object) -> None:
+    def write(self, key: str, value: torch.Tensor) -> None:
         pass
 
     @abstractmethod
@@ -34,13 +36,15 @@ class AscendV1JsonWriterInfra(ABC):
         pass
 
 
-class AscendV1JsonWriterCreatorInfra(ABC):
+class AscendV1SafetensorsWriterFactoryInfra(ABC):
     @abstractmethod
-    def create_json_writer(self, save_directory: str, file_name: str) -> AscendV1JsonWriterInfra:
+    def create_safetensors_writer(
+        self, part_file_size: int, save_directory: str, save_prefix: str
+    ) -> AscendV1SafetensorsWriterInfra:
         pass
 
 
 __all__ = [
-    "AscendV1JsonWriterInfra",
-    "AscendV1JsonWriterCreatorInfra",
+    "AscendV1SafetensorsWriterInfra",
+    "AscendV1SafetensorsWriterFactoryInfra",
 ]
