@@ -191,7 +191,7 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         self.axes = axes
 
         shared_exp_axes = [x + 1 for x in axes_] if self.block_size > 0 else axes_
-        self.minmax_block_observer.update(weight_value, shared_exp_axes=shared_exp_axes)
+        self.minmax_block_observer.update(weight_value, sync=False, shared_exp_axes=shared_exp_axes)
         min_val, max_val = self.minmax_block_observer.get_min_max()
 
         # ceil_x search: find best value by MSE if enabled
