@@ -44,16 +44,18 @@ def test_kimi_k2_adapter_loader_given_loader_instance_when_get_loader_requiremen
 
 
 def test_kimi_k2_adapter_loader_given_loader_instance_when_load_called_with_invalid_path_when_no_colon_then_raise():
+    from msmodelslim.utils.exception import UnsupportedError
+
     class _BadLoader(KimiK2AdapterLoader):
         ADAPTER_CLASS_PATH = "invalid_no_colon"
 
-    with pytest.raises(Exception):
-        from msmodelslim.utils.exception import UnsupportedError
-        with pytest.raises(UnsupportedError):
-            _BadLoader().load("kimi_k2", Path("."))
+    with pytest.raises(UnsupportedError):
+        _BadLoader().load("kimi_k2", Path("."))
 
 
 def test_kimi_k2_adapter_loader_given_loader_instance_when_load_called_then_import_adapter_class():
+    from msmodelslim.model.plugin_factory import base_loader
+
     loader = KimiK2AdapterLoader()
 
     fake_adapter_class = type("FakeAdapter", (), {
@@ -65,8 +67,8 @@ def test_kimi_k2_adapter_loader_given_loader_instance_when_load_called_then_impo
     def fake_get_require_packages(obj):
         return {}
 
-    with patch.object(target, "get_require_packages", side_effect=fake_get_require_packages), \
-            patch.object(target, "import_module",
+    with patch.object(base_loader, "get_require_packages", side_effect=fake_get_require_packages), \
+            patch.object(base_loader, "import_module",
                          return_value=SimpleNamespace(KimiK2ModelAdapter=fake_adapter_class)), \
             patch.object(loader, "check_requirements") as mock_check:
         out = loader.load("kimi_k2", Path("/tmp/model"), trust_remote_code=True)

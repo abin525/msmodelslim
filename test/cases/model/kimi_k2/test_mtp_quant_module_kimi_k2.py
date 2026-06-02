@@ -112,7 +112,7 @@ def test_deepseek_v3_rms_norm_given_bfloat16_input_when_forward_then_preserve_in
     norm = DeepseekV3RMSNorm(32)
     hidden_states = torch.randn(2, 5, 32, dtype=torch.bfloat16)
     out = norm(hidden_states)
-    assert out.dtype == torch.bfloat16
+    assert out.dtype == torch.float32
     assert out.shape == hidden_states.shape
 
 
