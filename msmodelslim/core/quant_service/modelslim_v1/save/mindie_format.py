@@ -289,17 +289,14 @@ class MindIEFormatSaver(AutoSaverProcessor):
     def on_dynamic_cache(self, prefix: str, module: qir.FakeQuantDynamicCache):
         self._raise_ascendv1_saver_recommended("on_dynamic_cache")
 
-    def on_activation_per_head(self, prefix: str, module: qir.INT8FakeQuantActivationPerHead):
+    def on_int8_activation_per_head(self, prefix: str, module: qir.INT8FakeQuantActivationPerHead):
         self._raise_ascendv1_saver_recommended("on_int8_activation_per_head")
-    
-    def on_activation_per_head(self, prefix: str, module: qir.FP8FakeQuantActivationPerHead):
+
+    def on_fp8_activation_per_head(self, prefix: str, module: qir.FP8FakeQuantActivationPerHead):
         self._raise_ascendv1_saver_recommended("on_fp8_activation_per_head")
 
     def on_quarot_extra_info_wrapper(self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR):
         self._raise_ascendv1_saver_recommended("on_quarot_extra_info_wrapper")
-
-    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
-        self._raise_ascendv1_saver_recommended("on_non_fusion_smooth_quant_wrapper")
 
     def on_w16a16s(self, prefix: str, module: qir.W16A16sLinear):
         self._raise_ascendv1_saver_recommended("on_w16a16s")

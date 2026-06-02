@@ -149,6 +149,7 @@ DTYPE_PREFIX_MAP = {
     QDType.INT8: "INT8",
 }
 
+
 @QABCRegistry.register(dispatch_key=AscendV1Config, abc_class=AutoSessionProcessor)
 @logger_setter(prefix='msmodelslim.saver.ascend_v1')  # 4-level: msmodelslim.core.quant_service.modelslim_v1
 class AscendV1Saver(AutoSaverProcessor):
@@ -189,6 +190,7 @@ class AscendV1Saver(AutoSaverProcessor):
         self.shared_modules_slice: Optional[List[str]] = None
         self.quarot_info: Optional[qir.QuarotOnlineRotationInfo] = None
         self.desc_quant = None
+        self.fa_quant_states = {}
 
         self.version = "1.0.0"
         self.model_quant_type = "Unknown"
@@ -578,18 +580,16 @@ class AscendV1Saver(AutoSaverProcessor):
         dtype = DTYPE_PREFIX_MAP.get(module.x_q_scheme.dtype)
         if not dtype:
             raise SchemaValidateError(f"AutoFakeQuantActivation Unsupported dtype: {module.x_q_scheme.dtype}")
-        is_dynamic = (module.x_q_scheme.scope == QScope.PER_TOKEN)
+        is_dynamic = module.x_q_scheme.scope == QScope.PER_TOKEN
         strategy = "DYNAMIC" if is_dynamic else "STATIC"
 
-        if not hasattr(self, 'fa_quant_states'):
-            self.fa_quant_states = {}
         if parent_prefix not in self.fa_quant_states:
             self.fa_quant_states[parent_prefix] = {}
-            
+
         # 记录格式: parent_prefix -> { 'Q': ('FP8', 'DYNAMIC'), 'K': ('INT8', 'STATIC'), ... }
         self.fa_quant_states[parent_prefix][act] = (dtype, strategy)
         layer_states = self.fa_quant_states[parent_prefix]
-        
+
         # 使用字典保存 { (dtype, strategy) : ['Q', 'K'] }
         # 按照 Q, K, V, P 的严格顺序遍历，确保输出的合并顺序稳定（如始终是 KV_FP8 而不是 VK_FP8）
         config_to_acts = {}
@@ -601,16 +601,16 @@ class AscendV1Saver(AutoSaverProcessor):
                 config_to_acts[cfg].append(expected_act)
 
         parts = []
-        for (cfg_dtype, cfg_strat), acts in config_to_acts.items():
-            act_prefix = "".join(acts)  
+        for (cfg_dtype, cfg_strategy), acts in config_to_acts.items():
+            act_prefix = "".join(acts)
             # 规则: 如果 Q、K、V 配置一致，省略激活值前缀
             if act_prefix == "QKV":
                 act_prefix = ""
             # 规则: 静态(STATIC)省略后缀，动态保留 "_DYNAMIC"
-            strat_suffix = "_DYNAMIC" if cfg_strat == "DYNAMIC" else ""
+            strat_suffix = "_DYNAMIC" if cfg_strategy == "DYNAMIC" else ""
             # 基础格式如: "FP8_DYNAMIC" 或是 "INT8"
             config_str = f"{cfg_dtype}{strat_suffix}"
-            
+
             if act_prefix:
                 parts.append(f"{act_prefix}_{config_str}")
             else:
@@ -619,7 +619,7 @@ class AscendV1Saver(AutoSaverProcessor):
 
         final_quant_type = "_".join(parts)
         self.json_writer.write(quant_type_key, final_quant_type)
- 
+
     def on_online_rotation_wrapper(self, prefix: str, module: qir.OnlineRotationWrapper):
         """
         处理OnlineRotationWrapper类型的模块。
