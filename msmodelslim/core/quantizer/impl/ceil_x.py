@@ -162,6 +162,8 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
             if self.weight is None:
                 raise SpecError("No weight was set", action="please call init_weight first")
             self._quantize()
+            del self.weight
+            self.weight = None
             self.is_quantized = True
 
         dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
@@ -229,9 +231,6 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         dequant_value = undo_reshape_to_blocks(
             dequant_value, self._padded_shape, self._orig_shape, axes
         )
-
-        del self.weight
-        self.weight = None
 
     def get_q_storage(self) -> QStorage:
         if self.w_q_storage is None:
