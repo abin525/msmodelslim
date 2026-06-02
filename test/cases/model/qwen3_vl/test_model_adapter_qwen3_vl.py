@@ -19,9 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 import unittest
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from msmodelslim.model.qwen3_vl.model_adapter import Qwen3VLModelAdapter
@@ -32,7 +30,7 @@ class TestQwen3VLModelAdapterGetRotateMapTieWordEmbeddings(unittest.TestCase):
     """get_rotate_map raises UnsupportedError when tie_word_embeddings=True."""
 
     def test_tie_word_embeddings_on_config_raises(self):
-        with patch("msmodelslim.model.qwen3_vl.model_adapter.VLMBaseModelAdapter.__init__", return_value=None):
+        with patch("msmodelslim.model.qwen3_vl.vl_shared.VLMBaseModelAdapter.__init__", return_value=None):
             adapter = Qwen3VLModelAdapter.__new__(Qwen3VLModelAdapter)
             adapter.config = MagicMock()
             adapter.config.torch_dtype = None
