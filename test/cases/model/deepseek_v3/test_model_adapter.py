@@ -110,7 +110,6 @@ class DummyModelInner(nn.Module):
         super().__init__()
         self.layers = nn.ModuleList([DummyDecoderLayer() for _ in range(num_layers)])
         self.norm = nn.LayerNorm(128)
-        self.get_submodule = None
 
     def forward(self, *args, **kwargs):
         return torch.randn(1, 10, 128)
@@ -123,6 +122,7 @@ class DummyModel(nn.Module):
         super().__init__()
         self.model = DummyModelInner(num_layers)
         self.lm_head = nn.Linear(128, 1000)
+        self.get_submodule = None
 
     def forward(self, input_ids=None, attention_mask=None, **kwargs):
         return torch.randn(1, 10, 1000)

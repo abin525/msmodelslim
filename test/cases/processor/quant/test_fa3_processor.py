@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.ir import FP8FakeQuantActivationPerHead, FakeQuantActivationPerToken
@@ -70,8 +70,12 @@ def create_simple_model():
         def __init__(self):
             super().__init__()
             self.linear = nn.Linear(64, 64)
+            self.block = None
+            self.layer = None
+
         def forward(self, x):
             return self.linear(x)
+
     return SimpleModel()
 
 
@@ -123,13 +127,14 @@ class TestFA3QuantProcessor(unittest.TestCase):
     """测试 FA3QuantProcessor 的初始化、属性和 pre/postprocess 方法"""
 
     def setUp(self):
-        self.model = create_simple_model()
         self.adapter = create_mock_adapter()
+        # 提供一个纯净的模型，用于那些不需要动态修改的测试
+        self.simple_model = create_simple_model()
 
     # ---------- 初始化（正常/异常） ----------
     def test_init_stores_config_and_adapter_when_valid(self):
         config = create_processor_config()
-        processor = FA3QuantProcessor(self.model, config, self.adapter)
+        processor = FA3QuantProcessor(self.simple_model, config, self.adapter)
         self.assertEqual(processor.config, config)
         self.assertEqual(processor.adapter, self.adapter)
         self.assertIsNotNone(processor.include)
@@ -138,34 +143,35 @@ class TestFA3QuantProcessor(unittest.TestCase):
     def test_init_raises_UnsupportedError_when_adapter_is_None(self):
         config = create_processor_config()
         with self.assertRaises(UnsupportedError):
-            FA3QuantProcessor(self.model, config, adapter=None)
+            FA3QuantProcessor(self.simple_model, config, adapter=None)
 
     def test_init_raises_UnsupportedError_when_adapter_not_interface(self):
         config = create_processor_config()
         with self.assertRaises(UnsupportedError):
-            FA3QuantProcessor(self.model, config, adapter=Mock())
+            FA3QuantProcessor(self.simple_model, config, adapter=Mock())
 
     # ---------- 属性方法 ----------
     def test_is_data_free_returns_False_when_per_head_qconfig(self):
         config = create_processor_config()
-        processor = FA3QuantProcessor(self.model, config, self.adapter)
+        processor = FA3QuantProcessor(self.simple_model, config, self.adapter)
         self.assertFalse(processor.is_data_free())
 
     def test_support_distributed_returns_True_always(self):
         config = create_processor_config()
-        processor = FA3QuantProcessor(self.model, config, self.adapter)
+        processor = FA3QuantProcessor(self.simple_model, config, self.adapter)
         self.assertTrue(processor.support_distributed())
 
     # ---------- preprocess ----------
     @patch("msmodelslim.processor.quant.fa3.processor.dist.is_initialized", return_value=False)
     def test_preprocess_calls_adapter_and_replaces_placeholder_when_dist_not_init(self, mock_dist):
         config = create_processor_config(include=["block.fa_q"])
-        processor = FA3QuantProcessor(self.model, config, self.adapter)
-
+        # 创建包含 placeholder 的局部模型，不污染 self
+        model = create_simple_model()
         block = nn.Module()
         block.fa_q = FA3QuantPlaceHolder(ratio=0.9)
-        self.model.block = block
+        model.block = block
 
+        processor = FA3QuantProcessor(model, config, self.adapter)
         request = BatchProcessRequest(name="block", module=block, datas=None, outputs=None)
         self.adapter.inject_fa3_placeholders.side_effect = None
 
@@ -184,10 +190,12 @@ class TestFA3QuantProcessor(unittest.TestCase):
     def test_preprocess_logs_warning_when_adapter_raises(self, mock_dist):
         self.adapter.inject_fa3_placeholders.side_effect = RuntimeError("mock error")
         config = create_processor_config()
-        processor = FA3QuantProcessor(self.model, config, self.adapter)
-
+        # 创建独立模型，不动态添加属性到 self
+        model = create_simple_model()
         block = nn.Module()
-        self.model.block = block
+        model.block = block
+        processor = FA3QuantProcessor(model, config, self.adapter)
+
         request = BatchProcessRequest(name="block", module=block, datas=None, outputs=None)
 
         with self.assertLogs('msmodelslim.processor.fa3_quant', level='WARNING') as log:
@@ -196,16 +204,19 @@ class TestFA3QuantProcessor(unittest.TestCase):
 
     # ---------- postprocess ----------
     def _prepare_postprocess_model(self, scope=QScope.PER_HEAD, collect_data=True):
+        """构建一个包含 observer 子模块的模型，并返回 processor 和相关对象。
+        此方法完全自包含，不使用 self.model。
+        """
+        model = create_simple_model()
         config = create_processor_config(
-            include=["layer.fa_q"],
-            qconfig=create_qconfig(QDType.INT8, scope, symmetric=True)
+            include=["layer.fa_q"], qconfig=create_qconfig(QDType.INT8, scope, symmetric=True)
         )
-        processor = FA3QuantProcessor(self.model, config, self.adapter)
+        processor = FA3QuantProcessor(model, config, self.adapter)
 
         layer = nn.Module()
         observer = _FA3PerHeadObserver(ratio=1.0, name="layer.fa_q")
         layer.fa_q = observer
-        self.model.layer = layer
+        model.layer = layer
 
         if collect_data:
             observer(torch.randn(2, 4, 10, 16))
@@ -219,8 +230,7 @@ class TestFA3QuantProcessor(unittest.TestCase):
         processor, request, layer, observer = self._prepare_postprocess_model(scope=QScope.PER_HEAD)
 
         fake_qparam = QParam(
-            scheme=QScheme(scope=QScope.PER_HEAD, dtype=QDType.FP8_E4M3, symmetric=True),
-            ext={"scale": torch.rand(4)}
+            scheme=QScheme(scope=QScope.PER_HEAD, dtype=QDType.FP8_E4M3, symmetric=True), ext={"scale": torch.rand(4)}
         )
         mock_calc.return_value = fake_qparam
         real_ir = FP8FakeQuantActivationPerHead(fake_qparam)
@@ -242,24 +252,23 @@ class TestFA3QuantProcessor(unittest.TestCase):
         self.assertEqual(output.shape, test_input.shape)
 
     def test_postprocess_raises_SpecError_when_no_calibration_data(self):
-        processor, request, _, _ = self._prepare_postprocess_model(
-            scope=QScope.PER_HEAD, collect_data=False
-        )
+        processor, request, _, _ = self._prepare_postprocess_model(scope=QScope.PER_HEAD, collect_data=False)
         with self.assertRaises(SpecError) as ctx:
             processor.postprocess(request)
         self.assertIn("no any update_stats", str(ctx.exception))
 
     @patch("msmodelslim.ir.auto.AutoFakeQuantActivation.create")
     def test_postprocess_replaces_observer_with_per_token_IR_when_per_token_qconfig(self, mock_create):
+        # 使用自包含的模型构建方式
+        model = create_simple_model()
         config = create_processor_config(
-            include=["layer.fa_q"],
-            qconfig=create_qconfig(QDType.FP8_E4M3, QScope.PER_TOKEN, symmetric=True)
+            include=["layer.fa_q"], qconfig=create_qconfig(QDType.FP8_E4M3, QScope.PER_TOKEN, symmetric=True)
         )
-        processor = FA3QuantProcessor(self.model, config, self.adapter)
+        processor = FA3QuantProcessor(model, config, self.adapter)
 
         layer = nn.Module()
         layer.fa_q = _FA3PerHeadObserver(ratio=1.0)
-        self.model.layer = layer
+        model.layer = layer
 
         request = BatchProcessRequest(name="layer", module=layer, datas=None, outputs=None)
 
@@ -272,16 +281,16 @@ class TestFA3QuantProcessor(unittest.TestCase):
         self.assertIs(layer.fa_q, real_ir)
 
     def test_postprocess_raises_UnsupportedError_when_unsupported_scope(self):
+        model = create_simple_model()
         config = create_processor_config(
-            include=["layer.fa_q"],
-            qconfig=create_qconfig(QDType.INT8, QScope.PER_CHANNEL, symmetric=True)
+            include=["layer.fa_q"], qconfig=create_qconfig(QDType.INT8, QScope.PER_CHANNEL, symmetric=True)
         )
-        processor = FA3QuantProcessor(self.model, config, self.adapter)
+        processor = FA3QuantProcessor(model, config, self.adapter)
 
         layer = nn.Module()
         observer = _FA3PerHeadObserver(ratio=1.0)
         layer.fa_q = observer
-        self.model.layer = layer
+        model.layer = layer
         observer(torch.randn(2, 4, 10, 16))
 
         request = BatchProcessRequest(name="layer", module=layer, datas=None, outputs=None)
