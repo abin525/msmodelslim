@@ -337,12 +337,6 @@ class Wan2Point2Adapter(BaseModelAdapter,
                 targets=[f"blocks.{layer_idx}.cross_attn.k",
                          f"blocks.{layer_idx}.cross_attn.v"]
             )
-            # cross_attn_k_mapping_config = MappingConfig(
-            #     targets=[f"blocks.{layer_idx}.cross_attn.k"]
-            # )
-            # cross_attn_v_mapping_config = MappingConfig(
-            #     targets=[f"blocks.{layer_idx}.cross_attn.v"]
-            # )
 
             # Norm-Linear mappings
             adapter_config.extend([
@@ -358,14 +352,6 @@ class Wan2Point2Adapter(BaseModelAdapter,
                     subgraph_type="norm-linear",
                     mapping=cross_attn_kv_mapping_config
                 ),
-                # AdapterConfig(
-                #     subgraph_type="norm-linear",
-                #     mapping=cross_attn_k_mapping_config
-                # ),
-                # AdapterConfig(
-                #     subgraph_type="norm-linear",
-                #     mapping=cross_attn_v_mapping_config
-                # ),
             ])
 
             # O层 非融合
