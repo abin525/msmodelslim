@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Optional, Literal, List, Union, Any
+from typing import Optional, Literal, List, Union, Any, Annotated
 
 import torch
 import torch.distributed as dist
@@ -37,6 +37,7 @@ from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.distributed.dist_helper import DistHelper
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from .interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 
 FA3_BRANCHES = ("fa_q", "fa_k", "fa_v")
@@ -55,9 +56,11 @@ class FA3QuantProcessorConfig(AutoProcessorConfig):
     qconfig: Union[QConfig, FA3AttentionDetails] = Field(
         default=None, description="量化配置，默认使用INT8 per-head symmetric"
     )
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
-
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: ["*"], description="包含的模块名称"
+    )
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: [], description="排除的模块名称"
     model_config = ConfigDict(extra="forbid")
 
     def __init__(self, **data):
