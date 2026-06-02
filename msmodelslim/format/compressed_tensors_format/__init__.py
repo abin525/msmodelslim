@@ -20,14 +20,14 @@ See the Mulan PSL v2 for more details.
 """
 
 from .compressed_tensors import CompressedTensorsQuantFormat, CompressedTensorsQuantFormatConfig
-from .compressed_tensors_writer_infra import (
-    CompressedTensorSafetensorsWriterCreatorInfra,
+from .compressed_tensors_safetensors_writer_factory_infra import (
+    CompressedTensorSafetensorsWriterFactoryInfra,
     CompressedTensorSafetensorsWriterInfra,
 )
 
 __all__ = [
     "CompressedTensorSafetensorsWriterInfra",
-    "CompressedTensorSafetensorsWriterCreatorInfra",
+    "CompressedTensorSafetensorsWriterFactoryInfra",
     "CompressedTensorsQuantFormatConfig",
     "CompressedTensorsQuantFormat",
 ]
