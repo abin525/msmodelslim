@@ -278,8 +278,8 @@ class MindIEFormatSaver(AutoSaverProcessor):
     def on_w4a4_dynamic_per_group(self, prefix: str, module: qir.W4A4DynamicPerGroupFakeQuantLinear):
         self._raise_ascendv1_saver_recommended("on_w4a4_dynamic_per_group")
 
-    def on_w4a4_mx_dynamic_per_block(self, prefix: str, module: qir.W4A4MXDynamicPerBlockFakeQuantLinear):
-        self._raise_ascendv1_saver_recommended("on_w4a4_mx_dynamic_per_block")
+    # def on_w4a4_mx_dynamic_per_block(self, prefix: str, module: qir.W4A4MXDynamicPerBlockFakeQuantLinear):
+    #     self._raise_ascendv1_saver_recommended("on_w4a4_mx_dynamic_per_block")
 
     def on_w4a8_mx_dynamic_per_block(self, prefix: str, module: qir.W4A8MXDynamicPerBlockFakeQuantLinear):
         self._raise_ascendv1_saver_recommended("on_w4a8_mx_dynamic_per_block")
@@ -296,8 +296,8 @@ class MindIEFormatSaver(AutoSaverProcessor):
     def on_quarot_extra_info_wrapper(self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR):
         self._raise_ascendv1_saver_recommended("on_quarot_extra_info_wrapper")
 
-    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
-        self._raise_ascendv1_saver_recommended("on_non_fusion_smooth_quant_wrapper")
+#    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
+#        self._raise_ascendv1_saver_recommended("on_non_fusion_smooth_quant_wrapper")
 
     def on_w16a16s(self, prefix: str, module: qir.W16A16sLinear):
         self._raise_ascendv1_saver_recommended("on_w16a16s")
@@ -456,3 +456,25 @@ class MindIEFormatSaver(AutoSaverProcessor):
         wrapped_module = module.wrapped_module
         for name, param in module.named_parameters(recurse=False, prefix=prefix):
             self.write_tensor(name, "FLOAT", param)
+        original_write_tensor = self.write_tensor
+        self.desc_quant = ""
+
+        def svd_write_tensor(prefix: str, desc: str, tensor: torch.Tensor):
+            # 对非 FLOAT 类型（量化权重）追加 SVD 标记
+            if desc == "FLOAT":
+                pass
+            else:
+                if desc.endswith("_DYNAMIC"):
+                    desc = desc.replace("_DYNAMIC", "_SVD_DYNAMIC")
+                else:
+                    desc += "_SVD"
+                self.desc_quant = desc
+            original_write_tensor(prefix, desc, tensor)
+
+        with patch.object(self, "write_tensor", wraps=svd_write_tensor):
+            self._process_module(prefix, wrapped_module)
+
+        if self.desc_quant:
+            if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+                self.json_append[ValidJsonExt.JSON_APPEND] = dict()
+            self.json_append[ValidJsonExt.JSON_APPEND]["model_quant_type"] = self.desc_quant
