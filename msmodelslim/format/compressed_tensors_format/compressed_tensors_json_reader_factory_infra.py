@@ -22,25 +22,19 @@ See the Mulan PSL v2 for more details.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import Any
 
 
-class MindIEJsonWriterInfra(ABC):
+class CompressedTensorJsonReaderInfra(ABC):
     @abstractmethod
-    def write(self, prefix: str, desc: object) -> None:
-        pass
-
-    @abstractmethod
-    def close(self) -> None:
+    def load(self) -> dict[str, Any]:
         pass
 
 
-class MindIEJsonWriterCreatorInfra(ABC):
+class CompressedTensorJsonReaderFactoryInfra(ABC):
     @abstractmethod
-    def create_json_writer(self, save_directory: str, file_name: str) -> MindIEJsonWriterInfra:
+    def create_json_reader(self, file_path: str) -> CompressedTensorJsonReaderInfra:
         pass
 
 
-__all__ = [
-    "MindIEJsonWriterInfra",
-    "MindIEJsonWriterCreatorInfra",
-]
+__all__ = ["CompressedTensorJsonReaderFactoryInfra", "CompressedTensorJsonReaderInfra"]
