@@ -33,6 +33,75 @@ from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
 from ..base import AutoWeightQuantizer, QConfig
 
 
+def ceil_x_qparam(
+    min_val: torch.Tensor,
+    max_val: torch.Tensor,
+    ceil_x_value: float,
+    q_dtype: QDType,
+    q_scope: QScope,
+    symmetric: bool,
+    axes: object,
+) -> QParam:
+    """Compute quantization param with ceil_x applied to max_val."""
+    max_val = torch.ceil(max_val / ceil_x_value) * ceil_x_value
+    return calculate_qparam(
+        min_val=min_val,
+        max_val=max_val,
+        q_dtype=q_dtype,
+        q_scope=q_scope,
+        symmetric=symmetric,
+        axes=axes,
+    )
+
+
+def ceil_x_search_best(
+    weight_value: torch.Tensor,
+    min_val: torch.Tensor,
+    max_val: torch.Tensor,
+    q_dtype: QDType,
+    q_scope: QScope,
+    symmetric: bool,
+    axes: object,
+    search_min: float = 6.0,
+    search_max: float = 12.0,
+    search_step: float = 0.25,
+) -> float:
+    """Search for the best ceil_x_value that minimizes MSE in the given range."""
+    num_steps = int(round((search_max - search_min) / search_step)) + 1
+    candidates = [search_min + i * search_step for i in range(num_steps)]
+
+    best_mse = float("inf")
+    best_value = search_min
+
+    for value in candidates:
+        max_val_ceil = torch.ceil(max_val / value) * value
+        q_param = calculate_qparam(
+            min_val=min_val,
+            max_val=max_val_ceil,
+            q_dtype=q_dtype,
+            q_scope=q_scope,
+            symmetric=symmetric,
+            axes=axes,
+        )
+        q_storage = quantize(QStorage(QDType.FLOAT, weight_value), q_param)
+        recon = dequantize(q_storage, q_param).value
+        mse = ((weight_value - recon) ** 2).mean().item()
+
+        if mse < best_mse:
+            best_mse = mse
+            best_value = value
+
+    get_logger().info(
+        "ceil_x search: best value=%.2f (MSE=%.8f), range=[%.1f, %.1f] step=%.2f",
+        best_value,
+        best_mse,
+        search_min,
+        search_max,
+        search_step,
+    )
+    return best_value
+
+
 @QABCRegistry.multi_register(
     dispatch_key=[
         (qir.mxfp4_per_block_sym, "ceil_x"),
@@ -54,7 +123,9 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
 
         self.raw_axes = config.ext.get("axes", -1)
         if not isinstance(self.raw_axes, (int, list)):
-            raise SchemaValidateError(f"Invalid value for 'axes': {self.raw_axes}. Expected int or list[int].")
+            raise SchemaValidateError(
+                f"Invalid value for 'axes': {self.raw_axes}. Expected int or list[int]."
+            )
         self.block_size = config.dtype.mx_finfo.block_size
 
         # ceil_x value: max_val is rounded up to the nearest multiple of this value
@@ -82,10 +153,14 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
             self.is_quantized = True
 
         dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
-        dequant_value = undo_reshape_to_blocks(dequant_value, self._padded_shape, self._orig_shape, self.axes)
+        dequant_value = undo_reshape_to_blocks(
+            dequant_value, self._padded_shape, self._orig_shape, self.axes
+        )
         return dequant_value
 
-    def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
+    def init_weight(
+        self, weight: QStorage, bias: Optional[torch.Tensor] = None
+    ) -> None:
         self.weight = weight
 
     def _quantize(self) -> None:
@@ -94,84 +169,54 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         axes = [axes] if isinstance(axes, int) else axes
         axes = [x + weight_value.ndim if x < 0 else x for x in axes]
 
-        weight_value, axes_, orig_shape, padded_shape = reshape_to_blocks(weight_value, axes, self.block_size)
-        shared_exp_axes = [x + 1 for x in axes_] if self.block_size > 0 else axes_
+        weight_value, axes_, orig_shape, padded_shape = reshape_to_blocks(
+            weight_value, axes, self.block_size
+        )
         self._orig_shape = orig_shape
         self._padded_shape = padded_shape
         self.axes = axes
 
+        shared_exp_axes = [x + 1 for x in axes_] if self.block_size > 0 else axes_
         self.minmax_block_observer.update(weight_value, shared_exp_axes=shared_exp_axes)
         min_val, max_val = self.minmax_block_observer.get_min_max()
 
         # ceil_x search: find best value by MSE if enabled
         if self.config.ext.get("ceil_x_search", False):
-            self.ceil_x_value = self._search_best_ceil_x_value(weight_value, min_val, max_val)
+            self.ceil_x_value = ceil_x_search_best(
+                weight_value,
+                min_val,
+                max_val,
+                q_dtype=QDType(self.config.dtype),
+                q_scope=QScope(self.config.scope),
+                symmetric=self.config.symmetric,
+                axes=self.config.ext.get("axes"),
+                search_min=self.config.ext.get("ceil_x_search_min", 6.0),
+                search_max=self.config.ext.get("ceil_x_search_max", 12.0),
+                search_step=self.config.ext.get("ceil_x_search_step", 0.25),
+            )
 
-        # ceil_x: round max_val up to the nearest multiple of ceil_x_value
-        max_val = torch.ceil(max_val / self.ceil_x_value) * self.ceil_x_value
-
-        self.w_q_param = calculate_qparam(
+        self.w_q_param = ceil_x_qparam(
             min_val=min_val,
             max_val=max_val,
+            ceil_x_value=self.ceil_x_value,
             q_dtype=QDType(self.config.dtype),
             q_scope=QScope(self.config.scope),
             symmetric=self.config.symmetric,
             axes=self.config.ext.get("axes"),
         )
         self.w_q_param.ext["axes"] = self.raw_axes
-        self.w_q_storage = quantize(QStorage(QDType.FLOAT, weight_value), self.w_q_param)
+        self.w_q_storage = quantize(
+            QStorage(QDType.FLOAT, weight_value), self.w_q_param
+        )
         # keep w_q_storage in block shape for forward(); store original shape separately
         w_q_storage_orig_value = undo_reshape_to_blocks(
             self.w_q_storage.value.clone(), self._padded_shape, self._orig_shape, axes
         )
         self.w_q_storage_orig = QStorage(self.w_q_storage.dtype, w_q_storage_orig_value)
         dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
-        dequant_value = undo_reshape_to_blocks(dequant_value, self._padded_shape, self._orig_shape, axes)
-
-    def _search_best_ceil_x_value(
-        self,
-        weight_value: torch.Tensor,
-        min_val: torch.Tensor,
-        max_val: torch.Tensor,
-    ) -> float:
-        search_min = self.config.ext.get("ceil_x_search_min", 6.0)
-        search_max = self.config.ext.get("ceil_x_search_max", 12.0)
-        search_step = self.config.ext.get("ceil_x_search_step", 0.25)
-
-        num_steps = int(round((search_max - search_min) / search_step)) + 1
-        candidates = [search_min + i * search_step for i in range(num_steps)]
-
-        best_mse = float("inf")
-        best_value = self.ceil_x_value
-
-        for value in candidates:
-            max_val_ceil = torch.ceil(max_val / value) * value
-            q_param = calculate_qparam(
-                min_val=min_val,
-                max_val=max_val_ceil,
-                q_dtype=QDType(self.config.dtype),
-                q_scope=QScope(self.config.scope),
-                symmetric=self.config.symmetric,
-                axes=self.config.ext.get("axes"),
-            )
-            q_param.ext["axes"] = self.raw_axes  # raw value for metadata
-            q_storage = quantize(QStorage(QDType.FLOAT, weight_value), q_param)
-            recon = dequantize(q_storage, q_param).value
-            mse = ((weight_value - recon) ** 2).mean().item()
-
-            if mse < best_mse:
-                best_mse = mse
-                best_value = value
-
-        get_logger().info(
-            "ceil_x search: best value=%.2f (MSE=%.8f), range=[%.1f, %.1f] step=%.2f",
-            best_value,
-            best_mse,
-            search_min,
-            search_max,
-            search_step,
+        dequant_value = undo_reshape_to_blocks(
+            dequant_value, self._padded_shape, self._orig_shape, axes
         )
-        return best_value
 
     def get_q_storage(self) -> QStorage:
         if self.w_q_storage is None:
