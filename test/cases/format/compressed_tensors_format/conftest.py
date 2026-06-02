@@ -51,13 +51,17 @@ def export_ctx(temp_dir: str):
 
 @pytest.fixture
 def writer_infra():
-    from test.cases.format.compressed_tensors_format.helpers import MockSafetensorsWriterCreatorInfra
+    from test.cases.format.compressed_tensors_format.helpers import (
+        MockSafetensorsWriterCreatorInfra,
+    )
 
     return MockSafetensorsWriterCreatorInfra()
 
 
 @pytest.fixture
 def quant_format(export_ctx, writer_infra):
-    from test.cases.format.compressed_tensors_format.helpers import make_compressed_tensors_quant_format
+    from test.cases.format.compressed_tensors_format.helpers import (
+        make_compressed_tensors_quant_format,
+    )
 
     return make_compressed_tensors_quant_format(export_ctx, writer_infra, prepare=True)

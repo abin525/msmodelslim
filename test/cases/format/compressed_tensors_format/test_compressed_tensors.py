@@ -35,9 +35,15 @@ from msmodelslim.format.compressed_tensors_format.compressed_tensors import (
     CompressedTensorsQuantFormat,
     CompressedTensorsQuantFormatConfig,
 )
-from msmodelslim.format.compressed_tensors_format.config.base import QUANTIZATION_CONFIG_NAME
+from msmodelslim.format.compressed_tensors_format.config.base import (
+    QUANTIZATION_CONFIG_NAME,
+)
 from msmodelslim.format.interface import ExportContext
-from msmodelslim.utils.exception import ConfigError, InvalidModelError, SchemaValidateError
+from msmodelslim.utils.exception import (
+    ConfigError,
+    InvalidModelError,
+    SchemaValidateError,
+)
 
 from test.cases.format.compressed_tensors_format.helpers import (
     MockJsonReader,
@@ -67,9 +73,15 @@ class TestCompressedTensorsQuantFormatInit:
 
     def test_init_via_quant_format_factory_injects_defaults(self, export_ctx):
         from msmodelslim.format.registry import QuantFormatFactory
-        from msmodelslim.infra.io.default_json_reader_factory import DefaultJsonReaderFactory
-        from msmodelslim.infra.io.default_json_writer_factory import DefaultJsonWriterFactory
-        from msmodelslim.infra.io.default_safetensors_writer_factory import DefaultSafetensorsWriterFactory
+        from msmodelslim.infra.io.default_json_reader_factory import (
+            DefaultJsonReaderFactory,
+        )
+        from msmodelslim.infra.io.default_json_writer_factory import (
+            DefaultJsonWriterFactory,
+        )
+        from msmodelslim.infra.io.default_safetensors_writer_factory import (
+            DefaultSafetensorsWriterFactory,
+        )
 
         config = CompressedTensorsQuantFormatConfig(save_directory=str(export_ctx.save_directory))
         fmt = QuantFormatFactory().create(config, export_ctx)
@@ -78,9 +90,7 @@ class TestCompressedTensorsQuantFormatInit:
         assert isinstance(fmt._json_writer_factory_infra, DefaultJsonWriterFactory)
         assert isinstance(fmt._json_reader_factory_infra, DefaultJsonReaderFactory)
 
-    def test_init_raise_schema_validate_error_when_safetensors_writer_factory_invalid(
-        self, export_ctx, writer_infra
-    ):
+    def test_init_raise_schema_validate_error_when_safetensors_writer_factory_invalid(self, export_ctx, writer_infra):
         config = CompressedTensorsQuantFormatConfig(save_directory=str(export_ctx.save_directory))
         with pytest.raises(SchemaValidateError, match="safetensors_writer_factory_infra must be"):
             CompressedTensorsQuantFormat(

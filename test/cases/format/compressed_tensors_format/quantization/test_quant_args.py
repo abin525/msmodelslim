@@ -41,7 +41,9 @@ class TestQuantizationArgs:
 
         assert args.strategy == QuantizationStrategy.TENSOR
 
-    def test_quantization_args_infer_channel_strategy_when_group_size_is_minus_one(self):
+    def test_quantization_args_infer_channel_strategy_when_group_size_is_minus_one(
+        self,
+    ):
         args = QuantizationArgs(num_bits=8, type=QuantizationType.INT, group_size=-1)
 
         assert args.strategy == QuantizationStrategy.CHANNEL
@@ -55,7 +57,9 @@ class TestQuantizationArgs:
                 dynamic=False,
             )
 
-    def test_quantization_args_raise_schema_validate_error_when_group_size_invalid(self):
+    def test_quantization_args_raise_schema_validate_error_when_group_size_invalid(
+        self,
+    ):
         with pytest.raises(SchemaValidateError, match="Invalid group size"):
             QuantizationArgs(num_bits=8, type=QuantizationType.INT, group_size=-2)
 
@@ -76,7 +80,9 @@ class TestQuantizationArgs:
 
         assert args.block_structure == [128, 128]
 
-    def test_quantization_args_raise_schema_validate_error_when_block_structure_invalid(self):
+    def test_quantization_args_raise_schema_validate_error_when_block_structure_invalid(
+        self,
+    ):
         with pytest.raises(SchemaValidateError, match="Invalid block_structure"):
             QuantizationArgs(
                 num_bits=8,

@@ -42,7 +42,9 @@ from msmodelslim.format.compressed_tensors_format.quantization.quant_config_buil
     infer_root_format,
     infer_targets,
 )
-from msmodelslim.format.compressed_tensors_format.quantization.quant_scheme import preset_name_to_scheme
+from msmodelslim.format.compressed_tensors_format.quantization.quant_scheme import (
+    preset_name_to_scheme,
+)
 
 from test.cases.format.compressed_tensors_format.helpers import (
     MixedQuantFloatModel,
@@ -168,7 +170,9 @@ class TestCompressModuleNamesToRegex:
     def test_compress_module_names_to_regex_return_empty_when_input_empty(self):
         assert not _compress_module_names_to_regex([])
 
-    def test_compress_module_names_to_regex_merge_numeric_layers_when_shared_prefix(self):
+    def test_compress_module_names_to_regex_merge_numeric_layers_when_shared_prefix(
+        self,
+    ):
         patterns = _compress_module_names_to_regex(["model.layers.0.linear", "model.layers.1.linear"])
 
         assert len(patterns) == 1
@@ -176,7 +180,9 @@ class TestCompressModuleNamesToRegex:
         assert re.search(body, "model.layers.0.linear") is not None
         assert re.search(body, "model.layers.1.linear") is not None
 
-    def test_compress_module_names_to_regex_skip_blank_names_when_input_contains_empty(self):
+    def test_compress_module_names_to_regex_skip_blank_names_when_input_contains_empty(
+        self,
+    ):
         patterns = _compress_module_names_to_regex(["", "  ", "valid.layer"])
 
         assert len(patterns) == 1

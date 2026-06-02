@@ -74,15 +74,21 @@ class QuantFormatFactory:
         json_reader_factory_infra: CompressedTensorJsonReaderFactoryInfra | None = None,
     ) -> None:
         if safetensors_writer_factory_infra is None:
-            from msmodelslim.infra.io.default_safetensors_writer_factory import DefaultSafetensorsWriterFactory
+            from msmodelslim.infra.io.default_safetensors_writer_factory import (
+                DefaultSafetensorsWriterFactory,
+            )
 
             safetensors_writer_factory_infra = DefaultSafetensorsWriterFactory()
         if json_writer_factory_infra is None:
-            from msmodelslim.infra.io.default_json_writer_factory import DefaultJsonWriterFactory
+            from msmodelslim.infra.io.default_json_writer_factory import (
+                DefaultJsonWriterFactory,
+            )
 
             json_writer_factory_infra = DefaultJsonWriterFactory()
         if json_reader_factory_infra is None:
-            from msmodelslim.infra.io.default_json_reader_factory import DefaultJsonReaderFactory
+            from msmodelslim.infra.io.default_json_reader_factory import (
+                DefaultJsonReaderFactory,
+            )
 
             json_reader_factory_infra = DefaultJsonReaderFactory()
 
