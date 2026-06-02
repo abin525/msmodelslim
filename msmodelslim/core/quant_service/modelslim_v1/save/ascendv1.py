@@ -212,9 +212,6 @@ class AscendV1Saver(AutoSaverProcessor):
         if self.quarot_info is not None:
             self.metadata['quarot'] = self.quarot_info.get_quarot_save_info()
 
-        if self.fa_quant_states is not None:
-            self.json_writer.write("fa_quant_type", "FAKQuant")
-
         self.json_writer.write("version", self.version)
         self.json_writer.write("model_quant_type", self.model_quant_type)
         self.json_writer.write("metadata", self.metadata)
@@ -553,6 +550,7 @@ class AscendV1Saver(AutoSaverProcessor):
         self.write_tensor(prefix + ".scale", "FAQuant", scale)
         self.write_tensor(prefix + ".offset", "FAQuant", offset)
         self.update_fa_quant_type(prefix, module)
+        self.update_global_fa_quant_type('FAKQuant')
 
     def on_fp8_activation_per_head(self, prefix: str, module: qir.FP8FakeQuantActivationPerHead):
         # FA3 FP8静态保存策略
@@ -564,6 +562,7 @@ class AscendV1Saver(AutoSaverProcessor):
         self.write_tensor(prefix + ".scale", "FAQuant", scale)
         self.write_tensor(prefix + ".offset", "FAQuant", offset)
         self.update_fa_quant_type(prefix, module)
+        self.update_global_fa_quant_type('FAKQuant')
 
     def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
         # FA3动态量化保存策略
@@ -619,6 +618,10 @@ class AscendV1Saver(AutoSaverProcessor):
 
         final_quant_type = "_".join(parts)
         self.json_writer.write(quant_type_key, final_quant_type)
+
+    def update_global_fa_quant_type(self, states=None):
+        if self.fa_quant_states:
+            self.json_append['fa_quant_type'] = states
 
     def on_online_rotation_wrapper(self, prefix: str, module: qir.OnlineRotationWrapper):
         """

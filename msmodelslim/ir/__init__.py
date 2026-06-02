@@ -55,6 +55,7 @@ __all__ = [
     "W16A16sLinear",
     "INT8FakeQuantActivationPerHead",
     "FP8FakeQuantActivationPerHead",
+    "FakeQuantActivationPerHead",
     "FakeQuantActivationPerToken",
     "FlatQuantOnlineWrapper",
     "FlatQuantOnlineHookIR",
@@ -93,6 +94,7 @@ __all__ = [
 
 from .int8_activation_static import INT8FakeQuantActivationPerHead
 from .fp8_activation_static import FP8FakeQuantActivationPerHead
+from .activation_static import FakeQuantActivationPerHead
 from .activation_dynamic import FakeQuantActivationPerToken
 from .api.impl import int_quantization, fp_quantization, mx_quantization
 from .attention import FakeQuantDynamicCache
