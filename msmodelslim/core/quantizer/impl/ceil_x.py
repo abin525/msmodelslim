@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Optional
+from typing import List, Optional, Union
 
 import torch
 from pydantic import BaseModel
@@ -39,7 +39,7 @@ class CeilXExtConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    axes: object = -1
+    axes: Union[int, List[int]] = -1
     ceil_x_value: float = 7.25
     enable_search: bool = False
     search_min: float = 6.0
@@ -106,7 +106,7 @@ def ceil_x_search_best(
             best_mse = mse
             best_value = value
 
-    get_logger().info(
+    get_logger().debug(
         "ceil_x search: best value=%.2f (MSE=%.8f), range=[%.1f, %.1f] step=%.2f",
         best_value,
         best_mse,
