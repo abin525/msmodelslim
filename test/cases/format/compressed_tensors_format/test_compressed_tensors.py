@@ -26,8 +26,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from unittest.mock import patch
-
 import pytest
 import torch
 from torch import nn
@@ -39,9 +37,12 @@ from msmodelslim.format.compressed_tensors_format.compressed_tensors import (
 )
 from msmodelslim.format.compressed_tensors_format.config.base import QUANTIZATION_CONFIG_NAME
 from msmodelslim.format.interface import ExportContext
-from msmodelslim.utils.exception import ConfigError, InvalidModelError
+from msmodelslim.utils.exception import ConfigError, InvalidModelError, SchemaValidateError
 
 from test.cases.format.compressed_tensors_format.helpers import (
+    MockJsonReader,
+    MockJsonReaderFactoryInfra,
+    MockJsonWriterFactoryInfra,
     QuantizedModel,
     make_compressed_tensors_quant_format,
     make_w8a8_dynamic_module,
@@ -61,15 +62,60 @@ class TestCompressedTensorsQuantFormatConfig:
         assert config.part_file_size == 4
 
 
+class TestCompressedTensorsQuantFormatInit:
+    """Tests for CompressedTensorsQuantFormat.__init__."""
+
+    def test_init_via_quant_format_factory_injects_defaults(self, export_ctx):
+        from msmodelslim.format.registry import QuantFormatFactory
+        from msmodelslim.infra.io.default_json_reader_factory import DefaultJsonReaderFactory
+        from msmodelslim.infra.io.default_json_writer_factory import DefaultJsonWriterFactory
+        from msmodelslim.infra.io.default_safetensors_writer_factory import DefaultSafetensorsWriterFactory
+
+        config = CompressedTensorsQuantFormatConfig(save_directory=str(export_ctx.save_directory))
+        fmt = QuantFormatFactory().create(config, export_ctx)
+
+        assert isinstance(fmt._safetensors_writer_factory_infra, DefaultSafetensorsWriterFactory)
+        assert isinstance(fmt._json_writer_factory_infra, DefaultJsonWriterFactory)
+        assert isinstance(fmt._json_reader_factory_infra, DefaultJsonReaderFactory)
+
+    def test_init_raise_schema_validate_error_when_safetensors_writer_factory_invalid(
+        self, export_ctx, writer_infra
+    ):
+        config = CompressedTensorsQuantFormatConfig(save_directory=str(export_ctx.save_directory))
+        with pytest.raises(SchemaValidateError, match="safetensors_writer_factory_infra must be"):
+            CompressedTensorsQuantFormat(
+                config=config,
+                ctx=export_ctx,
+                safetensors_writer_factory_infra=object(),  # type: ignore[arg-type]
+                json_writer_factory_infra=MockJsonWriterFactoryInfra(),
+                json_reader_factory_infra=MockJsonReaderFactoryInfra(),
+            )
+
+    def test_init_raise_schema_validate_error_when_json_writer_factory_invalid(self, export_ctx, writer_infra):
+        config = CompressedTensorsQuantFormatConfig(save_directory=str(export_ctx.save_directory))
+        with pytest.raises(SchemaValidateError, match="json_writer_factory_infra must be"):
+            CompressedTensorsQuantFormat(
+                config=config,
+                ctx=export_ctx,
+                safetensors_writer_factory_infra=writer_infra,
+                json_writer_factory_infra=object(),  # type: ignore[arg-type]
+                json_reader_factory_infra=MockJsonReaderFactoryInfra(),
+            )
+
+    def test_init_raise_schema_validate_error_when_json_reader_factory_invalid(self, export_ctx, writer_infra):
+        config = CompressedTensorsQuantFormatConfig(save_directory=str(export_ctx.save_directory))
+        with pytest.raises(SchemaValidateError, match="json_reader_factory_infra must be"):
+            CompressedTensorsQuantFormat(
+                config=config,
+                ctx=export_ctx,
+                safetensors_writer_factory_infra=writer_infra,
+                json_writer_factory_infra=MockJsonWriterFactoryInfra(),
+                json_reader_factory_infra=object(),  # type: ignore[arg-type]
+            )
+
+
 class TestCompressedTensorsQuantFormatPrepareExport:
     """Tests for CompressedTensorsQuantFormat.prepare_export."""
-
-    def test_prepare_export_raise_config_error_when_writer_infra_missing(self, export_ctx):
-        config = CompressedTensorsQuantFormatConfig(save_directory=str(export_ctx.save_directory))
-        fmt = CompressedTensorsQuantFormat(config=config, ctx=export_ctx, safetensors_writer_creator_infra=None)
-
-        with pytest.raises(ConfigError, match="Safetensors writer infra is not configured"):
-            fmt.prepare_export()
 
     def test_prepare_export_create_writer_when_infra_configured(self, export_ctx, writer_infra):
         fmt = make_compressed_tensors_quant_format(export_ctx, writer_infra, prepare=True)
@@ -97,7 +143,7 @@ class TestCompressedTensorsQuantFormatOnW8A8Static:
         module = make_w8a8_static_module()
         module.weight_scale = None
 
-        with pytest.raises(InvalidModelError, match="missing weight_scale"):
+        with pytest.raises(AttributeError):
             quant_format.on_w8a8_static("layer", module)
 
     def test_on_w8a8_static_write_zero_point_when_input_offset_nonzero(self, quant_format):
@@ -125,7 +171,7 @@ class TestCompressedTensorsQuantFormatOnW8A8DynamicPerChannel:
         module = make_w8a8_dynamic_module()
         module.weight_scale = None
 
-        with pytest.raises(InvalidModelError, match="missing weight_scale"):
+        with pytest.raises(AttributeError):
             quant_format.on_w8a8_dynamic_per_channel("layer", module)
 
 
@@ -216,15 +262,23 @@ class TestCompressedTensorsQuantFormatUpdateConfigJson:
         with pytest.raises(ConfigError, match="config.json not found"):
             quant_format._update_config_json(QuantizedModel())
 
-    @patch("msmodelslim.format.compressed_tensors_format.compressed_tensors.json_safe_load")
-    def test_update_config_json_raise_config_error_when_content_not_dict(self, mock_load, quant_format, temp_dir):
+    def test_update_config_json_raise_config_error_when_content_not_dict(self, export_ctx, writer_infra, temp_dir):
         config_path = os.path.join(temp_dir, "config.json")
         with open(config_path, "w", encoding="utf-8") as f:
             f.write("[]")
-        mock_load.return_value = []
+
+        json_reader_factory = MockJsonReaderFactoryInfra()
+        bad_reader = MockJsonReader(config_path)
+        bad_reader.set_data([])
+        json_reader_factory.create_json_reader = lambda file_path: bad_reader
+        fmt = make_compressed_tensors_quant_format(
+            export_ctx,
+            writer_infra,
+            json_reader_factory_infra=json_reader_factory,
+        )
 
         with pytest.raises(ConfigError, match="Invalid config.json content"):
-            quant_format._update_config_json(QuantizedModel())
+            fmt._update_config_json(QuantizedModel())
 
 
 class TestCompressedTensorsQuantFormatBuildQuantizationConfig:

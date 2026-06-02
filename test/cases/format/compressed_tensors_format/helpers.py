@@ -23,12 +23,25 @@ Test helpers for compressed_tensors_format unit tests.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Dict, List, Optional
+import json
+import os
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import torch
 from torch import nn
 
 import msmodelslim.ir as qir
+from msmodelslim.format.compressed_tensors_format.compressed_tensors_json_reader_factory_infra import (
+    CompressedTensorJsonReaderFactoryInfra,
+    CompressedTensorJsonReaderInfra,
+)
+from msmodelslim.format.compressed_tensors_format.compressed_tensors_json_writer_factory_infra import (
+    CompressedTensorJsonWriterFactoryInfra,
+    CompressedTensorJsonWriterInfra,
+)
+from msmodelslim.format.compressed_tensors_format.compressed_tensors_safetensors_writer_factory_infra import (
+    CompressedTensorSafetensorsWriterFactoryInfra,
+)
 from msmodelslim.ir.qal import QDType, QParam, QScheme, QScope, QStorage
 
 if TYPE_CHECKING:
@@ -50,7 +63,7 @@ class MockSafetensorsWriter:
         self.closed = True
 
 
-class MockSafetensorsWriterCreatorInfra:
+class MockSafetensorsWriterCreatorInfra(CompressedTensorSafetensorsWriterFactoryInfra):
     """Factory that returns MockSafetensorsWriter instances."""
 
     def __init__(self) -> None:
@@ -64,6 +77,45 @@ class MockSafetensorsWriterCreatorInfra:
         writer = MockSafetensorsWriter()
         self.created.append(writer)
         return writer
+
+
+MockSafetensorsWriterFactoryInfra = MockSafetensorsWriterCreatorInfra
+
+
+class MockJsonWriter(CompressedTensorJsonWriterInfra):
+    def __init__(self, save_directory: str, file_name: str) -> None:
+        self.save_directory = save_directory
+        self.file_name = file_name
+
+    def dump(self, data: dict[str, Any], *, indent: int = 2) -> None:
+        path = os.path.join(self.save_directory, self.file_name)
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(data, file, indent=indent)
+
+
+class MockJsonWriterFactoryInfra(CompressedTensorJsonWriterFactoryInfra):
+    def create_json_writer(self, save_directory: str, file_name: str) -> MockJsonWriter:
+        return MockJsonWriter(save_directory, file_name)
+
+
+class MockJsonReader(CompressedTensorJsonReaderInfra):
+    def __init__(self, file_path: str) -> None:
+        self.file_path = file_path
+        self._override_data: Optional[Any] = None
+
+    def set_data(self, data: Any) -> None:
+        self._override_data = data
+
+    def load(self) -> dict[str, Any]:
+        if self._override_data is not None:
+            return self._override_data
+        with open(self.file_path, encoding="utf-8") as file:
+            return json.load(file)
+
+
+class MockJsonReaderFactoryInfra(CompressedTensorJsonReaderFactoryInfra):
+    def create_json_reader(self, file_path: str) -> MockJsonReader:
+        return MockJsonReader(file_path)
 
 
 def make_w8a8_static_module(out_features: int = 4, in_features: int = 8) -> qir.W8A8StaticFakeQuantLinear:
@@ -123,6 +175,8 @@ def make_compressed_tensors_quant_format(
     ctx: "ExportContext",
     writer_infra: MockSafetensorsWriterCreatorInfra,
     *,
+    json_writer_factory_infra: CompressedTensorJsonWriterFactoryInfra | None = None,
+    json_reader_factory_infra: CompressedTensorJsonReaderFactoryInfra | None = None,
     prepare: bool = False,
 ) -> "CompressedTensorsQuantFormat":
     """Construct ``CompressedTensorsQuantFormat`` for tests (shared factory)."""
@@ -130,12 +184,21 @@ def make_compressed_tensors_quant_format(
         CompressedTensorsQuantFormat,
         CompressedTensorsQuantFormatConfig,
     )
+    from msmodelslim.infra.io.default_json_reader_factory import DefaultJsonReaderFactory
+    from msmodelslim.infra.io.default_json_writer_factory import DefaultJsonWriterFactory
+
+    if json_writer_factory_infra is None:
+        json_writer_factory_infra = DefaultJsonWriterFactory()
+    if json_reader_factory_infra is None:
+        json_reader_factory_infra = DefaultJsonReaderFactory()
 
     config = CompressedTensorsQuantFormatConfig(save_directory=str(ctx.save_directory))
     fmt = CompressedTensorsQuantFormat(
         config=config,
         ctx=ctx,
-        safetensors_writer_creator_infra=writer_infra,
+        safetensors_writer_factory_infra=writer_infra,
+        json_writer_factory_infra=json_writer_factory_infra,
+        json_reader_factory_infra=json_reader_factory_infra,
     )
     if prepare:
         fmt.prepare_export()
