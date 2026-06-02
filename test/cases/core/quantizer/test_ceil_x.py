@@ -60,7 +60,7 @@ class TestCeilXExtConfig:
         assert cfg.search_max == 12.0
         assert cfg.search_step == 0.25
 
-    def test_parse_accepts_custom_values(self):
+    def test_parse_sets_ceil_x_value_when_custom_values(self):
         """正常：自定义输入应正确覆盖默认值。"""
         cfg = CeilXExtConfig.model_validate({
             "axes": -1,
@@ -76,12 +76,12 @@ class TestCeilXExtConfig:
 
     # ---------- 边界情形 ----------
 
-    def test_parse_accepts_axes_as_list(self):
+    def test_parse_sets_axes_when_list_provided(self):
         """边界：axes 为列表时应正常解析。"""
         cfg = CeilXExtConfig.model_validate({"axes": [0, 1]})
         assert cfg.axes == [0, 1]
 
-    def test_parse_accepts_zero_step(self):
+    def test_parse_sets_search_step_when_zero_provided(self):
         """边界：search_step 为 0 时应接受（虽然后续可能除零）。"""
         cfg = CeilXExtConfig.model_validate({"search_step": 0})
         assert cfg.search_step == 0.0
@@ -116,7 +116,7 @@ class TestCeilXQparam:
         assert qp.scheme.symmetric is True
         assert "scale" in qp.ext
 
-    def test_compute_scale_value_matches_formula(self):
+    def test_compute_returns_expected_scale_when_typical_input(self):
         """正常：scale 应等于 ceil(log2(max_val / ceil_x_value + eps))。"""
         max_val = torch.tensor(20.0)
         value = 5.0
@@ -134,7 +134,7 @@ class TestCeilXQparam:
 
     # ---------- 边界情形 ----------
 
-    def test_compute_handles_zero_max_val(self):
+    def test_compute_returns_qparam_when_zero_max_val(self):
         """边界：max_val 为 0 时不应崩溃（eps 保护）。"""
         qp = ceil_x_qparam(
             min_val=torch.tensor(0.0),
@@ -148,7 +148,7 @@ class TestCeilXQparam:
         assert "scale" in qp.ext
         assert not torch.isnan(qp.ext["scale"]).any()
 
-    def test_compute_handles_negative_max_val(self):
+    def test_compute_returns_qparam_when_negative_max_val(self):
         """边界：max_val 为负值时 log2 应处理（公式取 abs？实际传递后 eps 保护）。"""
         qp = ceil_x_qparam(
             min_val=torch.tensor(-10.0),
@@ -184,7 +184,7 @@ class TestCeilXSearchBest:
 
     # ---------- 边界情形 ----------
 
-    def test_search_with_single_candidate(self):
+    def test_search_returns_single_value_when_range_has_one_candidate(self):
         """边界：当 search_min == search_max 时只测试一个值。"""
         weight = torch.randn(32, 64)
         best = ceil_x_search_best(
@@ -201,7 +201,7 @@ class TestCeilXSearchBest:
         )
         assert best == 8.0
 
-    def test_search_with_large_step(self):
+    def test_search_returns_bound_values_when_large_step(self):
         """边界：大步长只产生少量候选值。"""
         weight = torch.randn(32, 64)
         best = ceil_x_search_best(
@@ -296,7 +296,7 @@ class TestMXWeightPerBlockCeilX:
 
     # ---------- 边界情形 ----------
 
-    def test_quantize_1d_weight(self):
+    def test_forward_returns_same_shape_when_1d_weight(self):
         """边界：1D 权重应正常处理。"""
         config = _make_mxfp4_qconfig(axes=-1)
         q = AutoWeightQuantizer.from_config(config)
@@ -304,7 +304,7 @@ class TestMXWeightPerBlockCeilX:
         out = q.forward()
         assert out.shape == (64,)
 
-    def test_quantize_3d_weight(self):
+    def test_forward_returns_same_shape_when_3d_weight(self):
         """边界：3D 权重应正常处理。"""
         config = _make_mxfp4_qconfig(axes=-1)
         q = AutoWeightQuantizer.from_config(config)
@@ -312,7 +312,7 @@ class TestMXWeightPerBlockCeilX:
         out = q.forward()
         assert out.shape == (4, 32, 64)
 
-    def test_quantize_zero_weight(self):
+    def test_forward_returns_same_shape_when_zero_weight(self):
         """边界：全零权重应正常量化。"""
         config = _make_mxfp4_qconfig(axes=-1)
         q = AutoWeightQuantizer.from_config(config)
@@ -320,7 +320,7 @@ class TestMXWeightPerBlockCeilX:
         out = q.forward()
         assert out.shape == (32, 64)
 
-    def test_get_q_storage_returns_same_dtype_on_second_call(self):
+    def test_get_q_storage_returns_same_shape_when_called_twice(self):
         """边界：多次调用 get_q_storage 应返回一致结果。"""
         config = _make_mxfp4_qconfig()
         q = AutoWeightQuantizer.from_config(config)
