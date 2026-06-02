@@ -200,8 +200,7 @@ def test_get_mtp_layer_given_no_matching_keys_when_called_then_strict_missing_ke
 
 def test_wrap_mtp_decoder_given_mtp_decoder_and_mtp_layer_when_called_then_assign_attributes():
     class _FakeDecoder(nn.Module):
-        def __init__(self):
-            pass
+        pass
 
     mtp_decoder = _FakeDecoder()
     mtp_layer = SimpleNamespace(
