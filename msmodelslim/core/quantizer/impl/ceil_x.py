@@ -22,7 +22,6 @@ See the Mulan PSL v2 for more details.
 from typing import Optional
 
 import torch
-from pydantic import validate_call
 
 import msmodelslim.ir as qir
 from msmodelslim.ir.api import calculate_qparam, quantize, dequantize
@@ -86,7 +85,6 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         dequant_value = undo_reshape_to_blocks(dequant_value, self._padded_shape, self._orig_shape, self.axes)
         return dequant_value
 
-    @validate_call(config=dict(arbitrary_types_allowed=True))
     def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
         self.weight = weight
 
