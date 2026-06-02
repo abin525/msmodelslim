@@ -24,13 +24,12 @@ import math
 import pytest
 import torch
 
-from msmodelslim.ir.qal import QDType, QScope, QScheme, QStorage, QParam
+from msmodelslim.ir.qal import QDType, QScope, QStorage, QParam
 from msmodelslim.core.quantizer.base import QConfig, AutoWeightQuantizer
 from msmodelslim.core.quantizer.impl.ceil_x import (
     CeilXExtConfig,
     ceil_x_qparam,
     ceil_x_search_best,
-    MXWeightPerBlockCeilX,
 )
 from msmodelslim.utils.exception import SpecError, SchemaValidateError, UnsupportedError
 
@@ -62,14 +61,16 @@ class TestCeilXExtConfig:
 
     def test_parse_sets_ceil_x_value_when_custom_values(self):
         """正常：自定义输入应正确覆盖默认值。"""
-        cfg = CeilXExtConfig.model_validate({
-            "axes": -1,
-            "ceil_x_value": 8.0,
-            "enable_search": True,
-            "search_min": 4.0,
-            "search_max": 10.0,
-            "search_step": 0.5,
-        })
+        cfg = CeilXExtConfig.model_validate(
+            {
+                "axes": -1,
+                "ceil_x_value": 8.0,
+                "enable_search": True,
+                "search_min": 4.0,
+                "search_max": 10.0,
+                "search_step": 0.5,
+            }
+        )
         assert cfg.ceil_x_value == 8.0
         assert cfg.enable_search is True
         assert cfg.search_min == 4.0
