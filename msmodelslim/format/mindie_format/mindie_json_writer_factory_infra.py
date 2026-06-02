@@ -22,25 +22,25 @@ See the Mulan PSL v2 for more details.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-import torch
 
 
-class CompressedTensorSafetensorsWriterInfra(ABC):
+class MindIEJsonWriterInfra(ABC):
     @abstractmethod
-    def write(self, key: str, value: torch.Tensor) -> None:
+    def write(self, prefix: str, desc: object) -> None:
         pass
 
-    @abstractmethod
+    @abstractmethod 
     def close(self) -> None:
         pass
 
 
-class CompressedTensorSafetensorsWriterCreatorInfra(ABC):
+class MindIEJsonWriterFactoryInfra(ABC):
     @abstractmethod
-    def create_safetensors_writer(
-        self, part_file_size: int, save_directory: str, save_prefix: str
-    ) -> CompressedTensorSafetensorsWriterInfra:
+    def create_json_writer(self, save_directory: str, file_name: str) -> MindIEJsonWriterInfra:
         pass
 
 
-__all__ = ["CompressedTensorSafetensorsWriterCreatorInfra", "CompressedTensorSafetensorsWriterInfra"]
+__all__ = [
+    "MindIEJsonWriterInfra",
+    "MindIEJsonWriterFactoryInfra",
+]

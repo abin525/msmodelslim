@@ -18,7 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 
-Unit tests for msmodelslim.format.compressed_tensors_format.compressed_tensors_writer_infra.
+Unit tests for msmodelslim.format.compressed_tensors_format.compressed_tensors_safetensors_writer_factory_infra.
 """
 
 # pylint: disable=abstract-class-instantiated
@@ -28,8 +28,8 @@ from __future__ import annotations
 import pytest
 import torch
 
-from msmodelslim.format.compressed_tensors_format.compressed_tensors_writer_infra import (
-    CompressedTensorSafetensorsWriterCreatorInfra,
+from msmodelslim.format.compressed_tensors_format.compressed_tensors_safetensors_writer_factory_infra import (
+    CompressedTensorSafetensorsWriterFactoryInfra,
     CompressedTensorSafetensorsWriterInfra,
 )
 
@@ -45,7 +45,7 @@ class ConcreteWriter(CompressedTensorSafetensorsWriterInfra):
         self.storage.clear()
 
 
-class ConcreteWriterCreator(CompressedTensorSafetensorsWriterCreatorInfra):
+class ConcreteWriterFactory(CompressedTensorSafetensorsWriterFactoryInfra):
     def create_safetensors_writer(self, part_file_size: int, save_directory: str, save_prefix: str):
         return ConcreteWriter()
 
@@ -66,16 +66,16 @@ class TestCompressedTensorSafetensorsWriterInfra:
         assert writer.storage["key"] is tensor
 
 
-class TestCompressedTensorSafetensorsWriterCreatorInfra:
-    """Tests for CompressedTensorSafetensorsWriterCreatorInfra abstract interface."""
+class TestCompressedTensorSafetensorsWriterFactoryInfra:
+    """Tests for CompressedTensorSafetensorsWriterFactoryInfra abstract interface."""
 
-    def test_creator_infra_raise_type_error_when_instantiated_directly(self):
+    def test_factory_infra_raise_type_error_when_instantiated_directly(self):
         with pytest.raises(TypeError):
-            CompressedTensorSafetensorsWriterCreatorInfra()
+            CompressedTensorSafetensorsWriterFactoryInfra()
 
-    def test_concrete_creator_return_writer_when_create_called(self):
-        creator = ConcreteWriterCreator()
+    def test_concrete_factory_return_writer_when_create_called(self):
+        factory = ConcreteWriterFactory()
 
-        writer = creator.create_safetensors_writer(4, "/tmp/save", "model")
+        writer = factory.create_safetensors_writer(4, "/tmp/save", "model")
 
         assert isinstance(writer, ConcreteWriter)
