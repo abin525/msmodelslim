@@ -92,7 +92,3 @@ class MultimodalPipelineInterface(PipelineInterface):
         """
         _ = expert_name
         return self
-
-    def set_model_args(self, override_model_config: object) -> None:
-        """迁移期兼容：等价于 build_inference_config + configure_runtime。"""
-        self.configure_runtime(self.build_inference_config(override_model_config))

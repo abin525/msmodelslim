@@ -35,8 +35,11 @@ from msmodelslim.core.quant_service.interface import BaseQuantConfig
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1QuantConfig
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception_decorator import exception_handler
+from .legacy_pipeline_interface import LegacyMultimodalPipelineInterface
 from .pipeline_interface import MultimodalPipelineInterface
 from msmodelslim.processor.base import AutoProcessorConfigList
+
+MultimodalSDPipelineAdapter = Union[LegacyMultimodalPipelineInterface, MultimodalPipelineInterface]
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import PriorStageConfig
 from msmodelslim.core.quant_service.modelslim_v1.save.saver import AutoSaverConfigList
 
@@ -152,7 +155,7 @@ def load_specific_config(yaml_spec: object) -> MultimodalSDServiceConfig:
 class MultiExpertQuantConfig:
     """多专家模型量化配置"""
 
-    model_adapter: MultimodalPipelineInterface
+    model_adapter: MultimodalSDPipelineAdapter
     models: dict[str, nn.Module]
     calib_data: dict[str, Any]
     quant_config: MultimodalSDModelslimV1QuantConfig

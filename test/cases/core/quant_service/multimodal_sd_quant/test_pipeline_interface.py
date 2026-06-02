@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 import pytest
 from contextlib import nullcontext
 
-from msmodelslim.core.quant_service.multimodal_sd_v1.quant_service import MultimodalPipelineInterface
+from msmodelslim.core.quant_service.multimodal_sd_v1.pipeline_interface import MultimodalPipelineInterface
 from msmodelslim.utils.exception import ToDoError
 
 

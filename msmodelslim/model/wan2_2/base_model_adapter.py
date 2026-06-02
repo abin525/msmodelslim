@@ -46,7 +46,7 @@ from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, 
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
-from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface
+from ..interface_hub import ModelInfoInterface, MultimodalPipelineInterface, OnlineQuaRotInterface
 from .constants import DEFAULT_SIZE, EXAMPLE_PROMPT, TASK_TYPES
 from .expert_sub_adapter import (
     Wan2_2ExpertSubAdapter,
@@ -59,7 +59,7 @@ from .expert_sub_adapter import (
 class Wan2_2BaseModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):

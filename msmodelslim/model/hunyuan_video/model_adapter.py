@@ -46,7 +46,7 @@ from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, 
 from msmodelslim.utils.logging import logger_setter, get_logger
 from ..interface_hub import (
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     FA3QuantPlaceHolder,
     OnlineQuaRotInterface,
@@ -68,7 +68,7 @@ from .constants import (
 class HunyuanVideoModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):

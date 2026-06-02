@@ -47,7 +47,8 @@ __all__ = [
 
     # remaining interface
     'ModelSlimPipelineInterfaceV0',  # For ModelSlim V0 quant service, describing the pipeline of model inference.
-    'MultimodalSDPipelineInterface',  # For MultimodalSD quant service, describing the pipeline of model inference.
+    'LegacyMultimodalPipelineInterface',  # 主仓兼容的多模态生成 pipeline 接口。
+    'MultimodalPipelineInterface',  # 多模态生成量化 pipeline（当前标准接口）。
     'ModelSlimPipelineInterfaceV1',  # For ModelSlim V1 quant service, describing the pipeline of model inference.
     'LayerWiseOffloadOptionalInterface',  # Optional interface for layer-wise runner offload customization.
     'StandingHighInterface',  # For Standing High strategy, describing the pipeline of model inference.
@@ -73,8 +74,8 @@ from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInt
 from msmodelslim.core.quant_service.modelslim_v0.pipeline_interface import \
     PipelineInterface as ModelSlimPipelineInterfaceV0
 from msmodelslim.core.quant_service.modelslim_v1.save.interface import AscendV1SaveInterface, AscendV1GlobalModelDtypeInterface
-from msmodelslim.core.quant_service.multimodal_sd_v1.pipeline_interface import \
-    MultimodalPipelineInterface as MultimodalSDPipelineInterface
+from msmodelslim.core.quant_service.multimodal_sd_v1.legacy_pipeline_interface import LegacyMultimodalPipelineInterface
+from msmodelslim.core.quant_service.multimodal_sd_v1.pipeline_interface import MultimodalPipelineInterface
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface as ModelSlimPipelineInterfaceV1
 from msmodelslim.core.runner.optional_interface import LayerWiseOffloadOptionalInterface
 from msmodelslim.core.tune_strategy.standing_high.standing_high_interface import StandingHighInterface as shpi

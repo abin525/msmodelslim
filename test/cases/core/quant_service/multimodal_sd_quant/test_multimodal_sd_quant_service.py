@@ -31,9 +31,9 @@ from msmodelslim.core.quant_service.interface import BaseQuantConfig
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import (
     MultimodalSDModelslimV1QuantConfig,
-    MultimodalPipelineInterface,
-    SchemaValidateError,
 )
+from msmodelslim.core.quant_service.multimodal_sd_v1.pipeline_interface import MultimodalPipelineInterface
+from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.core.quant_service.multimodal_sd_v1.quant_service import (
     MultimodalSDModelslimV1QuantService,
     MultimodalSDModelslimV1QuantServiceConfig,
@@ -109,7 +109,7 @@ class TestQuantProcessComplete:
         ("invalid_quant_config", Mock(), Mock(spec=MultimodalPipelineInterface), Path("test"),
          "task must be a BaseTask"),
         ("invalid_model_adapter", Mock(spec=BaseQuantConfig), Mock(), Path("test"),
-         "model must be a MultimodalPipelineInterface"),
+         "model must implement LegacyMultimodalPipelineInterface or MultimodalPipelineInterface"),
         ("invalid_save_path", Mock(spec=BaseQuantConfig), Mock(spec=MultimodalPipelineInterface), "invalid_path",
          "save_path must be a Path or None"),
         ("invalid_device", Mock(spec=BaseQuantConfig), Mock(spec=MultimodalPipelineInterface), Path("test"),

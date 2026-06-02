@@ -4,9 +4,6 @@
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
 Copyright (c) 2026 Huawei Technologies Co.,Ltd.
-This file includes code from Qwen-Image and HuggingFace,
-licensed under the Apache License, Version 2.0.
-Copyright 2025 Qwen-Image Team, The HuggingFace Team. All rights reserved.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -34,12 +31,10 @@ from types import MethodType
 from pathlib import Path
 from typing import Dict, Any, Generator, Tuple, Optional, Callable
 from importlib import import_module
-from types import MethodType
 
 import torch
 import torch.nn.functional as F
 from torch import nn, distributed as dist
-from pydantic import BaseModel, ConfigDict, ValidationError
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -53,50 +48,7 @@ from msmodelslim.utils.security import get_valid_read_path
 from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
-from ..interface_hub import ModelInfoInterface, MultimodalSDPipelineInterface, OnlineQuaRotInterface
-
-
-# -------------------解决 diffuser 0.35.1 torch2.1 报错----------------
-def custom_op(
-    name,
-    fn=None,
-    /,
-    *,
-    mutates_args,
-    device_types=None,
-    schema=None,
-    tags=None,
-):
-    def decorator(func):
-        return func
-
-    if fn is not None:
-        return decorator(fn)
-
-    return decorator
-
-
-def register_fake(
-    op,
-    fn=None,
-    /,
-    *,
-    lib=None,
-    _stacklevel: int = 1,
-    allow_override: bool = False,
-):
-    def decorator(func):
-        return func
-
-    if fn is not None:
-        return decorator(fn)
-
-    return decorator
-
-
-torch.library.custom_op = custom_op
-torch.library.register_fake = register_fake
-# -----------------------------------------------------------------------
+from ..interface_hub import ModelInfoInterface, LegacyMultimodalPipelineInterface, OnlineQuaRotInterface
 
 # QwenImageTransformer2DModel (diffusers) uses blocks with "TransformerBlock" in class name
 # (e.g. BasicTransformerBlock). Match by keyword for visit/forward.
@@ -109,13 +61,10 @@ QWEN_IMAGE_EDIT_ATTENTION_BLOCK_CLASS = "QwenImageTransformerBlock"
 class QwenImageEditModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    LegacyMultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
-    class QwenImageEditInferenceConfig(BaseModel):
-        model_config = ConfigDict(extra="allow")
-
     def __init__(
         self,
         model_type: str,
@@ -139,8 +88,6 @@ class QwenImageEditModelAdapter(
         return dataset
 
     def init_model(self, device: DeviceType = DeviceType.CPU) -> Dict[str, nn.Module]:
-        _ = device
-        self._load_pipeline()
         return {"": self.transformer}
 
     def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
@@ -215,50 +162,35 @@ class QwenImageEditModelAdapter(
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         return generated_decoder_layer_visit_func_with_keyword(model, keyword=TRANSFORMER_BLOCK_KEYWORD)
 
-    def inference_dump_calib_data(self, dataset=None, inference_config: Any = None) -> None:
-        _ = inference_config
+    def run_calib_inference(self) -> None:
         """当前不做推理校准。若需启用校准，请在 model_config 中提供 img_paths、prompt_file，并在此方法内实现一次 pipeline 前向以 dump 校准数据。"""
         pass
 
-    def quantization_context(self):
+    def apply_quantization(self, quant_model_func) -> None:
         from contextlib import contextmanager
         from torch.cuda import amp
 
         @contextmanager
-        def _ctx():
-            @contextmanager
-            def noop_no_sync():
-                yield
+        def noop_no_sync():
+            yield
 
-            no_sync = getattr(self, 'no_sync', noop_no_sync)
-            with amp.autocast(dtype=torch.bfloat16), torch.no_grad(), no_sync():
-                yield
+        no_sync = getattr(self, 'no_sync', noop_no_sync)
+        with amp.autocast(dtype=torch.bfloat16), torch.no_grad(), no_sync():
+            quant_model_func()
 
-        return _ctx()
+    def load_pipeline(self) -> None:
+        self._load_pipeline()
 
-    def build_inference_config(self, raw_config: object) -> QwenImageEditInferenceConfig:
-        raw = raw_config or {}
-        if not isinstance(raw, dict):
-            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
-        if "task" in raw:
-            raise SchemaValidateError("inference_config must not contain task for qwen_image_edit.")
-        try:
-            return self.QwenImageEditInferenceConfig.model_validate(raw)
-        except ValidationError as e:
-            raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
-
-    def configure_runtime(self, inference_config: QwenImageEditInferenceConfig) -> None:
-        override = inference_config.model_dump(exclude_none=True)
-
+    def set_model_args(self, override_model_config: object) -> None:
         self.model_args.model_path = str(self.model_path)
-        missing = [k for k in override if not hasattr(self.model_args, k)]
+        missing = [k for k in override_model_config if not hasattr(self.model_args, k)]
         if missing:
             raise SchemaValidateError(
                 f"Invalid config attributes: {missing}. "
                 f"Supported: {[a for a in dir(self.model_args) if not a.startswith('_')]}"
             )
-        for key in override:
-            setattr(self.model_args, key, override[key])
+        for key in override_model_config:
+            setattr(self.model_args, key, override_model_config[key])
         parser = self._get_parser()
         argv = []
         for key, val in vars(self.model_args).items():
@@ -515,9 +447,13 @@ class QwenImageEditModelAdapter(
                 else:
                     # fallback: BNSD -> (B, N, S, D), then SDPA
                     q, k, v = joint_query, joint_key, joint_value
-                    _scale = getattr(attn, "scale", None) or (q.shape[-1] ** -0.5)
-                    scale = _scale.item() if isinstance(_scale, torch.Tensor) else _scale
-                    joint_hidden_states = torch.nn.functional.scaled_dot_product_attention(
+                    attn_scale = getattr(attn, "scale", None)
+                    if isinstance(attn_scale, torch.Tensor):
+                        scale = attn_scale
+                    else:
+                        # If attn.scale is missing (None) fall back to sqrt(dk) rule.
+                        scale = attn_scale if attn_scale is not None else (q.shape[-1] ** -0.5)
+                    joint_hidden_states = F.scaled_dot_product_attention(  # pylint: disable=not-callable
                         q, k, v, scale=scale, dropout_p=0.0
                     )
 
@@ -555,7 +491,6 @@ class QwenImageEditModelAdapter(
                 return hidden_states, encoder_hidden_states
 
             module.forward = MethodType(new_forward, module)
-            module.forward = MethodType(new_forward, module)
 
         for name, module in root_module.named_modules():
             if module.__class__.__name__ != QWEN_IMAGE_EDIT_ATTENTION_BLOCK_CLASS:
@@ -568,4 +503,4 @@ class QwenImageEditModelAdapter(
             root_module.set_submodule(f"{prefix}fa3_k", FA3QuantPlaceHolder(ratio=0.9999))
             root_module.set_submodule(f"{prefix}fa3_v", FA3QuantPlaceHolder(ratio=1.0))
             _wrap_block_forward(module)
-            get_logger().info(f"Injected FA3 placeholders for {full_name}")
+            get_logger().info("Injected FA3 placeholders for %s", full_name)
