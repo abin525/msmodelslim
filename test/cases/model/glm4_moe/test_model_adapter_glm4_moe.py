@@ -103,9 +103,9 @@ class TestGLM4MoeModelAdapter(unittest.TestCase):
             mock_model = nn.Linear(10, 10)
             adapter._enable_kv_cache = MagicMock(return_value=None)
 
-            adapter.enable_kv_cache(model=mock_model, need_kv_cache=True)
+            result = adapter.enable_kv_cache(model=mock_model, need_kv_cache=True)
+            print(f"result: {result}")
 
-            # 验证_enable_kv_cache被调用
             adapter._enable_kv_cache.assert_called_once_with(mock_model, True)
 
     def test_enable_kv_cache_with_false_then_disable_cache(self):
