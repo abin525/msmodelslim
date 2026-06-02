@@ -45,7 +45,9 @@ from msmodelslim.format.compressed_tensors_format.compressed_tensors_safetensors
 from msmodelslim.ir.qal import QDType, QParam, QScheme, QScope, QStorage
 
 if TYPE_CHECKING:
-    from msmodelslim.format.compressed_tensors_format.compressed_tensors import CompressedTensorsQuantFormat
+    from msmodelslim.format.compressed_tensors_format.compressed_tensors import (
+        CompressedTensorsQuantFormat,
+    )
     from msmodelslim.format.interface import ExportContext
 
 
@@ -184,13 +186,11 @@ def make_compressed_tensors_quant_format(
         CompressedTensorsQuantFormat,
         CompressedTensorsQuantFormatConfig,
     )
-    from msmodelslim.infra.io.default_json_reader_factory import DefaultJsonReaderFactory
-    from msmodelslim.infra.io.default_json_writer_factory import DefaultJsonWriterFactory
 
     if json_writer_factory_infra is None:
-        json_writer_factory_infra = DefaultJsonWriterFactory()
+        json_writer_factory_infra = MockJsonWriterFactoryInfra()
     if json_reader_factory_infra is None:
-        json_reader_factory_infra = DefaultJsonReaderFactory()
+        json_reader_factory_infra = MockJsonReaderFactoryInfra()
 
     config = CompressedTensorsQuantFormatConfig(save_directory=str(ctx.save_directory))
     fmt = CompressedTensorsQuantFormat(
