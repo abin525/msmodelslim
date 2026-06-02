@@ -37,7 +37,9 @@ from msmodelslim.format.compressed_tensors_format.quantization.quant_config impo
     QuantizationConfig,
     QuantizationStatus,
 )
-from msmodelslim.format.compressed_tensors_format.quantization.quant_scheme import preset_name_to_scheme
+from msmodelslim.format.compressed_tensors_format.quantization.quant_scheme import (
+    preset_name_to_scheme,
+)
 
 from test.cases.format.compressed_tensors_format.helpers import QuantizedModel
 
@@ -52,7 +54,9 @@ class TestQuantizationStatus:
 class TestQuantizationConfig:
     """Tests for QuantizationConfig."""
 
-    def test_quantization_config_resolve_preset_when_config_groups_has_target_list(self):
+    def test_quantization_config_resolve_preset_when_config_groups_has_target_list(
+        self,
+    ):
         config = QuantizationConfig(
             config_groups={"W8A8_STATIC": ["Linear"]},
         )
@@ -61,7 +65,9 @@ class TestQuantizationConfig:
         assert scheme.targets == ["Linear"]
         assert scheme.weights.num_bits == 8
 
-    def test_quantization_config_from_model_return_config_when_model_has_qir_module(self):
+    def test_quantization_config_from_model_return_config_when_model_has_qir_module(
+        self,
+    ):
         model = QuantizedModel()
 
         config = QuantizationConfig.from_model(model)
@@ -70,7 +76,9 @@ class TestQuantizationConfig:
         assert config.quantization_status == QuantizationStatus.COMPRESSED
         assert len(config.config_groups) >= 1
 
-    def test_quantization_config_from_model_return_none_when_model_has_no_qir_module(self):
+    def test_quantization_config_from_model_return_none_when_model_has_no_qir_module(
+        self,
+    ):
         model = nn.Sequential(nn.Linear(4, 2))
 
         assert QuantizationConfig.from_model(model) is None
