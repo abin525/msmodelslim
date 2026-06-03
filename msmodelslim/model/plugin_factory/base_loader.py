@@ -57,7 +57,7 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
             return True
         except VersionError as exc:
             if plugin_name not in BaseModelAdapterLoader._logged_plugins:
-                get_logger().warning(f"Dependency check failed for plugin '{plugin_name}': {exc}")
+                get_logger().warning("Dependency check failed for plugin '%s': %s", plugin_name, exc)
                 BaseModelAdapterLoader._logged_plugins.add(plugin_name)
             return False
 
@@ -131,10 +131,6 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
 
         adapter_module = import_module(module_path)
         adapter_class = getattr(adapter_module, class_name)
-        self.check_requirements( 
-            plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}", 
-            requirements=get_require_packages(adapter_class), 
-        )
         return adapter_class(
             model_type=model_type,
             model_path=model_path,
