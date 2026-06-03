@@ -13,7 +13,7 @@
 
 ---
 
-## 总体实现思路
+## 总体实现思路 {#总体实现思路}
 
 ### 核心目标
 
@@ -34,85 +34,114 @@
 1. **配置优先于硬编码**：通过 `inference_config`（Pydantic 强校验）而非 `model_config`（字符串映射）定义参数
 2. **复用原仓逻辑**：桥接原推理仓的 `parse_args` + `_validate_args`，不重复实现参数校验
 3. **分层解耦**：基类管公共能力（参数桥接、缓存装配），子类管场景差异（样本校验、具体生成逻辑）
+4. **双路径兼容**：新模型实现 `MultimodalPipelineInterface`；主仓已接入模型保留 `LegacyMultimodalPipelineInterface`，由 `MultimodalSDModelslimV1QuantService` 按适配器类型自动分发
 
 ---
 
-## msModelSlim 架构与编排
+## msModelSlim 架构与编排 {#msmodelslim-架构与编排}
 
-### 整体交互流程
+### 量化服务双分支（必读）
+
+`MultimodalSDModelslimV1QuantService` 根据适配器实现的接口类型选择编排路径：
+
+| 路径 | 适配器接口 | 典型 `model_type` | 校准 dump | 量化调度 |
+|------|------------|-------------------|-----------|----------|
+| **重构** | `MultimodalPipelineInterface` | `Wan2.2-T2V-A14B`、`Wan2.2-I2V-A14B`、`Wan2.2-TI2V-5B`、`HunyuanVideo` | `prepare_calib_data` → `inference_dump_calib_data` | `get_expert_adapter` + `quantization_context` |
+| **Legacy** | `LegacyMultimodalPipelineInterface` | `Wan2_2` / `Wan2.2`（单体）、`wan2_1`、`flux1`、`qwen_image_edit` 等 | `run_calib_inference` | `apply_quantization` + 切换 `transformer` |
+
+重构路径下，`inference_config` 由 **`quant_config.validate_inference_config(adapter, sd_config)`** 统一校验（调用适配器的 `get_inference_config_class()`），适配器不再提供 `build_inference_config()`。
+
+### 整体交互流程（重构路径）
 
 ```mermaid
 sequenceDiagram
     participant User as 用户 YAML + Dataset
-    participant QS as QuantService
+    participant QS as MultimodalSDModelslimV1QuantService
     participant Adapter as ModelAdapter
     participant Repo as 原推理仓
     participant Runner as LayerWiseRunner
 
     User->>QS: 启动量化 (quant_config.yaml)
-    QS->>Adapter: build_inference_config(raw_config)
-    Adapter-->>QS: InferenceConfig (Pydantic 校验)
-    
+    QS->>QS: validate_inference_config(adapter, sd_config)
+    Note over QS: adapter.get_inference_config_class().model_validate
+
     QS->>Adapter: configure_runtime(inference_config)
-    Adapter->>Repo: _parse_args_from_repo(argv)
-    Repo-->>Adapter: model_args (Namespace)
-    
-    QS->>Adapter: handle_dataset(dataset)
-    Adapter-->>QS: List[VlmCalibSample]
-    
-    QS->>Adapter: init_model()
+    Adapter->>Repo: _parse_args_from_* (sys.argv 桥接)
+    Repo-->>Adapter: model_args
+
+    QS->>Adapter: init_model(device)
     Adapter->>Repo: 加载 Pipeline / DiT
-    Adapter->>Adapter: _setup_cache() [必需]
-    
-    loop 每条校准样本
-        QS->>Adapter: inference_dump_calib_data
-        Adapter->>Adapter: _generate_video(prompt, image)
-        Note over Adapter,Repo: 完整推理链路重放
-        
-        Runner->>Adapter: 调用 generate_model_visit()
-        loop 遍历每层
-            Adapter-->>Runner: yield ProcessRequest (layer info)
-            Runner->>Runner: 定位到指定层
-            
-            Runner->>Adapter: 调用 generate_model_forward()
-            Adapter-->>Runner: yield ProcessRequest (layer inputs)
-            Runner->>Runner: 执行层前向并拦截输出
-            Runner-->>Adapter: send(outputs) 回到生成器
-        end
+    Adapter->>Adapter: _setup_cache() [Hunyuan 等必需]
+
+    QS->>Adapter: handle_dataset(raw_dataset)
+    Adapter-->>QS: List[VlmCalibSample]
+
+    QS->>Adapter: prepare_calib_data(models, dump_config, dataset, ...)
+    Note over Adapter: 缓存 pth 或 inference_dump_calib_data
+    Adapter-->>QS: calib_data per expert_name
+
+    loop 每个 expert
+        QS->>Adapter: get_expert_adapter(expert_name)
+        QS->>Runner: LayerWiseRunner(expert_adapter)
+        Runner->>Adapter: quantization_context + run(calib_data[expert])
     end
 ```
+
+**多专家约束**：`init_model()` 返回的每个 expert 必须在 `calib_data` 中有对应 **key**；缺 key 时量化服务 **fail-fast** 抛 `SchemaValidateError`（`calib_data[expert]=None` 表示无 dump 数据的全动态量化，仍算有效 key）。**不支持**仅量化部分专家（例如只量化 `low_noise_model`）。
+
+### Legacy 路径（主仓兼容）
+
+仍使用 `LegacyMultimodalPipelineInterface` 的模型（`wan2_1`、`flux1`、`qwen_image_edit`、`Wan2_2`/`Wan2.2` 单体入口等）走 `_quant_process_legacy`：
+
+1. `set_model_args`（`model_config` 字符串映射，非 Pydantic `inference_config`）
+2. `load_pipeline` → `run_calib_inference`
+3. `apply_quantization(quant_model_func)`，在回调内切换 `transformer` 并调用 LayerWise
+
+**新接入多模态生成模型应优先实现 `MultimodalPipelineInterface`**；Legacy 仅用于保持与主仓既有适配器行为一致。`wan2_2/model_adapter.py` + `config.ini` 中 `wan2_2 = Wan2_2, Wan2.2` 为旧入口，与场景化 `Wan2.2-T2V-A14B` 等重构入口并存。
+
+**规划中的能力**：按专家独立 `process` 链（`expert_process`）尚未实现，当前所有专家共用 YAML `spec.process`。
 
 ### 核心类结构
 
 ```mermaid
 classDiagram
     direction TB
-    
+
     class BaseModelAdapter {
         <<abstract>>
-        +build_inference_config()
         +configure_runtime()
         +init_model()
         +generate_model_visit()
         +generate_model_forward()
     }
-    
-    class MultimodalSDPipelineInterface {
+
+    class MultimodalPipelineInterface {
         <<interface>>
+        +get_inference_config_class()
+        +prepare_calib_data()
         +inference_dump_calib_data()
         +quantization_context()
+        +get_expert_adapter()
     }
-    
+
+    class LegacyMultimodalPipelineInterface {
+        <<interface>>
+        +set_model_args()
+        +load_pipeline()
+        +run_calib_inference()
+        +apply_quantization()
+    }
+
     class ModelInfoInterface {
         <<interface>>
         +get_model_type()
     }
-    
+
     class OnlineQuaRotInterface {
         <<interface>>
         +get_online_rotation_configs()
     }
-    
+
     class FA3QuantAdapterInterface {
         <<interface>>
         +inject_fa3_placeholders()
@@ -120,20 +149,20 @@ classDiagram
 
     BaseModelAdapter <|-- HunyuanVideoModelAdapter : extends
     BaseModelAdapter <|-- Wan2_2BaseModelAdapter : extends
-    
-    MultimodalSDPipelineInterface <|.. HunyuanVideoModelAdapter : implements
+
+    MultimodalPipelineInterface <|.. HunyuanVideoModelAdapter : implements
     ModelInfoInterface <|.. HunyuanVideoModelAdapter : implements
     OnlineQuaRotInterface <|.. HunyuanVideoModelAdapter : implements
     FA3QuantAdapterInterface <|.. HunyuanVideoModelAdapter : implements
-    
-    MultimodalSDPipelineInterface <|.. Wan2_2BaseModelAdapter : implements
+
+    MultimodalPipelineInterface <|.. Wan2_2BaseModelAdapter : implements
     ModelInfoInterface <|.. Wan2_2BaseModelAdapter : implements
     OnlineQuaRotInterface <|.. Wan2_2BaseModelAdapter : implements
     FA3QuantAdapterInterface <|.. Wan2_2BaseModelAdapter : implements
-    
+
     Wan2_2BaseModelAdapter <|-- Wan2_2T2VModelAdapter : extends
     Wan2_2BaseModelAdapter *-- Wan2_2ExpertSubAdapter : 组合
-    
+
     OnlineQuaRotInterface <|.. Wan2_2ExpertSubAdapter : implements
     FA3QuantAdapterInterface <|.. Wan2_2ExpertSubAdapter : implements
 ```
@@ -147,32 +176,32 @@ classDiagram
 
 ```mermaid
 flowchart TD
-    A[YAML quant_config] --> B{inference_config与model_config互斥校验}
-    B -->|inference_config| C[Pydantic InferenceConfig]
-    B -->|model_config| D[Legacy 字符串映射]
-    B -->|同时存在| E[报错 SchemaValidateError]
-    
-    C --> F[configure_runtime]
-    F --> G[_build_default_cli]
-    F --> H[inference_config.model_dump]
-    F --> I[_fixed_quant_overrides]
-    G & H & I --> J[合并为 argv]
-    J --> K[_parse_args_from_repo]
-    K --> L[原推理仓 parse_args]
-    L --> M[model_args Namespace]
-    M --> N[量化执行]
+    A[YAML spec.multimodal_sd_config] --> B[MultimodalSDConfig]
+    B --> C{inference_config 与 model_extra.model_config}
+    C -->|仅 inference_config| D[resolve_inference_raw 返回 dict]
+    C -->|仅 model_config extra| E[告警后回退 Legacy dict]
+    C -->|二者同时存在| F[SchemaValidateError]
+
+    D --> G[validate_inference_config]
+    G --> H[adapter.InferenceConfig Pydantic 实例]
+    H --> I[configure_runtime]
+    I --> J[argv 合并 + _parse_args_from_*]
+    J --> K[model_args]
+    K --> L[init_model / prepare_calib_data / 量化]
 ```
+
+说明：`inference_config` 为 `MultimodalSDConfig` **声明字段**，由 Pydantic 解析到 `self.inference_config`，**不会**进入 `model_extra`；勿依赖「通过 extra 传 inference_config」。
 
 ### 代码分区规范（必读）
 
 两类场景的分区组织略有差异，必须严格遵循源码中的分区标记：
 
-**场景一：单网络 DiT（HunyuanVideo）—— 8 个分区**
+**场景一：单网络 DiT（HunyuanVideo）—— 7 个分区**
 
 ```
 分区 1：公共流水线接口       # validate_calib_samples, handle_dataset, init_model, generate_model_visit/forward, enable_kv_cache
-分区 2：公共运行时配置       # build_inference_config, configure_runtime
-分区 3：公共校准执行         # inference_dump_calib_data, quantization_context
+分区 2：公共运行时配置       # get_inference_config_class, configure_runtime
+分区 3：公共校准执行         # prepare_calib_data, inference_dump_calib_data, quantization_context
 分区 4：运行时通用辅助       # _runtime_value（HunyuanVideo 无 _quantization_context_with_no_sync）
 分区 5：私有参数桥接          # _fixed_quant_runtime_overrides, _allowed_hyvideo_config_keys, _build_default_quant_cli, _namespace_to_argv, _parse_args_from_hyvideo
 分区 6：私有运行时与缓存装配   # _check_import_dependency, _setup_cache, _load_pipeline
@@ -183,8 +212,8 @@ flowchart TD
 
 ```
 分区 1：公共流水线接口       # validate_calib_samples, handle_dataset, init_model(抽象), generate_model_visit/forward, enable_kv_cache
-分区 2：公共运行时配置       # build_inference_config(抽象), configure_runtime
-分区 3：公共校准执行         # inference_dump_calib_data(抽象), quantization_context(抽象)
+分区 2：公共运行时配置       # get_inference_config_class(子类), configure_runtime(基类)
+分区 3：公共校准执行         # prepare_calib_data, inference_dump_calib_data(抽象), quantization_context(抽象)
 分区 4：基类运行时通用辅助     # _runtime_value, _quantization_context_with_no_sync
 分区 5：私有专家子适配器装配   # _bind_expert_sub_adapters, _create_expert_sub_adapter
 分区 6：私有参数桥接          # _allowed_generate_config_keys, _build_default_generate_cli, _namespace_to_argv, _parse_args_from_generate
@@ -199,7 +228,7 @@ flowchart TD
 
 ---
 
-## 分步实现指南
+## 分步实现指南 {#分步实现指南}
 
 ### 前置准备
 
@@ -209,7 +238,7 @@ flowchart TD
 
 ---
 
-### 场景一：单网络 DiT（HunyuanVideo）
+### 场景一：单网络 DiT（HunyuanVideo） {#场景一单网络-dithunyuanvideo}
 
 **适用特征**：单个 `transformer` 主干；`init_model` 返回 `{'': self.transformer}`。
 
@@ -221,7 +250,7 @@ flowchart TD
 class HunyuanVideoModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
@@ -254,7 +283,7 @@ msmodelslim/model/hunyuan_video/
 class HunyuanVideoModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
@@ -267,7 +296,7 @@ class HunyuanVideoModelAdapter(
     def validate_calib_samples(self, samples: List[VlmCalibSample]) -> List[VlmCalibSample]:
         """
         校验校准样本列表，确保每个样本满足 HunyuanVideo T2V（文本转视频）的输入要求。
-        
+
         - 检查每个 sample 必须包含非空的 text 字段。
         - 禁止包含 image 字段（HunyuanVideo 当前仅支持 text-only 输入）。
         - 若不满足要求，则抛出 SchemaValidateError。
@@ -307,7 +336,7 @@ class HunyuanVideoModelAdapter(
             return self.validate_calib_samples([dataset])
         # 否则假定为可迭代对象，转换为列表后校验
         return self.validate_calib_samples(list(dataset))
-   
+
     def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:
         """
         初始化模型，加载主推理 pipeline，并完成必要的 cache 设置。
@@ -341,13 +370,13 @@ class HunyuanVideoModelAdapter(
         ) -> Generator[ProcessRequest, Any, None]:
         """
         用于按 LayerWise 逐层截取输入与输出，支持推理链路重放、量化插桩等场景。
-        
+
         通常的实现逻辑为：
         - 拦截模型的首层输入
         - 按照 “streamblock” 关键字拆分 Transformer Block
         - 每经过一层，yield 出 ProcessRequest，交由上游控制是否中断、插桩或继续前向
         - 直到所有层被遍历且前向结束
-        
+
         返回的是一个生成器（Generator），
         每次 yield 提供当前层的信息及中间输入/输出，便于外部流程逐层处理
         """
@@ -356,36 +385,29 @@ class HunyuanVideoModelAdapter(
 
 #### Step 2：分区 2 —— 公共运行时配置
 
-**职责**：YAML `inference_config` → Pydantic 校验 → 写入 `model_args`。  
-**注意**：`configure_runtime` 本体在分区 2，内部**调用**分区 5 的桥接方法（`_build_default_quant_cli`、`_parse_args_from_hyvideo` 等）。
+**职责**：声明 `HunyuanVideoInferenceConfig` 与 `get_inference_config_class()`；`configure_runtime` 将**已校验**的 `inference_config` 写入 `model_args`。
+**校验入口**：`MultimodalSDModelslimV1QuantService` 在 `quant_process` 中调用 `validate_inference_config(adapter, sd_config)`（`quant_config.py`），内部执行 `get_inference_config_class().model_validate(raw_dict)`。
+**注意**：`configure_runtime` 在分区 2，桥接方法在分区 5（`_build_default_quant_cli`、`_parse_args_from_hyvideo` 等）。
 
 ```python
 class HunyuanVideoModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
     # ===== 分区 2：公共运行时配置 =====
 
     class HunyuanVideoInferenceConfig(BaseModel):
-        model_resolution: Literal["540p", "720p"] | None = "720p"
-        video_size: Tuple[int, int] | List[int] | None = (720, 1280)
-        infer_steps: int | None = 50
-        # ... 与 hyvideo.config 可对齐的字段，进行 predict 时需要的参数
+        model_config = ConfigDict(extra="forbid")
+        model_resolution: Optional[Literal["540p", "720p"]] = "720p"
+        video_size: Optional[Union[Tuple[int, int], List[int]]] = (720, 1280)
+        infer_steps: Optional[int] = 50
+        # ... 与 hyvideo CLI 可对齐的字段
 
-    def build_inference_config(self, raw_config) -> HunyuanVideoInferenceConfig:
-        """
-        严格校验 inference_config，禁止未知字段，返回校验通过的 HunyuanVideoInferenceConfig 实例。
-        参数:
-            raw_config: 原始的推理配置字典（通常由外部 YAML/JSON 传入）
-        返回:
-            HunyuanVideoInferenceConfig 实例
-        抛出:
-            pydantic.ValidationError 若校验失败
-        """
-        return self.HunyuanVideoInferenceConfig.model_validate(raw_config)
+    def get_inference_config_class(self):
+        return self.HunyuanVideoInferenceConfig
 
     def configure_runtime(self, inference_config: HunyuanVideoInferenceConfig) -> None:
         """
@@ -407,14 +429,22 @@ class HunyuanVideoModelAdapter(
 
 #### Step 3：分区 3 —— 公共校准执行
 
-**职责**：浮点推理重放 dump 校准数据；提供量化时的 `autocast/no_grad` 等特定上下文。
+**职责**：`prepare_calib_data` 负责 pth 缓存与 dump 调度；`inference_dump_calib_data` 做浮点推理重放；`quantization_context` 提供量化时的 `autocast/no_grad` 等上下文。
 
 ```python
 # ===== 分区 3：公共校准执行 =====
 
+def prepare_calib_data(self, models, dump_config, save_path, dataset, inference_config):
+    """
+    按 expert_name 构造 calib_data_<task>_<expert>.pth 路径；
+    enable_dump 时调用 inference_dump_calib_data 生成缓存，否则加载已有 pth。
+    单 DiT 时 models 仅含 key ''。
+    """
+    ...
+
 def inference_dump_calib_data(self, dataset=None, inference_config=None):
     """
-    执行浮点模型推理以导出校准数据，用于后续量化步骤。    
+    执行浮点模型推理以导出校准数据，用于后续量化步骤。
     Args:
         dataset: 可迭代的校准样本集合，每个样本应包含 text 等字段。
         inference_config: 推理配置对象或字典，包含推理过程所需的参数。
@@ -449,21 +479,22 @@ def quantization_context(self):
 ```python
 # ===== 分区 4：运行时通用辅助 =====
 
-def _runtime_value(self, inference_config: Any, name: str) -> Any:
+def _runtime_value(
+    self,
+    inference_config: Optional[Union[BaseModel, Dict[str, Any]]],
+    name: str,
+) -> Any:
     """
-    推理执行期的通用取值辅助方法。
-    优先从 inference_config 获取指定字段（如存在且非 None），否则回退至 self.model_args。
-    
-    Args:
-        inference_config: 推理配置对象或字典，覆盖运行期参数。
-        name: 待获取的字段名称。
-        
-    Returns:
-        字段值，如不存在则返回 None。
+    推理执行期统一取值：优先 inference_config（Pydantic 或 dict），否则 model_args。
+    dict 使用 .get(name)；None 时仅回退 model_args。
     """
-    val = getattr(inference_config, name, None)
-    if val is not None:
-        return val
+    if inference_config is not None:
+        if isinstance(inference_config, dict):
+            val = inference_config.get(name)
+        else:
+            val = getattr(inference_config, name, None)
+        if val is not None:
+            return val
     return getattr(self.model_args, name, None)
 ```
 
@@ -607,7 +638,7 @@ def _setup_cache(self):
 
 #### Step 7：分区 7 —— 量化扩展接口
 
-**职责**：实现 `OnlineQuaRotInterface`、`FA3QuantAdapterInterface`；由量化服务在 LayerWise 流程中按配置调用。  
+**职责**：实现 `OnlineQuaRotInterface`、`FA3QuantAdapterInterface`；由量化服务在 LayerWise 流程中按配置调用。
 **何时需要**：YAML `process` 中启用 Online QuaRot / FA3 相关算子时；未启用可暂不实现。
 
 | 方法 | 接口 | 说明 |
@@ -662,8 +693,9 @@ def inject_fa3_placeholders(
         4. forward 其余逻辑与原仓 block.forward 一致（需从原模块 import 辅助函数）
 
     注意：
-        - 使用 MethodType(new_forward, module) 绑定实例方法
+        - 使用 `module.forward = new_forward.__get__(module, module.__class__)` 绑定实例方法
         - 完整 forward 体较长，实现时对照 hyvideo 对应 block 的 forward 复制并插入占位调用
+        - 推理仓 `parse_args` 暂不支持 `args=cli_list`，须通过临时改写 `sys.argv`（finally 恢复）
     """
     pass
 ```
@@ -676,9 +708,9 @@ def inject_fa3_placeholders(
 
 ---
 
-### 场景二：双专家 DiT（Wan2.2）
+### 场景二：双专家 DiT（Wan2.2） {#场景二双专家-ditwan22}
 
-**适用特征**：`low_noise_model` + `high_noise_model` 两个 DiT 专家；`init_model` 返回 `{"low_noise_model": ..., "high_noise_model": ...}`。  
+**适用特征**：`low_noise_model` + `high_noise_model` 两个 DiT 专家；`init_model` 返回 `{"low_noise_model": ..., "high_noise_model": ...}`。
 **代码分工**：`base_model_adapter.py` 实现分区 1~8 的公共能力；`t2v/`、`i2v/`、`ti2v/` 各子目录下的 `model_adapter.py` 补充分区 1~3 的场景差异；`expert_sub_adapter.py` 供 LayerWiseRunner **按专家**调度量化。
 
 **实现顺序**：基类按分区 1 → 8；子类在对应 Step 中覆盖标注的方法。
@@ -698,8 +730,8 @@ msmodelslim/model/wan2_2/
 ├── base_model_adapter.py    # 分区 1~8（基类，不可直接实例化）
 ├── expert_sub_adapter.py    # 专家子适配器（非 BaseModelAdapter 子类）
 ├── constants.py             # DEFAULT_SIZE、EXAMPLE_PROMPT、TASK_TYPES
-├── model_adapter.py         # 旧版单体适配器（model_type=wan2_2）
-├── loader.py                # Wan2_2AdapterLoader（旧入口）
+├── model_adapter.py         # Legacy 单体适配器（LegacyMultimodalPipelineInterface，model_type=Wan2_2/Wan2.2）
+├── loader.py                # Wan2_2AdapterLoader（Legacy 入口，config.ini wan2_2）
 ├── t2v/
 │   ├── model_adapter.py     # 场景子类：T2V（scene_task=t2v-A14B）
 │   └── loader.py            # Wan2_2T2VAdapterLoader
@@ -713,7 +745,7 @@ msmodelslim/model/wan2_2/
 
 #### Step 1：分区 1 —— 公共流水线接口（基类 + 子类）
 
-**基类职责**：提供通用的 `handle_dataset`、`generate_model_visit/forward`（关键字 `attentionblock`）、`get_expert_adapter`；`init_model` / `build_inference_config` 由子类实现。
+**基类职责**：提供通用的 `handle_dataset`、`generate_model_visit/forward`（关键字 `attentionblock`）、`get_expert_adapter`、`prepare_calib_data`；`init_model` / `get_inference_config_class` 由子类实现。
 
 **子类职责**：`validate_calib_samples`、`_build_wan_pipeline`、`init_model`、`_generate_video`（场景差异集中在此）。
 
@@ -730,7 +762,7 @@ msmodelslim/model/wan2_2/
 class Wan2_2BaseModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
@@ -816,10 +848,10 @@ class Wan2_2BaseModelAdapter(
         """
         LayerWiseRunner 按专家名（low_noise_model / high_noise_model）取子适配器。
 
-        init_model 中 _bind_expert_sub_adapters 写入的 key 须与 QuantService 传入的
-        专家名一致；未找到时回退 self（单适配器量化路径）。
+        init_model 中 _bind_expert_sub_adapters 写入的 key 须与 QuantService 传入名一致。
+        - T2V / I2V（双专家）：未绑定 → InvalidModelError
+        - TI2V（单 DiT）：仅 expert_name=='' 且未绑定时回退 self
         """
-        # 双专家未绑定抛 InvalidModelError；TI2V expert_name=='' 可回退 self
         ...
 
 
@@ -876,7 +908,8 @@ class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
 
 #### Step 2：分区 2 —— 公共运行时配置（子类 InferenceConfig + 基类 configure_runtime）
 
-**职责**：子类定义 `*InferenceConfig` 与 `build_inference_config`；基类 `configure_runtime` 合并 argv 并调用 `generate._parse_args`。  
+**职责**：子类定义 `*InferenceConfig` 与 `get_inference_config_class()`；基类 `configure_runtime` 合并 argv 并调用 `generate._parse_args`。
+**校验**：由 `validate_inference_config` 统一执行；子类可在 `InferenceConfig` 中约束 `task` 与 `scene_task` 一致。
 **注意**：`configure_runtime` 在**分区 2**，桥接辅助方法在**分区 6**。
 
 ```python
@@ -887,26 +920,22 @@ class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
 
     class Wan2_2T2VInferenceConfig(BaseModel):
         model_config = ConfigDict(extra="forbid")
-        size: str | None = "1280*720"
-        frame_num: int | None = 81
-        sample_steps: int | None = 40
-        sample_guide_scale: float | None = None  # 省略则 generate._validate_args 用 WAN_CONFIGS 双专家默认
-        base_seed: int | None = None
-        task: str | None = "t2v-A14B"  # 若写则须与 scene_task 一致
+        size: Optional[str] = "1280*720"
+        frame_num: Optional[int] = 81
+        sample_steps: Optional[int] = 40
+        sample_guide_scale: Optional[float] = None  # 省略则 generate._validate_args 用 WAN_CONFIGS 双专家默认
+        base_seed: Optional[int] = None
+        task: Optional[str] = "t2v-A14B"  # 若写则须与 scene_task 一致
         # ... 与 generate.py CLI 可对齐的字段
 
-    def build_inference_config(self, raw_config: object) -> Wan2_2T2VInferenceConfig:
-        """严格校验 inference_config；禁止用 YAML task 切换场景。"""
-        raw = raw_config or {}
-        if "task" in raw and raw["task"] != self.scene_task:
-            raise SchemaValidateError(...)
-        return self.Wan2_2T2VInferenceConfig.model_validate(raw)
+    def get_inference_config_class(self):
+        return self.Wan2_2T2VInferenceConfig
 
 
 class Wan2_2BaseModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
@@ -934,17 +963,21 @@ class Wan2_2BaseModelAdapter(
 
 #### Step 3：分区 3 —— 公共校准执行（基类 dump + 子类 quantization_context）
 
-**职责**：基类 `inference_dump_calib_data` 遍历 dataset 调用子类 `_generate_video`；子类 `quantization_context` 返回分区 4 的上下文生成器。
+**职责**：基类 `prepare_calib_data` 按专家生成/加载 `calib_data_<task>_<expert>.pth`；`inference_dump_calib_data` 遍历 dataset 调用子类 `_generate_video`；子类实现 `quantization_context`。
 
 ```python
 class Wan2_2BaseModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
     # ===== 分区 3：公共校准执行（基类） =====
+
+    def prepare_calib_data(self, models, dump_config, save_path, dataset, inference_config):
+        """双专家各一条 pth；dump 一次 inference_dump_calib_data 写满所有专家缓存。"""
+        ...
 
     def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
         """逐条样本调用子类 _generate_video dump 校准数据。"""
@@ -981,18 +1014,19 @@ class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
 class Wan2_2BaseModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
     # ===== 分区 4：基类运行时通用辅助 =====
 
-    def _runtime_value(self, inference_config: Any, name: str) -> Any:
-        """优先 inference_config，回退 model_args。"""
-        val = getattr(inference_config, name, None)
-        if val is not None:
-            return val
-        return getattr(self.model_args, name, None)
+    def _runtime_value(
+        self,
+        inference_config: Optional[Union[BaseModel, Dict[str, Any]]],
+        name: str,
+    ) -> Any:
+        """与 HunyuanVideo 相同：优先 inference_config（Pydantic/dict），否则 model_args。"""
+        ...
 
     @contextmanager
     def _quantization_context_with_no_sync(self, *dit_models: nn.Module):
@@ -1018,7 +1052,7 @@ class Wan2_2BaseModelAdapter(
 class Wan2_2BaseModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
@@ -1077,7 +1111,7 @@ class Wan2_2HighNoiseSubAdapter(Wan2_2ExpertSubAdapter):
 class Wan2_2BaseModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
@@ -1116,7 +1150,7 @@ class Wan2_2BaseModelAdapter(
 class Wan2_2BaseModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
@@ -1147,7 +1181,7 @@ class Wan2_2BaseModelAdapter(
 class Wan2_2BaseModelAdapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    MultimodalSDPipelineInterface,
+    MultimodalPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
 ):
@@ -1166,7 +1200,10 @@ class Wan2_2BaseModelAdapter(
         root_module: nn.Module,
         should_inject: Callable[[str], bool],
     ) -> None:
-        """FA3QuantAdapterInterface：注入 fa3_q/k/v 并包裹 attention forward（见源码）。"""
+        """
+        FA3QuantAdapterInterface：注入 fa3_q/k/v 并包裹 attention forward。
+        forward 绑定使用 new_forward.__get__(module, module.__class__)（非 MethodType 裸绑定）。
+        """
         pass
 ```
 
@@ -1184,17 +1221,18 @@ class Wan2_2BaseModelAdapter(
 
 ---
 
-## 量化自有模型
+## 量化自有模型 {#量化自有模型}
 
 完成模型适配器编写、注册、YAML 配置与校准数据准备后，即可对自有文生视频 / 图生视频模型执行量化。本节以 **Wan2.2-T2V-A14B** 为例说明；HunyuanVideo 等单 DiT 模型流程相同，仅 `model_type`、YAML 与 `dataset` 名称不同。
 
 ### 注册模型名
 
-在 [`config/config.ini`](../../../config/config.ini) 中注册模型。多模态生成建议 **按场景拆分为独立 `model_type`**，与适配器子类的 `scene_task` 一一对应，**不要**在 YAML 里用 `task` 切换 T2V / I2V / TI2V。
+在 [`config/config.ini`](https://gitcode.com/Ascend/msmodelslim/blob/master/config/config.ini) 中注册模型。多模态生成建议 **按场景拆分为独立 `model_type`**，与适配器子类的 `scene_task` 一一对应，**不要**在 YAML 里用 `task` 切换 T2V / I2V / TI2V。
 
 ```ini
 [ModelAdapter]
 # ...其他模型...
+wan2_2 = Wan2_2, Wan2.2          # Legacy 单体入口（LegacyMultimodalPipelineInterface）
 wan2_2_t2v = Wan2.2-T2V-A14B
 wan2_2_i2v = Wan2.2-I2V-A14B
 wan2_2_ti2v = Wan2.2-TI2V-5B
@@ -1202,24 +1240,26 @@ hunyuan_video = HunyuanVideo
 
 [ModelAdapterEntryPoints]
 # ...其他模型...
+wan2_2 = msmodelslim.model.wan2_2.loader:Wan2_2AdapterLoader
 wan2_2_t2v = msmodelslim.model.wan2_2.t2v.loader:Wan2_2T2VAdapterLoader
 wan2_2_i2v = msmodelslim.model.wan2_2.i2v.loader:Wan2_2I2VAdapterLoader
 wan2_2_ti2v = msmodelslim.model.wan2_2.ti2v.loader:Wan2_2TI2VAdapterLoader
 hunyuan_video = msmodelslim.model.hunyuan_video.loader:HunyuanVideoAdapterLoader
 ```
 
-| `model_type`（CLI `--model_type`） | 场景 | 适配器入口 |
-| :--- | :--- | :--- |
-| `Wan2.2-T2V-A14B` | 文本生视频 | `Wan2_2T2VAdapterLoader` |
-| `Wan2.2-I2V-A14B` | 图像生视频 | `Wan2_2I2VAdapterLoader` |
-| `Wan2.2-TI2V-5B` | 文本+图像生视频 | `Wan2_2TI2VAdapterLoader` |
-| `HunyuanVideo` | 单 DiT 文生视频 | `HunyuanVideoAdapterLoader` |
+| `model_type`（CLI `--model_type`） | 场景 | 适配器入口 | 编排 |
+| :--- | :--- | :--- | :--- |
+| `Wan2.2-T2V-A14B` | 文本生视频 | `Wan2_2T2VAdapterLoader` | 重构 |
+| `Wan2.2-I2V-A14B` | 图像生视频 | `Wan2_2I2VAdapterLoader` | 重构 |
+| `Wan2.2-TI2V-5B` | 文本+图像生视频 | `Wan2_2TI2VAdapterLoader` | 重构 |
+| `HunyuanVideo` | 单 DiT 文生视频 | `HunyuanVideoAdapterLoader` | 重构 |
+| `Wan2_2` / `Wan2.2` | 旧版 Wan2.2 单体 | `Wan2_2AdapterLoader` | Legacy |
 
 ### 校准数据准备
 
 校准数据由 YAML 的 `dataset` 字段指定，可写为：
 
-- **短名称**：在 [`lab_calib`](../../../lab_calib) 下查找对应目录或文件；
+- **短名称**：在 [`lab_calib`](https://gitcode.com/Ascend/msmodelslim/tree/master/lab_calib) 下查找对应目录或文件；
 - **绝对路径 / 相对路径**：指向自定义校准集。
 
 多模态生成复用 `VlmCalibSample` 加载逻辑，常见为 **`index.json` / `index.jsonl`**，每条样本至少包含非空 **`text`**（Prompt）。字段约定与理解模型类似，详见[一键量化使用说明 — dataset 校准数据路径配置](../feature_guide/quick_quantization_v1/usage.md#dataset---校准数据路径配置)。
@@ -1238,11 +1278,11 @@ Wan2.2 T2V 示例配置中可使用：
 dataset: wan2_2_t2v   # 对应 lab_calib 下的校准集短名称
 ```
 
-首次量化且 `dump_config.enable_dump: True` 时，工具会在推理重放过程中捕获校准数据；若 `dump_data_dir` 下已有 `calib_data.pth` 则直接加载复用。纯动态量化（如本例 W8A8 MXFP8 + FA3动态）可将 `enable_dump` 设为 `False`，详见 [multimodal_sd_config — dump_config](../feature_guide/quick_quantization_v1/usage.md#dump_config---校准数据捕获配置)。
+重构路径下，`prepare_calib_data` 按专家写入/加载 `calib_data_<task_config>_<expert_name>.pth`（如双专家为 `calib_data_t2v-A14B_low_noise_model.pth`）。`enable_dump: True` 时执行浮点推理 dump；已有 pth 则复用。`enable_dump: False` 时各专家 `calib_data[expert]` 可为 `None`（全动态量化），但 **dict 仍须包含每个 expert 的 key**。详见 [multimodal_sd_config — dump_config](../feature_guide/quick_quantization_v1/usage.md#dump_config---校准数据捕获配置)。
 
 ### 准备量化配置
 
-创建量化配置文件（YAML）。Wan2.2 T2V 官方示例见 [`wan2_2_w8a8f8_mxfp_t2v.yaml`](../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_t2v.yaml)；HunyuanVideo 可参考 [`hunyuan_video_w8a8f8_mxfp.yaml`](../../../lab_practice/hunyuan_video/hunyuan_video_w8a8f8_mxfp.yaml)。
+创建量化配置文件（YAML）。Wan2.2 T2V 官方示例见 [`wan2_2_w8a8f8_mxfp_t2v.yaml`](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_t2v.yaml)；HunyuanVideo 可参考 [`hunyuan_video_w8a8f8_mxfp.yaml`](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/hunyuan_video/hunyuan_video_w8a8f8_mxfp.yaml)。
 
 ```yaml
 # 量化配置（Wan2.2-T2V-A14B，W8A8 MXFP8 + QuaRot + FA3）
@@ -1318,7 +1358,7 @@ spec:
 | `save` | 多模态生成默认 `mindie_format_saver`，输出 MindIE-SD 格式 |
 | `multimodal_sd_config.inference_config` | **推理参数桥接**（Pydantic 校验），字段须与原 Wan2.2 推理仓 CLI 一致；`task` 须与当前 `model_type` 对应（T2V 为 `t2v-A14B`） |
 
-`process`、`save`、`multimodal_sd_config` 的完整说明见 [multimodal_sd_modelslim_v1 配置详解](../feature_guide/quick_quantization_v1/usage.md#multimodal_sd_modelslim_v1-配置详解)。I2V / TI2V 请改用 [`wan2_2_w8a8f8_mxfp_i2v.yaml`](../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_i2v.yaml)、[`wan2_2_w8a8f8_mxfp_ti2v.yaml`](../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_ti2v.yaml)，并匹配对应的 `model_type` 与 `dataset`。
+`process`、`save`、`multimodal_sd_config` 的完整说明见 [multimodal_sd_modelslim_v1 配置详解](../feature_guide/quick_quantization_v1/usage.md#multimodal_sd_modelslim_v1-配置详解)。I2V / TI2V 请改用 [`wan2_2_w8a8f8_mxfp_i2v.yaml`](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_i2v.yaml)、[`wan2_2_w8a8f8_mxfp_ti2v.yaml`](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_ti2v.yaml)，并匹配对应的 `model_type` 与 `dataset`。
 
 ### 执行量化
 
@@ -1354,9 +1394,9 @@ msmodelslim quant \
 - `${CONFIG_PATH}`：上述 YAML 路径（方式二）。
 - `--trust_remote_code True` 可能执行权重目录中的自定义代码，请确保模型来源可信。
 
-更多命令示例见 [example/multimodal_sd/Wan2_2/README.md](../../../example/multimodal_sd/Wan2_2/README.md)。
+更多命令示例见 [example/multimodal_sd/Wan2_2/README.md](https://gitcode.com/Ascend/msmodelslim/blob/master/example/multimodal_sd/Wan2_2/README.md)。
 
-## 常见问题与排障
+## 常见问题与排障 {#常见问题与排障}
 
 ### Q1: 配置报错 `SchemaValidateError: illegal config attributes`
 
@@ -1367,7 +1407,7 @@ msmodelslim quant \
 2. 使用 `_allowed_*_config_keys()` 探测合法字段
 3. 检查 `extra="forbid"` 是否误删必要字段
 
-### Q2: 原仓 parse_args 断言失败（如 `Unsupport size for task`）
+### Q2: 原仓 parse_args 断言失败（如 `Unsupported size for task`）
 
 **原因**：`_build_default_quant_cli` 提供的默认值与原仓该任务的校验冲突。
 
@@ -1387,10 +1427,26 @@ msmodelslim quant \
 
 **解决**：`Wan2_2ExpertSubAdapter` 必须显式继承 `OnlineQuaRotInterface` 和 `FA3QuantAdapterInterface`。
 
+### Q5: `calib data missing for expert 'low_noise_model'`
+
+**原因**：`init_model()` 返回的专家名与 `prepare_calib_data` / dump 产出的 `calib_data` key 不一致，或 dump 未成功却缺少对应 key。
+
+**排查**：
+1. 确认 `init_model` 返回的 dict key 与 `get_expert_adapter`、pth 文件名中的 `expert_name` 一致（双专家为 `low_noise_model`、`high_noise_model`）。
+2. 检查 `dump_config.enable_dump`、`dump_data_dir` 下 pth 是否齐全。
+3. 全动态量化仍需为每个 expert 提供 key（值可为 `None`），不能只配置单个专家。
+
+### Q6: 能否只量化 `low_noise_model`？
+
+**不能**。量化服务对每个 `init_model` 专家循环量化，无跳过配置；需保证双专家均有合法 `calib_data` key。
+
 ---
 
-## 参考实现
-- **多模态生成量化服务**[multimodal_sd_v1/quant_service.py](../../../msmodelslim/core/quant_service/multimodal_sd_v1/quant_service.py)
-- **单网络 DiT**：[msmodelslim/model/hunyuan_video](../../../msmodelslim/model/hunyuan_video)
-- **双专家 DiT**：[msmodelslim/model/wan2_2](../../../msmodelslim/model/wan2_2)
-- **YAML 示例**：[hunyuan_video_w8a8f8_mxfp.yaml](../../../lab_practice/hunyuan_video/hunyuan_video_w8a8f8_mxfp.yaml), [wan2_2_w8a8f8_mxfp_t2v.yaml](../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_t2v.yaml)
+## 参考实现 {#参考实现}
+
+- **多模态生成量化服务**：[quant_service.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/core/quant_service/multimodal_sd_v1/quant_service.py)
+- **Pipeline 接口**：[pipeline_interface.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/core/quant_service/multimodal_sd_v1/pipeline_interface.py)、[legacy_pipeline_interface.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/core/quant_service/multimodal_sd_v1/legacy_pipeline_interface.py)
+- **配置校验**：[quant_config.py](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/core/quant_service/multimodal_sd_v1/quant_config.py)（`validate_inference_config`、`resolve_inference_raw`）
+- **单网络 DiT**：[msmodelslim/model/hunyuan_video](https://gitcode.com/Ascend/msmodelslim/tree/master/msmodelslim/model/hunyuan_video)
+- **双专家 DiT**：[msmodelslim/model/wan2_2](https://gitcode.com/Ascend/msmodelslim/tree/master/msmodelslim/model/wan2_2)
+- **YAML 示例**：[hunyuan_video_w8a8f8_mxfp.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/hunyuan_video/hunyuan_video_w8a8f8_mxfp.yaml)、[wan2_2_w8a8f8_mxfp_t2v.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_t2v.yaml)
