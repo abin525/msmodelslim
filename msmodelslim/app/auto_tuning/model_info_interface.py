@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from abc import abstractmethod
 
 from msmodelslim.model import IModel
@@ -37,7 +38,7 @@ class ModelInfoInterface(IModel):
         Returns:
             str: The pedigree of the model.
         """
-        ...
+        pass
 
     @abstractmethod
     def get_model_type(self) -> str:
@@ -48,4 +49,4 @@ class ModelInfoInterface(IModel):
         Returns:
             str: The type of the model.
         """
-        ...
+        pass

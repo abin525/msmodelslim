@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from abc import ABC, abstractmethod
 
 from pydantic import BaseModel, SerializeAsAny
@@ -33,5 +34,4 @@ class TuningPlanConfig(BaseModel):
 
 class TuningPlanManagerInfra(ABC):
     @abstractmethod
-    def get_plan_by_id(self, plan_id: str) -> TuningPlanConfig:
-        ...
+    def get_plan_by_id(self, plan_id: str) -> TuningPlanConfig: ...

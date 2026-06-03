@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from abc import ABC, abstractmethod
 from typing import Optional
 
@@ -31,6 +32,4 @@ class AnalysisResultDisplayerInfra(ABC):
         result: AnalysisResult,
         topk: int,
         scope: Optional[AnalysisScope] = None,
-    ) -> None:
-        ...
-        
+    ) -> None: ...

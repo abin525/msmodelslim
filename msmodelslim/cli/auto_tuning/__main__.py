@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import os
 from pathlib import Path
 
@@ -57,10 +58,7 @@ def main(args):
     practice_dir = get_practice_dir()
     custom_practice_dir = msmodelslim_config.env_vars.custom_practice_repo
     custom_practice_path = Path(custom_practice_dir) if custom_practice_dir else None
-    practice_manager = YamlPracticeManager(
-        official_config_dir=practice_dir,
-        custom_config_dir=custom_practice_path
-    )
+    practice_manager = YamlPracticeManager(official_config_dir=practice_dir, custom_config_dir=custom_practice_path)
     dataset_dir = get_dataset_dir()
     dataset_loader = FileDatasetLoader(dataset_dir)
     vlm_dataset_loader = VLMDatasetLoader(dataset_dir)
@@ -69,7 +67,7 @@ def main(args):
         QuantServiceProxyConfig(apiversion="proxy"),
         dataset_loader,
         vlm_dataset_loader,
-        context_factory=ContextFactory()
+        context_factory=ContextFactory(),
     )
     model_factory = PluginModelFactory()
     tuning_history_manager = YamlTuningHistoryManager()
@@ -98,5 +96,5 @@ def main(args):
         device=device_type,
         device_indices=device_indices,
         timeout=args.timeout,
-        trust_remote_code=args.trust_remote_code
+        trust_remote_code=args.trust_remote_code,
     )

@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import os
 from pathlib import Path
 
@@ -80,7 +81,7 @@ def main(args):
 
     # 创建YAML量化配置导出器
     quant_config_exporter = YamlQuantConfigExporter()
-    
+
     app = NaiveQuantizationApplication(
         practice_manager=practice_manager,
         quant_service=quant_service,
@@ -97,5 +98,5 @@ def main(args):
         quant_type=args.quant_type,
         config_path=args.config_path,
         trust_remote_code=args.trust_remote_code,
-        tag=getattr(args, 'tag', None)
+        tag=getattr(args, 'tag', None),
     )

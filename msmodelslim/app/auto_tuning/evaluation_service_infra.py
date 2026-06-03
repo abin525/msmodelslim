@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import List, Optional
@@ -45,9 +46,9 @@ class EvaluateServiceConfig(TypedConfig):
 
 class EvaluateServiceInfra(ABC):
     @abstractmethod
-    def evaluate(self,
-                 context: EvaluateContext,
-                 evaluate_config: EvaluateServiceConfig,
-                 model_path: Path,
-                 ) -> EvaluateResult:
-        ...
+    def evaluate(
+        self,
+        context: EvaluateContext,
+        evaluate_config: EvaluateServiceConfig,
+        model_path: Path,
+    ) -> EvaluateResult: ...

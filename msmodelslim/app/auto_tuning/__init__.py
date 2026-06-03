@@ -18,24 +18,19 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 __all__ = [
     'AutoTuningApplication',
-
     'EvaluateServiceConfig',
     'EvaluateServiceInfra',
-
     'TuningHistoryInfra',
     'TuningHistoryManagerInfra',
-
     'TuningAccuracyInfra',
     'TuningAccuracyManagerInfra',
-
     'TuningPlanManagerInfra',
     'TuningPlanConfig',
-
     'PracticeConfig',
     'PracticeManagerInfra',
-
     'ModelInfoInterface',
 ]
 

@@ -34,11 +34,11 @@ class ModelInfoInterface(IModel):
         """
         Get the pedigree of the model, e.g. "qwen3", "deepseek_v3", etc.
         Best practices categorized by pedigree in the repository.
-        
+
         Returns:
             str: The pedigree of the model.
         """
-        ...
+        pass
 
     @abstractmethod
     def get_model_type(self) -> str:
@@ -49,4 +49,4 @@ class ModelInfoInterface(IModel):
         Returns:
             str: The type of the model.
         """
-        ...
+        pass

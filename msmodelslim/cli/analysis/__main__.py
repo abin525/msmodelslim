@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import os
 from pathlib import Path
 
@@ -44,6 +45,7 @@ def get_dataset_dir():
     lab_calib_dir = get_valid_read_path(lab_calib_dir, is_dir=True)
     return Path(lab_calib_dir)
 
+
 def main(args):
     """Main function for layer analysis CLI"""
     try:
@@ -57,9 +59,7 @@ def main(args):
 
         # Create analysis service
         analysis_service = PipelineAnalysisService(
-            dataset_loader,
-            context_factory=ContextFactory(enable_debug=True),
-            pipeline_loader=pipeline_loader
+            dataset_loader, context_factory=ContextFactory(enable_debug=True), pipeline_loader=pipeline_loader
         )
         # Create model factory
         model_factory = PluginModelFactory()
@@ -83,7 +83,6 @@ def main(args):
             metrics = AnalysisMetrics(str(args.metrics).strip().lower())
             scope_args = LayerArgs(quant_modules=list(args.quant_modules), metrics=metrics)
         elif args.scope == 'attn':
-            
             scope_args = AttnArgs(metrics=metrics)
         else:
             raise ValueError(f"Unsupported analyze scope: {args.scope}")
@@ -96,10 +95,10 @@ def main(args):
             device=args.device,
             calib_dataset=args.calib_dataset,
             topk=args.topk,
-            trust_remote_code=args.trust_remote_code
+            trust_remote_code=args.trust_remote_code,
         )
         return result
 
     except Exception as e:
-        get_logger().error(f"Layer analysis failed: {str(e)}")
+        get_logger().error("Layer analysis failed: %s", str(e))
         raise
