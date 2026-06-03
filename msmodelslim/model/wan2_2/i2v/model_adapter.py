@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 """
 
 import logging
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List, Literal, Optional
 
 import torch.nn as nn
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
@@ -40,17 +40,17 @@ class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
 
     class Wan2_2I2VInferenceConfig(BaseModel):
         model_config = ConfigDict(extra="forbid")
-        size: str | None = "1280*720"
-        frame_num: int | None = 81
-        sample_shift: float | None = 5.0
-        sample_solver: Literal["unipc", "dpm++"] | None = "unipc"
-        sample_steps: int | None = 40
+        size: Optional[str] = "1280*720"
+        frame_num: Optional[int] = 81
+        sample_shift: Optional[float] = 5.0
+        sample_solver: Optional[Literal["unipc", "dpm++"]] = "unipc"
+        sample_steps: Optional[int] = 40
         # 与 generate.py --sample_guide_scale (type=float) 一致；省略则由 WAN_CONFIGS 回填。
-        sample_guide_scale: float | None = None
-        base_seed: int | None = None
-        offload_model: bool | None = None
-        task: str | None = "i2v-A14B"
-        convert_model_dtype: bool | None = None
+        sample_guide_scale: Optional[float] = None
+        base_seed: Optional[int] = None
+        offload_model: Optional[bool] = None
+        task: Optional[str] = "i2v-A14B"
+        convert_model_dtype: Optional[bool] = None
 
         @field_validator("sample_guide_scale", mode="before")
         @classmethod

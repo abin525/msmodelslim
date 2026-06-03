@@ -29,8 +29,12 @@ from msmodelslim.core.const import DeviceType
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
 from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import (
     MultimodalSDModelslimV1QuantConfig,
+    MultiExpertQuantConfig,
 )
 from msmodelslim.core.quant_service.multimodal_sd_v1.pipeline_interface import MultimodalPipelineInterface
+from msmodelslim.core.quant_service.multimodal_sd_v1.legacy_pipeline_interface import (
+    LegacyMultimodalPipelineInterface,
+)
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.core.quant_service.multimodal_sd_v1.quant_service import (
     MultimodalSDModelslimV1QuantService,
@@ -337,3 +341,74 @@ class TestQuantProcessComplete:
         mock_to_device.assert_called_once()
         call_args = mock_to_device.call_args[0]
         assert call_args[0] == {"": None}
+
+
+class TestQuantizeMultiExpertCalibFailFast:
+    @pytest.fixture(autouse=True)
+    def setup_method(self, tmp_path):
+        self.quant_service_config = MultimodalSDModelslimV1QuantServiceConfig()
+        self.service = MultimodalSDModelslimV1QuantService(
+            self.quant_service_config,
+            Mock(),
+            Mock(spec=IContextFactory),
+        )
+        self.save_path = tmp_path / "save"
+        self.save_path.mkdir()
+        self.mock_quant_spec = MagicMock()
+        self.mock_quant_spec.process = []
+        self.mock_quant_spec.save = []
+        self.mock_quant_spec.runner = "layer_wise"
+        self.quant_config = Mock(spec=MultimodalSDModelslimV1QuantConfig)
+        self.quant_config.spec = self.mock_quant_spec
+        self.low_model = Mock()
+        self.high_model = Mock()
+
+    def _dual_expert_config(self, calib_data, model_adapter):
+        return MultiExpertQuantConfig(
+            model_adapter=model_adapter,
+            models={
+                "low_noise_model": self.low_model,
+                "high_noise_model": self.high_model,
+            },
+            calib_data=calib_data,
+            quant_config=self.quant_config,
+            save_path=self.save_path,
+            device=DeviceType.NPU,
+        )
+
+    def test_quantize_multi_expert_models_raises_schema_validate_error_when_expert_missing_from_calib_data(
+        self,
+    ):
+        model_adapter = Mock(spec=MultimodalPipelineInterface)
+        model_adapter.get_expert_adapter.return_value = Mock(
+            quantization_context=Mock(return_value=nullcontext()),
+        )
+        config = self._dual_expert_config(
+            calib_data={"high_noise_model": []},
+            model_adapter=model_adapter,
+        )
+
+        with pytest.raises(SchemaValidateError) as exc_info:
+            self.service.quantize_multi_expert_models(config)
+
+        err = str(exc_info.value)
+        assert "low_noise_model" in err
+        assert "dump_config" in err
+        model_adapter.get_expert_adapter.assert_not_called()
+
+    def test_quantize_multi_expert_models_legacy_raises_schema_validate_error_when_expert_missing_from_calib_data(
+        self,
+    ):
+        model_adapter = Mock(spec=LegacyMultimodalPipelineInterface)
+        model_adapter.transformer = Mock()
+        model_adapter.apply_quantization = Mock()
+        config = self._dual_expert_config(
+            calib_data={"high_noise_model": []},
+            model_adapter=model_adapter,
+        )
+
+        with pytest.raises(SchemaValidateError) as exc_info:
+            self.service.quantize_multi_expert_models(config)
+
+        assert "low_noise_model" in str(exc_info.value)
+        model_adapter.apply_quantization.assert_not_called()

@@ -144,6 +144,32 @@ def hunyuan_adapter_for_config_parse(temp_model_dir):
         return HunyuanVideoModelAdapter("hunyuan_video", temp_model_dir)
 
 
+@pytest.fixture
+def adapter(temp_model_dir):
+    """创建适配器实例（model_args 在 configure_runtime 后才可用）。"""
+    with patch("msmodelslim.model.hunyuan_video.model_adapter.HunyuanVideoModelAdapter._check_import_dependency"):
+        adapter_instance = HunyuanVideoModelAdapter("hunyuan_video", temp_model_dir)
+    mock_args = argparse.Namespace(
+        model_base=str(temp_model_dir),
+        ulysses_degree=1,
+        ring_degree=1,
+        vae_parallel=False,
+        video_size=[720, 1280],
+        video_length=129,
+        infer_steps=50,
+        seed=None,
+        neg_prompt=None,
+        cfg_scale=1.0,
+        num_videos=1,
+        flow_shift=7.0,
+        batch_size=1,
+        embedded_cfg_scale=6.0,
+    )
+    mock_args.task_config = TASK_TYPE
+    adapter_instance.model_args = mock_args
+    return adapter_instance
+
+
 # ------------------------------ 适配器基础功能测试 ------------------------------
 class TestHunyuanVideoModelAdapter:
     @staticmethod
@@ -186,33 +212,9 @@ class TestHunyuanVideoModelAdapter:
         """测试模型初始化返回transformer"""
         mock_transformer = Mock()
         adapter.transformer = mock_transformer
-        result = adapter.init_model()
+        with patch.object(adapter, "_setup_cache"):
+            result = adapter.init_model()
         assert result == {'': mock_transformer}
-
-    @pytest.fixture
-    def adapter(self, temp_model_dir):
-        """创建适配器实例（model_args 在 configure_runtime 后才可用）。"""
-        with patch("msmodelslim.model.hunyuan_video.model_adapter.HunyuanVideoModelAdapter._check_import_dependency"):
-            adapter_instance = HunyuanVideoModelAdapter("hunyuan_video", temp_model_dir)
-        mock_args = argparse.Namespace(
-            model_base=str(temp_model_dir),
-            ulysses_degree=1,
-            ring_degree=1,
-            vae_parallel=False,
-            video_size=[720, 1280],
-            video_length=129,
-            infer_steps=50,
-            seed=None,
-            neg_prompt=None,
-            cfg_scale=1.0,
-            num_videos=1,
-            flow_shift=7.0,
-            batch_size=1,
-            embedded_cfg_scale=6.0,
-        )
-        with patch.object(adapter_instance, "_parse_args_from_hyvideo", return_value=mock_args):
-            adapter_instance.configure_runtime(adapter_instance.HunyuanVideoInferenceConfig())
-        return adapter_instance
 
 # ------------------------------ 模型前向传播测试 ------------------------------
 class TestModelForward:
@@ -422,51 +424,137 @@ class TestValidateInferenceConfig:
 
 class TestConfigureRuntime:
     @staticmethod
-    def test_configure_runtime_merges_yaml(adapter, temp_model_dir):
+    def test_configure_runtime_writes_infer_steps_to_model_args_when_yaml_override(adapter, temp_model_dir):
+        """configure_runtime 将 InferenceConfig 落到 model_args，不保留 adapter.inference_config 属性。"""
         _ = temp_model_dir
-        inference_config = adapter.HunyuanVideoInferenceConfig.model_validate(
-            {"infer_steps": 60, "batch_size": 2, "video_size": [720, 1280]},
+        class _YamlInferenceConfig:
+            """仅含 hyvideo CLI 可映射字段，不含 model_resolution 等 configure_runtime 会拒绝的键。"""
+
+            @staticmethod
+            def model_dump(exclude_none=True):
+                _ = exclude_none
+                return {
+                    "infer_steps": 55,
+                    "batch_size": 2,
+                    "video_size": [720, 1280],
+                }
+
+        merged_args = argparse.Namespace(
+            model_base=str(adapter.model_path),
+            ulysses_degree=1,
+            ring_degree=1,
+            vae_parallel=False,
+            video_size=(720, 1280),
+            video_length=129,
+            infer_steps=55,
+            seed=None,
+            neg_prompt=None,
+            cfg_scale=1.0,
+            num_videos=1,
+            flow_shift=7.0,
+            batch_size=2,
+            embedded_cfg_scale=6.0,
         )
-        with patch.object(adapter, "_parse_args_from_hyvideo", side_effect=adapter._parse_args_from_hyvideo) as mock_parse:
-            adapter.configure_runtime(inference_config)
+        allowed_keys = frozenset(
+            {
+                "infer_steps", "batch_size", "video_size", "video_length", "seed",
+                "neg_prompt", "cfg_scale", "num_videos", "flow_shift", "embedded_cfg_scale",
+                "model_base", "ulysses_degree", "ring_degree", "vae_parallel",
+            },
+        )
+        with patch.object(adapter, "_allowed_hyvideo_config_keys", return_value=allowed_keys), \
+                patch.object(adapter, "_parse_args_from_hyvideo", return_value=merged_args) as mock_parse:
+            adapter.configure_runtime(_YamlInferenceConfig())
             assert mock_parse.call_count == 1
-        assert inference_config.infer_steps == 60
+            cli_args = mock_parse.call_args[0][0]
+            assert "--infer-steps" in cli_args
+            assert "55" in cli_args
+        assert adapter.model_args.infer_steps == 55
+        assert adapter.model_args.batch_size == 2
         assert adapter.model_args.task_config == TASK_TYPE
+        assert not hasattr(adapter, "inference_config")
+
+
+class TestRuntimeValue:
+    def test_runtime_value_reads_from_inference_config_model_when_pydantic(self, adapter):
+        adapter.model_args.infer_steps = 10
+        cfg = HunyuanVideoModelAdapter.HunyuanVideoInferenceConfig(infer_steps=55)
+        assert adapter._runtime_value(cfg, "infer_steps") == 55
+
+    def test_runtime_value_reads_from_dict_when_inference_config_is_mapping(self, adapter):
+        adapter.model_args.infer_steps = 10
+        assert adapter._runtime_value({"infer_steps": 55}, "infer_steps") == 55
+
+    def test_runtime_value_falls_back_to_model_args_when_inference_config_is_none(self, adapter):
+        adapter.model_args.infer_steps = 10
+        assert adapter._runtime_value(None, "infer_steps") == 10
+
+    def test_runtime_value_falls_back_to_model_args_when_key_missing_in_dict(self, adapter):
+        adapter.model_args.infer_steps = 10
+        assert adapter._runtime_value({}, "infer_steps") == 10
+
 
 # ------------------------------ 校准推理测试 ------------------------------
 class TestInferenceDumpCalibData:
     @staticmethod
-    def test_inference_dump_calib_data_success(mock_self):
-        """测试校准 dump 推理成功执行"""
+    def test_inference_dump_calib_data_success():
+        """测试校准 dump 推理成功执行（使用 __new__ 实例以调用真实的 _runtime_value）。"""
         inference_config = HunyuanVideoModelAdapter.HunyuanVideoInferenceConfig(
             video_size=(720, 1280),
             infer_steps=50,
             seed=42,
         )
         dataset = [VlmCalibSample(text="calib prompt")]
+        host = HunyuanVideoModelAdapter.__new__(HunyuanVideoModelAdapter)
+        host.model_args = argparse.Namespace(
+            video_size=(720, 1280),
+            video_length=129,
+            seed=42,
+            neg_prompt=None,
+            infer_steps=50,
+            cfg_scale=1.0,
+            num_videos=1,
+            flow_shift=7.0,
+            batch_size=1,
+            embedded_cfg_scale=6.0,
+        )
+        host.hunyuan_video_sampler = Mock()
+        host.hunyuan_video_sampler.predict = Mock(return_value=Mock())
         with patch("msmodelslim.model.hunyuan_video.model_adapter.torch") as mock_torch, \
                 patch("msmodelslim.model.hunyuan_video.model_adapter.tqdm") as mock_tqdm, \
-                patch("msmodelslim.model.hunyuan_video.model_adapter.time") as mock_time:
+                patch("msmodelslim.model.hunyuan_video.model_adapter.time") as mock_time, \
+                patch("msmodelslim.model.hunyuan_video.model_adapter.logging"):
             mock_tqdm.return_value.__iter__.return_value = dataset
             mock_time.time.side_effect = [1.0, 3.0]
             mock_stream = Mock()
             mock_torch.npu.Stream.return_value = mock_stream
             HunyuanVideoModelAdapter.inference_dump_calib_data(
-                mock_self,
+                host,
                 dataset=dataset,
                 inference_config=inference_config,
             )
-        mock_self.hunyuan_video_sampler.predict.assert_called_once()
-        _, kwargs = mock_self.hunyuan_video_sampler.predict.call_args
+        host.hunyuan_video_sampler.predict.assert_called_once()
+        _, kwargs = host.hunyuan_video_sampler.predict.call_args
         assert kwargs["prompt"] == "calib prompt"
 
     @staticmethod
-    def test_inference_dump_empty_dataset_raises(mock_self):
-        inference_config = HunyuanVideoModelAdapter.HunyuanVideoInferenceConfig()
-        with pytest.raises(SchemaValidateError):
-            HunyuanVideoModelAdapter.inference_dump_calib_data(
-                mock_self, dataset=[], inference_config=inference_config,
-            )
+    def test_inference_dump_empty_dataset_no_op_when_dataset_empty():
+        """空 dataset 时 inference_dump_calib_data 不调用 predict（样本校验在 handle_dataset 阶段）。"""
+        inference_config = HunyuanVideoModelAdapter.HunyuanVideoInferenceConfig(
+            video_size=(720, 1280),
+        )
+        host = HunyuanVideoModelAdapter.__new__(HunyuanVideoModelAdapter)
+        host.model_args = argparse.Namespace(video_size=(720, 1280), video_length=129)
+        host.hunyuan_video_sampler = Mock()
+        host.hunyuan_video_sampler.predict = Mock(return_value=Mock())
+        with patch("msmodelslim.model.hunyuan_video.model_adapter.torch") as mock_torch, \
+                patch("msmodelslim.model.hunyuan_video.model_adapter.tqdm") as mock_tqdm, \
+                patch("msmodelslim.model.hunyuan_video.model_adapter.time"), \
+                patch("msmodelslim.model.hunyuan_video.model_adapter.logging"):
+            mock_tqdm.return_value.__iter__.return_value = iter([])
+            mock_torch.npu.Stream.return_value = Mock()
+            host.inference_dump_calib_data(dataset=[], inference_config=inference_config)
+        host.hunyuan_video_sampler.predict.assert_not_called()
 
     @pytest.fixture
     def mock_self(self):
@@ -516,7 +604,7 @@ class TestQuantizationContext:
 
         mock_self.no_sync = Mock(return_value=MockNoSync())
 
-        with HunyuanVideoModelAdapter.quantization_context(mock_self, None):
+        with mock_self.quantization_context():
             process_func()
 
         mock_self.transformer.named_modules.assert_called_once()

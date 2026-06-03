@@ -26,12 +26,12 @@ import sys
 import time
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
-from typing import Optional, Dict, Any, Tuple, Generator, List, Callable, ClassVar
+from typing import Optional, Dict, Any, Tuple, Generator, List, Callable, ClassVar, Union
 from importlib import import_module
-from types import MethodType
 
 import torch
 from torch import nn, distributed as dist
+from pydantic import BaseModel
 from tqdm import tqdm
 
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -311,11 +311,19 @@ class Wan2_2BaseModelAdapter(
         )
 
     # ===== 分区 4：基类运行时通用辅助 =====
-    def _runtime_value(self, inference_config: Any, name: str) -> Any:
+    def _runtime_value(
+        self,
+        inference_config: Optional[Union[BaseModel, Dict[str, Any]]],
+        name: str,
+    ) -> Any:
         """统一取值入口：优先 inference_config，未配置时回退到 model_args。"""
-        val = getattr(inference_config, name, None)
-        if val is not None:
-            return val
+        if inference_config is not None:
+            if isinstance(inference_config, dict):
+                val = inference_config.get(name)
+            else:
+                val = getattr(inference_config, name, None)
+            if val is not None:
+                return val
         return getattr(self.model_args, name, None)
 
     @contextmanager
@@ -867,7 +875,7 @@ class Wan2_2BaseModelAdapter(
                 x = self.o(x)
                 return x
 
-            module.forward = MethodType(new_forward, module)
+            module.forward = new_forward.__get__(module, module.__class__)
 
         def _wrap_cross_attention_forward(module: nn.Module):
             """包裹 WanCrossAttention 的 forward 方法"""
@@ -926,7 +934,7 @@ class Wan2_2BaseModelAdapter(
                 x = self.o(x)
                 return x
 
-            module.forward = MethodType(new_forward, module)
+            module.forward = new_forward.__get__(module, module.__class__)
 
         # 遍历并注入占位符
         for name, module in root_module.named_modules():

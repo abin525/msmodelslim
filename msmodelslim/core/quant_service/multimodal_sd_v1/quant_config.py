@@ -67,13 +67,12 @@ class MultimodalSDConfig(BaseModel):
         """
         解析 YAML 中的推理配置字典。
 
-        inference_config 与 model_config 互斥（二者同时存在时直接报错）；
-        兼容旧字段 model_config（告警）。
+        inference_config 为 MultimodalSDConfig 声明字段，由 Pydantic 解析到 self.inference_config
+        （不会进入 model_extra）。与迁移期 extra 字段 model_config 互斥；仅 model_config 时告警并回退读取。
         """
         extra = self.model_extra or {}
-        has_inference = self.inference_config is not None or "inference_config" in extra
         has_legacy_model = "model_config" in extra
-        if has_inference and has_legacy_model:
+        if self.inference_config is not None and has_legacy_model:
             raise SchemaValidateError(
                 "inference_config and model_config are mutually exclusive; please keep only one.",
             )
@@ -84,12 +83,6 @@ class MultimodalSDConfig(BaseModel):
                     f"inference_config must be dict, got {type(self.inference_config)}",
                 )
             return self.inference_config
-
-        if "inference_config" in extra:
-            raw = extra["inference_config"]
-            if not isinstance(raw, dict):
-                raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
-            return raw
 
         if "model_config" in extra:
             logging.warning(

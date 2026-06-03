@@ -23,10 +23,9 @@ import logging
 import random
 import sys
 import time
-from types import MethodType
 from importlib import import_module
 from pathlib import Path
-from typing import ClassVar, Optional, Dict, Any, Tuple, Generator, List, Literal, Callable
+from typing import ClassVar, Optional, Dict, Any, Tuple, Generator, List, Literal, Callable, Union
 
 import torch
 from torch import nn, distributed as dist
@@ -270,9 +269,8 @@ class HunyuanVideoModelAdapter(
             if seed is not None and seed >= 0:
                 random.seed(seed)
                 torch.manual_seed(seed)
-                if hasattr(torch, "npu"):
-                    torch.npu.manual_seed(seed)
-                    torch.npu.manual_seed_all(seed)
+                torch.npu.manual_seed(seed)
+                torch.npu.manual_seed_all(seed)
 
             begin = time.time()
             self.hunyuan_video_sampler.predict(
@@ -315,11 +313,19 @@ class HunyuanVideoModelAdapter(
         return _ctx()
 
     # ===== 分区 4：运行时通用辅助 =====
-    def _runtime_value(self, inference_config: Any, name: str) -> Any:
+    def _runtime_value(
+        self,
+        inference_config: Optional[Union[BaseModel, Dict[str, Any]]],
+        name: str,
+    ) -> Any:
         """推理执行期通用取值钩子：优先 inference_config，回退到 model_args。"""
-        val = getattr(inference_config, name, None)
-        if val is not None:
-            return val
+        if inference_config is not None:
+            if isinstance(inference_config, dict):
+                val = inference_config.get(name)
+            else:
+                val = getattr(inference_config, name, None)
+            if val is not None:
+                return val
         return getattr(self.model_args, name, None)
 
     # ===== 分区 5：私有参数桥接（配置与解析） =====
@@ -775,7 +781,7 @@ class HunyuanVideoModelAdapter(
 
                 return img, txt
 
-            module.forward = MethodType(new_forward, module)
+            module.forward = new_forward.__get__(module, module.__class__)
 
         def _wrap_single_forward(module: nn.Module):
             """包裹 MMSingleStreamBlock 的 forward 方法"""
@@ -892,7 +898,7 @@ class HunyuanVideoModelAdapter(
                 output = self.linear2(torch.cat((attn, self.mlp_act(mlp)), 2))
                 return x + apply_gate(output, gate=mod_gate)
 
-            module.forward = MethodType(new_forward, module)
+            module.forward = new_forward.__get__(module, module.__class__)
 
         # 遍历并注入占位符
         for name, module in root_module.named_modules():

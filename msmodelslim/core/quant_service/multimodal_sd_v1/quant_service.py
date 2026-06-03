@@ -45,6 +45,24 @@ from .quant_config import (
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
 
 
+def _require_expert_calib_in_dict(
+    expert_name: str,
+    calib_data: dict,
+    models: dict,
+) -> None:
+    if expert_name in calib_data:
+        return
+    expected = ", ".join(sorted(models.keys()))
+    available = ", ".join(sorted(calib_data.keys())) if calib_data else "(empty)"
+    raise SchemaValidateError(
+        f"calib data missing for expert '{expert_name}'. "
+        f"init_model experts: [{expected}]; calib_data keys: [{available}]. "
+        f"Check multimodal_sd_config.dump_config (enable_dump, dump_data_dir), "
+        f"calibration pth paths (calib_data_<task>_<expert>.pth), "
+        f"and that prepare_calib_data or run_calib_inference completed for every expert.",
+    )
+
+
 class MultimodalSDModelslimV1QuantServiceConfig(QuantServiceConfig):
     """multimodal_sd_modelslim_v1 量化服务配置，用于插件选择与 QuantService 初始化。"""
     apiversion: Literal["multimodal_sd_modelslim_v1"] = "multimodal_sd_modelslim_v1"
@@ -132,9 +150,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
         for expert_name, expert_model in models.items():
             get_logger().info(f"========== Quantizing {expert_name} ==========")
 
-            if expert_name not in calib_data:
-                get_logger().error(f"========== Calib data missing {expert_name}, continued ==========")
-                continue
+            _require_expert_calib_in_dict(expert_name, calib_data, models)
 
             model_adapter.transformer = expert_model
 
@@ -205,9 +221,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
         for expert_name, expert_model in models.items():
             get_logger().info(f"========== Quantizing {expert_name} ==========")
 
-            if expert_name not in calib_data:
-                get_logger().error(f"========== Calib data missing {expert_name}, continued ==========")
-                continue
+            _require_expert_calib_in_dict(expert_name, calib_data, models)
 
             expert_adapter = model_adapter.get_expert_adapter(expert_name)
 

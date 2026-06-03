@@ -142,6 +142,14 @@ class TestResolveInferenceRaw:
     def test_resolve_inference_raw_returns_dict_when_only_inference_config_set():
         cfg = MultimodalSDConfig(dump_config=DumpConfig(), inference_config={"infer_steps": 50})
         assert cfg.resolve_inference_raw() == {"infer_steps": 50}
+        assert "inference_config" not in (cfg.model_extra or {})
+
+    @staticmethod
+    def test_resolve_inference_raw_uses_declared_field_not_model_extra_for_inference_config():
+        """Pydantic v2：声明字段 inference_config 落在 self.inference_config，不进入 model_extra。"""
+        cfg = MultimodalSDConfig(dump_config=DumpConfig(), inference_config={"size": "720p"})
+        assert cfg.inference_config == {"size": "720p"}
+        assert cfg.resolve_inference_raw() == {"size": "720p"}
 
     @staticmethod
     def test_resolve_inference_raw_returns_legacy_model_config_when_only_model_config_set():

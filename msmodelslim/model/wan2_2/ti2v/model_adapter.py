@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 """
 
 import logging
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List, Literal, Optional
 
 import torch.nn as nn
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -46,16 +46,16 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
 
     class Wan2_2TI2VInferenceConfig(BaseModel):
         model_config = ConfigDict(extra="forbid")
-        size: str | None = "1280*704"
-        frame_num: int | None = 81
-        sample_shift: float | None = 5.0
-        sample_solver: Literal["unipc", "dpm++"] | None = "unipc"
-        sample_steps: int | None = 50
-        sample_guide_scale: float | None = 5.0
-        base_seed: int | None = None
-        offload_model: bool | None = None
-        task: str | None = "ti2v-5B"
-        convert_model_dtype: bool | None = None
+        size: Optional[str] = "1280*704"
+        frame_num: Optional[int] = 81
+        sample_shift: Optional[float] = 5.0
+        sample_solver: Optional[Literal["unipc", "dpm++"]] = "unipc"
+        sample_steps: Optional[int] = 50
+        sample_guide_scale: Optional[float] = 5.0
+        base_seed: Optional[int] = None
+        offload_model: Optional[bool] = None
+        task: Optional[str] = "ti2v-5B"
+        convert_model_dtype: Optional[bool] = None
 
         @model_validator(mode='before')
         @classmethod
