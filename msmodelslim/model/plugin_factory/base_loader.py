@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from importlib import import_module
 from pathlib import Path
 from typing import Dict
@@ -48,8 +49,8 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
 
     @staticmethod
     def check_requirements(
-            plugin_name: str,
-            requirements: Dict[str, str],
+        plugin_name: str,
+        requirements: Dict[str, str],
     ) -> bool:
         DependencyChecker.set_plugin(plugin_name, requirements)
         try:
@@ -62,9 +63,9 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
             return False
 
     def precheck(
-            self,
-            model_type: str,
-            model_path: Path,
+        self,
+        model_type: str,
+        model_path: Path,
     ) -> None:
         del model_path
         plugin_name = f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}"
@@ -89,18 +90,17 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
         )
 
     def load(
-            self,
-            model_type: str,
-            model_path: Path,
-            trust_remote_code: bool = False,
+        self,
+        model_type: str,
+        model_path: Path,
+        trust_remote_code: bool = False,
     ):
         if ":" not in self.ADAPTER_CLASS_PATH:
             raise UnsupportedError(
-                f"Loader '{type(self).__name__}' must define ADAPTER_CLASS_PATH in "
-                f"'module.path:ClassName' format."
+                f"Loader '{type(self).__name__}' must define ADAPTER_CLASS_PATH in 'module.path:ClassName' format."
             )
         module_path, class_name = self.ADAPTER_CLASS_PATH.split(":", 1)
-        
+
         if not self._is_match:
             pip_args = " ".join([f'"{pkg}{spec}"' for pkg, spec in self._requirements.items()])
             action_msg = f"Dependency version mismatch detected. Please run: pip install {pip_args}"
@@ -119,10 +119,8 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
                 attr = getattr(adapter_instance, attr_name)
                 if not callable(attr):
                     continue
-                
-                decorated_func = exception_handler(
-                    err_cls=Exception, ms_err_cls=VersionError, action=action_msg
-                )(attr)
+
+                decorated_func = exception_handler(err_cls=Exception, ms_err_cls=VersionError, action=action_msg)(attr)
                 try:
                     setattr(adapter_instance, attr_name, decorated_func)
                 except AttributeError:
@@ -131,13 +129,12 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
 
         adapter_module = import_module(module_path)
         adapter_class = getattr(adapter_module, class_name)
-        self.check_requirements( 
-            plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}", 
-            requirements=get_require_packages(adapter_class), 
+        self.check_requirements(
+            plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}",
+            requirements=get_require_packages(adapter_class),
         )
         return adapter_class(
             model_type=model_type,
             model_path=model_path,
             trust_remote_code=trust_remote_code,
         )
-
