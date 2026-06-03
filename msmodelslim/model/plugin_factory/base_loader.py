@@ -131,6 +131,10 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
 
         adapter_module = import_module(module_path)
         adapter_class = getattr(adapter_module, class_name)
+        self.check_requirements( 
+            plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}", 
+            requirements=get_require_packages(adapter_class), 
+        )
         return adapter_class(
             model_type=model_type,
             model_path=model_path,
