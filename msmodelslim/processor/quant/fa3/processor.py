@@ -19,11 +19,11 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Optional, Literal, List
+from typing import Optional, Literal, List, Annotated
 
 import torch
 import torch.distributed as dist
-from pydantic import Field, ConfigDict
+from pydantic import Field, AfterValidator
 from torch import nn
 
 from msmodelslim.ir.api import calculate_qparam
@@ -37,16 +37,19 @@ from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.distributed.dist_helper import DistHelper
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from .interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 
 
 class FA3QuantProcessorConfig(AutoProcessorConfig):
     type: Literal["fa3_quant"] = "fa3_quant"
     qconfig: Optional[QConfig] = Field(default=None, description="量化配置，默认使用INT8 per-head symmetric")
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
-
-    model_config = ConfigDict(extra="forbid")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: ["*"], description="包含的模块名称"
+    )
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: [], description="排除的模块名称"
+    )
 
     def __init__(self, **data):
         super().__init__(**data)
@@ -152,7 +155,7 @@ class FA3QuantProcessor(AutoSessionProcessor):
                 # per-head 需要从 observer 获取统计数据
                 if submodule.min_val is None:
                     raise UnsupportedError(
-                        "FA3 quantization at %s collected no calibration data",
+                        f"FA3 quantization at {name} collected no calibration data",
                         action="Please ensure a calibration run covers this attention path before postprocess",
                     )
                 # 形状 (1, H, 1, 1) → (H,)

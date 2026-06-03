@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 
 from typing import Any, List, Type, ClassVar, Union, Set, Literal, get_origin, get_args
 
-from pydantic import BaseModel, ConfigDict, BeforeValidator, TypeAdapter, Field, model_validator, SerializeAsAny
+from pydantic import BaseModel, BeforeValidator, TypeAdapter, Field, model_validator, SerializeAsAny
 from torch import nn
 from typing_extensions import Annotated
 from typing_extensions import Self
@@ -30,12 +30,11 @@ from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.processor import BaseProcessor
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.validation.validation_state import add_validation_error, set_validation_context
 
 
 class AutoProcessorConfig(BaseModel):
     type: str
-
-    model_config = ConfigDict(extra="forbid")
 
     _registry: ClassVar[Set[Type[Self]]] = set()
 
@@ -69,14 +68,20 @@ class AutoProcessorConfig(BaseModel):
 
 def validate_auto_processor_config_list(v: Any) -> List['AutoProcessorConfig']:
     if isinstance(v, list):
+        # spec 是所有架构的统一前缀，在 BeforeValidator 中设置
+        set_validation_context(path_prefix="spec.")
         validated_configs = []
-        for item in v:
-            if isinstance(item, dict):
-                validated_configs.append(AutoProcessorConfig.model_validate(item))
-            elif isinstance(item, AutoProcessorConfig):
+        for i, item in enumerate(v):
+            if isinstance(item, AutoProcessorConfig):
+                validated_configs.append(item)
+            elif isinstance(item, dict):
                 validated_configs.append(item)
             else:
-                raise ValueError(f"Invalid config item type: {type(item)}")
+                add_validation_error(
+                    f"process.{i}: Invalid config item: expected dict with 'type' field, "
+                    f"got {type(item).__name__}={item!r}. "
+                    f"Check YAML indentation - item may be incorrectly nested under another field."
+                )
         return validated_configs
     raise ValueError("Expected a list of AutoProcessorConfig or dict")
 

@@ -19,9 +19,9 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Optional, Literal
+from typing import List, Optional, Literal, Annotated
 
-from pydantic import Field, ConfigDict, model_validator
+from pydantic import Field, model_validator, AfterValidator
 import torch
 from torch import distributed as dist
 from torch import nn
@@ -30,24 +30,36 @@ from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.quantizer.linear import LinearQuantizer, LinearQConfig
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
-from msmodelslim.utils.config_map import ConfigSet, warning_unmatched_pattern
+from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.distributed import DistHelper, DistributedTaskScheduler
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.utils.validation.pydantic import validate_str_length
 
 
 class LinearProcessorConfig(AutoProcessorConfig):
     type: Literal["linear_quant"] = "linear_quant"
     qconfig: LinearQConfig = Field(description="量化配置")
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
-
-    model_config = ConfigDict(extra="forbid")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: ["*"], description="包含的模块名称"
+    )
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: [], description="排除的模块名称"
+    )
 
     @model_validator(mode='after')
     def validate_qconfig(self) -> 'LinearProcessorConfig':
         """校验qconfig字段中的量化配置"""
         LinearQuantizer(self.qconfig).validate_config()
         return self
+
+
+def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
+    unmatched_keys = config_set.unmatched_keys()
+    unmatched_keys = list(filter(lambda x: x != "*", unmatched_keys))
+    if unmatched_keys:
+        get_logger().warning(
+            "These %s patterns are not matched any module, please ensure this is as expected: %s", name, unmatched_keys
+        )
 
 
 @QABCRegistry.register(dispatch_key=LinearProcessorConfig, abc_class=AutoSessionProcessor)
@@ -89,8 +101,8 @@ class LinearQuantProcessor(AutoSessionProcessor):
         return temp_quantizer.support_distributed()
 
     def post_run(self) -> None:
-        warning_unmatched_pattern("include", self.include)
-        warning_unmatched_pattern("exclude", self.exclude)
+        _warning_unmatched_pattern("include", self.include)
+        _warning_unmatched_pattern("exclude", self.exclude)
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         # 在preprocess时创建DistHelper，传入prefix信息

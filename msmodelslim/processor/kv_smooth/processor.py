@@ -33,11 +33,11 @@ from msmodelslim.utils.config_map import (
     ConfigSet,
     format_module_full_name,
     is_module_selected,
-    warning_unmatched_pattern,
 )
 from msmodelslim.utils.exception import ToDoError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.validation.value import greater_than_zero
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from .fused_interface import KVSmoothFusedInterface, KVSmoothFusedType, KVSmoothFusedUnit
 from .listener import KVCacheListenerManager
 
@@ -70,8 +70,12 @@ class KeyStatesMaximumCollector:
 class KVSmoothProcessorConfig(AutoProcessorConfig):
     type: Literal["kv_smooth"] = "kv_smooth"
     smooth_factor: Annotated[float, AfterValidator(greater_than_zero)] = 1.0
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=lambda: [], description="排除的模块名称")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: ["*"], description="包含的模块名称"
+    )
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: [], description="排除的模块名称"
+    )
 
 
 @QABCRegistry.register(dispatch_key=KVSmoothProcessorConfig, abc_class=AutoSessionProcessor)
@@ -126,6 +130,17 @@ class KVSmoothProcessor(AutoSessionProcessor):
                 action='Please ensure the module is a linear or norm layer',
             )
 
+    @staticmethod
+    def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
+        unmatched_keys = config_set.unmatched_keys()
+        unmatched_keys = list(filter(lambda x: x != "*", unmatched_keys))
+        if unmatched_keys:
+            get_logger().warning(
+                "These %s patterns are not matched any module, please ensure this is as expected: %s",
+                name,
+                unmatched_keys,
+            )
+
     def is_data_free(self) -> bool:
         return False
 
@@ -145,8 +160,8 @@ class KVSmoothProcessor(AutoSessionProcessor):
         get_logger().debug("fused_subgraph: %s", self.fused_units_map)
 
     def post_run(self) -> None:
-        warning_unmatched_pattern("include", self.include)
-        warning_unmatched_pattern("exclude", self.exclude)
+        self._warning_unmatched_pattern("include", self.include)
+        self._warning_unmatched_pattern("exclude", self.exclude)
         get_logger().info("Smooth kvcache success")
 
     def preprocess(self, request: BatchProcessRequest) -> None:
@@ -202,12 +217,8 @@ class KVSmoothProcessor(AutoSessionProcessor):
         num_key_value_heads = self.adapter.get_num_key_value_heads()
         num_key_value_groups = self.adapter.get_num_key_value_groups()
         get_logger().debug(
-            "head_dim: %s, "
-            "num_key_value_heads: %s, "
-            "num_key_value_groups: %s, "
-            "key_abs_max.max: %s, "
-            "key_abs_max.min: %s, "
-            "key_abs_max.mean: %s",
+            "head_dim: %s, num_key_value_heads: %s, num_key_value_groups: %s, "
+            "key_abs_max.max: %s, key_abs_max.min: %s, key_abs_max.mean: %s",
             head_dim,
             num_key_value_heads,
             num_key_value_groups,

@@ -19,7 +19,7 @@
  	 extend-ignore-identifiers-re = [".*Unc.*", ".*_thw",
  	     ".*UE8M0.*", ".*[UE4M3|ue4m3].*", ".*eles.*", ".*fo.*", ".*ba.*",
  	     ".*ot.*", ".*[Tt]h[rR].*"]
- 	 extend-ignore-words-re = ["CANN", "cann","ND","alog"]
+ 	 extend-ignore-words-re = ["CANN", "cann","ND","alog","datas"]
  	 extend-ignore-re = []
 
  	 [default.extend-identifiers]
@@ -58,7 +58,6 @@
  	 arange = "arange"
  	 NDArray = "NDArray"
  	 EOFError = "EOFError"
-	 datas = "datas"
 
  	 [type.py.extend-words]
 

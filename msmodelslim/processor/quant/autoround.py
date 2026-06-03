@@ -19,10 +19,10 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Dict, Any, List, Optional, Literal, Tuple, Union
+from typing import Annotated, Dict, Any, List, Optional, Literal, Tuple, Union
 
 import torch
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, AfterValidator, model_validator
 from torch import nn
 
 import msmodelslim.ir as qir
@@ -31,9 +31,10 @@ from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.quantizer.base import QConfig
 from msmodelslim.core.quantizer.linear import LinearQConfig
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
-from msmodelslim.utils.config_map import ConfigSet, warning_unmatched_pattern
+from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import logger_setter, get_logger
+from msmodelslim.utils.validation.pydantic import greater_than_zero, validate_str_length
 from .autoround_utils.trainer import BlockQuantTrainer
 from .autoround_utils.utils import get_shared_keys
 from .autoround_utils.wrapper import WrapperLinear
@@ -136,7 +137,7 @@ def _extract_input_ids(request_datas: List[Tuple[List[Any], Dict[str, Any]]]) ->
 def _convert_request_datas_format(
     request_datas: List[Tuple[List[Any], Dict[str, Any]]],
 ) -> Tuple[List[Any], Dict[str, Any]]:
-    """将request data格式转换为训练器所需的格式  # typos: ignore datas
+    """将request.datas格式转换为训练器所需的格式
 
     Args:
         request_datas: 请求数据列表
@@ -207,7 +208,7 @@ def _wrapper_block(
     unquantized_layers = []
 
     get_logger().debug(
-        "Starting to wrap block with %s, %s, %s",
+        "Starting to wrap block with enable_minmax_tuning=%s, enable_round_tuning=%s, enable_trainable_smooth=%s",
         enable_minmax_tuning,
         enable_round_tuning,
         enable_trainable_smooth,
@@ -392,6 +393,23 @@ def _should_apply_strategy(
     return should_apply
 
 
+def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
+    """警告未匹配的模式
+
+    Args:
+        name: 模式名称
+        config_set: 配置集合
+    """
+    unmatched_keys = config_set.unmatched_keys()
+    unmatched_keys = [key for key in unmatched_keys if key != "*"]
+    if unmatched_keys:
+        get_logger().warning(
+            "These %s patterns are not matched any module, please ensure this is as expected: %s",
+            name,
+            unmatched_keys,
+        )
+
+
 def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLinear:
     """创建fake quantizer
 
@@ -425,8 +443,12 @@ def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLine
 
 class QuantStrategyConfig(BaseModel):
     qconfig: LinearQConfig = Field(description="量化配置")
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=list, description="排除的模块名称")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: ["*"], description="包含的模块名称"
+    )
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=list, description="排除的模块名称"
+    )
 
 
 def _validate_quantization_strategies(strategies: List[QuantStrategyConfig]) -> None:
@@ -498,7 +520,7 @@ def _validate_qconfig_group_size(qconfig: QConfig, field_path: str) -> None:
 
 class AutoroundProcessorConfig(AutoProcessorConfig):
     type: Literal["autoround_quant"] = Field(default="autoround_quant", description="处理器类型标识")
-    iters: int = Field(default=10, gt=0, description="迭代次数，必须大于0")
+    iters: Annotated[int, AfterValidator(greater_than_zero)] = Field(default=10, description="迭代次数，必须大于0")
     enable_minmax_tuning: bool = Field(default=True, description="是否启用最小最大值调优")
     enable_round_tuning: bool = Field(default=True, description="是否启用舍入调优")
     strategies: List[QuantStrategyConfig] = Field(default_factory=list, description="量化策略配置列表")
@@ -595,7 +617,7 @@ class AutoroundQuantProcessor(AutoSessionProcessor):
             self.enable_quanted_input,
         )
 
-        input_ids, input_others = _convert_request_datas_format(request.datas)  # typos: ignore
+        input_ids, input_others = _convert_request_datas_format(request.datas)
         get_logger().debug("Converted input data: %s input_ids, %s input_others", len(input_ids), len(input_others))
 
         if self.quantized_output is not None:
@@ -671,8 +693,8 @@ class AutoroundQuantProcessor(AutoSessionProcessor):
                     get_logger().debug("Applied strategy %s to layer '%s'", i, layer_name)
 
             get_logger().info("Strategy %s applied to %s layers", i, strategy_applied_count)
-            warning_unmatched_pattern(f"{i}.include", include_set)
-            warning_unmatched_pattern(f"{i}.exclude", exclude_set)
+            _warning_unmatched_pattern(f"{i}.include", include_set)
+            _warning_unmatched_pattern(f"{i}.exclude", exclude_set)
 
         get_logger().info("Layer configuration built: %s layers configured", len(layer_config))
         return layer_config

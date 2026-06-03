@@ -23,13 +23,14 @@ import torch
 import functools
 from torch import nn
 from contextlib import nullcontext, AbstractContextManager
-from pydantic import BaseModel, Field, computed_field, model_validator
-from typing import List, Optional, Literal, Callable, Any, Union
+from pydantic import BaseModel, Field, computed_field, model_validator, AfterValidator
+from typing import Annotated, List, Optional, Literal, Callable, Any, Union
 import msmodelslim.ir as qir
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.quantizer.linear import LinearQConfig
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from msmodelslim.processor.flat_quant.trainer import LayerTrainer
 from msmodelslim.processor.flat_quant.flat_quant_interface import FlatQuantInterface
 from msmodelslim.utils.config_map import ConfigSet
@@ -42,21 +43,33 @@ from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear im
 )
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 
+import importlib
+
+npu_available = importlib.util.find_spec("torch_npu") is not None
+
 
 class QuantStrategyConfig(BaseModel):
     """量化策略配置：定义量化参数、包含/排除模块规则"""
 
     qconfig: LinearQConfig = Field(description="量化配置参数")
-    include: List[str] = Field(default_factory=lambda: ["*"], description="要包含的模块名称（支持通配符 *）")
-    exclude: List[str] = Field(default_factory=list, description="要排除的模块名称（优先于 include）")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: ["*"], description="要包含的模块名称（支持通配符 *）"
+    )
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=list, description="要排除的模块名称（优先于 include）"
+    )
 
 
 class FlatQuantProcessorConfig(AutoProcessorConfig):
     """FlatQuant处理器配置：定义量化训练参数、策略、混合精度等"""
 
     type: Literal["flatquant"] = Field(default="flatquant", description="处理器类型标识，固定为 'flatquant'")
-    include: List[str] = Field(default_factory=lambda: ["*"], init=True, description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=lambda: [], init=True, description="排除的模块名称")
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: ["*"], init=True, description="包含的模块名称"
+    )
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=lambda: [], init=True, description="排除的模块名称"
+    )
     strategies: List[QuantStrategyConfig] = Field(default=[], init=False, description="量化策略配置列表")
 
     seed: int = Field(default=0, init=False, description="随机种子，用于复现结果")
@@ -155,8 +168,8 @@ class FlatQuantProcessor(AutoSessionProcessor):
         self.float_output = None
         self.layer_trainer = LayerTrainer(self.config)
         self.layer_quantizer = None
-        self.device = None
-        self.dtype_dict = None
+        self.device = ''
+        self.dtype_dict = {}
 
     def pre_run(self) -> None:
         """模型预处理阶段：设置为评估模式，冻结参数，执行全局量化插入并清空缓存"""

@@ -19,9 +19,9 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Optional, Literal, Dict, Any
+from typing import Annotated, List, Optional, Literal, Dict, Any
 
-from pydantic import Field
+from pydantic import Field, AfterValidator
 from torch import nn
 
 from msmodelslim.ir.qal.qregistry import QABCRegistry
@@ -31,9 +31,9 @@ from msmodelslim.utils.config_map import (
     ConfigSet,
     format_module_full_name,
     is_module_selected,
-    warning_unmatched_pattern,
 )
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.utils.validation.pydantic import in_range, validate_str_length
 from msmodelslim.processor.sparse.admm import AdmmPruner
 from msmodelslim.ir.w16a16s import W16A16sLinear
 
@@ -42,9 +42,33 @@ class FloatSparseProcessorConfig(AutoProcessorConfig):
     """浮点稀疏处理器配置类：继承自自动处理器配置基类"""
 
     type: Literal["float_sparse"] = "float_sparse"
-    sparse_ratio: float = Field(default=0.3, ge=0.0, le=1.0, description="Sparse ratio")
-    include: List[str] = Field(default_factory=list, description="Included module names")
-    exclude: List[str] = Field(default_factory=list, description="Excluded module names")
+    sparse_ratio: Annotated[float, AfterValidator(in_range(min_val=0.0, max_val=1.0))] = Field(
+        default=0.3, description="Sparse ratio"
+    )
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=list, description="Included module names"
+    )
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
+        default_factory=list, description="Excluded module names"
+    )
+
+
+def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
+    """
+    警告未匹配的模式
+
+    Args:
+        name: 模式名称
+        config_set: 配置集合
+    """
+    unmatched_keys = config_set.unmatched_keys()
+    unmatched_keys = list(filter(lambda x: x != "*", unmatched_keys))
+    if unmatched_keys:
+        get_logger().warning(
+            "These %s patterns are not matched any module, please ensure this is as expected: %s",
+            name,
+            unmatched_keys,
+        )
 
 
 @QABCRegistry.register(dispatch_key=FloatSparseProcessorConfig, abc_class=AutoSessionProcessor)
@@ -93,8 +117,8 @@ class FloatSparseProcessor(AutoSessionProcessor):
 
     def post_run(self) -> None:
         """运行后处理：检查未匹配的模式并发出警告"""
-        warning_unmatched_pattern("include", self.include)
-        warning_unmatched_pattern("exclude", self.exclude)
+        _warning_unmatched_pattern("include", self.include)
+        _warning_unmatched_pattern("exclude", self.exclude)
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         """
@@ -181,9 +205,16 @@ class FloatSparseProcessor(AutoSessionProcessor):
                 inputs: 输入数据
                 outputs: 输出数据
             """
-            inp = inputs[0] if inputs else None
-            if full_name in self.admm_pruners and inp is not None:
-                self.admm_pruners[full_name].add_batch(inp.detach())
+            # 收集输入数据
+            inp = None
+            if inputs and len(inputs) > 0:
+                inp = inputs[0]
+
+            # 更新ADMM稀疏器
+            if full_name in self.admm_pruners:
+                admm_pruner = self.admm_pruners[full_name]
+                if inp is not None:
+                    admm_pruner.add_batch(inp.detach())
 
         # 注册hook并保存句柄
         hook_handle = module.register_forward_hook(forward_hook)
@@ -201,7 +232,7 @@ class FloatSparseProcessor(AutoSessionProcessor):
         """
 
         for name, _ in module.named_modules():
-            full_name = format_module_full_name(prefix, name)
+            full_name = f"{prefix}.{name}" if prefix != "" else name
 
             # 检查是否有对应的ADMM稀疏器
             if full_name not in self.admm_pruners:

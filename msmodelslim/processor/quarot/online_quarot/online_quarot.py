@@ -19,35 +19,87 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Literal, Optional, Dict, Callable
+from typing import Annotated, List, Literal, Optional, Dict, Callable
 
 from torch import nn
-from pydantic import field_validator
+from pydantic import field_validator, AfterValidator
 
 import msmodelslim.ir as qir
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from msmodelslim.utils.config_map import ConfigSet
-from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.ir.quarot import RotationType
 from .online_quarot_interface import OnlineQuaRotInterface, RotationConfig
-from ..common.quarot_utils import create_rot, rotate_linear, convert_hookir_to_wrapper, validate_block_size_value
+from ..common.quarot_utils import create_rot, is_power_of_two, rotate_linear
 
 
 class OnlineQuaRotProcessorConfig(AutoProcessorConfig):
     """简化的在线旋转处理器配置类"""
 
     type: Literal["online_quarot"] = "online_quarot"
-    include: Optional[List[str]] = None  # 包含模式列表
-    exclude: Optional[List[str]] = None  # 排除模式列表
+    include: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = None
+    exclude: Optional[List[Annotated[str, AfterValidator(validate_str_length())]]] = None
     block_size: int = -1  # 块大小（默认值，可被 RotationConfig 中的 block_size 覆盖）
 
     @field_validator('block_size')
     @classmethod
     def validate_block_size(cls, v):
-        return validate_block_size_value(v)
+        """校验 block_size：取值范围为-1或大于0且为2的幂的整数"""
+        if v == -1:
+            return v
+        if v <= 0 or not is_power_of_two(v):
+            raise SchemaValidateError(f"block_size must be -1 or a positive power of 2, got {v}")
+        return v
+
+
+def _get_full_module_name(target_module: nn.Module, request: BatchProcessRequest) -> str:
+    """
+    通过遍历request.module获取完整的模块名称。
+    """
+    for name, module in request.module.named_modules():
+        if module is target_module:
+            # 拼接完整路径：request.name + 相对路径
+            full_name = f"{request.name}.{name}" if name else request.name
+            return full_name
+
+    # 如果找不到，抛出UnsupportedError
+    raise UnsupportedError(f"Cannot find full module name for {target_module}")
+
+
+def _convert_hookir_to_wrapper(model: nn.Module) -> None:
+    """
+    将模型中的HookIR转换为Wrapper
+
+    Args:
+        model: 要处理的模型
+    """
+    # 遍历模型中的所有子模块
+    for name, sub_module in model.named_modules():
+        if hasattr(sub_module, '_forward_pre_hooks'):
+            # 遍历模块的所有前向钩子
+            for hook in sub_module._forward_pre_hooks.values():
+                # 检查是否是HookIR类型
+                if isinstance(hook, qir.HookIR):
+                    # 将hook_ir转换为wrapper
+                    wrapper = hook.wrapper_module(sub_module)
+                    # 将wrapper替换模块
+                    model.set_submodule(name, wrapper)
+                    get_logger().info("Converted %s to wrapper for module: %s", type(hook), name)
+
+        if hasattr(sub_module, '_forward_hooks'):
+            # 遍历模块的所有后向钩子
+            for hook in sub_module._forward_hooks.values():
+                # 检查是否是HookIR类型
+                if isinstance(hook, qir.HookIR):
+                    # 将hook_ir转换为wrapper
+                    wrapper = hook.wrapper_module(sub_module)
+                    # 将wrapper替换模块
+                    model.set_submodule(name, wrapper)
+                    get_logger().info("Converted %s to wrapper for module: %s", type(hook), name)
 
 
 @QABCRegistry.register(dispatch_key=OnlineQuaRotProcessorConfig, abc_class=AutoSessionProcessor)
@@ -143,7 +195,7 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
             )
             self.rotation_infos[module_name] = rotation_info
 
-        get_logger().info("Initialized %s rotation configurations", len(self.rotation_infos))
+        get_logger().info("Initialized %d rotation configurations", len(self.rotation_infos))
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         """为每个层应用旋转"""
@@ -169,7 +221,7 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
 
     def post_run(self) -> None:
         """后处理阶段：转换 HookIR 为 WrapperIR"""
-        convert_hookir_to_wrapper(self.model)
+        _convert_hookir_to_wrapper(self.model)
         get_logger().info("Converted all HookIR to WrapperIR")
 
     def _should_apply_rotation(self, module_name: str) -> bool:
@@ -316,8 +368,6 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         except UnsupportedError as e:
             raise UnsupportedError(
                 f"Failed to apply offline rotation to {full_module_name}: {e}",
-                full_module_name,
-                e,
                 action="Please check the rotation matrix size matches the weight dimensions",
             ) from e
 

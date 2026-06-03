@@ -21,10 +21,10 @@ See the Mulan PSL v2 for more details.
 
 import re
 from collections import defaultdict
-from typing import List, Optional, Dict, Literal
+from typing import List, Optional, Dict, Literal, Annotated
 
 import torch
-from pydantic import ConfigDict
+from pydantic import AfterValidator, Field
 from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -34,12 +34,13 @@ from msmodelslim.ir import FakeQuantDynamicCache
 from msmodelslim.ir.qal.qbase import QScope
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
-from msmodelslim.utils.config_map import ConfigSet, warning_unmatched_pattern
+from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.graph_utils import get_module_by_name
 from msmodelslim.utils.exception import VersionError, UnsupportedError
 from msmodelslim.utils.function_hijacker import hijack_function
 from msmodelslim.utils.hook_utils import add_before_hook, add_after_hook, restore_target
 from msmodelslim.utils.logging import get_logger, logger_setter
+from msmodelslim.utils.validation.pydantic import validate_str_length
 
 DYNAMIC_AVAILABLE = True
 try:
@@ -55,10 +56,26 @@ LAYER_IDX_NAME = "layer_idx" if DYNAMIC_AVAILABLE else None
 class DynamicCacheProcessorConfig(AutoProcessorConfig):
     type: Literal['dynamic_cache'] = "dynamic_cache"
     qconfig: QConfig
-    include: List[str] = []
-    exclude: List[str] = []
+    include: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list)
+    exclude: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list)
 
-    model_config = ConfigDict(extra="forbid")
+
+def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
+    unmatched_keys = config_set.unmatched_keys()
+    unmatched_keys = list(filter(lambda x: x != "*", unmatched_keys))
+    if unmatched_keys:
+        get_logger().warning(
+            "These %s patterns are not matched any module, please ensure this is as expected: %s", name, unmatched_keys
+        )
+
+
+def _get_module_by_name(model: nn.Module, submodule_key: str) -> nn.Module:
+    """根据名称获取模块"""
+    module_tokens = submodule_key.split('.')
+    cur_mod = model
+    for s in module_tokens:
+        cur_mod = getattr(cur_mod, s)
+    return cur_mod
 
 
 def _detect_attention_layers(model: torch.nn.Module) -> Dict[int, str]:
@@ -148,8 +165,8 @@ class DynamicCacheQuantProcessor(AutoSessionProcessor):
         self._trigger_hook_installed = True
 
     def postprocess(self, _: BatchProcessRequest) -> None:
-        warning_unmatched_pattern("include", self.include)
-        warning_unmatched_pattern("exclude", self.exclude)
+        _warning_unmatched_pattern("include", self.include)
+        _warning_unmatched_pattern("exclude", self.exclude)
         attention_layers = _detect_attention_layers(self.model)
         for layer_idx, attention_prefix in attention_layers.items():
             mod = get_module_by_name(self.model, attention_prefix)
@@ -228,8 +245,8 @@ class DynamicCacheQuantProcessor(AutoSessionProcessor):
                 "try to hook on %s.%s, "
                 "this may influence other model's inference!",
                 self.cache_target[0].__name__,
+                self.cache_target[0].__name__,
                 self.cache_target[1],
-                "this may influence other model's inference!",
             )
             add_after_hook(self.cache_target, self._fake_quant_update)
             self._use_global_hook = True
