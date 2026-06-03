@@ -113,6 +113,7 @@ class AutoSaverProcessor(AutoSessionProcessor):
             qir.FakeQuantDynamicCache: self.on_dynamic_cache,
             qir.FakeQuantActivationPerHead: self.on_activation_per_head,
             qir.FakeQuantActivationPerToken: self.on_activation_per_token,
+            qir.FakeQuantActivationPerTensor: self.on_activation_per_tensor,
             qir.W16A16sLinear: self.on_w16a16s,
             qir.QuarotOnlineHeadRotationWrapper: self.on_rotation_wrapper,
             qir.QuarotOnlineKroneckerRotationWrapper: self.on_kronecker_rotation_wrapper,
@@ -121,7 +122,6 @@ class AutoSaverProcessor(AutoSessionProcessor):
             qir.WFP8AFP8DynamicPerChannelFakeQuantLinear: self.on_wfp8afp8_dynamic_per_channel,
             qir.FlatQuantOnlineWrapper: self.on_flat_clip_wrapper,
             qir.NonFusionSmoothQuantWrapper: self.on_non_fusion_smooth_quant_wrapper,
-            qir.PValuesQuant: self.on_pvalues
         }
 
     def support_distributed(self) -> bool:
@@ -227,9 +227,6 @@ class AutoSaverProcessor(AutoSessionProcessor):
     def on_dynamic_cache(self, prefix: str, module: qir.FakeQuantDynamicCache):
         raise NotImplementedError(f"You should implement the on_dynamic_cache method for {self.__class__.__name__}")
     
-    def on_pvalues(self, prefix: str, module: qir.PValuesQuant):
-        raise NotImplementedError(f"You should implement the on_pvalues method for {self.__class__.__name__}")
-
     def on_activation_per_head(self, prefix: str, module: qir.FakeQuantActivationPerHead):
         raise NotImplementedError(
             f"You should implement the on_activation_per_head method for {self.__class__.__name__}"
@@ -238,6 +235,11 @@ class AutoSaverProcessor(AutoSessionProcessor):
     def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
         raise NotImplementedError(
             f"You should implement the on_activation_per_token method for {self.__class__.__name__}"
+            )
+
+    def on_activation_per_tensor(self, prefix: str, module: qir.FakeQuantActivationPerTensor):
+        raise NotImplementedError(
+            f"You should implement the on_activation_per_tensor method for {self.__class__.__name__}"
             )
 
     def on_rotation_wrapper(self, prefix: str, module: qir.QuarotOnlineHeadRotationWrapper):

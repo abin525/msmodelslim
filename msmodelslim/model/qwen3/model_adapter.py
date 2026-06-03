@@ -19,8 +19,9 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Any, Generator, Dict
+from typing import List, Any, Generator, Dict, Tuple
 
+import torch
 from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -46,6 +47,7 @@ from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import(
     AttnLinearLinearPair, 
     MLPNormLinearPair, 
     MLPLinearLinearPair)
+from msmodelslim.processor.pvalues import PValuesQuantInterface
 
 
 @logger_setter()
@@ -61,7 +63,8 @@ class Qwen3ModelAdapter(DefaultModelAdapter,
                         AdaptRotationInterface,
                         LAOSOnlineRotationInterface,
                         FlatQuantInterface,
-                        AWQInterface
+                        AWQInterface,
+                        PValuesQuantInterface
                         ):
     def get_flatquant_subgraph(self) ->  List[Dict[str, object]]:
         """分析Qwen模型结构并注册所有相关的结构对。"""
@@ -273,6 +276,26 @@ class Qwen3ModelAdapter(DefaultModelAdapter,
         pre_run, rot_pairs, _, _ = qwen3_get_rotate_map(self.config, block_size)
         return [pre_run], [pair for pair in rot_pairs.values()]
 
+    def is_attention_output_supported(self) -> bool:
+        return getattr(self.config, "attention_outputs", False)
+
+    def get_attention(self, decoder_module: nn.Module) -> nn.Module:
+        attn = next((m for n, m in decoder_module.named_modules() if n == 'self_attn'), None)
+        if attn == None:
+            raise InvalidModelError(
+                f"Attention submodule is not found, got decoder_module: {decoder_module}",
+                action="Please check if the model configuration is correct"
+            )
+        return attn
+
+    def get_attention_weights_from_output(self, attn_output: Tuple[Any, ...]) -> torch.Tensor:
+        if len(attn_output) < 2 or not isinstance(attn_output[1], torch.Tensor):
+            raise InvalidModelError(
+                'Attention weights are expected to be in the outputs but not found.' \
+                ' Possibly, it is needed to set attention implementation to "eager"',
+                action="Please check if the model configuration is correct."
+            )
+        return attn_output[1]
 
 def qwen3_get_ln_fuse_map(config):
     # for quarot rotate interface

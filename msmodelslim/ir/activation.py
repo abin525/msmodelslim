@@ -26,7 +26,7 @@ from msmodelslim.ir.api import fake_quantize
 from msmodelslim.ir.qal import QABCRegistry, QScheme, QScope, QDType, QParam, QStorage
 from msmodelslim.utils.logging import logger_setter
 from .auto import AutoFakeQuantActivation
-from .const import int8_per_head_sym
+from .const import int8_per_head_sym, int8_per_tensor_sym, int8_per_tensor_asym
 
 
 @QABCRegistry.multi_register(
@@ -69,3 +69,40 @@ class FakeQuantActivationPerHead(AutoFakeQuantActivation):
         x_out = x_q_dq.value.reshape(x_perm.shape)
         x_out = x_out.movedim(-1, 1)
         return x_out
+
+
+@QABCRegistry.multi_register(
+    dispatch_key=[
+        int8_per_tensor_sym,
+        int8_per_tensor_asym
+    ],
+    abc_type=AutoFakeQuantActivation
+)
+@logger_setter()
+class FakeQuantActivationPerTensor(AutoFakeQuantActivation):
+    """对称或非对称的per-tensor伪量化/反量化。
+    """
+
+    def __init__(self, x_q_param: QParam):
+        super().__init__()
+        self.x_q_scheme = x_q_param.scheme
+        scale = x_q_param.ext.get('scale')
+        offset = x_q_param.ext.get('offset')
+        if scale is None:
+            raise ValueError("`scale` is needed in ext but is missing for FakeQuantActivationPerHead")
+        self.input_scale = nn.Parameter(scale, requires_grad=False)
+        self.offset = None
+        if not x_q_param.scheme.symmetric:
+            if offset is None:
+                raise ValueError(
+                    "`offset` is needed in ext for asymmetric quantization but is missing for FakeQuantActivationPerHead"
+                )
+            self.offset = nn.Parameter(offset, requires_grad=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        ext = {"scale": self.input_scale.data}
+        if self.offset is not None:
+            ext["offset"] = self.offset.data
+        x_q_param = QParam(scheme=self.x_q_scheme, ext=ext)
+        x_q_dq = fake_quantize(QStorage(self.x_q_param.scheme.dtype, x), x_q_param)
+        return x_q_dq

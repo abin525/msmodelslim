@@ -490,12 +490,6 @@ class AscendV1Saver(AutoSaverProcessor):
         self.json_append['kv_cache_type'] = "C8"
         self.json_append['kv_quant_type'] = "C8"
 
-    def on_pvalues(self, prefix: str, module: qir.PValuesQuant):
-        prefix_list = prefix.split(".")
-        prefix_no_last = '.'.join(prefix_list[:-1])
-        self.write_tensor(f'{prefix_no_last}.self_attn.p_scale', 'F8', module.scale)
-        self.write_tensor(f'{prefix_no_last}.self_attn.p_offset', 'F8', module.offset)
-
     def on_w16a16s(self, prefix: str, module: qir.W16A16sLinear):
         self.update_quant_type("W16A16S")
 
@@ -511,6 +505,11 @@ class AscendV1Saver(AutoSaverProcessor):
         self.write_tensor(prefix + ".scale", "FAQuant", scale)
         self.write_tensor(prefix + ".offset", "FAQuant", offset)
         self.json_append['fa_quant_type'] = "FAKQuant"
+        prefix_list = prefix.split('.')
+        if prefix_list[-1] == 'fa_p':
+            prefix_parent = '.'.join(prefix_list[:-1])
+            str_dtype = module.x_q_scheme.dtype.value.upper()
+            self.json_append[prefix_parent + ".quant_type"] = f"QKV_{str_dtype}_DYNAMIC_P_{str_dtype}"
 
     def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
         # 对于 per-token 动态量化，保存 quant_type 标签
@@ -528,6 +527,17 @@ class AscendV1Saver(AutoSaverProcessor):
             self.json_writer.write(quant_type_key, "INT8_DYNAMIC")
         else:
             raise SchemaValidateError(f"FakeQuantActivationPerToken Unsupported dtype: {module.x_q_scheme.dtype}")
+
+    def on_activation_per_tensor(self, prefix: str, module: qir.FakeQuantActivationPerTensor):
+        scale = module.input_scale.to(torch.float32)
+        offset = (module.offset or torch.zeros_like(scale)).type(torch.float32)
+        self.write_tensor(prefix + ".scale", "FAQuant", scale)
+        self.write_tensor(prefix + ".offset", "FAQuant", offset)
+        prefix_list = prefix.split('.')
+        if prefix_list[-1] == 'fa_p':
+            prefix_parent = '.'.join(prefix_list[:-1])
+            str_dtype = module.x_q_scheme.dtype.value.upper()
+            self.json_append[prefix_parent + ".quant_type"] = f"QKV_{str_dtype}_DYNAMIC_P_{str_dtype}"
 
     def on_online_rotation_wrapper(self, prefix: str, module: qir.OnlineRotationWrapper):
         """

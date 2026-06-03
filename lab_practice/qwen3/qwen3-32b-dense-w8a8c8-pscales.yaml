@@ -1,6 +1,6 @@
 apiversion: modelslim_v1
 metadata:
-  config_id: default_w8a8_dynamic
+  config_id: default_w8a8c8_dynamic
   score: 90
   verified_model_types:
     - Qwen3-32B
@@ -8,9 +8,9 @@ metadata:
     w_bit: 8
     a_bit: 8
     is_sparse: False
-    kv_cache: False
+    kv_cache: True
 
-default_w8a8_dynamic: &default_w8a8_dynamic
+default_w8a8c8_dynamic: &default_w8a8c8_dynamic
   act:
     scope: "per_token"
     dtype: "int8"
@@ -22,13 +22,13 @@ default_w8a8_dynamic: &default_w8a8_dynamic
     symmetric: True
     method: "minmax"
 
-default_pscale_w8a8: &default_pscale_w8a8
+default_pscale_w8a8c8: &default_pscale_w8a8c8
     scope: "per_tensor"
     dtype: "int8"
     symmetric: True
     method: "minmax"
 
-default_dynamic_cache_w8a8: &default_dynamic_cache_w8a8
+default_dynamic_cache_w8a8c8: &default_dynamic_cache_w8a8c8
     scope: "per_channel"
     dtype: "int8"
     symmetric: True
@@ -37,13 +37,13 @@ default_dynamic_cache_w8a8: &default_dynamic_cache_w8a8
 spec:
   process:
     - type: "linear_quant"
-      qconfig: *default_w8a8_dynamic
+      qconfig: *default_w8a8c8_dynamic
       include:
         - "*"
     - type: "pscale_quant"
-      qconfig: *default_pscale_w8a8
+      qconfig: *default_pscale_w8a8c8
     - type: "dynamic_cache"
-      qconfig: *default_dynamic_cache_w8a8
+      qconfig: *default_dynamic_cache_w8a8c8
       include:
         - "*"
   save:

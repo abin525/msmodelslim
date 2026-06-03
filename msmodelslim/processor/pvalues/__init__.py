@@ -3,7 +3,9 @@
 
 __all__ = [
     'PValuesQuantProcessor',
-    'PValuesQuantProcessorConfig'
+    'PValuesQuantProcessorConfig',
+    'PValuesQuantInterface'
 ]
 
 from .pvalues_quant_processor import PValuesQuantProcessor, PValuesQuantProcessorConfig
+from .pvalues_quant_interface import PValuesQuantInterface
