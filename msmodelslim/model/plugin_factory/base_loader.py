@@ -102,7 +102,8 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
         module_path, class_name = self.ADAPTER_CLASS_PATH.split(":", 1)
         
         if not self._is_match:
-            action_msg = f"Dependency version mismatch detected. Recommended versions: {self._requirements}"
+            pip_args = " ".join([f'"{pkg}{spec}"' for pkg, spec in self._requirements.items()])
+            action_msg = f"Dependency version mismatch detected. Please run: pip install {pip_args}"
             with exception_handler(err_cls=Exception, ms_err_cls=VersionError, action=action_msg):
                 adapter_module = import_module(module_path)
                 adapter_class = getattr(adapter_module, class_name)
@@ -130,6 +131,10 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
 
         adapter_module = import_module(module_path)
         adapter_class = getattr(adapter_module, class_name)
+        self.check_requirements( 
+            plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}", 
+            requirements=get_require_packages(adapter_class), 
+        )
         return adapter_class(
             model_type=model_type,
             model_path=model_path,
