@@ -60,9 +60,7 @@ def ceil_x_qparam(
     mx_finfo = q_dtype.mx_finfo
     shared_exp = torch.ceil(torch.log2(max_val / ceil_x_value + 9.6e-7))
     scale_emax = 2 ** (mx_finfo.scale_bits - 1) - 1
-    shared_exp = torch.clip(
-        shared_exp, -scale_emax - mx_finfo.emax, scale_emax - mx_finfo.emax
-    )
+    shared_exp = torch.clip(shared_exp, -scale_emax - mx_finfo.emax, scale_emax - mx_finfo.emax)
     return QParam(
         scheme=QScheme(dtype=q_dtype, scope=q_scope, symmetric=symmetric),
         ext={"scale": shared_exp},
@@ -137,9 +135,7 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         self.ceil_cfg = CeilXExtConfig.model_validate(config.ext)
 
         if not isinstance(self.ceil_cfg.axes, (int, list)):
-            raise SchemaValidateError(
-                f"Invalid value for 'axes': {self.ceil_cfg.axes}. Expected int or list[int]."
-            )
+            raise SchemaValidateError(f"Invalid value for 'axes': {self.ceil_cfg.axes}. Expected int or list[int].")
         self.block_size = config.dtype.mx_finfo.block_size
 
         # observer for computing min/max per block
@@ -160,23 +156,17 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
     def forward(self, x: Optional[torch.Tensor] = None) -> torch.Tensor:
         if not self.is_quantized:
             if self.weight is None:
-                raise SpecError(
-                    "No weight was set", action="please call init_weight first"
-                )
+                raise SpecError("No weight was set", action="please call init_weight first")
             self._quantize()
             del self.weight
             self.weight = None
             self.is_quantized = True
 
         dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
-        dequant_value = undo_reshape_to_blocks(
-            dequant_value, self._padded_shape, self._orig_shape, self.axes
-        )
+        dequant_value = undo_reshape_to_blocks(dequant_value, self._padded_shape, self._orig_shape, self.axes)
         return dequant_value
 
-    def init_weight(
-        self, weight: QStorage, bias: Optional[torch.Tensor] = None
-    ) -> None:
+    def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
         self.weight = weight
 
     def _quantize(self) -> None:
@@ -185,17 +175,13 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         axes = [axes] if isinstance(axes, int) else axes
         axes = [x + weight_value.ndim if x < 0 else x for x in axes]
 
-        weight_value, axes_, orig_shape, padded_shape = reshape_to_blocks(
-            weight_value, axes, self.block_size
-        )
+        weight_value, axes_, orig_shape, padded_shape = reshape_to_blocks(weight_value, axes, self.block_size)
         self._orig_shape = orig_shape
         self._padded_shape = padded_shape
         self.axes = axes
 
         shared_exp_axes = [x + 1 for x in axes_] if self.block_size > 0 else axes_
-        self.minmax_block_observer.update(
-            weight_value, sync=False, shared_exp_axes=shared_exp_axes
-        )
+        self.minmax_block_observer.update(weight_value, sync=False, shared_exp_axes=shared_exp_axes)
         min_val, max_val = self.minmax_block_observer.get_min_max()
 
         # ceil_x search: find best value by MSE if enabled
@@ -223,18 +209,14 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
             axes=self.ceil_cfg.axes,
         )
         self.w_q_param.ext["axes"] = self.ceil_cfg.axes
-        self.w_q_storage = quantize(
-            QStorage(QDType.FLOAT, weight_value), self.w_q_param
-        )
+        self.w_q_storage = quantize(QStorage(QDType.FLOAT, weight_value), self.w_q_param)
         # keep w_q_storage in block shape for forward(); store original shape separately
         w_q_storage_orig_value = undo_reshape_to_blocks(
             self.w_q_storage.value.clone(), self._padded_shape, self._orig_shape, axes
         )
         self.w_q_storage_orig = QStorage(self.w_q_storage.dtype, w_q_storage_orig_value)
         dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
-        dequant_value = undo_reshape_to_blocks(
-            dequant_value, self._padded_shape, self._orig_shape, axes
-        )
+        dequant_value = undo_reshape_to_blocks(dequant_value, self._padded_shape, self._orig_shape, axes)
 
     def get_q_storage(self) -> QStorage:
         if self.w_q_storage is None:
