@@ -22,6 +22,8 @@ import torchvision.transforms as T
 from PIL import Image
 from torchvision.transforms import InterpolationMode
 
+from msmodelslim.utils.exception import SchemaValidateError
+
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
@@ -85,7 +87,7 @@ def _dynamic_preprocess(image, min_num=1, max_num=12, image_size=448, use_thumbn
         split_img = resized_img.crop(box)
         processed_images.append(split_img)
     if len(processed_images) != blocks:
-        raise ValueError("The number of processed images does not match the expected number of blocks.")
+        raise SchemaValidateError("The number of processed images does not match the expected number of blocks.")
     if use_thumbnail and len(processed_images) != 1:
         thumbnail_img = image.resize((image_size, image_size))
         processed_images.append(thumbnail_img)
