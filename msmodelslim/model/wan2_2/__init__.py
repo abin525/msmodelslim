@@ -21,9 +21,9 @@ See the Mulan PSL v2 for more details.
 
 from .model_adapter import Wan2Point2Adapter
 from .base_model_adapter import Wan2_2BaseModelAdapter
-from .t2v_model_adapter import Wan2_2T2VModelAdapter
-from .i2v_model_adapter import Wan2_2I2VModelAdapter
-from .ti2v_model_adapter import Wan2_2TI2VModelAdapter
+from .t2v.model_adapter import Wan2_2T2VModelAdapter
+from .i2v.model_adapter import Wan2_2I2VModelAdapter
+from .ti2v.model_adapter import Wan2_2TI2VModelAdapter
 from .expert_sub_adapter import (
     Wan2_2ExpertSubAdapter,
     Wan2_2HighNoiseSubAdapter,

@@ -137,6 +137,13 @@ def temp_model_dir():
         yield model_base
 
 
+@pytest.fixture
+def hunyuan_adapter_for_config_parse(temp_model_dir):
+    """供 validate_inference_config / get_inference_config_class 测试，无需 configure_runtime。"""
+    with patch("msmodelslim.model.hunyuan_video.model_adapter.HunyuanVideoModelAdapter._check_import_dependency"):
+        return HunyuanVideoModelAdapter("hunyuan_video", temp_model_dir)
+
+
 # ------------------------------ 适配器基础功能测试 ------------------------------
 class TestHunyuanVideoModelAdapter:
     @staticmethod
@@ -204,7 +211,7 @@ class TestHunyuanVideoModelAdapter:
             embedded_cfg_scale=6.0,
         )
         with patch.object(adapter_instance, "_parse_args_from_hyvideo", return_value=mock_args):
-            adapter_instance.configure_runtime(adapter_instance.build_inference_config({}))
+            adapter_instance.configure_runtime(adapter_instance.HunyuanVideoInferenceConfig())
         return adapter_instance
 
 # ------------------------------ 模型前向传播测试 ------------------------------
@@ -362,33 +369,69 @@ class TestLoadPipeline:
         mock._check_import_dependency = Mock()
         return mock
 
-class TestInferenceConfig:
-    @staticmethod
-    def test_build_inference_config_rejects_unknown_key(adapter):
-        with pytest.raises(SchemaValidateError):
-            adapter.build_inference_config({"illegal_attr": 1})
+class TestValidateInferenceConfig:
+    """get_inference_config_class + quant_service.validate_inference_config"""
 
     @staticmethod
-    def test_build_inference_config_rejects_task(adapter):
+    def test_validate_inference_config_returns_config_when_valid(hunyuan_adapter_for_config_parse):
+        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import (
+            DumpConfig,
+            MultimodalSDConfig,
+            validate_inference_config,
+        )
+
+        sd_cfg = MultimodalSDConfig(
+            dump_config=DumpConfig(),
+            inference_config={"infer_steps": 60, "batch_size": 2},
+        )
+        result = validate_inference_config(hunyuan_adapter_for_config_parse, sd_cfg)
+        assert result.infer_steps == 60
+        assert result.batch_size == 2
+
+    @staticmethod
+    def test_validate_inference_config_raises_schema_error_when_unknown_field(hunyuan_adapter_for_config_parse):
+        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import (
+            DumpConfig,
+            MultimodalSDConfig,
+            validate_inference_config,
+        )
+
+        sd_cfg = MultimodalSDConfig(dump_config=DumpConfig(), inference_config={"illegal_attr": 1})
         with pytest.raises(SchemaValidateError):
-            adapter.build_inference_config({"task": "hunyuan_video"})
+            validate_inference_config(hunyuan_adapter_for_config_parse, sd_cfg)
+
+    @staticmethod
+    def test_validate_inference_config_raises_schema_error_when_extra_field_task(hunyuan_adapter_for_config_parse):
+        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import (
+            DumpConfig,
+            MultimodalSDConfig,
+            validate_inference_config,
+        )
+
+        sd_cfg = MultimodalSDConfig(dump_config=DumpConfig(), inference_config={"task": "hunyuan_video"})
+        with pytest.raises(SchemaValidateError):
+            validate_inference_config(hunyuan_adapter_for_config_parse, sd_cfg)
+
+    @staticmethod
+    def test_get_inference_config_class_returns_hunyuan_inference_config(hunyuan_adapter_for_config_parse):
+        assert (
+            hunyuan_adapter_for_config_parse.get_inference_config_class()
+            is HunyuanVideoModelAdapter.HunyuanVideoInferenceConfig
+        )
 
 
 class TestConfigureRuntime:
     @staticmethod
     def test_configure_runtime_merges_yaml(adapter, temp_model_dir):
         _ = temp_model_dir
-        inference_config = adapter.build_inference_config({"infer_steps": 60, "batch_size": 2})
+        inference_config = adapter.HunyuanVideoInferenceConfig.model_validate(
+            {"infer_steps": 60, "batch_size": 2, "video_size": [720, 1280]},
+        )
         with patch.object(adapter, "_parse_args_from_hyvideo", side_effect=adapter._parse_args_from_hyvideo) as mock_parse:
             adapter.configure_runtime(inference_config)
             assert mock_parse.call_count == 1
         assert inference_config.infer_steps == 60
         assert adapter.model_args.task_config == TASK_TYPE
-
-    @staticmethod
-    def test_set_model_args_compat(adapter):
-        adapter.set_model_args({"infer_steps": 55})
-        assert adapter.inference_config.infer_steps == 55
 
 # ------------------------------ 校准推理测试 ------------------------------
 class TestInferenceDumpCalibData:

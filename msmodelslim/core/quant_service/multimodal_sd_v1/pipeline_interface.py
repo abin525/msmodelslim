@@ -21,7 +21,10 @@ See the Mulan PSL v2 for more details.
 
 from abc import abstractmethod
 from contextlib import AbstractContextManager
-from typing import Any
+from pathlib import Path
+from typing import Any, Dict, Type
+
+from pydantic import BaseModel
 
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.utils.exception import ToDoError
@@ -33,25 +36,20 @@ class MultimodalPipelineInterface(PipelineInterface):
     Multimodal has non transformer part, so we need to handle the non transformer part.
 
     调用顺序（quant_process）::
-        inference_config = model_adapter.build_inference_config(raw_yaml_dict)
+        inference_config = validate_inference_config(adapter, sd_config)  # quant_service 内
         model_adapter.configure_runtime(inference_config)
         models = model_adapter.init_model(device)
-        calib_data = model_adapter.inference_dump_calib_data(dataset, inference_config)
+        calib_data = model_adapter.prepare_calib_data(...)
         with model_adapter.quantization_context():
-            # 执行量化核心流程，例如 runner.run 等
             ...
- 
     """
 
     @abstractmethod
-    def build_inference_config(self, raw_config: object) -> Any:
-        """
-        YAML inference_config / 兼容 model_config → 各适配器专属强类型 InferenceConfig。
-        仅做 schema 校验与类型转换，不加载权重、不构造 pipeline。
-        """
+    def get_inference_config_class(self) -> Type[BaseModel]:
+        """返回本适配器对应的 InferenceConfig Pydantic 配置类。"""
         raise ToDoError(
-            "This model does not support build_inference_config.",
-            action="Please implement build_inference_config for your model.",
+            "This model does not support get_inference_config_class.",
+            action="Please declare an InferenceConfig class and implement get_inference_config_class.",
         )
 
     @abstractmethod
@@ -70,6 +68,24 @@ class MultimodalPipelineInterface(PipelineInterface):
         raise ToDoError(
             "This model does not support inference_dump_calib_data.",
             action="Please implement inference_dump_calib_data for your model."
+        )
+
+    @abstractmethod
+    def prepare_calib_data(
+        self,
+        models: Dict[str, Any],
+        dump_config: Any,
+        save_path: Path,
+        dataset: Any,
+        inference_config: Any,
+    ) -> Dict[str, Any]:
+        """
+        由模型适配器自定义校准数据 dump/cache 机制（例如 pth/safetensors 等）。
+        返回按 expert_name 对齐的 calib_data 字典，供量化阶段直接使用。
+        """
+        raise ToDoError(
+            "This model does not support prepare_calib_data.",
+            action="Please implement prepare_calib_data for your model.",
         )
 
     @abstractmethod

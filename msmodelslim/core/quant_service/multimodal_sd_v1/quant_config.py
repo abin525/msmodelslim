@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import Dict, Any, Union, Optional, List
 from pathlib import Path
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 from typing_extensions import Self, Literal
 from torch import nn
 
@@ -149,6 +149,22 @@ def load_specific_config(yaml_spec: object) -> MultimodalSDServiceConfig:
     if not isinstance(yaml_spec, dict):
         raise SchemaValidateError("task spec must be dict")
     return MultimodalSDServiceConfig.model_validate(yaml_spec)
+
+
+def validate_inference_config(
+    model_adapter: MultimodalPipelineInterface,
+    sd_config: MultimodalSDConfig,
+) -> BaseModel:
+    """
+    从 multimodal_sd_config 解析推理 dict，并用适配器 InferenceConfig 类做 model_validate。
+    """
+    raw = sd_config.resolve_inference_raw()
+    try:
+        return model_adapter.get_inference_config_class().model_validate(raw)
+    except ValidationError as e:
+        raise SchemaValidateError(
+            f"invalid inference_config for {model_adapter.model_type}: {e}",
+        ) from e
 
 
 @dataclass

@@ -44,6 +44,9 @@ TASK_TYPES = {
     "ti2v-5B": "ti2v",
 }
 
+# 双专家 DiT 场景（low_noise_model + high_noise_model）；须绑定子适配器，禁止 get_expert_adapter 回退父适配器。
+DUAL_EXPERT_SCENE_TASKS = frozenset({"t2v-A14B", "i2v-A14B"})
+
 # generate.py --size 默认 1280*720；ti2v-5B 仅支持 704*1280 / 1280*704，初始化 parse_args 须显式指定。
 DEFAULT_SIZE = {
     "t2v-A14B": "1280*720",

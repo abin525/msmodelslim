@@ -40,6 +40,7 @@ from .quant_config import (
     MultimodalSDModelslimV1QuantConfig,
     MultiExpertQuantConfig,
     MultimodalSDPipelineAdapter,
+    validate_inference_config,
 )
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
 
@@ -340,58 +341,23 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
     ):
         """inference_config + dataset + inference_dump_calib_data。"""
         sd_config = quant_config.spec.multimodal_sd_config
-        raw_inference_config = sd_config.resolve_inference_raw()
-        inference_config = model_adapter.build_inference_config(raw_inference_config)
+        inference_config = validate_inference_config(model_adapter, sd_config)
         model_adapter.configure_runtime(inference_config)
 
         models = model_adapter.init_model(device)
 
+        get_logger().info(f"==========QUANTIZATION: Prepare Dataset==========")
+        dataset_name = quant_config.spec.dataset
+        raw_dataset = self.dataset_loader.get_dataset_by_name(dataset_name)
+        calib_dataset = model_adapter.handle_dataset(raw_dataset)
         dump_config = quant_config.spec.multimodal_sd_config.dump_config
-        if dump_config.enable_dump:
-            get_logger().info(f"==========QUANTIZATION: Prepare Dataset==========")
-            dataset_name = quant_config.spec.dataset
-            raw_dataset = self.dataset_loader.get_dataset_by_name(dataset_name)
-            calib_dataset = model_adapter.handle_dataset(raw_dataset)
-            config_dump_data_dir = dump_config.dump_data_dir
-            if config_dump_data_dir:
-                base_dir = config_dump_data_dir
-            else:
-                base_dir = save_path
-
-            pth_file_path_list = {}
-            for expert_name, _ in models.items():
-                pth_file_path_list[expert_name] = os.path.join(
-                    base_dir,
-                    f"calib_data_{model_adapter.model_args.task_config}_{expert_name}.pth",
-                )
-
-            calib_data = load_cached_data_for_models(
-                pth_file_path_list=pth_file_path_list,
-                generate_func=functools.partial(
-                    model_adapter.inference_dump_calib_data,
-                    dataset=calib_dataset,
-                    inference_config=inference_config,
-                ),
-                models=models,
-                dump_config=dump_config,
-            )
-
-            get_logger().info(f"prepare calib_data from {base_dir} success")
-        else:
-            tips = (
-                "With enable_dump=False in the current config, calibration data will not be loaded/dumped. "
-                "Please confirm whether your use case requires dump data: pure dynamic quantization does not need "
-                "calibration data; static quantization or outlier suppression requires it. "
-                "If you don't need it, enter y to continue."
-            )
-            user_input = input(tips + " (Enter y to continue, otherwise it will exit): ").strip().lower()[:3]
-            if user_input != 'y':
-                raise UnsupportedError(
-                    tips,
-                    action="To dump calibration data, set multimodal_sd_config.dump_config.enable_dump: True in your config.",
-                )
-            get_logger().info("enable_dump=False, skipping calibration data load/dump")
-            calib_data = {expert_name: None for expert_name in models}
+        calib_data = model_adapter.prepare_calib_data(
+            models=models,
+            dump_config=dump_config,
+            save_path=save_path,
+            dataset=calib_dataset,
+            inference_config=inference_config,
+        )
 
         calib_data = to_device(calib_data, device.value)
         get_logger().info(f"==========QUANTIZATION: Run Quantization==========")

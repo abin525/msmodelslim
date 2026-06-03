@@ -41,13 +41,13 @@ from msmodelslim.model.common.layer_wise_forward import (
     TransformersForwardBreak,
     generated_decoder_layer_visit_func_with_keyword,
 )
-from msmodelslim.utils.cache import to_device
+from msmodelslim.utils.cache import load_cached_data_for_models, to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from ..interface_hub import ModelInfoInterface, MultimodalPipelineInterface, OnlineQuaRotInterface
-from .constants import DEFAULT_SIZE, EXAMPLE_PROMPT, TASK_TYPES
+from .constants import DEFAULT_SIZE, DUAL_EXPERT_SCENE_TASKS, EXAMPLE_PROMPT, TASK_TYPES
 from .expert_sub_adapter import (
     Wan2_2ExpertSubAdapter,
     Wan2_2HighNoiseSubAdapter,
@@ -190,11 +190,35 @@ class Wan2_2BaseModelAdapter(
         pass
 
     def get_expert_adapter(self, expert_name: str):
-        return self._expert_adapters.get(expert_name, self)
+        """
+        按专家名返回 LayerWiseRunner 使用的子适配器。
 
-    def build_inference_config(self, raw_config: object) -> Any:
+        双专家 T2V/I2V：必须已通过 _bind_expert_sub_adapters 绑定，未找到则报错（避免误用父适配器的
+        quantization_context）。TI2V 单专家：expert_name 为 '' 且未绑定时可回退 self。
+        """
+        adapter = self._expert_adapters.get(expert_name)
+        if adapter is not None:
+            return adapter
+        if self.scene_task not in DUAL_EXPERT_SCENE_TASKS and expert_name == "":
+            return self
+        known = sorted(self._expert_adapters.keys())
+        if self.scene_task in DUAL_EXPERT_SCENE_TASKS:
+            action = (
+                "Ensure init_model() calls _bind_expert_sub_adapters with keys "
+                "'low_noise_model' and 'high_noise_model' matching QuantService expert names."
+            )
+        elif expert_name == "":
+            action = "Ensure init_model() binds expert '' for TI2V single DiT."
+        else:
+            action = f"Use a valid expert name. Bound experts: {known!r}."
+        raise InvalidModelError(
+            f"Expert sub-adapter not found for {expert_name!r} (scene_task={self.scene_task!r}).",
+            action=action,
+        )
+
+    def get_inference_config_class(self):
         raise NotImplementedError(
-            f"{type(self).__name__} must implement build_inference_config() for its Wan2.2 task.",
+            f"{type(self).__name__} must implement get_inference_config_class() for its Wan2.2 task.",
         )
 
     # ===== 分区 2：公共运行时配置 =====
@@ -237,6 +261,34 @@ class Wan2_2BaseModelAdapter(
         self.model_args.param_dtype = WAN_CONFIGS[self.scene_task].param_dtype
 
     # ===== 分区 3：公共校准执行 =====
+    def prepare_calib_data(
+        self,
+        models: Dict[str, nn.Module],
+        dump_config: Any,
+        save_path: Path,
+        dataset: List[VlmCalibSample],
+        inference_config: Any,
+    ) -> Dict[str, Any]:
+        config_dump_data_dir = dump_config.dump_data_dir
+        base_dir = config_dump_data_dir if config_dump_data_dir else save_path
+        pth_file_path_list: Dict[str, str] = {}
+        for expert_name in models:
+            pth_file_path_list[expert_name] = os.path.join(
+                str(base_dir),
+                f"calib_data_{self.model_args.task_config}_{expert_name}.pth",
+            )
+        calib_data = load_cached_data_for_models(
+            pth_file_path_list=pth_file_path_list,
+            generate_func=lambda: self.inference_dump_calib_data(
+                dataset=dataset,
+                inference_config=inference_config,
+            ),
+            models=models,
+            dump_config=dump_config,
+        )
+        get_logger().info("prepare calib_data from %s success", base_dir)
+        return calib_data
+
     def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
         stream = torch.npu.Stream()
 
@@ -363,10 +415,10 @@ class Wan2_2BaseModelAdapter(
         """
         将 Namespace 风格的 dict 转回 CLI 列表（供 _parse_args_from_generate 使用）。
 
-        None 不传（走 argparse 默认）；store_true 类 bool 仅在 True 时加 flag；
-        offload_model 在推理侧为 str2bool，需显式传 true/false 才能表达 False。
-        tuple/list/dict 不传：如 T2V 的 sample_guide_scale=(3.0, 4.0) 由 generate._validate_args
-        从 WAN_CONFIGS 回填，generate.py 的 --sample_guide_scale 仅支持单个 float。
+        与 Wan2.2 generate.py 保持一致：None 不传；store_true 类 bool 仅在 True 时加 flag；
+        offload_model 为 str2bool，须显式 true/false；tuple/list/dict 不传（如 T2V 双专家
+        sample_guide_scale 默认由 _validate_args 从 WAN_CONFIGS 回填；YAML 仅可配置 CLI
+        支持的标量 float，见各场景 InferenceConfig）。
         """
         argv: List[str] = []
         for key, val in namespace_dict.items():

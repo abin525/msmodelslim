@@ -679,7 +679,7 @@ def inject_fa3_placeholders(
 ### 场景二：双专家 DiT（Wan2.2）
 
 **适用特征**：`low_noise_model` + `high_noise_model` 两个 DiT 专家；`init_model` 返回 `{"low_noise_model": ..., "high_noise_model": ...}`。  
-**代码分工**：`base_model_adapter.py` 实现分区 1~8 的公共能力；`t2v/i2v/ti2v_model_adapter.py` 补充分区 1~3 的场景差异；`expert_sub_adapter.py` 供 LayerWiseRunner **按专家**调度量化。
+**代码分工**：`base_model_adapter.py` 实现分区 1~8 的公共能力；`t2v/`、`i2v/`、`ti2v/` 各子目录下的 `model_adapter.py` 补充分区 1~3 的场景差异；`expert_sub_adapter.py` 供 LayerWiseRunner **按专家**调度量化。
 
 **实现顺序**：基类按分区 1 → 8；子类在对应 Step 中覆盖标注的方法。
 
@@ -688,7 +688,7 @@ def inject_fa3_placeholders(
 | 类 | 文件 | 说明 |
 |----|------|------|
 | `Wan2_2BaseModelAdapter` | `base_model_adapter.py` | 分区 1~8 公共逻辑 |
-| `Wan2_2T2VModelAdapter` 等 | `t2v_model_adapter.py` 等 | 场景子类，固定 `scene_task` |
+| `Wan2_2T2VModelAdapter` 等 | `t2v/model_adapter.py` 等 | 场景子类，固定 `scene_task` |
 | `Wan2_2ExpertSubAdapter` | `expert_sub_adapter.py` | 单专家量化代理（非 BaseModelAdapter 子类） |
 
 #### Step 0：目录结构
@@ -696,12 +696,19 @@ def inject_fa3_placeholders(
 ```
 msmodelslim/model/wan2_2/
 ├── base_model_adapter.py    # 分区 1~8（基类，不可直接实例化）
-├── t2v_model_adapter.py     # 场景子类：T2V（scene_task=t2v-A14B）
-├── i2v_model_adapter.py     # 场景子类：I2V
-├── ti2v_model_adapter.py    # 场景子类：TI2V（image 可选，无图走 T2V）
 ├── expert_sub_adapter.py    # 专家子适配器（非 BaseModelAdapter 子类）
 ├── constants.py             # DEFAULT_SIZE、EXAMPLE_PROMPT、TASK_TYPES
-└── loader.py                # Wan2_2T2VAdapterLoader 等
+├── model_adapter.py         # 旧版单体适配器（model_type=wan2_2）
+├── loader.py                # Wan2_2AdapterLoader（旧入口）
+├── t2v/
+│   ├── model_adapter.py     # 场景子类：T2V（scene_task=t2v-A14B）
+│   └── loader.py            # Wan2_2T2VAdapterLoader
+├── i2v/
+│   ├── model_adapter.py     # 场景子类：I2V
+│   └── loader.py            # Wan2_2I2VAdapterLoader
+└── ti2v/
+    ├── model_adapter.py     # 场景子类：TI2V（image 可选，无图走 T2V）
+    └── loader.py            # Wan2_2TI2VAdapterLoader
 ```
 
 #### Step 1：分区 1 —— 公共流水线接口（基类 + 子类）
@@ -717,7 +724,7 @@ msmodelslim/model/wan2_2/
 | `init_model` | 子类 | `_load_pipeline`（分区 7）→ `_bind_expert_sub_adapters`（分区 5） |
 | `generate_model_visit` | 基类 | 按类名含 `attentionblock` 的模块逐层 visit |
 | `generate_model_forward` | 基类 | 首层 pre_hook 截获输入后，按 attentionblock 逐层 yield |
-| `get_expert_adapter` | 基类 | 按专家名返回子适配器；未绑定则回退 `self` |
+| `get_expert_adapter` | 基类 | 按专家名返回子适配器；T2V/I2V 未绑定则 `InvalidModelError`；TI2V 仅 `''` 未绑定时回退 `self` |
 
 ```python
 class Wan2_2BaseModelAdapter(
@@ -812,10 +819,11 @@ class Wan2_2BaseModelAdapter(
         init_model 中 _bind_expert_sub_adapters 写入的 key 须与 QuantService 传入的
         专家名一致；未找到时回退 self（单适配器量化路径）。
         """
-        return self._expert_adapters.get(expert_name, self)
+        # 双专家未绑定抛 InvalidModelError；TI2V expert_name=='' 可回退 self
+        ...
 
 
-# t2v_model_adapter.py —— 场景子类示例
+# t2v/model_adapter.py —— 场景子类示例
 
 class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
     scene_task = "t2v-A14B"  # 与 config.ini 的 model_type 绑定，不由 YAML 切换
@@ -882,7 +890,7 @@ class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
         size: str | None = "1280*720"
         frame_num: int | None = 81
         sample_steps: int | None = 40
-        sample_guide_scale: float | tuple[float, float] | None = (3.0, 4.0)
+        sample_guide_scale: float | None = None  # 省略则 generate._validate_args 用 WAN_CONFIGS 双专家默认
         base_seed: int | None = None
         task: str | None = "t2v-A14B"  # 若写则须与 scene_task 一致
         # ... 与 generate.py CLI 可对齐的字段
@@ -1062,7 +1070,7 @@ class Wan2_2HighNoiseSubAdapter(Wan2_2ExpertSubAdapter):
 |------|------|
 | `_allowed_generate_config_keys` | 懒探测 generate 合法字段 |
 | `_build_default_generate_cli` | 含 `--size` 等，满足 `generate._validate_args` 对 scene_task 的约束 |
-| `_namespace_to_argv` | 注意跳过 tuple（如 T2V 的 sample_guide_scale 由 WAN_CONFIGS 回填） |
+| `_namespace_to_argv` | 与 generate.py CLI 一致：标量走 argv；tuple/list/dict 跳过（T2V/I2V 双专家 `sample_guide_scale` 省略时由 WAN_CONFIGS 回填） |
 | `_parse_args_from_generate` | `sys.argv` 模拟调用 `generate._parse_args` |
 
 ```python
@@ -1086,7 +1094,7 @@ class Wan2_2BaseModelAdapter(
 
     @staticmethod
     def _namespace_to_argv(namespace_dict: Dict[str, Any]) -> List[str]:
-        """dict → argv；tuple/list 跳过；offload_model 须显式 true/false。"""
+        """dict → argv；与 generate.py 一致，sample_guide_scale 仅支持标量 float。"""
         ...
 
     def _parse_args_from_generate(self, cli_args: List[str]):
@@ -1194,9 +1202,9 @@ hunyuan_video = HunyuanVideo
 
 [ModelAdapterEntryPoints]
 # ...其他模型...
-wan2_2_t2v = msmodelslim.model.wan2_2.loader:Wan2_2T2VAdapterLoader
-wan2_2_i2v = msmodelslim.model.wan2_2.loader:Wan2_2I2VAdapterLoader
-wan2_2_ti2v = msmodelslim.model.wan2_2.loader:Wan2_2TI2VAdapterLoader
+wan2_2_t2v = msmodelslim.model.wan2_2.t2v.loader:Wan2_2T2VAdapterLoader
+wan2_2_i2v = msmodelslim.model.wan2_2.i2v.loader:Wan2_2I2VAdapterLoader
+wan2_2_ti2v = msmodelslim.model.wan2_2.ti2v.loader:Wan2_2TI2VAdapterLoader
 hunyuan_video = msmodelslim.model.hunyuan_video.loader:HunyuanVideoAdapterLoader
 ```
 

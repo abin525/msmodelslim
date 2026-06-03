@@ -28,11 +28,9 @@ TASK_TYPE = "hunyuanvideo"
 DEFAULT_MODEL_RESOLUTION = "720p"
 DEFAULT_VIDEO_SIZE = (720, 1280)
 
-# HYVIDEO_CLI_LIST_FIELDS 定义了在 hyvideo.config.add_inference_args 中，
-# 对于 nargs="+" 的参数（即命令行中可以接收多个值的参数），
-# 其参数名需以下划线风格写出。例如，"video_size" 会对应参数 "--video-size" ，并且后面可以跟多个值。
-# 例如：--video-size 720 1280
-# 目前只有 "video_size" 属于此类参数，若有其他类似参数应加入此集合。
+# HYVIDEO_CLI_LIST_FIELDS：与 hyvideo.config 中 nargs="+" 的 CLI 参数对齐。
+# inference_config 中的 list/tuple 仅当字段名在此集合内才会展开为 argv（如 --video-size 720 1280）。
+# 其它 list/tuple/dict 在 _namespace_to_argv 中跳过，与推理侧 CLI 能力一致。
 HYVIDEO_CLI_LIST_FIELDS = frozenset({"video_size"})
 
 DIT_WEIGHT_REL = (

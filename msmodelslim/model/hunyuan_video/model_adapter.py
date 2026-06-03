@@ -31,7 +31,7 @@ from typing import ClassVar, Optional, Dict, Any, Tuple, Generator, List, Litera
 import torch
 from torch import nn, distributed as dist
 from tqdm import tqdm
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
@@ -41,7 +41,7 @@ from msmodelslim.model.common.layer_wise_forward import (
     TransformersForwardBreak,
     generated_decoder_layer_visit_func_with_keyword,
 )
-from msmodelslim.utils.cache import to_device
+from msmodelslim.utils.cache import load_cached_data_for_models, to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from ..interface_hub import (
@@ -211,17 +211,8 @@ class HunyuanVideoModelAdapter(
         pass
 
     # ===== 分区 2：公共运行时配置 =====
-    def build_inference_config(self, raw_config: object) -> HunyuanVideoInferenceConfig:
-        """Strictly validate inference_config; unknown keys are rejected by pydantic."""
-        raw = raw_config or {}
-        if not isinstance(raw, dict):
-            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
-        if "task" in raw:
-            raise SchemaValidateError("inference_config must not contain task for hunyuan_video.")
-        try:
-            return self.HunyuanVideoInferenceConfig.model_validate(raw)
-        except ValidationError as e:
-            raise SchemaValidateError(f"invalid inference_config for {self.model_type}: {e}") from e
+    def get_inference_config_class(self):
+        return self.HunyuanVideoInferenceConfig
 
     def configure_runtime(self, inference_config: HunyuanVideoInferenceConfig) -> None:
         """
@@ -243,6 +234,33 @@ class HunyuanVideoModelAdapter(
         self.model_args.task_config = TASK_TYPE
 
     # ===== 分区 3：公共校准执行 =====
+    def prepare_calib_data(
+        self,
+        models: Dict[str, nn.Module],
+        dump_config: Any,
+        save_path: Path,
+        dataset: List[VlmCalibSample],
+        inference_config: Any,
+    ) -> Dict[str, Any]:
+        config_dump_data_dir = dump_config.dump_data_dir
+        base_dir = config_dump_data_dir if config_dump_data_dir else save_path
+        pth_file_path_list: Dict[str, str] = {}
+        for expert_name in models:
+            pth_file_path_list[expert_name] = str(
+                Path(base_dir).joinpath(f"calib_data_{self.model_args.task_config}_{expert_name}.pth")
+            )
+        calib_data = load_cached_data_for_models(
+            pth_file_path_list=pth_file_path_list,
+            generate_func=lambda: self.inference_dump_calib_data(
+                dataset=dataset,
+                inference_config=inference_config,
+            ),
+            models=models,
+            dump_config=dump_config,
+        )
+        get_logger().info("prepare calib_data from %s success", base_dir)
+        return calib_data
+
     def inference_dump_calib_data(self, dataset=None, inference_config: Any = None):
         stream = torch.npu.Stream()
         video_size = tuple(self._runtime_value(inference_config, "video_size") or self.model_args.video_size)
@@ -351,7 +369,12 @@ class HunyuanVideoModelAdapter(
 
     @staticmethod
     def _namespace_to_argv(namespace_dict: Dict[str, Any]) -> List[str]:
-        """Namespace-like dict -> argv 片段（供 _parse_args_from_hyvideo 使用）。"""
+        """
+        Namespace-like dict -> argv 片段（供 _parse_args_from_hyvideo 使用）。
+
+        与 hyvideo parse_args CLI 一致：list/tuple 仅 HYVIDEO_CLI_LIST_FIELDS（nargs=\"+\"）
+        会展开；dict 及未登记的复合类型跳过。
+        """
         argv: List[str] = []
         for key, val in namespace_dict.items():
             if val is None:

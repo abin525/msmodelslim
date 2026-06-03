@@ -62,11 +62,6 @@ class Wan2_2ExpertSubAdapter(OnlineQuaRotInterface, FA3QuantAdapterInterface):
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         self._parent.enable_kv_cache(model, need_kv_cache)
 
-    def configure_process_for_expert(self, expert_name: str, process_cfg_list: list) -> list:
-        """默认透传 process 配置；子类可覆盖实现 per-expert 差异化。"""
-        _ = expert_name
-        return process_cfg_list
-
     def get_online_rotation_configs(self, model: Optional[nn.Module] = None):
         """LayerWiseRunner 按 expert 量化时须满足 OnlineQuaRotInterface。"""
         target = model if model is not None else self._module
@@ -82,8 +77,8 @@ class Wan2_2ExpertSubAdapter(OnlineQuaRotInterface, FA3QuantAdapterInterface):
 
 
 class Wan2_2LowNoiseSubAdapter(Wan2_2ExpertSubAdapter):
-    """low_noise_model 默认子适配器（可按需重写 forward/visit/context/process）。"""
+    """low_noise_model 默认子适配器（可按需重写 forward/visit/context）。"""
 
 
 class Wan2_2HighNoiseSubAdapter(Wan2_2ExpertSubAdapter):
-    """high_noise_model 默认子适配器（可按需重写 forward/visit/context/process）。"""
+    """high_noise_model 默认子适配器（可按需重写 forward/visit/context）。"""

@@ -21,66 +21,75 @@ See the Mulan PSL v2 for more details.
 """
 
 import logging
-from typing import Dict, List, Literal
+from typing import Any, Dict, List, Literal
 
 import torch.nn as nn
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.utils.exception import SchemaValidateError
 
-from .base_model_adapter import Wan2_2BaseModelAdapter
+from ..base_model_adapter import Wan2_2BaseModelAdapter
 
 
-class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
-    """Wan2.2 image-to-video model adapter (Wan2.2-I2V-A14B)."""
+class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
+    """Wan2.2 text-to-video model adapter (Wan2.2-T2V-A14B)."""
 
-    scene_task = "i2v-A14B"
+    scene_task = "t2v-A14B"
 
-    class Wan2_2I2VInferenceConfig(BaseModel):
+    class Wan2_2T2VInferenceConfig(BaseModel):
         model_config = ConfigDict(extra="forbid")
         size: str | None = "1280*720"
         frame_num: int | None = 81
-        sample_shift: float | None = 5.0
+        sample_shift: float | None = 12.0
         sample_solver: Literal["unipc", "dpm++"] | None = "unipc"
         sample_steps: int | None = 40
-        sample_guide_scale: float | tuple[float, float] | None = (3.5, 3.5)
+        # 与 generate.py --sample_guide_scale (type=float) 一致；省略则由 WAN_CONFIGS 回填双专家默认值。
+        sample_guide_scale: float | None = None
         base_seed: int | None = None
         offload_model: bool | None = None
-        task: str | None = "i2v-A14B"
+        task: str | None = "t2v-A14B"
         convert_model_dtype: bool | None = None
+
+        @field_validator("sample_guide_scale", mode="before")
+        @classmethod
+        def _reject_non_cli_guide_scale(cls, value: Any) -> Any:
+            if isinstance(value, (tuple, list)):
+                raise ValueError(
+                    "sample_guide_scale must be a single float in inference_config "
+                    "(same as generate.py --sample_guide_scale). "
+                    "Omit this field to use WAN_CONFIGS defaults for low/high noise experts.",
+                )
+            return value
+
+        @model_validator(mode='before')
+        @classmethod
+        def _reject_mismatched_task(cls, data: Any) -> Any:
+            expected = "t2v-A14B"
+            if isinstance(data, dict) and data.get("task") not in (None, expected):
+                raise ValueError(
+                    f"task {data['task']!r} does not match this adapter (expected {expected!r}). "
+                    "Use model_type Wan2.2-T2V-A14B instead of setting task in YAML.",
+                )
+            return data
+
+    def get_inference_config_class(self):
+        return self.Wan2_2T2VInferenceConfig
 
     def validate_calib_samples(self, samples: List[VlmCalibSample]) -> List[VlmCalibSample]:
         for idx, sample in enumerate(samples):
             if not isinstance(sample.text, str) or not sample.text.strip():
                 raise SchemaValidateError(
-                    f"wan2_2 i2v sample[{idx}] requires non-empty text",
-                    action="Provide text in dataset entries.",
+                    f"wan2_2 t2v sample[{idx}] requires non-empty text",
+                    action="Provide text in dataset entries (index.jsonl / VlmCalibSample.text).",
                 )
-            if not isinstance(sample.image, str) or not sample.image.strip():
+            if sample.image is not None:
                 raise SchemaValidateError(
-                    f"wan2_2 i2v sample[{idx}] requires image",
-                    action="Provide image path in dataset entries for I2V calibration.",
+                    f"wan2_2 t2v sample[{idx}] must not include image",
+                    action="Remove image field from dataset entries for T2V.",
                 )
         return samples
-
-    def build_inference_config(self, raw_config: object) -> Wan2_2I2VInferenceConfig:
-        raw = raw_config or {}
-        if not isinstance(raw, dict):
-            raise SchemaValidateError(f"inference_config must be dict, got {type(raw)}")
-        if "task" in raw and raw["task"] != self.scene_task:
-            raise SchemaValidateError(
-                f"task {raw['task']!r} does not match this adapter "
-                f"(expected {self.scene_task!r}). "
-                "Use model_type Wan2.2-I2V-A14B instead of setting task in YAML.",
-            )
-        try:
-            return self.Wan2_2I2VInferenceConfig.model_validate(raw)
-        except ValidationError as e:
-            raise SchemaValidateError(
-                f"invalid inference_config for {self.model_type}: {e}",
-            ) from e
 
     def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:
         _ = device
@@ -93,18 +102,22 @@ class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
         return experts
 
     def quantization_context(self):
+        # 双专家 DiT：进入 low/high 的 autocast + no_sync 上下文
         return self._quantization_context_with_no_sync(self.low_noise_model, self.high_noise_model)
 
     def _generate_video(self, prompt, image_path, inference_config) -> None:
-        from wan.configs import MAX_AREA_CONFIGS
-        from PIL import Image
+        from wan.configs import SIZE_CONFIGS
 
-        # I2V 由数据集提供图像输入；空值会在 validate_calib_samples 阶段被拦截。
-        img = Image.open(image_path).convert("RGB")
-        self.wan_i2v.generate(
+        # T2V 固定纯文本；image 由 validate_calib_samples 保证不存在。
+        if image_path is not None:
+            raise SchemaValidateError(
+                "T2V calibration does not accept image input.",
+                action="Use text-only VlmCalibSample entries for Wan2.2-T2V-A14B.",
+            )
+
+        self.wan_t2v.generate(
             prompt,
-            img,
-            max_area=MAX_AREA_CONFIGS[self._runtime_value(inference_config, "size")],
+            size=SIZE_CONFIGS[self._runtime_value(inference_config, "size")],
             frame_num=self._runtime_value(inference_config, "frame_num"),
             shift=self._runtime_value(inference_config, "sample_shift"),
             sample_solver=self._runtime_value(inference_config, "sample_solver"),
@@ -117,8 +130,8 @@ class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
     def _build_wan_pipeline(self, args, cfg, device, rank) -> None:
         import wan
 
-        logging.info("Creating WanI2V pipeline.")
-        self.wan_i2v = wan.WanI2V(
+        logging.info("Creating WanT2V pipeline.")
+        self.wan_t2v = wan.WanT2V(
             config=cfg,
             checkpoint_dir=args.ckpt_dir,
             quant_dit_path=args.quant_dit_path,
@@ -128,11 +141,6 @@ class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
             convert_model_dtype=args.convert_model_dtype,
         )
 
-        self.low_noise_model = self.wan_i2v.low_noise_model
-        self.high_noise_model = self.wan_i2v.high_noise_model
-        self._setup_wan_dit_runtime(
-            args,
-            self.low_noise_model,
-            self.high_noise_model,
-            dual_i2v=True,
-        )
+        self.low_noise_model = self.wan_t2v.low_noise_model
+        self.high_noise_model = self.wan_t2v.high_noise_model
+        self._setup_wan_dit_runtime(args, self.low_noise_model, self.high_noise_model)

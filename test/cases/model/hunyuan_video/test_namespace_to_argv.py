@@ -21,3 +21,10 @@ class TestNamespaceToArgv:
         })
         assert "--extra" not in argv
         assert argv[:4] == ["--video-size", "480", "832"]
+
+    @staticmethod
+    def test_skips_list_values_not_registered_for_cli():
+        argv = HunyuanVideoModelAdapter._namespace_to_argv({
+            "cfg_scale": [1.0, 2.0],
+        })
+        assert argv == []

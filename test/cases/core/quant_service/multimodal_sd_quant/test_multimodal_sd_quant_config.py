@@ -20,12 +20,14 @@ See the Mulan PSL v2 for more details.
 """
 
 import pytest
+from unittest.mock import Mock
 
 from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import (
     DumpConfig,
     MultimodalSDConfig,
     MultimodalSDServiceConfig,
-    load_specific_config
+    load_specific_config,
+    validate_inference_config,
 )
 from msmodelslim.utils.exception import SchemaValidateError
 
@@ -131,3 +133,70 @@ def test_load_specific_config_invalid_content():
     with pytest.raises(SchemaValidateError):
         # 无效配置（缺少必要字段或类型错误）
         load_specific_config({"multimodal_sd_config": {"dump_config": 123}})
+
+
+class TestResolveInferenceRaw:
+    """MultimodalSDConfig.resolve_inference_raw"""
+
+    @staticmethod
+    def test_resolve_inference_raw_returns_dict_when_only_inference_config_set():
+        cfg = MultimodalSDConfig(dump_config=DumpConfig(), inference_config={"infer_steps": 50})
+        assert cfg.resolve_inference_raw() == {"infer_steps": 50}
+
+    @staticmethod
+    def test_resolve_inference_raw_returns_legacy_model_config_when_only_model_config_set():
+        cfg = MultimodalSDConfig(dump_config=DumpConfig(), model_config={"prompt": "hello"})
+        assert cfg.resolve_inference_raw() == {"prompt": "hello"}
+
+    @staticmethod
+    def test_resolve_inference_raw_returns_empty_dict_when_neither_config_set():
+        cfg = MultimodalSDConfig(dump_config=DumpConfig())
+        assert cfg.resolve_inference_raw() == {}
+
+    @staticmethod
+    def test_resolve_inference_raw_raises_schema_error_when_inference_and_model_config_both_set():
+        cfg = MultimodalSDConfig(
+            dump_config=DumpConfig(),
+            inference_config={"infer_steps": 1},
+            model_config={"prompt": "x"},
+        )
+        with pytest.raises(SchemaValidateError, match="mutually exclusive"):
+            cfg.resolve_inference_raw()
+
+    @staticmethod
+    def test_resolve_inference_raw_raises_schema_error_when_inference_config_not_dict():
+        with pytest.raises(SchemaValidateError):
+            MultimodalSDConfig(dump_config=DumpConfig(), inference_config="bad")
+
+
+class TestValidateInferenceConfig:
+    """quant_config.validate_inference_config"""
+
+    @staticmethod
+    def test_validate_inference_config_returns_config_when_valid_dict():
+        from pydantic import BaseModel
+
+        class _Cfg(BaseModel):
+            infer_steps: int = 50
+
+        adapter = Mock()
+        adapter.model_type = "mock"
+        adapter.get_inference_config_class.return_value = _Cfg
+        sd_cfg = MultimodalSDConfig(dump_config=DumpConfig(), inference_config={"infer_steps": 60})
+        result = validate_inference_config(adapter, sd_cfg)
+        assert result.infer_steps == 60
+
+    @staticmethod
+    def test_validate_inference_config_raises_schema_error_when_model_validate_fails():
+        from pydantic import BaseModel, ConfigDict
+
+        class _Cfg(BaseModel):
+            model_config = ConfigDict(extra="forbid")
+            infer_steps: int = 50
+
+        adapter = Mock()
+        adapter.model_type = "mock"
+        adapter.get_inference_config_class.return_value = _Cfg
+        sd_cfg = MultimodalSDConfig(dump_config=DumpConfig(), inference_config={"unknown_field": 1})
+        with pytest.raises(SchemaValidateError):
+            validate_inference_config(adapter, sd_cfg)
