@@ -2,10 +2,23 @@
 # -*- coding: UTF-8 -*-
 
 """
-Unit tests for standing_high_with_experience: interface and strategy.
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
 
-命名约定：test_对象_断言_when_条件。注释中需写清场景、预期。
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
 """
+
 # pylint: disable=duplicate-code
 
 from pathlib import Path
@@ -83,7 +96,7 @@ class _MockModel(StandingHighWithExperienceInterface, StandingHighInterface, Pip
 
 
 class TestStandingHighWithExperienceStrategyConfig:
-    """StandingHighWithExperienceStrategyConfig 单元测试。命名：test_对象_断言_when_条件。"""
+    """StandingHighWithExperienceStrategyConfig 单元测试。"""
 
     def test_StandingHighWithExperienceStrategyConfig_field_match_when_valid_w8a8_and_structure_configs(self):
         """
@@ -113,7 +126,7 @@ class TestStandingHighWithExperienceStrategyConfig:
 
 
 class TestStandingHighWithExperienceStrategy:
-    """StandingHighWithExperienceStrategy 单元测试。命名：test_对象_断言_when_条件。"""
+    """StandingHighWithExperienceStrategy 单元测试。"""
 
     def _make_config(self, structure_configs=None, quant_type=QuantType.W8A8):
         if structure_configs is None:
