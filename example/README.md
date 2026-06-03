@@ -32,6 +32,8 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
   - Qwen3-Omni 系列模型
   - GLM-4.6V 模型
   - Kimi-K2.5 模型
+  - InternVl3_5 系列模型
+  - InternVl3_5-MoE 系列模型
 
 ### 多模态生成模型量化说明
 
