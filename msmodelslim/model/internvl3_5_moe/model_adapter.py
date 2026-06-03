@@ -52,7 +52,7 @@ from msmodelslim.model.internvl3_5_moe.internvl_moe_utils import load_image
 
 
 @logger_setter()
-class InternVL35MoeModelAdapter(  # pylint: disable=too-many-ancestors
+class InternVL3_5MoeModelAdapter(  # pylint: disable=too-many-ancestors
     VLMBaseModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
@@ -328,9 +328,9 @@ class InternVL35MoeModelAdapter(  # pylint: disable=too-many-ancestors
                 _ = decoder.input_layernorm.weight.device
                 return decoder
             except RuntimeError:
-                pass
+                get_logger().debug("Decoder layer %s weights not on device, will reload", idx)
         except AttributeError:
-            pass
+            get_logger().debug("Decoder layer %s not found in model, will create", idx)
 
         get_logger().info("Loading decoder layer %s...", idx)
 
