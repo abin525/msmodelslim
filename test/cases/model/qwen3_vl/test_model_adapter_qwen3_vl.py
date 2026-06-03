@@ -42,12 +42,21 @@ from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
 
 def _setup_transformers_mocks():
     """Inject minimal transformers mocks so model_adapter can be imported."""
+    if "transformers" not in sys.modules:
+        try:
+            import transformers  # noqa: F401
+        except ImportError:
+            sys.modules["transformers"] = types.ModuleType("transformers")
+
+    transformers_mod = sys.modules["transformers"]
     if "transformers.masking_utils" not in sys.modules:
         masking_utils = types.ModuleType("transformers.masking_utils")
         masking_utils.create_causal_mask = MagicMock(return_value=torch.ones(1, 1, 10, 10))
         sys.modules["transformers.masking_utils"] = masking_utils
-    if "transformers" in sys.modules:
-        setattr(sys.modules["transformers"], "masking_utils", sys.modules["transformers.masking_utils"])
+    setattr(transformers_mod, "masking_utils", sys.modules["transformers.masking_utils"])
+
+    if not hasattr(transformers_mod, "Qwen3VLForConditionalGeneration"):
+        transformers_mod.Qwen3VLForConditionalGeneration = MagicMock(name="Qwen3VLForConditionalGeneration")
 
     if "transformers.models.qwen3_vl.modeling_qwen3_vl" not in sys.modules:
         qwen3_vl_pkg = sys.modules.get("transformers.models.qwen3_vl")
@@ -285,13 +294,19 @@ class TestQwen3VLModelAdapterInitModel(unittest.TestCase):
         )
         mock_model.load_state_dict.return_value = ([], [])
 
+        mock_generation_cls = MagicMock()
+        mock_generation_cls.from_pretrained.return_value = mock_model
+
         with (
             patch("msmodelslim.model.qwen3_vl.model_adapter.get_valid_read_path", side_effect=lambda p, *a, **k: p),
-            patch("transformers.Qwen3VLForConditionalGeneration") as mock_cls,
+            patch.object(
+                sys.modules["transformers"],
+                "Qwen3VLForConditionalGeneration",
+                mock_generation_cls,
+            ),
             patch.object(adapter, "_get_state_dict", return_value={"w": torch.randn(2)}),
             patch.object(adapter, "get_global_model_torch_dtype", return_value=torch.float32),
         ):
-            mock_cls.from_pretrained.return_value = mock_model
             model = adapter.init_model(device=DeviceType.CPU)
 
         self.assertIs(model, mock_model)
