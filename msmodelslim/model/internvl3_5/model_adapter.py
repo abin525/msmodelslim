@@ -31,6 +31,7 @@ from torch import nn
 from tqdm import tqdm
 from transformers import AutoTokenizer, AutoModel
 from transformers.masking_utils import create_causal_mask
+from transformers.models.qwen3.modeling_qwen3 import Qwen3DecoderLayer
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -78,7 +79,6 @@ class InternVL3_5ModelAdapter(  # pylint: disable=R0901
         return "meta"
 
     def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
-        self._processor = None
         self._tokenizer = AutoTokenizer.from_pretrained(  # nosec B615
             self.model_path,
             trust_remote_code=self.trust_remote_code,
@@ -329,13 +329,11 @@ class InternVL3_5ModelAdapter(  # pylint: disable=R0901
                 _ = decoder.input_layernorm.weight.device
                 return decoder
             except RuntimeError:
-                pass
+                get_logger().debug("Decoder layer %s weights not on device, will reload", idx)
         except AttributeError:
-            pass
+            get_logger().debug("Decoder layer %s not found in model, will create", idx)
 
         get_logger().info("Loading decoder layer %s...", idx)
-
-        from transformers.models.qwen3.modeling_qwen3 import Qwen3DecoderLayer
 
         with patch.object(nn.Linear, 'reset_parameters', lambda _self: None):
             get_logger().info('Creating decoder layer %s structure...', idx)
