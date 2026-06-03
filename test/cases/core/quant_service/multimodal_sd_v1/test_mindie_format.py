@@ -28,7 +28,9 @@ import torch
 
 import msmodelslim.ir as qir
 from msmodelslim.core.quant_service.modelslim_v1.save.mindie_format import (
-    MindIEFormatConfig, MindIEFormatSaver, ValidJsonExt
+    MindIEFormatConfig,
+    MindIEFormatSaver,
+    ValidJsonExt,
 )
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
@@ -47,11 +49,7 @@ class TestMindIEFormatConfig:
 
     def test_mindie_format_config_custom_values(self):
         """测试MindIEFormatConfig的自定义值设置"""
-        config = MindIEFormatConfig(
-            save_directory="/custom/path",
-            part_file_size=8,
-            ext={"custom_key": "custom_value"}
-        )
+        config = MindIEFormatConfig(save_directory="/custom/path", part_file_size=8, ext={"custom_key": "custom_value"})
         assert config.save_directory == "/custom/path"
         assert config.part_file_size == 8
         assert config.ext["custom_key"] == "custom_value"
@@ -103,7 +101,8 @@ class TestMindIEFormatSaver:
     def test_mindie_format_saver_initialization(self, mock_model, mock_config, mock_adapter):
         """测试MindIEFormatSaver的初始化"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized') as mock_dist_init:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized'
+        ) as mock_dist_init:
             mock_dist_init.return_value = False
 
             saver = MindIEFormatSaver(mock_model, mock_config, mock_adapter)
@@ -119,14 +118,16 @@ class TestMindIEFormatSaver:
         saver = MindIEFormatSaver(mock_model, mock_config, mock_adapter)
         assert saver.support_distributed() is True
 
-    def test_mindie_format_saver_get_safetensors_writer_with_part_file_size_positive(self, mock_model, mock_config,
-                                                                                     mock_adapter):
+    def test_mindie_format_saver_get_safetensors_writer_with_part_file_size_positive(
+        self, mock_model, mock_config, mock_adapter
+    ):
         """测试使用正数part_file_size获取safetensors写入器"""
         mock_config.part_file_size = 8
 
         # Mock BufferedSafetensorsWriter类
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.BufferedSafetensorsWriter') as mock_buffered_writer_class:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.BufferedSafetensorsWriter'
+        ) as mock_buffered_writer_class:
             mock_writer = Mock()
             mock_buffered_writer_class.return_value = mock_writer
 
@@ -137,14 +138,16 @@ class TestMindIEFormatSaver:
             # 验证BufferedSafetensorsWriter被调用
             assert mock_buffered_writer_class.called
 
-    def test_mindie_format_saver_get_safetensors_writer_with_part_file_size_zero(self, mock_model, mock_config,
-                                                                                 mock_adapter):
+    def test_mindie_format_saver_get_safetensors_writer_with_part_file_size_zero(
+        self, mock_model, mock_config, mock_adapter
+    ):
         """测试使用零part_file_size获取safetensors写入器"""
         mock_config.part_file_size = 0
 
         # Mock SafetensorsWriter类
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.SafetensorsWriter') as mock_safetensors_writer_class:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.SafetensorsWriter'
+        ) as mock_safetensors_writer_class:
             mock_writer = Mock()
             mock_safetensors_writer_class.return_value = mock_writer
 
@@ -155,8 +158,9 @@ class TestMindIEFormatSaver:
             # 验证SafetensorsWriter被调用
             assert mock_safetensors_writer_class.called
 
-    def test_mindie_format_saver_get_safetensors_writer_with_negative_part_file_size(self, mock_model, mock_config,
-                                                                                     mock_adapter):
+    def test_mindie_format_saver_get_safetensors_writer_with_negative_part_file_size(
+        self, mock_model, mock_config, mock_adapter
+    ):
         """测试使用负数part_file_size创建MindIEFormatSaver时抛出错误"""
         mock_config.part_file_size = -1
 
@@ -168,7 +172,8 @@ class TestMindIEFormatSaver:
     def test_mindie_format_saver_get_rank_save_directory(self, mock_model, mock_config, mock_adapter):
         """测试获取rank保存目录"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized') as mock_dist_init:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized'
+        ) as mock_dist_init:
             mock_dist_init.return_value = True
 
             with patch('msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.get_rank') as mock_get_rank:
@@ -180,8 +185,9 @@ class TestMindIEFormatSaver:
                 expected_path = os.path.join(mock_config.save_directory, "rank_2")
                 assert result == expected_path
 
-    def test_mindie_format_saver_preprocess_with_distributed(self, mock_model, mock_config, mock_adapter,
-                                                             mock_batch_request):
+    def test_mindie_format_saver_preprocess_with_distributed(
+        self, mock_model, mock_config, mock_adapter, mock_batch_request
+    ):
         """测试分布式环境下的预处理"""
         # 由于分布式测试Mock过于复杂，这里使用更简单的策略
         # 直接测试prepare_for_distributed方法，避免复杂的分布式环境Mock
@@ -190,7 +196,8 @@ class TestMindIEFormatSaver:
 
         # Mock DistHelper和get_shared_modules_slice
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.DistHelper') as mock_dist_helper_class:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.DistHelper'
+        ) as mock_dist_helper_class:
             mock_dist_helper = Mock()
             mock_dist_helper_class.return_value = mock_dist_helper
             mock_dist_helper.get_shared_modules_slice.return_value = ["shared_module"]
@@ -202,8 +209,9 @@ class TestMindIEFormatSaver:
             assert saver.dist_helper is mock_dist_helper
             assert saver.shared_modules_slice == ["shared_module"]
 
-    def test_mindie_format_saver_preprocess_without_distributed(self, mock_model, mock_config, mock_adapter,
-                                                                mock_batch_request):
+    def test_mindie_format_saver_preprocess_without_distributed(
+        self, mock_model, mock_config, mock_adapter, mock_batch_request
+    ):
         """测试非分布式环境下的预处理"""
         # 由于分布式测试Mock过于复杂，这里使用更简单的策略
         # 直接测试非分布式环境下的行为
@@ -221,16 +229,18 @@ class TestMindIEFormatSaver:
         # Mock父类的postprocess和cleanup_for_distributed
         with patch.object(saver, 'cleanup_for_distributed') as mock_cleanup:
             # Mock父类的postprocess方法，避免调用实际的实现
-            with patch.object(saver, 'postprocess', wraps=saver.postprocess) as mock_parent_postprocess:
+            with patch.object(saver, 'postprocess', wraps=saver.postprocess):
                 # 直接调用cleanup_for_distributed
                 saver.cleanup_for_distributed()
                 mock_cleanup.assert_called_once()
 
-    def test_mindie_format_saver_prepare_for_distributed(self, mock_model, mock_config, mock_adapter,
-                                                         mock_batch_request):
+    def test_mindie_format_saver_prepare_for_distributed(
+        self, mock_model, mock_config, mock_adapter, mock_batch_request
+    ):
         """测试分布式环境准备"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.DistHelper') as mock_dist_helper_class:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.DistHelper'
+        ) as mock_dist_helper_class:
             mock_dist_helper = Mock()
             mock_dist_helper_class.return_value = mock_dist_helper
             mock_dist_helper.get_shared_modules_slice.return_value = ["shared_module"]
@@ -257,7 +267,8 @@ class TestMindIEFormatSaver:
     def test_mindie_format_saver_write_tensor(self, mock_model, mock_config, mock_adapter):
         """测试写入张量"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized') as mock_dist_init:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized'
+        ) as mock_dist_init:
             mock_dist_init.return_value = False
 
             saver = MindIEFormatSaver(mock_model, mock_config, mock_adapter)
@@ -275,7 +286,8 @@ class TestMindIEFormatSaver:
     def test_mindie_format_saver_merge_ranks_not_rank_zero(self, mock_model, mock_config, mock_adapter):
         """测试非rank 0的merge_ranks方法"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized') as mock_dist_init:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized'
+        ) as mock_dist_init:
             mock_dist_init.return_value = True
 
             with patch('msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.get_rank') as mock_get_rank:
@@ -289,7 +301,8 @@ class TestMindIEFormatSaver:
     def test_mindode_format_saver_merge_ranks_rank_zero(self, mock_model, mock_config, mock_adapter):
         """测试rank 0的merge_ranks方法抛出错误"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized') as mock_dist_init:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized'
+        ) as mock_dist_init:
             mock_dist_init.return_value = True
 
             with patch('msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.get_rank') as mock_get_rank:
@@ -303,22 +316,20 @@ class TestMindIEFormatSaver:
     def test_mindie_format_saver_post_run(self, mock_model, mock_config, mock_adapter):
         """测试后运行处理"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized') as mock_dist_init:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized'
+        ) as mock_dist_init:
             mock_dist_init.return_value = False
 
             saver = MindIEFormatSaver(mock_model, mock_config, mock_adapter)
 
             # 设置json_append
-            saver.json_append[ValidJsonExt.JSON_APPEND] = {
-                'model_quant_type': 'W8A8',
-                'test_key': 'test_value'
-            }
+            saver.json_append[ValidJsonExt.JSON_APPEND] = {'model_quant_type': 'W8A8', 'test_key': 'test_value'}
 
             # Mock父类的post_run和关闭方法
             with patch.object(saver.json_writer, 'close') as mock_json_close:
                 with patch.object(saver.safetensors_writer, 'close') as mock_safetensors_close:
                     # Mock json_writer的write方法
-                    with patch.object(saver.json_writer, 'write') as mock_json_write:
+                    with patch.object(saver.json_writer, 'write'):
                         # 直接调用关闭方法，避免调用实际的post_run
                         saver.json_writer.close()
                         saver.safetensors_writer.close()
@@ -352,7 +363,8 @@ class TestMindIEFormatSaverModuleHandlers:
     def test_mindie_format_saver_on_w8a8_static(self, mock_model, mock_config, mock_adapter):
         """测试处理W8A8静态量化模块"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized') as mock_dist_init:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized'
+        ) as mock_dist_init:
             mock_dist_init.return_value = False
 
             saver = MindIEFormatSaver(mock_model, mock_config, mock_adapter)
@@ -364,9 +376,7 @@ class TestMindIEFormatSaverModuleHandlers:
             assert hasattr(saver, 'json_append')
             assert hasattr(saver, 'write_tensor')
 
-    def test_on_w8a8_static_with_bias(
-            self, mock_model, mock_config, mock_adapter
-    ):
+    def test_on_w8a8_static_with_bias(self, mock_model, mock_config, mock_adapter):
         """
         测试on_w8a8_static：处理带bias的W8A8静态量化模块
         验证点：
@@ -378,7 +388,7 @@ class TestMindIEFormatSaverModuleHandlers:
         """
         # 1. Mock分布式未初始化
         with patch(
-                "msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized"
+            "msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized"
         ) as mock_dist_init:
             mock_dist_init.return_value = False
 
@@ -412,7 +422,7 @@ class TestMindIEFormatSaverModuleHandlers:
                     ("test_module.input_scale", "W8A8"),  # 输入缩放
                     ("test_module.input_offset", "W8A8"),  # 输入偏移
                     ("test_module.deq_scale", "W8A8"),  # 反量化缩放
-                    ("test_module.bias", "FLOAT")  # 原始浮点偏置
+                    ("test_module.bias", "FLOAT"),  # 原始浮点偏置
                 ]
                 for idx, (exp_prefix, exp_desc) in enumerate(expected_calls):
                     actual_prefix, actual_desc, _ = call_args_list[idx][0]
@@ -427,13 +437,15 @@ class TestMindIEFormatSaverModuleHandlers:
                 # 验证4：deq_scale计算逻辑（input_scale * weight_scale = 0.01 * 0.02 = 0.0002）
                 deq_scale_tensor = call_args_list[4][0][2]  # 第5次调用的deq_scale张量
                 expected_deq_scale = 0.01 * 0.02  # 0.0002
-                assert torch.isclose(deq_scale_tensor, torch.tensor(expected_deq_scale, device=device)).all(), \
+                assert torch.isclose(deq_scale_tensor, torch.tensor(expected_deq_scale, device=device)).all(), (
                     f"deq_scale计算错误，预期{expected_deq_scale}，实际{deq_scale_tensor.item()}"
+                )
 
                 # 验证5：json_append配置正确
                 assert ValidJsonExt.JSON_APPEND in saver.json_append, "json_append未初始化"
-                assert saver.json_append[ValidJsonExt.JSON_APPEND]["model_quant_type"] == "W8A8", \
+                assert saver.json_append[ValidJsonExt.JSON_APPEND]["model_quant_type"] == "W8A8", (
                     "model_quant_type应设为'W8A8'"
+                )
 
     def test_on_w8a8_static_without_bias(self, mock_model, mock_config, mock_adapter):
         """
@@ -442,7 +454,7 @@ class TestMindIEFormatSaverModuleHandlers:
         """
         # 1. Mock分布式未初始化
         with patch(
-                "msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized"
+            "msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized"
         ) as mock_dist_init:
             mock_dist_init.return_value = False
 
@@ -475,7 +487,8 @@ class TestMindIEFormatSaverModuleHandlers:
     def test_mindie_format_saver_on_w8a8_dynamic(self, mock_model, mock_config, mock_adapter):
         """测试处理W8A8动态量化模块"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized') as mock_dist_init:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized'
+        ) as mock_dist_init:
             mock_dist_init.return_value = False
 
             saver = MindIEFormatSaver(mock_model, mock_config, mock_adapter)
@@ -489,7 +502,8 @@ class TestMindIEFormatSaverModuleHandlers:
 
             # Mock torch.device上下文管理器
             with patch(
-                    'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.torch.device') as mock_torch_device:
+                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.torch.device'
+            ) as mock_torch_device:
                 mock_device_context = Mock()
                 mock_torch_device.return_value.__enter__ = Mock(return_value=mock_device_context)
                 mock_torch_device.return_value.__exit__ = Mock(return_value=None)
@@ -508,17 +522,15 @@ class TestMindIEFormatSaverModuleHandlers:
     def test_mindie_format_saver_on_float_linear(self, mock_model, mock_config, mock_adapter):
         """测试处理浮点线性模块"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized') as mock_dist_init:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized'
+        ) as mock_dist_init:
             mock_dist_init.return_value = False
 
             saver = MindIEFormatSaver(mock_model, mock_config, mock_adapter)
 
             # 创建模拟的nn.Linear模块
             mock_module = Mock()
-            mock_module.named_parameters.return_value = [
-                ("test_prefix.weight", Mock()),
-                ("test_prefix.bias", Mock())
-            ]
+            mock_module.named_parameters.return_value = [("test_prefix.weight", Mock()), ("test_prefix.bias", Mock())]
 
             # Mock write_tensor方法
             with patch.object(saver, 'write_tensor') as mock_write_tensor:
@@ -530,17 +542,15 @@ class TestMindIEFormatSaverModuleHandlers:
     def test_mindie_format_saver_on_float_module(self, mock_model, mock_config, mock_adapter):
         """测试处理浮点模块"""
         with patch(
-                'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized') as mock_dist_init:
+            'msmodelslim.core.quant_service.modelslim_v1.save.mindie_format.dist.is_initialized'
+        ) as mock_dist_init:
             mock_dist_init.return_value = False
 
             saver = MindIEFormatSaver(mock_model, mock_config, mock_adapter)
 
             # 创建模拟的模块
             mock_module = Mock()
-            mock_module.named_parameters.return_value = [
-                ("test_prefix.param1", Mock()),
-                ("test_prefix.param2", Mock())
-            ]
+            mock_module.named_parameters.return_value = [("test_prefix.param1", Mock()), ("test_prefix.param2", Mock())]
 
             # Mock write_tensor方法
             with patch.object(saver, 'write_tensor') as mock_write_tensor:
