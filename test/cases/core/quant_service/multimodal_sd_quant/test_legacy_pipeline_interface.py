@@ -18,6 +18,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+# pylint: disable=no-name-in-module
+
 import pytest
 
 from msmodelslim.core.quant_service.multimodal_sd_v1.legacy_pipeline_interface import (

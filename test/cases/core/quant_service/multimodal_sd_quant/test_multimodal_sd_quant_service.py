@@ -19,6 +19,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+# pylint: disable=no-name-in-module,attribute-defined-outside-init
+
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock, call
@@ -79,8 +81,7 @@ class TestQuantProcessComplete:
         self.quant_service_config = MultimodalSDModelslimV1QuantServiceConfig()
         self.context_factory = Mock(spec=IContextFactory)
         self.service = MultimodalSDModelslimV1QuantService(
-            self.quant_service_config, self.dataset_loader, 
-            self.context_factory
+            self.quant_service_config, self.dataset_loader, self.context_factory
         )
 
         # 模型适配器（保持原逻辑）
@@ -99,16 +100,10 @@ class TestQuantProcessComplete:
         self.model_adapter.get_inference_config_class.return_value = MagicMock(
             model_validate=MagicMock(return_value="test_config"),
         )
-        self.model_adapter.prepare_calib_data.side_effect = (
-            lambda models, **kwargs: {
-                name: (
-                    f"/tmp/test_dump/calib_data_mock_{name}.pth"
-                    if name
-                    else "/tmp/test_dump/calib_data__.pth"
-                )
-                for name in models
-            }
-        )
+        self.model_adapter.prepare_calib_data.side_effect = lambda models, **kwargs: {
+            name: (f"/tmp/test_dump/calib_data_mock_{name}.pth" if name else "/tmp/test_dump/calib_data__.pth")
+            for name in models
+        }
 
         # 3. 测试固定参数
         self.save_path = Path("/tmp/test_save")
@@ -118,17 +113,40 @@ class TestQuantProcessComplete:
         """验证后端名称"""
         assert self.service.backend_name == "multimodal_sd_modelslim_v1"
 
-    @pytest.mark.parametrize("case", [
-        # 参数化合并4个无效参数测试
-        ("invalid_quant_config", Mock(), Mock(spec=MultimodalPipelineInterface), Path("test"),
-         "task must be a BaseTask"),
-        ("invalid_model_adapter", Mock(spec=BaseQuantConfig), Mock(), Path("test"),
-         "model must implement LegacyMultimodalPipelineInterface or MultimodalPipelineInterface"),
-        ("invalid_save_path", Mock(spec=BaseQuantConfig), Mock(spec=MultimodalPipelineInterface), "invalid_path",
-         "save_path must be a Path or None"),
-        ("invalid_device", Mock(spec=BaseQuantConfig), Mock(spec=MultimodalPipelineInterface), Path("test"),
-         "device must be a DeviceType"),
-    ])
+    @pytest.mark.parametrize(
+        "case",
+        [
+            # 参数化合并4个无效参数测试
+            (
+                "invalid_quant_config",
+                Mock(),
+                Mock(spec=MultimodalPipelineInterface),
+                Path("test"),
+                "task must be a BaseTask",
+            ),
+            (
+                "invalid_model_adapter",
+                Mock(spec=BaseQuantConfig),
+                Mock(),
+                Path("test"),
+                "model must implement LegacyMultimodalPipelineInterface or MultimodalPipelineInterface",
+            ),
+            (
+                "invalid_save_path",
+                Mock(spec=BaseQuantConfig),
+                Mock(spec=MultimodalPipelineInterface),
+                "invalid_path",
+                "save_path must be a Path or None",
+            ),
+            (
+                "invalid_device",
+                Mock(spec=BaseQuantConfig),
+                Mock(spec=MultimodalPipelineInterface),
+                Path("test"),
+                "device must be a DeviceType",
+            ),
+        ],
+    )
     def test_quantize_invalid_params(self, case):
         """参数化测试：合并所有无效参数场景"""
         name, quant_cfg, model_adap, save_p, err_msg = case
@@ -145,9 +163,7 @@ class TestQuantProcessComplete:
         self.service.quant_process = Mock(return_value="result")
 
         # 执行测试
-        self.service.quantize(
-            Mock(spec=BaseQuantConfig), self.model_adapter, self.save_path, self.device
-        )
+        self.service.quantize(Mock(spec=BaseQuantConfig), self.model_adapter, self.save_path, self.device)
 
         # 核心验证：配置转换+流程调用
         mock_from_base.assert_called_once()
@@ -162,8 +178,10 @@ class TestQuantProcessComplete:
         # 1. 简化依赖Mock行为
         self.model_adapter.init_model.return_value = {'model1': self.mock_model1, 'model2': self.mock_model2}
         self.model_adapter.model_args.task_config = 'mock'
-        calib_data = {'model1': '/tmp/test_dump/calib_data_mock_model1.pth',
-                      'model2': '/tmp/test_dump/calib_data_mock_model2.pth'}
+        calib_data = {
+            'model1': '/tmp/test_dump/calib_data_mock_model1.pth',
+            'model2': '/tmp/test_dump/calib_data_mock_model2.pth',
+        }
         mock_to_device.return_value = calib_data
         mock_runner = Mock()
         mock_runner_cls.return_value = mock_runner
@@ -192,12 +210,10 @@ class TestQuantProcessComplete:
         expert_save_path2 = self.save_path.joinpath("model2")
         for save_cfg in self.mock_quant_spec.save:
             save_cfg.set_save_directory.assert_has_calls(
-                [call(expert_save_path1), call(expert_save_path2)],
-                any_order=False
+                [call(expert_save_path1), call(expert_save_path2)], any_order=False
             )
         mock_runner.add_processor.assert_has_calls(
-            [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process],
-            any_order=False
+            [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process], any_order=False
         )
         # 量化上下文与 runner.run 参数
         self.model_adapter.get_expert_adapter.assert_any_call("model1")
@@ -249,13 +265,9 @@ class TestQuantProcessComplete:
         # 保存配置与Runner处理
         expert_save_path1 = self.save_path
         for save_cfg in self.mock_quant_spec.save:
-            save_cfg.set_save_directory.assert_has_calls(
-                [call(expert_save_path1)],
-                any_order=False
-            )
+            save_cfg.set_save_directory.assert_has_calls([call(expert_save_path1)], any_order=False)
         mock_runner.add_processor.assert_has_calls(
-            [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process],
-            any_order=False
+            [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process], any_order=False
         )
         # 量化上下文与 runner.run 参数
         self.model_adapter.get_expert_adapter.assert_called_once_with("")

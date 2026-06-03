@@ -18,6 +18,9 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
+# pylint: disable=logging-fstring-interpolation
+
 import copy
 import functools
 import os
@@ -65,11 +68,13 @@ def _require_expert_calib_in_dict(
 
 class MultimodalSDModelslimV1QuantServiceConfig(QuantServiceConfig):
     """multimodal_sd_modelslim_v1 量化服务配置，用于插件选择与 QuantService 初始化。"""
+
     apiversion: Literal["multimodal_sd_modelslim_v1"] = "multimodal_sd_modelslim_v1"
 
 
 @logger_setter(
-    prefix='msmodelslim.core.quant_service.multimodal_sd_v1')  # 4-level: msmodelslim.core.quant_service.multimodal_sd_v1
+    prefix='msmodelslim.core.quant_service.multimodal_sd_v1'
+)  # 4-level: msmodelslim.core.quant_service.multimodal_sd_v1
 class MultimodalSDModelslimV1QuantService(IQuantService):
     backend_name: str = "multimodal_sd_modelslim_v1"
 
@@ -87,12 +92,12 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
         self.debug_info_persistence = debug_info_persistence
 
     def quantize(
-            self,
-            quant_config: BaseQuantConfig,
-            model_adapter: IModel,
-            save_path: Optional[Path] = None,
-            device: DeviceType = DeviceType.NPU,
-            device_indices: Optional[List[int]] = None,
+        self,
+        quant_config: BaseQuantConfig,
+        model_adapter: IModel,
+        save_path: Optional[Path] = None,
+        device: DeviceType = DeviceType.NPU,
+        device_indices: Optional[List[int]] = None,
     ) -> None:
         if not isinstance(quant_config, BaseQuantConfig):
             raise SchemaValidateError("task must be a BaseTask")
@@ -107,9 +112,8 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
 
         if device_indices is not None:
             get_logger().warning(
-                "Specifying device indices is not supported in %s quant_service. "
-                "Device indices will be ignored.",
-                self.backend_name
+                "Specifying device indices is not supported in %s quant_service. Device indices will be ignored.",
+                self.backend_name,
             )
 
         return self.quant_process(
@@ -163,14 +167,14 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             final_process_cfg = copy.copy(quant_config.spec.process)
 
             if expert_save_path is not None:
-                get_logger().warning(f"========== QUANTIZATION: Prepare Save Path ==========")
+                get_logger().warning("========== QUANTIZATION: Prepare Save Path ==========")
                 for save_cfg in quant_config.spec.save:
                     save_cfg.set_save_directory(expert_save_path)
                 final_process_cfg += quant_config.spec.save
                 get_logger().warning(f"prepare Persistence to {expert_save_path} success")
 
             if quant_config.spec.runner != "layer_wise":
-                get_logger().warning(f"runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
+                get_logger().warning("runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
 
             runner = LayerWiseRunner(adapter=model_adapter)
             ctx = self.context_factory.create()
@@ -187,21 +191,13 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                             model=expert_model,
                         )
                     )
-                    get_logger().info(
-                        f"========== {expert_name} quantized, save to {expert_save_path} =========="
-                    )
+                    get_logger().info(f"========== {expert_name} quantized, save to {expert_save_path} ==========")
                 except Exception as e:
-                    get_logger().error(
-                        f"========== {expert_name} quantization failed: {str(e)} =========="
-                    )
-                    raise RuntimeError(
-                        f"========== {expert_name} quantization failed: {str(e)} =========="
-                    ) from e
+                    get_logger().error(f"========== {expert_name} quantization failed: {str(e)} ==========")
+                    raise RuntimeError(f"========== {expert_name} quantization failed: {str(e)} ==========") from e
 
             if self.debug_info_persistence is not None:
-                get_logger().info(
-                    f"==========SAVE DEBUG INFO for {expert_name}=========="
-                )
+                get_logger().info(f"==========SAVE DEBUG INFO for {expert_name}==========")
                 try:
                     self.debug_info_persistence.save_from_context(ctx=ctx)
                 except Exception as e:
@@ -234,14 +230,14 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             final_process_cfg = copy.copy(quant_config.spec.process)
 
             if expert_save_path is not None:
-                get_logger().warning(f"========== QUANTIZATION: Prepare Save Path ==========")
+                get_logger().warning("========== QUANTIZATION: Prepare Save Path ==========")
                 for save_cfg in quant_config.spec.save:
                     save_cfg.set_save_directory(expert_save_path)
                 final_process_cfg += quant_config.spec.save
                 get_logger().warning(f"prepare Persistence to {expert_save_path} success")
 
             if quant_config.spec.runner != "layer_wise":
-                get_logger().warning(f"runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
+                get_logger().warning("runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
 
             runner = LayerWiseRunner(adapter=expert_adapter)
             ctx = self.context_factory.create()
@@ -256,21 +252,13 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                             device=device,
                             model=expert_model,
                         )
-                    get_logger().info(
-                        f"========== {expert_name} quantized, save to {expert_save_path} =========="
-                    )
+                    get_logger().info(f"========== {expert_name} quantized, save to {expert_save_path} ==========")
                 except Exception as e:
-                    get_logger().error(
-                        f"========== {expert_name} quantization failed: {str(e)} =========="
-                    )
-                    raise RuntimeError(
-                        f"========== {expert_name} quantization failed: {str(e)} =========="
-                    ) from e
+                    get_logger().error(f"========== {expert_name} quantization failed: {str(e)} ==========")
+                    raise RuntimeError(f"========== {expert_name} quantization failed: {str(e)} ==========") from e
 
             if self.debug_info_persistence is not None:
-                get_logger().info(
-                    f"==========SAVE DEBUG INFO for {expert_name}=========="
-                )
+                get_logger().info(f"==========SAVE DEBUG INFO for {expert_name}==========")
                 try:
                     self.debug_info_persistence.save_from_context(ctx=ctx)
                 except Exception as e:
@@ -287,7 +275,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
         model_adapter.set_model_args(quant_config.spec.multimodal_sd_config.model_extra['model_config'])
         model_adapter.load_pipeline()
 
-        get_logger().info(f"==========QUANTIZATION: Prepare Dataset==========")
+        get_logger().info("==========QUANTIZATION: Prepare Dataset==========")
 
         models = model_adapter.init_model(device)
 
@@ -331,7 +319,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             calib_data = {expert_name: None for expert_name in models}
 
         calib_data = to_device(calib_data, device.value)
-        get_logger().info(f"==========QUANTIZATION: Run Quantization==========")
+        get_logger().info("==========QUANTIZATION: Run Quantization==========")
 
         config = MultiExpertQuantConfig(
             model_adapter=model_adapter,
@@ -344,7 +332,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
 
         self.quantize_multi_expert_models(config)
 
-        get_logger().info(f"==========QUANTIZATION: END==========")
+        get_logger().info("==========QUANTIZATION: END==========")
 
     def _quant_process(
         self,
@@ -360,7 +348,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
 
         models = model_adapter.init_model(device)
 
-        get_logger().info(f"==========QUANTIZATION: Prepare Dataset==========")
+        get_logger().info("==========QUANTIZATION: Prepare Dataset==========")
         dataset_name = quant_config.spec.dataset
         raw_dataset = self.dataset_loader.get_dataset_by_name(dataset_name)
         calib_dataset = model_adapter.handle_dataset(raw_dataset)
@@ -374,7 +362,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
         )
 
         calib_data = to_device(calib_data, device.value)
-        get_logger().info(f"==========QUANTIZATION: Run Quantization==========")
+        get_logger().info("==========QUANTIZATION: Run Quantization==========")
 
         config = MultiExpertQuantConfig(
             model_adapter=model_adapter,
@@ -387,7 +375,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
 
         self.quantize_multi_expert_models(config)
 
-        get_logger().info(f"==========QUANTIZATION: END==========")
+        get_logger().info("==========QUANTIZATION: END==========")
 
 
 def get_plugin():

@@ -19,6 +19,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+# pylint: disable=no-name-in-module
+
 import pytest
 from unittest.mock import Mock
 
@@ -70,12 +72,7 @@ def test_multimodal_sd_config_with_extra_params():
 
 def test_multimodal_sd_service_config_with_dict():
     """测试MultimodalSDServiceConfig使用字典配置"""
-    config_dict = {
-        "dump_config": {
-            "capture_mode": "args",
-            "dump_data_dir": "/test"
-        }
-    }
+    config_dict = {"dump_config": {"capture_mode": "args", "dump_data_dir": "/test"}}
     service_config = MultimodalSDServiceConfig(multimodal_sd_config=config_dict)
     assert isinstance(service_config.multimodal_sd_config, MultimodalSDConfig)
     assert service_config.multimodal_sd_config.dump_config.dump_data_dir == "/test"
@@ -91,14 +88,7 @@ def test_multimodal_sd_service_config_with_object():
 
 def test_load_specific_config_valid():
     """测试load_specific_config加载有效配置"""
-    yaml_spec = {
-        "multimodal_sd_config": {
-            "dump_config": {
-                "capture_mode": "args",
-                "dump_data_dir": "/valid/path"
-            }
-        }
-    }
+    yaml_spec = {"multimodal_sd_config": {"dump_config": {"capture_mode": "args", "dump_data_dir": "/valid/path"}}}
     config = load_specific_config(yaml_spec)
     assert isinstance(config, MultimodalSDServiceConfig)
     assert config.multimodal_sd_config.dump_config.dump_data_dir == "/valid/path"
@@ -108,13 +98,7 @@ def test_load_specific_config_valid():
 def test_load_specific_config_enable_dump_false():
     """测试load_specific_config加载 enable_dump: false"""
     yaml_spec = {
-        "multimodal_sd_config": {
-            "dump_config": {
-                "enable_dump": False,
-                "capture_mode": "args",
-                "dump_data_dir": ""
-            }
-        }
+        "multimodal_sd_config": {"dump_config": {"enable_dump": False, "capture_mode": "args", "dump_data_dir": ""}}
     }
     config = load_specific_config(yaml_spec)
     assert isinstance(config, MultimodalSDServiceConfig)

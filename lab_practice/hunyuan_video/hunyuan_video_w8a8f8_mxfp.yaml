@@ -41,9 +41,9 @@ spec:
         method: "minmax"
       include:
         - "*"
-  
+
   dataset: hunyuanvideo
-  
+
   save:
     - type: "mindie_format_saver"
       part_file_size: 0

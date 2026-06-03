@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
+# pylint: disable=no-name-in-module
+
 from unittest.mock import Mock
 
 import pytest

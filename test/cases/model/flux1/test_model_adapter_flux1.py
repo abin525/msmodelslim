@@ -104,18 +104,17 @@ class TestFLUX1ModelAdapter:
             assert result[''] == adapter.transformer
 
 
-# ------------------------------ quantization_context方法测试 ------------------------------
-class TestQuantizationContext:
+# ------------------------------ apply_quantization方法测试 ------------------------------
+class TestApplyQuantization:
     @staticmethod
-    def test_quantization_context_with_no_sync(mock_self, process_func):
+    def test_apply_quantization_with_no_sync(mock_self, process_func):
         mock_self.no_sync = MagicMock()
         mock_context = MagicMock()
         mock_self.no_sync.return_value = mock_context
 
         mock_self.model_args.param_dtype = torch.float16
         with patch('torch.cuda.amp.autocast'):
-            with FLUX1ModelAdapter.quantization_context(mock_self):
-                process_func()
+            mock_self.apply_quantization(process_func)
 
         mock_self.no_sync.assert_called_once()
         process_func.assert_called_once()
@@ -544,7 +543,7 @@ class TestRunCalibInference:
                                 mock_logger_instance.info = Mock()
                                 mock_logger.return_value = mock_logger_instance
                                 # 执行测试
-                                adapter.inference_dump_calib_data()
+                                adapter.run_calib_inference()
                                 # 验证模型是否被正确调用
                                 mock_model.assert_called_once_with(
                                     prompt="test prompt",

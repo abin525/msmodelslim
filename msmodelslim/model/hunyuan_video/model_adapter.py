@@ -19,6 +19,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+# pylint: disable=logging-fstring-interpolation,too-many-ancestors,consider-merging-isinstance,consider-using-from-import,attribute-defined-outside-init
+
 import logging
 import random
 import sys
@@ -781,6 +783,7 @@ class HunyuanVideoModelAdapter(
 
                 return img, txt
 
+            # pylint: disable=no-value-for-parameter
             module.forward = new_forward.__get__(module, module.__class__)
 
         def _wrap_single_forward(module: nn.Module):
@@ -898,6 +901,7 @@ class HunyuanVideoModelAdapter(
                 output = self.linear2(torch.cat((attn, self.mlp_act(mlp)), 2))
                 return x + apply_gate(output, gate=mod_gate)
 
+            # pylint: disable=no-value-for-parameter
             module.forward = new_forward.__get__(module, module.__class__)
 
         # 遍历并注入占位符

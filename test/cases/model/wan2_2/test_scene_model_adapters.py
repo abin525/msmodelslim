@@ -8,12 +8,14 @@ InferenceConfig 与 validate_inference_config 的 schema 用例见 test_inferenc
 get_expert_adapter 未绑定/回退用例见 test_get_expert_adapter.py。
 """
 
+# pylint: disable=no-name-in-module
+
 import argparse
 import sys
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
@@ -116,8 +118,10 @@ class TestWan2_2ConfigureRuntime:
 
     def test_configure_runtime_raises_schema_validate_error_when_illegal_yaml_key(self, t2v_adapter):
         allowed = frozenset({"sample_steps", "size"})
-        with _patch_wan_configs_for_configure_runtime("t2v-A14B"), \
-                patch.object(t2v_adapter, "_allowed_generate_config_keys", return_value=allowed):
+        with (
+            _patch_wan_configs_for_configure_runtime("t2v-A14B"),
+            patch.object(t2v_adapter, "_allowed_generate_config_keys", return_value=allowed),
+        ):
             with pytest.raises(SchemaValidateError, match="illegal config attributes"):
                 t2v_adapter.configure_runtime(
                     _YamlInferenceConfig({"use_attentioncache": True, "sample_steps": 40}),
@@ -130,9 +134,11 @@ class TestWan2_2ConfigureRuntime:
             ckpt_dir=str(t2v_adapter.model_path),
         )
         allowed = frozenset({"sample_steps"})
-        with _patch_wan_configs_for_configure_runtime("t2v-A14B"), \
-                patch.object(t2v_adapter, "_allowed_generate_config_keys", return_value=allowed), \
-                patch.object(t2v_adapter, "_parse_args_from_generate", return_value=merged) as mock_parse:
+        with (
+            _patch_wan_configs_for_configure_runtime("t2v-A14B"),
+            patch.object(t2v_adapter, "_allowed_generate_config_keys", return_value=allowed),
+            patch.object(t2v_adapter, "_parse_args_from_generate", return_value=merged) as mock_parse,
+        ):
             t2v_adapter.configure_runtime(_YamlInferenceConfig({"sample_steps": 55}))
             cli_args = mock_parse.call_args[0][0]
             assert "--sample_steps" in cli_args
@@ -146,9 +152,11 @@ class TestWan2_2ConfigureRuntime:
         adapter = _scene_adapter(Wan2_2I2VModelAdapter, tmp_path)
         merged = argparse.Namespace(sample_steps=40, task="i2v-A14B")
         allowed = frozenset({"sample_steps", "task"})
-        with _patch_wan_configs_for_configure_runtime("i2v-A14B"), \
-                patch.object(adapter, "_allowed_generate_config_keys", return_value=allowed), \
-                patch.object(adapter, "_parse_args_from_generate", return_value=merged) as mock_parse:
+        with (
+            _patch_wan_configs_for_configure_runtime("i2v-A14B"),
+            patch.object(adapter, "_allowed_generate_config_keys", return_value=allowed),
+            patch.object(adapter, "_parse_args_from_generate", return_value=merged) as mock_parse,
+        ):
             adapter.configure_runtime(
                 _YamlInferenceConfig({"sample_steps": 40, "task": "t2v-A14B"}),
             )

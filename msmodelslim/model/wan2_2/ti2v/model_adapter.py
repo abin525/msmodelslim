@@ -20,6 +20,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+# pylint: disable=consider-using-from-import,attribute-defined-outside-init,relative-beyond-top-level,signature-differs
+
 import logging
 from typing import Any, Dict, List, Literal, Optional
 
@@ -30,7 +32,7 @@ from msmodelslim.core.const import DeviceType
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.utils.exception import SchemaValidateError
 
-from ..base_model_adapter import Wan2_2BaseModelAdapter
+from ..base_model_adapter import Wan2_2BaseModelAdapter  # pylint: disable=relative-beyond-top-level
 
 
 class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):

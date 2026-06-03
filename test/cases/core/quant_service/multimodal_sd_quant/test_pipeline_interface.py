@@ -18,6 +18,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+# pylint: disable=no-member,abstract-class-instantiated
+
 import pytest
 from contextlib import nullcontext
 from pydantic import BaseModel

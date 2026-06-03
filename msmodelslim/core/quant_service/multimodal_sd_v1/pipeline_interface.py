@@ -67,7 +67,7 @@ class MultimodalPipelineInterface(PipelineInterface):
     def inference_dump_calib_data(self, dataset: Any = None, inference_config: Any = None):
         raise ToDoError(
             "This model does not support inference_dump_calib_data.",
-            action="Please implement inference_dump_calib_data for your model."
+            action="Please implement inference_dump_calib_data for your model.",
         )
 
     @abstractmethod

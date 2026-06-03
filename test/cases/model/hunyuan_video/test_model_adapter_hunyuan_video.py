@@ -19,19 +19,22 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+# pylint: disable=no-name-in-module,redefined-outer-name
+
 import sys
 import argparse
 import tempfile
 from pathlib import Path
-from unittest.mock import Mock, MagicMock, patch, call
+from unittest.mock import Mock, MagicMock, patch
 
 import torch
 import pytest
 
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.model.hunyuan_video.model_adapter import (
-    HunyuanVideoModelAdapter, InvalidModelError,
-    SchemaValidateError, UnsupportedError
+    HunyuanVideoModelAdapter,
+    SchemaValidateError,
+    UnsupportedError,
 )
 from msmodelslim.model.hunyuan_video.constants import PLACEHOLDER_PROMPT, TASK_TYPE
 
@@ -40,8 +43,12 @@ from msmodelslim.model.hunyuan_video.constants import PLACEHOLDER_PROMPT, TASK_T
 def mock_hyvideo_modules(monkeypatch):
     """统一模拟所有hunyuan video相关模块"""
     mock_modules = [
-        'hyvideo', 'hyvideo.config', 'hyvideo.constants', 'hyvideo.modules.models',
-        'hyvideo.inference', 'hyvideo.utils.file_utils'
+        'hyvideo',
+        'hyvideo.config',
+        'hyvideo.constants',
+        'hyvideo.modules.models',
+        'hyvideo.inference',
+        'hyvideo.utils.file_utils',
     ]
 
     original_modules = {mod: sys.modules.get(mod) for mod in mock_modules}
@@ -57,9 +64,7 @@ def mock_hyvideo_modules(monkeypatch):
     hyvideo_constants.PROMPT_TEMPLATE = ['dit-llm-encode', 'dit-llm-encode-video']
 
     hyvideo_models = sys.modules['hyvideo.modules.models']
-    hyvideo_models.HUNYUAN_VIDEO_CONFIG = {
-        'HYVideo-T/2-cfgdistill': Mock()
-    }
+    hyvideo_models.HUNYUAN_VIDEO_CONFIG = {'HYVideo-T/2-cfgdistill': Mock()}
 
     # 模拟HunyuanVideoSampler
     mock_sampler = MagicMock()
@@ -216,6 +221,7 @@ class TestHunyuanVideoModelAdapter:
             result = adapter.init_model()
         assert result == {'': mock_transformer}
 
+
 # ------------------------------ 模型前向传播测试 ------------------------------
 class TestModelForward:
     @staticmethod
@@ -228,7 +234,7 @@ class TestModelForward:
             (torch.randn(1, 10, 512), torch.randn(1, 10)),
         ],
         # 可选：为每个用例命名，方便识别测试结果
-        ids=["dict_input", "tuple_input"]
+        ids=["dict_input", "tuple_input"],
     )
     def test_generate_model_forward_with_different_inputs(adapter_with_model, mock_inputs):
         """测试不同类型输入（字典/元组）的前向传播"""
@@ -237,9 +243,11 @@ class TestModelForward:
         def mock_to_device_func(x, _):
             return x
 
-        with patch('msmodelslim.model.hunyuan_video.model_adapter.to_device') as mock_to_device, \
-                patch('msmodelslim.model.hunyuan_video.model_adapter.TransformersForwardBreak', Exception), \
-                patch('msmodelslim.model.hunyuan_video.model_adapter.dist') as mock_dist:
+        with (
+            patch('msmodelslim.model.hunyuan_video.model_adapter.to_device') as mock_to_device,
+            patch('msmodelslim.model.hunyuan_video.model_adapter.TransformersForwardBreak', Exception),
+            patch('msmodelslim.model.hunyuan_video.model_adapter.dist') as mock_dist,
+        ):
             mock_to_device.side_effect = mock_to_device_func
             mock_dist.is_initialized.return_value = False
 
@@ -252,9 +260,9 @@ class TestModelForward:
         mock_model = adapter_with_model.transformer
 
         # 使用patch来模拟generated_decoder_layer_visit_func_with_keyword
-        with (patch(
-                'msmodelslim.model.hunyuan_video.model_adapter.generated_decoder_layer_visit_func_with_keyword')
-                as mock_visit_func):
+        with patch(
+            'msmodelslim.model.hunyuan_video.model_adapter.generated_decoder_layer_visit_func_with_keyword'
+        ) as mock_visit_func:
             mock_generator = MagicMock()
             mock_visit_func.return_value = mock_generator
 
@@ -305,6 +313,7 @@ class TestModelForward:
 
         return adapter
 
+
 # ------------------------------ Pipeline加载测试 ------------------------------
 class TestLoadPipeline:
     @staticmethod
@@ -316,6 +325,7 @@ class TestLoadPipeline:
         mock_sampler.pipeline.transformer = MagicMock()
 
         from hyvideo.inference import HunyuanVideoSampler
+
         HunyuanVideoSampler.from_pretrained.return_value = mock_sampler
 
         HunyuanVideoModelAdapter._load_pipeline(mock_self)
@@ -370,6 +380,7 @@ class TestLoadPipeline:
         mock.model_args.vae_parallel = False
         mock._check_import_dependency = Mock()
         return mock
+
 
 class TestValidateInferenceConfig:
     """get_inference_config_class + quant_service.validate_inference_config"""
@@ -427,6 +438,7 @@ class TestConfigureRuntime:
     def test_configure_runtime_writes_infer_steps_to_model_args_when_yaml_override(adapter, temp_model_dir):
         """configure_runtime 将 InferenceConfig 落到 model_args，不保留 adapter.inference_config 属性。"""
         _ = temp_model_dir
+
         class _YamlInferenceConfig:
             """仅含 hyvideo CLI 可映射字段，不含 model_resolution 等 configure_runtime 会拒绝的键。"""
 
@@ -457,13 +469,26 @@ class TestConfigureRuntime:
         )
         allowed_keys = frozenset(
             {
-                "infer_steps", "batch_size", "video_size", "video_length", "seed",
-                "neg_prompt", "cfg_scale", "num_videos", "flow_shift", "embedded_cfg_scale",
-                "model_base", "ulysses_degree", "ring_degree", "vae_parallel",
+                "infer_steps",
+                "batch_size",
+                "video_size",
+                "video_length",
+                "seed",
+                "neg_prompt",
+                "cfg_scale",
+                "num_videos",
+                "flow_shift",
+                "embedded_cfg_scale",
+                "model_base",
+                "ulysses_degree",
+                "ring_degree",
+                "vae_parallel",
             },
         )
-        with patch.object(adapter, "_allowed_hyvideo_config_keys", return_value=allowed_keys), \
-                patch.object(adapter, "_parse_args_from_hyvideo", return_value=merged_args) as mock_parse:
+        with (
+            patch.object(adapter, "_allowed_hyvideo_config_keys", return_value=allowed_keys),
+            patch.object(adapter, "_parse_args_from_hyvideo", return_value=merged_args) as mock_parse,
+        ):
             adapter.configure_runtime(_YamlInferenceConfig())
             assert mock_parse.call_count == 1
             cli_args = mock_parse.call_args[0][0]
@@ -520,10 +545,12 @@ class TestInferenceDumpCalibData:
         )
         host.hunyuan_video_sampler = Mock()
         host.hunyuan_video_sampler.predict = Mock(return_value=Mock())
-        with patch("msmodelslim.model.hunyuan_video.model_adapter.torch") as mock_torch, \
-                patch("msmodelslim.model.hunyuan_video.model_adapter.tqdm") as mock_tqdm, \
-                patch("msmodelslim.model.hunyuan_video.model_adapter.time") as mock_time, \
-                patch("msmodelslim.model.hunyuan_video.model_adapter.logging"):
+        with (
+            patch("msmodelslim.model.hunyuan_video.model_adapter.torch") as mock_torch,
+            patch("msmodelslim.model.hunyuan_video.model_adapter.tqdm") as mock_tqdm,
+            patch("msmodelslim.model.hunyuan_video.model_adapter.time") as mock_time,
+            patch("msmodelslim.model.hunyuan_video.model_adapter.logging"),
+        ):
             mock_tqdm.return_value.__iter__.return_value = dataset
             mock_time.time.side_effect = [1.0, 3.0]
             mock_stream = Mock()
@@ -547,10 +574,12 @@ class TestInferenceDumpCalibData:
         host.model_args = argparse.Namespace(video_size=(720, 1280), video_length=129)
         host.hunyuan_video_sampler = Mock()
         host.hunyuan_video_sampler.predict = Mock(return_value=Mock())
-        with patch("msmodelslim.model.hunyuan_video.model_adapter.torch") as mock_torch, \
-                patch("msmodelslim.model.hunyuan_video.model_adapter.tqdm") as mock_tqdm, \
-                patch("msmodelslim.model.hunyuan_video.model_adapter.time"), \
-                patch("msmodelslim.model.hunyuan_video.model_adapter.logging"):
+        with (
+            patch("msmodelslim.model.hunyuan_video.model_adapter.torch") as mock_torch,
+            patch("msmodelslim.model.hunyuan_video.model_adapter.tqdm") as mock_tqdm,
+            patch("msmodelslim.model.hunyuan_video.model_adapter.time"),
+            patch("msmodelslim.model.hunyuan_video.model_adapter.logging"),
+        ):
             mock_tqdm.return_value.__iter__.return_value = iter([])
             mock_torch.npu.Stream.return_value = Mock()
             host.inference_dump_calib_data(dataset=[], inference_config=inference_config)
@@ -578,16 +607,19 @@ class TestInferenceDumpCalibData:
     @pytest.fixture(autouse=True)
     def mock_dependencies(self):
         """模拟依赖"""
-        with patch('msmodelslim.model.hunyuan_video.model_adapter.torch') as mock_torch, \
-                patch('msmodelslim.model.hunyuan_video.model_adapter.tqdm') as mock_tqdm, \
-                patch('msmodelslim.model.hunyuan_video.model_adapter.time') as mock_time, \
-                patch('msmodelslim.model.hunyuan_video.model_adapter.logging'):
+        with (
+            patch('msmodelslim.model.hunyuan_video.model_adapter.torch') as mock_torch,
+            patch('msmodelslim.model.hunyuan_video.model_adapter.tqdm') as mock_tqdm,
+            patch('msmodelslim.model.hunyuan_video.model_adapter.time') as mock_time,
+            patch('msmodelslim.model.hunyuan_video.model_adapter.logging'),
+        ):
             mock_tqdm.return_value.__iter__.return_value = [1]
             mock_time.time.side_effect = [1.0, 3.0]  # begin=1.0, end=3.0
             mock_stream = Mock()
             mock_torch.npu.Stream.return_value = mock_stream
 
             yield
+
 
 # ------------------------------ 量化应用测试 ------------------------------
 class TestQuantizationContext:
@@ -624,7 +656,7 @@ class TestQuantizationContext:
         transformer.named_modules.return_value = [
             ('embedding', module_embedding),
             ('blocks.0', module_block),
-            ('norm', module_norm)
+            ('norm', module_norm),
         ]
         mock.transformer = transformer
 
@@ -635,13 +667,13 @@ class TestQuantizationContext:
         """模拟的处理函数"""
         return Mock()
 
+
 # ------------------------------ Cache设置测试 ------------------------------
 class TestSetupCache:
     @staticmethod
     def test_setup_cache_basic(mock_self):
         """测试基础cache设置"""
-        with patch('mindiesd.CacheConfig') as mock_cache_config, \
-                patch('mindiesd.CacheAgent') as mock_cache_agent:
+        with patch('mindiesd.CacheConfig') as mock_cache_config, patch('mindiesd.CacheAgent') as mock_cache_agent:
             # 确保CacheConfig可以被实例化
             mock_cache_config.return_value = MagicMock()
             mock_cache_agent.return_value = MagicMock()
@@ -659,8 +691,7 @@ class TestSetupCache:
         mock_self.model_args.attentioncache_interval = 3
         mock_self.model_args.end_step = 47
 
-        with patch('mindiesd.CacheConfig') as mock_cache_config, \
-                patch('mindiesd.CacheAgent') as mock_cache_agent:
+        with patch('mindiesd.CacheConfig') as mock_cache_config, patch('mindiesd.CacheAgent') as mock_cache_agent:
             # 确保CacheConfig可以被实例化
             mock_cache_config.return_value = MagicMock()
             mock_cache_agent.return_value = MagicMock()
@@ -669,11 +700,7 @@ class TestSetupCache:
 
             # 验证CacheConfig被调用时包含attention cache参数
             call_args_list = mock_cache_config.call_args_list
-            attention_cache_calls = [
-                call
-                for call in call_args_list
-                if call[1].get('method') == 'attention_cache'
-            ]
+            attention_cache_calls = [call for call in call_args_list if call[1].get('method') == 'attention_cache']
             assert len(attention_cache_calls) >= 2
 
     @pytest.fixture
@@ -697,9 +724,9 @@ class TestSetupCache:
         mock_mindiesd.CacheAgent = Mock()
 
         # 使用patch.dict模拟sys.modules
-        with patch.dict('sys.modules',
-                        {'mindiesd': mock_mindiesd}):
+        with patch.dict('sys.modules', {'mindiesd': mock_mindiesd}):
             yield mock
+
 
 # ------------------------------ 依赖检查测试 ------------------------------
 class TestCheckImportDependency:
@@ -729,5 +756,3 @@ class TestCheckImportDependency:
     @pytest.fixture
     def mock_self(self):
         return Mock()
-
-

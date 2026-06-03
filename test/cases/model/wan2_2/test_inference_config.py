@@ -18,6 +18,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+# pylint: disable=no-name-in-module
+
 from unittest.mock import Mock
 
 import pytest

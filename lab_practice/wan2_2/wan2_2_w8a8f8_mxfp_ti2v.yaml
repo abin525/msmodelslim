@@ -39,9 +39,9 @@ spec:
         method: "minmax"
       include:
         - "*self_attn"
-  
+
   dataset: wan2_2_ti2v
-  
+
   save:
     - type: "mindie_format_saver"
       part_file_size: 0

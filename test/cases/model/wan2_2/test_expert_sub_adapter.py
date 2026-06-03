@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
+# pylint: disable=consider-using-from-import
+
 from unittest.mock import Mock
 
 import torch.nn as nn

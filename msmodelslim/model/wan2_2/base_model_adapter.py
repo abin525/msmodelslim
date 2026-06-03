@@ -20,6 +20,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+# pylint: disable=logging-fstring-interpolation,too-many-ancestors,consider-merging-isinstance,consider-using-from-import,attribute-defined-outside-init,invalid-envvar-default,simplifiable-if-expression,logging-not-lazy
+
 import logging
 import os
 import sys
@@ -875,6 +877,7 @@ class Wan2_2BaseModelAdapter(
                 x = self.o(x)
                 return x
 
+            # pylint: disable=no-value-for-parameter
             module.forward = new_forward.__get__(module, module.__class__)
 
         def _wrap_cross_attention_forward(module: nn.Module):
@@ -934,6 +937,7 @@ class Wan2_2BaseModelAdapter(
                 x = self.o(x)
                 return x
 
+            # pylint: disable=no-value-for-parameter
             module.forward = new_forward.__get__(module, module.__class__)
 
         # 遍历并注入占位符

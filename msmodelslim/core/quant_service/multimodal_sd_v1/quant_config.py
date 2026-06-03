@@ -32,16 +32,15 @@ from torch import nn
 
 from msmodelslim.core.const import RunnerType
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
-from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1QuantConfig
+from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1QuantConfig, PriorStageConfig
+from msmodelslim.core.quant_service.modelslim_v1.save.saver import AutoSaverConfigList
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception_decorator import exception_handler
+from msmodelslim.processor.base import AutoProcessorConfigList
 from .legacy_pipeline_interface import LegacyMultimodalPipelineInterface
 from .pipeline_interface import MultimodalPipelineInterface
-from msmodelslim.processor.base import AutoProcessorConfigList
 
 MultimodalSDPipelineAdapter = Union[LegacyMultimodalPipelineInterface, MultimodalPipelineInterface]
-from msmodelslim.core.quant_service.modelslim_v1.quant_config import PriorStageConfig
-from msmodelslim.core.quant_service.modelslim_v1.save.saver import AutoSaverConfigList
 
 
 class DumpConfig(BaseModel):
