@@ -37,6 +37,11 @@ MODEL_ADAPTER_ENTRY_POINTS = "msmodelslim.model_adapter.plugins"
 
 class BaseModelAdapterLoader(AdapterLoaderInterface):
     ADAPTER_CLASS_PATH = ""
+    _logged_plugins = set()
+
+    def __init__(self):
+        self._is_match = True
+        self._requirements = {}
 
     def get_loader_requirements(self) -> Dict[str, str]:
         return get_require_packages(self)
@@ -51,7 +56,9 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
             DependencyChecker.check_plugin(plugin_name)
             return True
         except VersionError as exc:
-            get_logger().warning(f"Dependency check failed for plugin '{plugin_name}': {exc}")
+            if plugin_name not in BaseModelAdapterLoader._logged_plugins:
+                get_logger().warning(f"Dependency check failed for plugin '{plugin_name}': {exc}")
+                BaseModelAdapterLoader._logged_plugins.add(plugin_name)
             return False
 
     def precheck(
@@ -75,7 +82,8 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
         merged_requirements = dict(loader_requirements)
         merged_requirements.update(config_requirements)
 
-        self.check_requirements(
+        self._requirements = merged_requirements
+        self._is_match = self.check_requirements(
             plugin_name=plugin_name,
             requirements=merged_requirements,
         )
@@ -92,18 +100,12 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
                 f"'module.path:ClassName' format."
             )
         module_path, class_name = self.ADAPTER_CLASS_PATH.split(":", 1)
-        adapter_module = import_module(module_path)
-        adapter_class = getattr(adapter_module, class_name)
         
-        reqs = get_require_packages(adapter_class)
-        is_match = self.check_requirements(
-            plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}",
-            requirements=reqs,
-        )
-
-        if not is_match:
-            action_msg = f"Dependency version mismatch detected. Recommended versions: {reqs}"
+        if not self._is_match:
+            action_msg = f"Dependency version mismatch detected. Recommended versions: {self._requirements}"
             with exception_handler(err_cls=Exception, ms_err_cls=VersionError, action=action_msg):
+                adapter_module = import_module(module_path)
+                adapter_class = getattr(adapter_module, class_name)
                 adapter_instance = adapter_class(
                     model_type=model_type,
                     model_path=model_path,
@@ -126,6 +128,8 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
                     continue
             return adapter_instance
 
+        adapter_module = import_module(module_path)
+        adapter_class = getattr(adapter_module, class_name)
         return adapter_class(
             model_type=model_type,
             model_path=model_path,
