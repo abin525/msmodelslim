@@ -29,6 +29,8 @@ from msmodelslim.utils.dependency_check import (
     get_require_packages,
 )
 from msmodelslim.utils.exception import UnsupportedError, VersionError
+from msmodelslim.utils.logging import get_logger
+from msmodelslim.utils.exception_decorator import exception_handler
 
 MODEL_ADAPTER_ENTRY_POINTS = "msmodelslim.model_adapter.plugins"
 
@@ -43,14 +45,14 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
     def check_requirements(
             plugin_name: str,
             requirements: Dict[str, str],
-    ) -> None:
+    ) -> bool:
         DependencyChecker.set_plugin(plugin_name, requirements)
         try:
             DependencyChecker.check_plugin(plugin_name)
+            return True
         except VersionError as exc:
-            raise VersionError(
-                f"Dependency check failed for plugin '{plugin_name}': {exc}"
-            ) from exc
+            get_logger().warning(f"Dependency check failed for plugin '{plugin_name}': {exc}")
+            return False
 
     def precheck(
             self,
@@ -92,10 +94,38 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
         module_path, class_name = self.ADAPTER_CLASS_PATH.split(":", 1)
         adapter_module = import_module(module_path)
         adapter_class = getattr(adapter_module, class_name)
-        self.check_requirements(
+        
+        reqs = get_require_packages(adapter_class)
+        is_match = self.check_requirements(
             plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}",
-            requirements=get_require_packages(adapter_class),
+            requirements=reqs,
         )
+
+        if not is_match:
+            action_msg = f"Dependency version mismatch detected. Recommended versions: {reqs}"
+            with exception_handler(err_cls=Exception, ms_err_cls=VersionError, action=action_msg):
+                adapter_instance = adapter_class(
+                    model_type=model_type,
+                    model_path=model_path,
+                    trust_remote_code=trust_remote_code,
+                )
+
+            for attr_name in dir(adapter_instance):
+                if attr_name.startswith('_'):
+                    continue
+                attr = getattr(adapter_instance, attr_name)
+                if not callable(attr):
+                    continue
+                
+                decorated_func = exception_handler(
+                    err_cls=Exception, ms_err_cls=VersionError, action=action_msg
+                )(attr)
+                try:
+                    setattr(adapter_instance, attr_name, decorated_func)
+                except AttributeError:
+                    continue
+            return adapter_instance
+
         return adapter_class(
             model_type=model_type,
             model_path=model_path,
