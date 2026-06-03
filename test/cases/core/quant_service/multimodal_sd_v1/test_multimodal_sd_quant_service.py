@@ -40,7 +40,7 @@ from msmodelslim.core.quant_service.multimodal_sd_v1.quant_service import (
 from msmodelslim.core.context import IContextFactory
 
 
-class TestQuantProcessComplete:
+class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-init
     mock_model = None
     mock_model1 = None
     mock_model2 = None
@@ -72,8 +72,7 @@ class TestQuantProcessComplete:
         self.quant_service_config = MultimodalSDModelslimV1QuantServiceConfig()
         self.context_factory = Mock(spec=IContextFactory)
         self.service = MultimodalSDModelslimV1QuantService(
-            self.quant_service_config, self.dataset_loader, 
-            self.context_factory
+            self.quant_service_config, self.dataset_loader, self.context_factory
         )
 
         # 模型适配器（保持原逻辑）
@@ -94,17 +93,40 @@ class TestQuantProcessComplete:
         """验证后端名称"""
         assert self.service.backend_name == "multimodal_sd_modelslim_v1"
 
-    @pytest.mark.parametrize("case", [
-        # 参数化合并4个无效参数测试
-        ("invalid_quant_config", Mock(), Mock(spec=MultimodalPipelineInterface), Path("test"),
-         "task must be a BaseTask"),
-        ("invalid_model_adapter", Mock(spec=BaseQuantConfig), Mock(), Path("test"),
-         "model must be a MultimodalPipelineInterface"),
-        ("invalid_save_path", Mock(spec=BaseQuantConfig), Mock(spec=MultimodalPipelineInterface), "invalid_path",
-         "save_path must be a Path or None"),
-        ("invalid_device", Mock(spec=BaseQuantConfig), Mock(spec=MultimodalPipelineInterface), Path("test"),
-         "device must be a DeviceType"),
-    ])
+    @pytest.mark.parametrize(
+        "case",
+        [
+            # 参数化合并4个无效参数测试
+            (
+                "invalid_quant_config",
+                Mock(),
+                Mock(spec=MultimodalPipelineInterface),
+                Path("test"),
+                "task must be a BaseTask",
+            ),
+            (
+                "invalid_model_adapter",
+                Mock(spec=BaseQuantConfig),
+                Mock(),
+                Path("test"),
+                "model must be a MultimodalPipelineInterface",
+            ),
+            (
+                "invalid_save_path",
+                Mock(spec=BaseQuantConfig),
+                Mock(spec=MultimodalPipelineInterface),
+                "invalid_path",
+                "save_path must be a Path or None",
+            ),
+            (
+                "invalid_device",
+                Mock(spec=BaseQuantConfig),
+                Mock(spec=MultimodalPipelineInterface),
+                Path("test"),
+                "device must be a DeviceType",
+            ),
+        ],
+    )
     def test_quantize_invalid_params(self, case):
         """参数化测试：合并所有无效参数场景"""
         name, quant_cfg, model_adap, save_p, err_msg = case
@@ -121,9 +143,7 @@ class TestQuantProcessComplete:
         self.service.quant_process = Mock(return_value="result")
 
         # 执行测试
-        self.service.quantize(
-            Mock(spec=BaseQuantConfig), self.model_adapter, self.save_path, self.device
-        )
+        self.service.quantize(Mock(spec=BaseQuantConfig), self.model_adapter, self.save_path, self.device)
 
         # 核心验证：配置转换+流程调用
         mock_from_base.assert_called_once()
@@ -140,8 +160,10 @@ class TestQuantProcessComplete:
         self.model_adapter.init_model.return_value = {'model1': self.mock_model1, 'model2': self.mock_model2}
         self.model_adapter.model_args.task_config = 'mock'
         mock_load_cache.return_value = "raw_calib_data"
-        calib_data = {'model1': '/tmp/test_dump/calib_data_mock_model1.pth',
-                      'model2': '/tmp/test_dump/calib_data_mock_model2.pth'}
+        calib_data = {
+            'model1': '/tmp/test_dump/calib_data_mock_model1.pth',
+            'model2': '/tmp/test_dump/calib_data_mock_model2.pth',
+        }
         mock_to_device.return_value = calib_data
         mock_runner = Mock()
         mock_runner_cls.return_value = mock_runner
@@ -154,8 +176,10 @@ class TestQuantProcessComplete:
         self.model_adapter.set_model_args.assert_called_once_with("test_config")
         self.model_adapter.load_pipeline.assert_called_once()
         # 数据加载与设备转换（路径用 Path 规范化，避免 Windows/Unix 分隔符差异）
-        expected_pth_list = {'model1': Path('/tmp/test_dump/calib_data_mock_model1.pth'),
-                             'model2': Path('/tmp/test_dump/calib_data_mock_model2.pth')}
+        expected_pth_list = {
+            'model1': Path('/tmp/test_dump/calib_data_mock_model1.pth'),
+            'model2': Path('/tmp/test_dump/calib_data_mock_model2.pth'),
+        }
         model = {'model1': self.mock_model1, 'model2': self.mock_model2}
         assert mock_load_cache.call_count == 1
         call_kw = mock_load_cache.call_args[1]
@@ -170,19 +194,20 @@ class TestQuantProcessComplete:
         expert_save_path2 = self.save_path.joinpath("model2")
         for save_cfg in self.mock_quant_spec.save:
             save_cfg.set_save_directory.assert_has_calls(
-                [call(expert_save_path1), call(expert_save_path2)],
-                any_order=False
+                [call(expert_save_path1), call(expert_save_path2)], any_order=False
             )
         mock_runner.add_processor.assert_has_calls(
-            [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process],
-            any_order=False
+            [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process], any_order=False
         )
         # 量化应用（验证partial函数参数）
         partial_func = self.model_adapter.apply_quantization.call_args[0][0]
         assert isinstance(partial_func, functools.partial)
         assert partial_func.func == mock_runner.run
-        assert partial_func.keywords == {"calib_data": "/tmp/test_dump/calib_data_mock_model2.pth",
-                                         "device": self.device, "model": self.mock_model2}
+        assert partial_func.keywords == {
+            "calib_data": "/tmp/test_dump/calib_data_mock_model2.pth",
+            "device": self.device,
+            "model": self.mock_model2,
+        }
 
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.to_device")
@@ -219,20 +244,19 @@ class TestQuantProcessComplete:
         # 保存配置与Runner处理
         expert_save_path1 = self.save_path
         for save_cfg in self.mock_quant_spec.save:
-            save_cfg.set_save_directory.assert_has_calls(
-                [call(expert_save_path1)],
-                any_order=False
-            )
+            save_cfg.set_save_directory.assert_has_calls([call(expert_save_path1)], any_order=False)
         mock_runner.add_processor.assert_has_calls(
-            [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process],
-            any_order=False
+            [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process], any_order=False
         )
         # 量化应用（验证partial函数参数）
         partial_func = self.model_adapter.apply_quantization.call_args[0][0]
         assert isinstance(partial_func, functools.partial)
         assert partial_func.func == mock_runner.run
-        assert partial_func.keywords == {"calib_data": "/tmp/test_dump/calib_data__.pth",
-                                         "device": self.device, "model": self.mock_model1}
+        assert partial_func.keywords == {
+            "calib_data": "/tmp/test_dump/calib_data__.pth",
+            "device": self.device,
+            "model": self.mock_model1,
+        }
 
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.get_logger")
