@@ -52,7 +52,7 @@ from msmodelslim.model.internvl3_5.internvl_utils import load_image
 
 
 @logger_setter()
-class InternVL35ModelAdapter(  # pylint: disable=R0901
+class InternVL3_5ModelAdapter(  # pylint: disable=R0901
     VLMBaseModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
