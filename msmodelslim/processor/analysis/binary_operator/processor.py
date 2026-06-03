@@ -20,9 +20,9 @@ See the Mulan PSL v2 for more details.
 """
 
 import functools
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional
 
-from pydantic import Field
+from pydantic import Field, AfterValidator
 from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
@@ -31,6 +31,7 @@ from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoProcessorConfigList, AutoSessionProcessor
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnexpectedError
+from msmodelslim.utils.validation.pydantic import validate_str_length
 from msmodelslim.processor.analysis.binary_operator.metrics.factory import BinaryAnalysisMethodFactory
 
 
@@ -42,7 +43,7 @@ class BinaryAnalysisProcessorConfig(AutoProcessorConfig):
         default="mse",
         description="Analysis method: mse",
     )
-    patterns: List[str] = Field(
+    patterns: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(
         default_factory=lambda: ["*"],
         description="Layer name patterns to analyze",
     )
@@ -138,7 +139,7 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
             if k in self._float_layer_stats and k in self._quant_layer_stats and k in self._target_layers:
                 score = self._analysis_method.compute_score(self._float_layer_stats[k], self._quant_layer_stats[k])
                 self._layer_scores.append({"name": k, "score": score})
-                get_logger().debug("%s: %f", k, score)
+                get_logger().debug("%s: %s", k, score)
                 # 分数计算完成后删除激活状态，及时释放内存
                 del self._float_layer_stats[k]
                 del self._quant_layer_stats[k]
@@ -148,9 +149,12 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
             processor.post_run()
 
         ctx = get_current_context()
-        ctx["layer_analysis"].debug["layer_scores"] = self._layer_scores  # pylint: disable=unsubscriptable-object, no-member
-        ctx["layer_analysis"].debug["method"] = self._analysis_method.name  # pylint: disable=unsubscriptable-object, no-member
-        ctx["layer_analysis"].debug["patterns"] = self.config.patterns  # pylint: disable=unsubscriptable-object, no-member
+        if ctx is None:
+            return
+        layer_analysis = ctx["layer_analysis"]  # pylint: disable=unsubscriptable-object
+        layer_analysis.debug["layer_scores"] = self._layer_scores
+        layer_analysis.debug["method"] = self._analysis_method.name
+        layer_analysis.debug["patterns"] = self.config.patterns
 
         get_logger().info(
             "BinaryAnalysisProcessor post_run: %d layer scores computed (%s)",
@@ -158,7 +162,7 @@ class BinaryAnalysisProcessor(AutoSessionProcessor):
             self._analysis_method.name,
         )
 
-        if not ctx["layer_analysis"].debug["layer_scores"] or len(ctx["layer_analysis"].debug["layer_scores"]) == 0:  # pylint: disable=unsubscriptable-object
+        if not layer_analysis.debug["layer_scores"] or len(layer_analysis.debug["layer_scores"]) == 0:
             get_logger().warning(
                 "No statistics collected. This may be caused by empty calibration data "
                 "or incompatible patterns with the model structure."

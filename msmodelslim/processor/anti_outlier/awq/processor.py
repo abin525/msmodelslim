@@ -31,7 +31,7 @@ from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.processor.anti_outlier.smooth_base import BaseSmoothProcessor
 from msmodelslim.core.graph.adapter_types import MappingConfig
-from msmodelslim.utils.validation.pydantic import is_string_list
+import msmodelslim.utils.validation.pydantic as pydtc
 from .awq_stats_collector import AWQStatsCollector
 from .interface import AWQInterface
 from .api import awq
@@ -42,12 +42,12 @@ from .best_scales_search import AWQBestScalesSearcher
 class AWQProcessorConfig(AutoProcessorConfig):
     type: Literal["awq"] = "awq"
     weight_qconfig: QConfig
-    enable_subgraph_type: Annotated[list, AfterValidator(is_string_list)] = Field(
+    enable_subgraph_type: Annotated[list, AfterValidator(pydtc.is_string_list)] = Field(
         default_factory=lambda: ["norm-linear", "linear-linear", "ov", "up-down"]
     )
-    n_grid: Annotated[int, Field(gt=0)] = 20
-    include: Optional[List[str]] = None
-    exclude: Optional[List[str]] = None
+    n_grid: Annotated[int, AfterValidator(pydtc.greater_than_zero)] = 20
+    include: Optional[List[Annotated[str, AfterValidator(pydtc.validate_str_length())]]] = None
+    exclude: Optional[List[Annotated[str, AfterValidator(pydtc.validate_str_length())]]] = None
 
 
 @QABCRegistry.register(dispatch_key=AWQProcessorConfig, abc_class=AutoSessionProcessor)

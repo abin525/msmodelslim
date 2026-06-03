@@ -35,7 +35,7 @@ from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
 from msmodelslim.processor.anti_outlier.common.subgraph_type import NonFusionSubgraph
-from msmodelslim.utils.validation.value import validate_normalized_value, is_boolean, is_string_list
+import msmodelslim.utils.validation.pydantic as pydtc
 
 from ..common import (
     IterSmoothConfig,
@@ -51,14 +51,14 @@ from .interface import IterSmoothInterface
 
 class IterSmoothProcessorConfig(AutoProcessorConfig):
     type: Literal["iter_smooth"] = "iter_smooth"
-    alpha: Annotated[float, AfterValidator(validate_normalized_value)] = 0.9
-    scale_min: Annotated[float, AfterValidator(validate_normalized_value)] = 1e-5
-    symmetric: Annotated[bool, AfterValidator(is_boolean)] = True
-    enable_subgraph_type: Annotated[list, AfterValidator(is_string_list)] = Field(
+    alpha: Annotated[float, AfterValidator(pydtc.validate_normalized_value)] = 0.9
+    scale_min: Annotated[float, AfterValidator(pydtc.validate_normalized_value)] = 1e-5
+    symmetric: bool = True
+    enable_subgraph_type: Annotated[list, AfterValidator(pydtc.is_string_list)] = Field(
         default_factory=lambda: ["norm-linear", "linear-linear", "ov", "up-down"]
     )
-    include: Optional[List[str]] = None
-    exclude: Optional[List[str]] = None
+    include: Optional[List[Annotated[str, AfterValidator(pydtc.validate_str_length())]]] = None
+    exclude: Optional[List[Annotated[str, AfterValidator(pydtc.validate_str_length())]]] = None
 
 
 class IterStatsCollector(StatsCollector):
