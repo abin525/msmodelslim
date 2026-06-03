@@ -516,7 +516,7 @@ spec:                          # 规格定义
       part_file_size: 4        # 权重分片大小：4GB（建议大模型开启）
 ```
 
-### multimodal_sd_modelslim_v1 配置详解 {#multimodal_sd_modelslim_v1-配置详解}
+### multimodal_sd_modelslim_v1 配置详解
 
 #### 功能说明
 
