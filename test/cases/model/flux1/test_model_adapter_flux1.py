@@ -114,7 +114,7 @@ class TestApplyQuantization:
 
         mock_self.model_args.param_dtype = torch.float16
         with patch('torch.cuda.amp.autocast'):
-            mock_self.apply_quantization(process_func)
+            FLUX1ModelAdapter.apply_quantization(mock_self, process_func)
 
         mock_self.no_sync.assert_called_once()
         process_func.assert_called_once()
@@ -228,11 +228,19 @@ class TestLoadPipeline:
                 assert "Failed to import FluxPipeline" in str(exc_info.value)
 
     @staticmethod
-    def test_init_model_loads_pipeline():
+    def test_init_model_returns_transformer_dict():
+        with patch("msmodelslim.model.flux1.model_adapter.FLUX1ModelAdapter._get_default_model_args"):
+            adapter = FLUX1ModelAdapter("flux1", Path(test_model_path))
+            mock_transformer = Mock()
+            adapter.transformer = mock_transformer
+            assert adapter.init_model() == {'': mock_transformer}
+
+    @staticmethod
+    def test_load_pipeline_calls_internal():
         with patch("msmodelslim.model.flux1.model_adapter.FLUX1ModelAdapter._get_default_model_args"):
             adapter = FLUX1ModelAdapter("flux1", Path(test_model_path))
             with patch.object(adapter, '_load_pipeline') as mock_internal:
-                adapter.init_model()
+                adapter.load_pipeline()
                 mock_internal.assert_called_once()
 
 

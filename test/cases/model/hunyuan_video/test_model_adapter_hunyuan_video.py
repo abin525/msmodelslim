@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-# pylint: disable=no-name-in-module,redefined-outer-name
+# pylint: disable=no-name-in-module,redefined-outer-name,no-member
 
 import sys
 import argparse
@@ -217,7 +217,7 @@ class TestHunyuanVideoModelAdapter:
         """测试模型初始化返回transformer"""
         mock_transformer = Mock()
         adapter.transformer = mock_transformer
-        with patch.object(adapter, "_setup_cache"):
+        with patch.object(adapter, "_load_pipeline"), patch.object(adapter, "_setup_cache"):
             result = adapter.init_model()
         assert result == {'': mock_transformer}
 
@@ -635,9 +635,12 @@ class TestQuantizationContext:
                 return False
 
         mock_self.no_sync = Mock(return_value=MockNoSync())
+        mock_self.transformer = Mock()
+        mock_self.transformer.named_modules.return_value = []
 
-        with mock_self.quantization_context():
-            process_func()
+        with patch('torch.cuda.amp.autocast'):
+            with HunyuanVideoModelAdapter.quantization_context(mock_self):
+                process_func()
 
         mock_self.transformer.named_modules.assert_called_once()
         process_func.assert_called_once()

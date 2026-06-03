@@ -23,7 +23,7 @@ See the Mulan PSL v2 for more details.
 
 import sys
 from pathlib import Path
-from unittest.mock import Mock, MagicMock, patch, call
+from unittest.mock import Mock, MagicMock, patch
 import pytest
 
 from msmodelslim.model.wan2_1.model_adapter import (
@@ -166,12 +166,13 @@ class TestLoadPipeline:
             Wan2Point1Adapter._load_pipeline(mock_self)
 
     @staticmethod
-    def test_init_model_loads_pipeline_and_cache(mock_self):
-        """测试init_model绑定加载pipeline与cache初始化"""
-        Wan2Point1Adapter.init_model(mock_self)
-        assert mock_self._load_pipeline.call_count == 1
-        assert mock_self._setup_cache.call_count == 1
-        assert mock_self.method_calls == [call._load_pipeline(), call._setup_cache()]
+    def test_load_pipeline_calls_internal(mock_self):
+        """Legacy 路径：load_pipeline 负责加载 pipeline 与 cache"""
+        mock_self._load_pipeline = Mock()
+        mock_self._setup_cache = Mock()
+        Wan2Point1Adapter.load_pipeline(mock_self)
+        mock_self._load_pipeline.assert_called_once()
+        mock_self._setup_cache.assert_called_once()
 
     @pytest.fixture
     def mock_self(self):

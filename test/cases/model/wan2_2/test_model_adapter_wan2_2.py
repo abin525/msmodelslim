@@ -192,9 +192,10 @@ class TestLoadPipeline:
             Wan2Point2Adapter._load_pipeline(mock_self)
 
     @staticmethod
-    def test_init_model_loads_pipeline(mock_self):
-        Wan2Point2Adapter.init_model(mock_self)
-        assert mock_self._load_pipeline.call_count == 1
+    def test_load_pipeline_calls_internal(mock_self):
+        mock_self._load_pipeline = Mock()
+        Wan2Point2Adapter.load_pipeline(mock_self)
+        mock_self._load_pipeline.assert_called_once()
 
     @pytest.fixture
     def mock_self(self):
