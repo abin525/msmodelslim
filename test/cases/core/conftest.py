@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+﻿#!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
 """
@@ -53,6 +53,41 @@ if 'wcmatch' not in sys.modules:
 
 
 # ========== Pytest Fixtures ==========
+@pytest.fixture
+def sample_torch_tensor():
+    """标准 float tensor，供 observer/quantizer 测试复用。"""
+    import torch
+    return torch.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+
+
+@pytest.fixture
+def mock_dataset_loader():
+    """返回固定校准数据的 DatasetLoader mock。"""
+    loader = Mock()
+    loader.get_dataset_by_name.return_value = [{"input_ids": [1, 2, 3]}]
+    return loader
+
+
+@pytest.fixture
+def mock_context_factory():
+    """返回 LocalDictContext 的 IContextFactory mock。"""
+    from msmodelslim.core.context.context_factory import ContextFactory
+    factory = ContextFactory()
+    mock_factory = Mock()
+    mock_factory.create.return_value = factory.create(is_distributed=False)
+    return mock_factory
+
+
+@pytest.fixture
+def mock_pipeline_interface():
+    """最小 PipelineInterface stub。"""
+    adapter = Mock()
+    adapter.model_type = "test"
+    adapter.init_model.return_value = Mock()
+    adapter.handle_dataset.return_value = [[{"input_ids": [1]}]]
+    return adapter
+
+
 @pytest.fixture
 def mock_torch():
     """Mock torch库，确保不会误判NPU可用"""
