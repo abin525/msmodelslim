@@ -26,6 +26,8 @@ import stat
 import json
 import sys
 import yaml
+from unittest.mock import patch
+
 import pytest
 from msmodelslim.utils.exception import SecurityError, SchemaValidateError
 
@@ -37,6 +39,7 @@ OTHERS_WRITABLE_READ_FILE = TEST_DIR + "testfile_others_writable.testfile"
 USER_NOT_PERMITTED_WRITE_FILE = TEST_DIR + "testfile_not_writable/foo"
 JSON_FILE = TEST_DIR + "testfile.json"
 YAML_FILE = TEST_DIR + "testfile.yaml"
+YAML_DUP_FILE = TEST_DIR + "dup.yaml"
 TEST_FILE = TEST_DIR + "testfile.test"
 ORI_DATA = {
     "a_long_key_name": 1,
@@ -94,6 +97,12 @@ def setup_module():
     ) as yaml_file:
         yaml.dump(ORI_DATA, yaml_file)
 
+    with os.fdopen(
+        os.open(YAML_DUP_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode=default_mode),
+        "w",
+    ) as yaml_dup_file:
+        yaml_dup_file.write("a: 1\na: 2\n")
+
     module_name = "msmodelslim.utils.security.path"
     if module_name in sys.modules:
         del sys.modules[module_name]
@@ -112,6 +121,8 @@ def teardown_module():
 
     os.remove(JSON_FILE)
     os.remove(YAML_FILE)
+    if os.path.exists(YAML_DUP_FILE):
+        os.remove(YAML_DUP_FILE)
     if os.path.exists(TEST_FILE):
         os.remove(TEST_FILE)
 
@@ -355,3 +366,209 @@ def test_safe_write_umask_given_valid_when_any_then_pass():
         & (stat.S_IWGRP | stat.S_IWOTH | stat.S_IROTH | stat.S_IXOTH)
         == 0
     )
+
+
+# ------------------------------ 补充覆盖率测试 ------------------------------
+class TestIsEndswithExtensions:
+    def test_is_endswith_extensions_return_true_when_tuple_match(self):
+        from msmodelslim.utils.security.path import is_endswith_extensions
+
+        assert is_endswith_extensions("a.json", (".json", ".yaml")) is True
+
+    def test_is_endswith_extensions_return_true_when_str_match(self):
+        from msmodelslim.utils.security.path import is_endswith_extensions
+
+        assert is_endswith_extensions("a.yaml", ".yaml") is True
+
+    def test_is_endswith_extensions_return_false_when_no_match(self):
+        from msmodelslim.utils.security.path import is_endswith_extensions
+
+        assert is_endswith_extensions("a.txt", ".json") is False
+
+
+class TestGetValidPathEdgeCases:
+    def test_get_valid_path_raise_security_error_when_empty(self):
+        from msmodelslim.utils.security.path import get_valid_path
+
+        with pytest.raises(SecurityError, match="cannot be empty"):
+            get_valid_path("")
+
+    def test_get_valid_path_raise_security_error_when_symlink(self, tmp_path):
+        from msmodelslim.utils.security.path import get_valid_path
+
+        target = tmp_path / "real.txt"
+        target.write_text("x", encoding="utf-8")
+        link = tmp_path / "link.txt"
+        link.symlink_to(target)
+        with pytest.raises(SecurityError, match="soft link"):
+            get_valid_path(str(link))
+
+    def test_get_valid_path_raise_security_error_when_realpath_has_invalid_chars(self, tmp_path):
+        from msmodelslim.utils.security import path as path_mod
+
+        short_file = tmp_path / "ok.txt"
+        short_file.write_text("x", encoding="utf-8")
+        short_real = str(short_file)
+        bad_real = short_real + "*"
+        with patch.object(path_mod.os.path, "realpath", return_value=bad_real):
+            with patch.object(path_mod.os.path, "islink", return_value=False):
+                with pytest.raises(SecurityError, match="invalid characters"):
+                    path_mod.get_valid_path(short_real)
+
+
+class TestCheckHelpers:
+    def test_check_others_not_writable_log_warning_when_world_writable(self, tmp_path):
+        from msmodelslim.utils.security.path import check_others_not_writable
+
+        writable_dir = tmp_path / "writable"
+        writable_dir.mkdir()
+        os.chmod(writable_dir, 0o777)
+        with patch("msmodelslim.utils.security.path.get_logger") as mock_logger:
+            check_others_not_writable(str(writable_dir))
+        assert mock_logger.return_value.warning.called
+
+    def test_check_path_owner_consistent_log_warning_when_other_owner(self, tmp_path):
+        from msmodelslim.utils.security.path import check_path_owner_consistent
+
+        other_dir = tmp_path / "other"
+        other_dir.mkdir(mode=0o700)
+        with patch("os.getuid", return_value=99999):
+            with patch("msmodelslim.utils.security.path.get_logger") as mock_logger:
+                check_path_owner_consistent(str(other_dir))
+        mock_logger.return_value.warning.assert_called()
+
+    def test_is_belong_to_user_or_group_return_true_when_same_uid(self):
+        from msmodelslim.utils.security.path import is_belong_to_user_or_group
+
+        st = os.stat(TEST_READ_FILE_NAME)
+        assert is_belong_to_user_or_group(st) is True
+
+
+class TestGetValidReadPathExtended:
+    def test_get_valid_read_path_return_dir_when_is_dir_true(self):
+        from msmodelslim.utils.security.path import get_valid_read_path
+
+        result = get_valid_read_path(TEST_DIR, is_dir=True)
+        assert os.path.isdir(result)
+
+    def test_check_dirpath_before_read_raise_when_parent_missing(self):
+        from msmodelslim.utils.security.path import check_dirpath_before_read
+
+        with pytest.raises(SecurityError, match="doesn't exist"):
+            check_dirpath_before_read("/nonexistent_parent_xyz/file.txt")
+
+    def test_get_valid_read_path_warn_when_root_and_foreign_owner(self):
+        from msmodelslim.utils.security.path import get_valid_read_path
+
+        if os.geteuid() != 0:
+            pytest.skip("仅 root 用户可测 root 继续读取分支")
+        foreign = TEST_DIR + "foreign.txt"
+        mode = stat.S_IWUSR | stat.S_IRUSR
+        with os.fdopen(os.open(foreign, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode=mode), "w") as f:
+            f.write("x")
+        try:
+            with patch("os.geteuid", return_value=0):
+                with patch(
+                    "msmodelslim.utils.security.path.is_belong_to_user_or_group",
+                    return_value=False,
+                ):
+                    with patch("msmodelslim.utils.security.path.get_logger") as mock_logger:
+                        get_valid_read_path(foreign, check_user_stat=True)
+            mock_logger.return_value.warning.assert_called()
+        finally:
+            if os.path.exists(foreign):
+                os.remove(foreign)
+
+
+class TestGetValidWritePathExtended:
+    def test_get_valid_write_path_raise_when_target_is_directory(self):
+        from msmodelslim.utils.security.path import get_valid_write_path
+
+        with pytest.raises(SecurityError, match="is a directory"):
+            get_valid_write_path(TEST_DIR, is_dir=False)
+
+    def test_get_valid_write_path_raise_when_not_owned_by_user(self, tmp_path):
+        from msmodelslim.utils.security.path import get_valid_write_path
+
+        if os.geteuid() == 0:
+            pytest.skip("root 用户跳过属主检查")
+        other_file = tmp_path / "other.txt"
+        other_file.write_text("x", encoding="utf-8")
+        with patch("os.stat") as mock_stat:
+            mock_stat.return_value.st_uid = os.getuid() + 999
+            mock_stat.return_value.st_mode = stat.S_IWUSR | stat.S_IRUSR
+            with pytest.raises(SecurityError, match="doesn't belong"):
+                get_valid_write_path(str(other_file), check_user_stat=True)
+
+    def test_check_write_directory_warn_when_root_and_foreign(self, tmp_path):
+        from msmodelslim.utils.security.path import check_write_directory
+
+        if os.geteuid() != 0:
+            pytest.skip("仅 root 可测")
+        d = tmp_path / "wdir"
+        d.mkdir(mode=0o700)
+        with patch("os.geteuid", return_value=0):
+            with patch(
+                "msmodelslim.utils.security.path.is_belong_to_user_or_group",
+                return_value=False,
+            ):
+                with patch("msmodelslim.utils.security.path.get_logger") as mock_logger:
+                    check_write_directory(str(d), check_user_stat=True)
+        mock_logger.return_value.warning.assert_called()
+
+
+class TestYamlDuplicateKeys:
+    def test_yaml_safe_load_raise_schema_error_when_duplicate_keys(self):
+        from msmodelslim.utils.security.path import yaml_safe_load
+
+        with pytest.raises(SchemaValidateError, match="Duplicate key"):
+            yaml_safe_load(YAML_DUP_FILE)
+
+
+class TestSafeDeleteAndCopy:
+    def test_safe_delete_path_if_exists_remove_dir_when_directory(self, tmp_path):
+        from msmodelslim.utils.security.path import safe_delete_path_if_exists
+
+        sub = tmp_path / "to_delete"
+        sub.mkdir()
+        (sub / "inner.txt").write_text("x", encoding="utf-8")
+        safe_delete_path_if_exists(str(sub), logger_level="debug")
+        assert not sub.exists()
+
+    def test_safe_copy_file_join_basename_when_dest_is_dir(self, tmp_path):
+        from msmodelslim.utils.security.path import safe_copy_file
+
+        dest_dir = tmp_path / "dest"
+        dest_dir.mkdir(mode=0o700)
+        safe_copy_file(TEST_READ_FILE_NAME, str(dest_dir))
+        copied = dest_dir / os.path.basename(TEST_READ_FILE_NAME)
+        assert copied.exists()
+        os.remove(copied)
+
+
+class TestSafeWriteUmaskDecorator:
+    def test_safe_write_umask_call_func_when_used_as_decorator(self):
+        from msmodelslim.utils.security.path import SafeWriteUmask
+
+        out = []
+
+        @SafeWriteUmask
+        def write_once():
+            out.append("done")
+
+        write_once()
+        assert out == ["done"]
+
+
+class TestSetFileStatEdge:
+    def test_set_file_stat_skip_chmod_when_not_owned(self, tmp_path):
+        from msmodelslim.utils.security.path import set_file_stat
+
+        f = tmp_path / "nope.txt"
+        f.write_text("x", encoding="utf-8")
+        with patch(
+            "msmodelslim.utils.security.path.is_belong_to_user_or_group",
+            return_value=False,
+        ):
+            set_file_stat(str(f), "640")
+        assert os.path.exists(f)

@@ -26,7 +26,9 @@ from unittest.mock import Mock, MagicMock, patch
 
 import pytest
 import torch
+from torch import nn
 
+from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.model.flux1.model_adapter import FLUX1ModelAdapter, InvalidModelError, SchemaValidateError
 
 test_model_path = "."
@@ -58,6 +60,40 @@ def mock_diffusers_modules(monkeypatch):
             sys.modules[mod] = original
         else:
             del sys.modules[mod]
+
+
+class FluxTransformerBlock(nn.Module):
+    """类名含 transformerblock，供 generate_model_forward 识别"""
+
+    def forward(self, hidden_states, encoder_hidden_states=None):
+        return encoder_hidden_states, hidden_states
+
+
+class FluxModel(nn.Module):
+    def __init__(self, num_blocks=3):
+        super().__init__()
+        for i in range(num_blocks):
+            setattr(self, f"block{i}", FluxTransformerBlock())
+
+    def forward(self, hidden_states=None, encoder_hidden_states=None, **kwargs):
+        h = hidden_states
+        for i in range(self._num_blocks()):
+            block = getattr(self, f"block{i}")
+            enc, h = block(h, encoder_hidden_states=encoder_hidden_states)
+        return h
+
+    def _num_blocks(self):
+        return sum(1 for name in dir(self) if name.startswith("block"))
+
+
+class FluxAttention(nn.Module):
+    pass
+
+
+@pytest.fixture
+def flux1_adapter():
+    with patch("msmodelslim.model.flux1.model_adapter.FLUX1ModelAdapter._get_default_model_args"):
+        return FLUX1ModelAdapter("flux1", Path(test_model_path))
 
 
 # ------------------------------ 适配器基础功能测试 ------------------------------
@@ -175,6 +211,87 @@ class TestGenerateModelForward:
                     next(generator)
                 except StopIteration:
                     pass
+
+    def test_generate_model_forward_call_barrier_when_dist_initialized(self, flux1_adapter):
+        """分布式已初始化时应调用 dist.barrier"""
+        model = FluxModel(num_blocks=1)
+        flux1_adapter.transformer_blocks_layers = 1
+        with patch("torch.distributed.is_initialized", return_value=True):
+            with patch("torch.distributed.barrier") as mock_barrier:
+                gen = flux1_adapter.generate_model_forward(
+                    model, {"hidden_states": torch.randn(1, 4, 8)}
+                )
+                next(gen)
+                mock_barrier.assert_called_once()
+        with pytest.raises(StopIteration):
+            gen.send((torch.randn(1, 2, 8), torch.randn(1, 2, 8)))
+
+    def test_generate_model_forward_yield_requests_when_dict_inputs(self, flux1_adapter):
+        """dict 输入时应逐块 yield ProcessRequest 并更新 hidden_states"""
+        model = FluxModel()
+        flux1_adapter.transformer_blocks_layers = 2
+        inputs = {
+            "hidden_states": torch.randn(1, 4, 8),
+            "encoder_hidden_states": torch.randn(1, 4, 8),
+        }
+
+        gen = flux1_adapter.generate_model_forward(model, inputs)
+        req0 = next(gen)
+        assert isinstance(req0, ProcessRequest)
+        assert req0.name == "block0"
+
+        req1 = gen.send((torch.randn(1, 4, 8), torch.randn(1, 4, 8)))
+        assert req1.name == "block1"
+
+        req2 = gen.send((torch.randn(1, 2, 8), torch.randn(1, 2, 8)))
+        assert req2.name == "block2"
+
+        with pytest.raises(StopIteration):
+            gen.send(torch.randn(1, 6, 8))
+
+    def test_generate_model_forward_yield_requests_when_list_inputs(self, flux1_adapter):
+        """list/tuple 输入时应走 model(*inputs) 分支"""
+        model = FluxModel(num_blocks=1)
+        flux1_adapter.transformer_blocks_layers = 1
+        gen = flux1_adapter.generate_model_forward(model, [torch.randn(1, 4, 8)])
+        assert next(gen).name == "block0"
+        with pytest.raises(StopIteration):
+            gen.send((torch.randn(1, 2, 8), torch.randn(1, 2, 8)))
+
+    def test_generate_model_forward_yield_requests_when_tensor_inputs(self, flux1_adapter):
+        """单 tensor 输入时应走 model(inputs) 分支"""
+        model = FluxModel(num_blocks=1)
+        flux1_adapter.transformer_blocks_layers = 1
+        gen = flux1_adapter.generate_model_forward(model, torch.randn(1, 4, 8))
+        assert next(gen).name == "block0"
+
+    def test_generate_model_forward_raise_invalid_model_when_no_hook_input(self, flux1_adapter):
+        """forward 未触发首块 hook 时应抛 InvalidModelError"""
+
+        class SkipBlockModel(nn.Module):
+            def named_modules(self):
+                yield "block0", FluxTransformerBlock()
+
+            def forward(self, **_kwargs):
+                return None
+
+        with pytest.raises(InvalidModelError, match="Can't get first block input"):
+            list(
+                flux1_adapter.generate_model_forward(
+                    SkipBlockModel(), {"hidden_states": torch.randn(1, 4, 8)}
+                )
+            )
+
+    def test_generate_model_forward_reraise_when_non_break_exception(self, flux1_adapter):
+        """非 TransformersForwardBreak 异常应原样抛出"""
+        model = FluxModel(num_blocks=1)
+        model.forward = lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("forward failed"))
+        with pytest.raises(RuntimeError, match="forward failed"):
+            list(
+                flux1_adapter.generate_model_forward(
+                    model, {"hidden_states": torch.randn(1, 4, 8)}
+                )
+            )
 
 
 # ------------------------------ generate_model_visit方法测试 ------------------------------
@@ -890,3 +1007,124 @@ class TestErrorHandling:
             with pytest.raises(Exception):
                 # 注意：实际的类型检查在_validate_args中
                 adapter.set_model_args(invalid_config)
+
+
+class TestSetModelArgsBool:
+    def test_set_model_args_append_flag_when_bool_true(self, flux1_adapter):
+        """bool 为 True 时应仅追加 --key 标志"""
+
+        class MockModelArgs:
+            def __init__(self):
+                self.model_path = ""
+                self.prompt = "hello"
+                self.use_cache = True
+                self.skip_flag = False
+
+        flux1_adapter.model_args = MockModelArgs()
+        mock_parser = MagicMock()
+        mock_parser.parse_args.return_value = flux1_adapter.model_args
+        with patch.object(flux1_adapter, "_get_parser", return_value=mock_parser):
+            with patch.object(flux1_adapter, "_validate_args"):
+                flux1_adapter.set_model_args(
+                    {"prompt": "hello", "use_cache": True, "skip_flag": False}
+                )
+        argv = mock_parser.parse_args.call_args[0][0]
+        assert "--use_cache" in argv
+        assert "--skip_flag" not in argv
+
+
+class TestApplyQuantizationNoSync:
+    def test_apply_quantization_use_noop_when_no_sync_missing(self, flux1_adapter):
+        """无 no_sync 属性时应使用 noop 上下文并成功执行 process_func"""
+        process_func = Mock()
+        with patch("torch.cuda.amp.autocast"):
+            FLUX1ModelAdapter.apply_quantization(flux1_adapter, process_func)
+        process_func.assert_called_once()
+
+
+class TestGetOnlineRotationConfigsExtended:
+    def test_get_online_rotation_configs_return_configs_when_flux_attention(self, flux1_adapter):
+        """FluxAttention 模块应注册 q_rot/k_rot 并返回旋转配置"""
+        attn = FluxAttention()
+        mock_model = MagicMock()
+        mock_model.named_modules.return_value = [("layer0.attn", attn)]
+        mock_model.attention_head_dim = 64
+        mock_model.dtype = torch.bfloat16
+
+        configs = flux1_adapter.get_online_rotation_configs(mock_model)
+        assert hasattr(attn, "q_rot")
+        assert hasattr(attn, "k_rot")
+        assert "layer0.attn.q_rot" in configs
+        assert "layer0.attn.k_rot" in configs
+
+    def test_get_online_rotation_configs_skip_non_attention_when_other_module(self, flux1_adapter):
+        """非 FluxAttention 模块应被跳过"""
+        linear = nn.Linear(4, 4)
+        mock_model = MagicMock()
+        mock_model.named_modules.return_value = [("linear", linear)]
+        mock_model.attention_head_dim = 64
+        mock_model.dtype = torch.float32
+
+        assert flux1_adapter.get_online_rotation_configs(mock_model) == {}
+
+    def test_get_online_rotation_configs_log_warning_when_register_fails(self, flux1_adapter):
+        """注册旋转模块失败时应记录 warning 并继续"""
+        attn = FluxAttention()
+        attn.register_module = lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("register failed"))
+        mock_model = MagicMock()
+        mock_model.named_modules.return_value = [("attn", attn)]
+        mock_model.attention_head_dim = 32
+        mock_model.dtype = torch.float16
+
+        with patch("msmodelslim.model.flux1.model_adapter.get_logger") as mock_logger:
+            mock_logger.return_value.warning = Mock()
+            flux1_adapter.get_online_rotation_configs(mock_model)
+        mock_logger.return_value.warning.assert_called()
+
+
+class TestInjectFa3PlaceholdersExtended:
+    def test_inject_fa3_placeholders_set_root_submodules_when_empty_name(self, flux1_adapter):
+        """Attention 模块 name 为空时应直接在 root 注入 fa3 占位符"""
+
+        class Attention:
+            pass
+
+        attn = Attention()
+        root = MagicMock()
+        root.named_modules.return_value = [("", attn)]
+        calls = []
+        root.set_submodule = lambda path, _ph: calls.append(path)
+
+        flux1_adapter.inject_fa3_placeholders("", root, lambda _n: True)
+        assert set(calls) == {"fa3_q", "fa3_k", "fa3_v"}
+
+
+class TestValidateArgsDefaults:
+    def test_validate_args_set_defaults_when_optional_none(self, flux1_adapter):
+        """num_inference_steps/batch_size/seed 为 None 时应写入默认值"""
+
+        class Args:
+            prompt = "test"
+            num_inference_steps = None
+            batch_size = None
+            seed = None
+            save_path = "./results"
+            save_path_suffix = ""
+            task_config = None
+
+        args = Args()
+        with patch("os.makedirs"):
+            flux1_adapter._validate_args(args)
+        assert args.num_inference_steps == 50
+        assert args.batch_size == 1
+        assert args.seed == 42
+
+
+class TestGetDefaultModelArgs:
+    def test_get_default_model_args_initialize_when_called(self):
+        """_get_default_model_args 应解析默认参数并赋值 model_args"""
+        with patch("msmodelslim.model.flux1.model_adapter.FLUX1ModelAdapter._get_default_model_args"):
+            inst = FLUX1ModelAdapter("flux1", Path(test_model_path))
+        inst._get_default_model_args()
+        assert inst.model_args is not None
+        assert isinstance(inst.model_args, argparse.Namespace)
