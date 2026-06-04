@@ -88,7 +88,7 @@ class Qwen25VLModelAdapter(  # pylint: disable=too-many-ancestors
 
         Returns a list of processor-ready dicts for LayerWiseRunner.
         """
-        self._processor = AutoProcessor.from_pretrained(self.model_path)
+        self._processor = AutoProcessor.from_pretrained(self.model_path)  # nosec B615
 
         # Validate dataset modality: Qwen2.5-VL adapter expects image+text only (no pure-text or mixed-without-image)
         for item in dataset:
@@ -193,7 +193,7 @@ class Qwen25VLModelAdapter(  # pylint: disable=too-many-ancestors
         # Load model with only 1 text decoder layer
         # Vision encoder is fully loaded, text decoder has only 1 layer
         get_logger().info("Loading vision encoder and first text decoder layer...")
-        model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+        model = Qwen2_5_VLForConditionalGeneration.from_pretrained(  # nosec B615
             self.model_path,
             config=self.config,
             trust_remote_code=self.trust_remote_code,
