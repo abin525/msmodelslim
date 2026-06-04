@@ -36,4 +36,6 @@ class TestBaseTuningStrategy:
             pass
 
         with pytest.raises(TypeError):
-            IncompleteStrategy(config=MagicMock(), dataset_loader=MagicMock())
+            IncompleteStrategy(  # pylint: disable=abstract-class-instantiated
+                config=MagicMock(), dataset_loader=MagicMock()
+            )

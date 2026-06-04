@@ -54,4 +54,4 @@ class TestKeyInfoPersistenceInfra:
     def test_instantiate_raises_type_error_when_abstract(self):
         """场景：直接实例化抽象类。预期：TypeError。"""
         with pytest.raises(TypeError):
-            KeyInfoPersistenceInfra()
+            KeyInfoPersistenceInfra()  # pylint: disable=abstract-class-instantiated

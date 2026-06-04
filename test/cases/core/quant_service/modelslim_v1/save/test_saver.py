@@ -73,7 +73,7 @@ class TestValidateAutoSaverConfigList:
             validate_auto_saver_processor_config_list("bad")
 
 
-class _StubSaver(AutoSaverProcessor):
+class _StubSaver(AutoSaverProcessor):  # pylint: disable=abstract-method
     """Concrete saver for exercising base AutoSaverProcessor."""
 
     def __init__(self, *args, **kwargs):

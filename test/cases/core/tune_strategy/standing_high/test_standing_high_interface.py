@@ -78,7 +78,7 @@ class TestStandingHighInterface:
                 return False
 
         with pytest.raises(TypeError):
-            IncompleteModel()
+            IncompleteModel()  # pylint: disable=abstract-class-instantiated
 
     def test_declares_handle_dataset_and_load_model_as_abstract(self):
         """场景：检查接口定义。预期：handle_dataset 与 load_model 为抽象方法。"""

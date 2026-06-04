@@ -43,4 +43,4 @@ class TestModelHookInterface:
     def test_instantiate_raises_type_error_when_abstract(self):
         """场景：直接实例化接口。预期：TypeError。"""
         with pytest.raises(TypeError):
-            ModelHookInterface()
+            ModelHookInterface()  # pylint: disable=abstract-class-instantiated

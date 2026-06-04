@@ -117,7 +117,7 @@ class TestITuningStrategy:
             pass
 
         with pytest.raises(TypeError):
-            IncompleteStrategy()
+            IncompleteStrategy()  # pylint: disable=abstract-class-instantiated
 
 
 class TestITuningStrategyFactory:
@@ -130,4 +130,4 @@ class TestITuningStrategyFactory:
             pass
 
         with pytest.raises(TypeError):
-            IncompleteFactory()
+            IncompleteFactory()  # pylint: disable=abstract-class-instantiated
