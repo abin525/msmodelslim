@@ -104,7 +104,7 @@ MindStudio ModelSlim（昇腾模型压缩工具，msModelSlim），一个以加�
 │  ├─core            # 其他量化模块和组件
 │  ├─infra           # 量化基础设施
 │  ├─model           # 模型适配
-│  ├─ir              # 量化模式 
+│  ├─ir              # 量化模式
 │  ├─processor       # 算法
 │  └─utils           # 通用基础设施
 └─test               # 测试目录
@@ -142,7 +142,7 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 
 面向需要将自有模型接入 msModelSlim 的开发者，提供自主将模型接入msModelSlim一键量化的指导。
 
-具体模型接入请查看《[LLM大模型接入指南](./docs/zh/developer_guide/integrating_models.md)》以及《[多模态理解模型接入指南](./docs/zh/developer_guide/integrating_multimodal_understanding_model.md)》。
+建议先阅读《[架构说明](./docs/zh/developer_guide/architecture.md)》了解整体设计，再查看《[LLM大模型接入指南](./docs/zh/developer_guide/integrating_models.md)》以及《[多模态理解模型接入指南](./docs/zh/developer_guide/integrating_multimodal_understanding_model.md)》完成模型接入。
 
 ### 🧪 案例集
 
@@ -199,7 +199,7 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 
 - 本工具仅供调试和开发之用，使用者需自行承担使用风险，并理解以下内容：
   - msModelSlim工具依赖的transformers、PyTorch等第三方开源软件，均由第三方社区提供和维护，因第三方开源软件导致的问题的修复依赖相关社区的贡献和反馈。您应理解，msModelSlim仓库不保证第三方开源软件本身的问题进行修复，也不保证会测试或纠正所有第三方开源软件的漏洞和错误。
-  - 在您使用msModelSlim工具时，工具通常会从硬盘中读取您从互联网所下载的模型权重（通过您提供的命令行参数或配置文件）。使用非可信的模型权重可能会导致未知的安全风险，建议您在使用工具前通过SHA256校验等方法，确保模型权重可信后再传递给工具。 
+  - 在您使用msModelSlim工具时，工具通常会从硬盘中读取您从互联网所下载的模型权重（通过您提供的命令行参数或配置文件）。使用非可信的模型权重可能会导致未知的安全风险，建议您在使用工具前通过SHA256校验等方法，确保模型权重可信后再传递给工具。
   - 出于安全性及权限最小化角度考虑，您不应以root等高权限账户使用msModelSlim工具，建议您使用普通用户权限安装执行。
     - 用户须自行保证最小权限原则（如禁止 other 用户可写，常见如禁止 666、777）。
     - 使用 msModelSlim 工具请确保执行用户的 umask 值大于等于 0027，否则会导致生成的量化模型数据所在目录和文件权限过大。
@@ -225,15 +225,15 @@ msModelSlim的版本说明包含msModelSlim的软件版本配套关系和软件�
 2. 安全问题处理：本项目中对安全问题处理的形式，请通过邮箱通知项目核心人员确认编辑。
 3. 解决现有问题：通过查看仓库的Issues列表可以发现需要处理的问题信息, 可以尝试解决其中的某个问题。
 4. 如何提出新功能：请使用Issues的Feature标签进行标记，我们会定期处理和确认开发。
-5. 开始贡献：  
-  a. Fork本项目的仓库。  
-  b. Clone到本地。  
-  c. 创建开发分支。  
-  d. 本地测试：提交前请通过所有单元测试，包括新增的测试用例。  
-  e. 提交代码。  
-  f. 新建Pull Request。  
-  g. 代码检视：您需要根据评审意见修改代码，并重新提交更新。此流程可能涉及多轮迭代。  
-  h. 当您的PR获得足够数量的检视者批准后，Committer会进行最终审核。  
+5. 开始贡献：
+  a. Fork本项目的仓库。
+  b. Clone到本地。
+  c. 创建开发分支。
+  d. 本地测试：提交前请通过所有单元测试，包括新增的测试用例。
+  e. 提交代码。
+  f. 新建Pull Request。
+  g. 代码检视：您需要根据评审意见修改代码，并重新提交更新。此流程可能涉及多轮迭代。
+  h. 当您的PR获得足够数量的检视者批准后，Committer会进行最终审核。
   i. 审核和测试通过后，CI会将您的PR合并入到项目的主干分支。
 
 </details>
