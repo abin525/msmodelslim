@@ -21,7 +21,6 @@ See the Mulan PSL v2 for more details.
 
 import pytest
 import torch
-from pydantic import ValidationError
 
 from msmodelslim import ir as qir
 from msmodelslim.core.quantizer.base import AutoWeightQuantizer, QConfig
@@ -33,7 +32,7 @@ from msmodelslim.core.quantizer.impl.gptq import (
     get_ext_value,
 )
 from msmodelslim.ir.qal.qbase import QDType, QScope, QScheme, QStorage
-from msmodelslim.utils.exception import SpecError, SchemaValidateError
+from msmodelslim.utils.exception import SpecError
 
 
 def to_qconfig(q_scheme: QScheme, method: str) -> QConfig:
@@ -149,7 +148,7 @@ class TestCalculateHessianInv:
         assert torch.all(weight[:, 1] == 0)
 
 
-class TestWeightPerChannelGPTQ:
+class TestWeightPerChannelGPTQ:  # pylint: disable=attribute-defined-outside-init
     """测试 Per-Channel GPTQ 量化器"""
 
     def setup_class(self):
@@ -252,7 +251,7 @@ class TestWeightPerChannelGPTQ:
         assert isinstance(quantizer, WeightPerChannelGPTQ)
 
 
-class TestWeightPerGroupGPTQ:
+class TestWeightPerGroupGPTQ:  # pylint: disable=attribute-defined-outside-init
     """测试 Per-Group GPTQ 量化器"""
 
     def setup_class(self):
@@ -345,4 +344,3 @@ class TestWeightPerGroupGPTQ:
     def test_creation_with_auto_quantizer(self, qconfig):
         quantizer = AutoWeightQuantizer.from_config(qconfig)
         assert isinstance(quantizer, WeightPerGroupGPTQ)
-

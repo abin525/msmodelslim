@@ -27,7 +27,7 @@ from msmodelslim.ir.qal import QStorage, QDType, QParam
 from msmodelslim.core.quantizer.base import QConfig
 from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError
 
-from msmodelslim.core.quantizer.impl.dualscale import MXWeightDualScaleMinmax, MXActDualScaleMinmax, MXFP4_MAX_NORMAL
+from msmodelslim.core.quantizer.impl.dualscale import MXWeightDualScaleMinmax, MXActDualScaleMinmax
 
 
 class TestMXWeightDualScaleMinmax:
@@ -41,7 +41,7 @@ class TestMXWeightDualScaleMinmax:
             scope="per_block",
             method="dualscale",
             symmetric=True,
-            ext={"axes": -1, "dual_block_size": 512}
+            ext={"axes": -1, "dual_block_size": 512},
         )
 
     def test_initialization_success_when_valid_config(self, standard_config):
@@ -55,8 +55,11 @@ class TestMXWeightDualScaleMinmax:
     def test_initialization_raise_schema_validate_error_when_invalid_axes_type(self):
         """测试异常边界：axes 传入非整数或非列表时抛出 SchemaValidateError"""
         invalid_config = QConfig(
-            dtype="mxfp4", scope="per_block", method="dualscale", symmetric=True,
-            ext={"axes": "invalid_axis_string", "dual_block_size": 512}
+            dtype="mxfp4",
+            scope="per_block",
+            method="dualscale",
+            symmetric=True,
+            ext={"axes": "invalid_axis_string", "dual_block_size": 512},
         )
         with pytest.raises(SchemaValidateError, match="Invalid value for 'axes'"):
             MXWeightDualScaleMinmax(invalid_config)
@@ -66,18 +69,17 @@ class TestMXWeightDualScaleMinmax:
         [
             # 边界 1：全零矩阵边界 [1, 512]，对应 1 个大块
             (torch.zeros(1, 512), torch.zeros(1, 1)),
-
             # 边界 2：包含 2 个大块的矩阵 [1, 1024]
             # 第一块极大绝对值 12.0 -> dual_scale = 12 / 6 = 2.0
             # 第二块极大绝对值 24.0 -> dual_scale = 24 / 6 = 4.0
             (
-                torch.cat([
-                    torch.linspace(-12.0, 12.0, 512).unsqueeze(0),
-                    torch.linspace(-24.0, 24.0, 512).unsqueeze(0)
-                ], dim=-1),
-                torch.tensor([[[2.0], [4.0]]])  # 对应 Observer 产出的三维/多维嵌套形状
-            )
-        ]
+                torch.cat(
+                    [torch.linspace(-12.0, 12.0, 512).unsqueeze(0), torch.linspace(-24.0, 24.0, 512).unsqueeze(0)],
+                    dim=-1,
+                ),
+                torch.tensor([[[2.0], [4.0]]]),  # 对应 Observer 产出的三维/多维嵌套形状
+            ),
+        ],
     )
     def test_dual_scale_calculate_correct_scale_when_init_weight_with_boundary_values(
         self, standard_config, weight_tensor, expected_dual_scale
@@ -90,9 +92,7 @@ class TestMXWeightDualScaleMinmax:
         quantizer.inner_quantizer.get_q_param = MagicMock(
             return_value=QParam(scheme=standard_config.to_scheme(), ext={"axes": [1]})
         )
-        quantizer.inner_quantizer.get_q_storage = MagicMock(
-            return_value=QStorage(QDType.FLOAT, weight_tensor)
-        )
+        quantizer.inner_quantizer.get_q_storage = MagicMock(return_value=QStorage(QDType.FLOAT, weight_tensor))
 
         weight_storage = QStorage(QDType.FLOAT, weight_tensor)
         quantizer.init_weight(weight_storage)
@@ -101,7 +101,6 @@ class TestMXWeightDualScaleMinmax:
         calculated_dual_scale = quantizer.w_q_param.ext["dual_scale"]
 
         assert torch.allclose(calculated_dual_scale.flatten(), expected_dual_scale.flatten(), atol=1e-5)
-
 
     def test_forward_raise_unexpected_error_when_dual_scale_is_none(self, standard_config):
         """测试异常边界：若未执行权重初始化直接调用 forward，内部因拿不到 dual_scale 抛出 UnexpectedError"""
@@ -115,7 +114,7 @@ class TestMXWeightDualScaleMinmax:
     def test_forward_return_correct_dequant_value_when_valid_inner_dequant_provided(self, standard_config):
         """测试前向传播：完成初始化后，forward 能够正确执行轴变换并将内层去量化值乘以外部全局大尺度"""
         quantizer = MXWeightDualScaleMinmax(standard_config)
-        
+
         # 构造输入：[1, 512]，最大绝对值为 24.0 -> dual_scale 应当为 24.0 / 6.0 = 4.0
         weight_tensor = torch.linspace(-24.0, 24.0, 512).unsqueeze(0)
         weight_storage = QStorage(QDType.FLOAT, weight_tensor)
@@ -161,7 +160,7 @@ class TestMXActDualScaleMinmax:
             scope="per_block",
             method="dualscale",
             symmetric=True,
-            ext={"axes": -1, "dual_block_size": 512}
+            ext={"axes": -1, "dual_block_size": 512},
         )
 
     def test_initialization_success_when_valid_config(self, act_config):
@@ -174,20 +173,16 @@ class TestMXActDualScaleMinmax:
     def test_initialization_raise_schema_validate_error_when_invalid_axes_type(self):
         """测试异常边界：初始化激活量化器时，传入非法非法的 axes 类型应抛出异常"""
         invalid_config = QConfig(
-            dtype="mxfp4", scope="per_block", method="dualscale", symmetric=True,
-            ext={"axes": {}, "dual_block_size": 512}  # 传入字典非法类型
+            dtype="mxfp4",
+            scope="per_block",
+            method="dualscale",
+            symmetric=True,
+            ext={"axes": {}, "dual_block_size": 512},  # 传入字典非法类型
         )
         with pytest.raises(SchemaValidateError, match="Invalid value for 'axes'"):
             MXActDualScaleMinmax(invalid_config)
 
-    @pytest.mark.parametrize(
-        "boundary_tensor",
-        [
-            torch.randn(1, 1024),
-            torch.randn(2, 512),
-            torch.tensor([])
-        ]
-    )
+    @pytest.mark.parametrize("boundary_tensor", [torch.randn(1, 1024), torch.randn(2, 512), torch.tensor([])])
     def test_forward_return_original_tensor_when_any_boundary_values_passed(self, act_config, boundary_tensor):
         """测试前向传播：根据 Data-Free 设计，激活层 forward 为透传逻辑，任何张量均原样返回"""
         quantizer = MXActDualScaleMinmax(act_config)
@@ -198,7 +193,7 @@ class TestMXActDualScaleMinmax:
         """测试参数安全读取：若 q_param 被意外置空，应通过 config 降级返回基础的量化 Scheme 结构"""
         quantizer = MXActDualScaleMinmax(act_config)
         quantizer.q_param = None
-        
+
         fallback_param = quantizer.get_q_param()
         assert fallback_param is not None
         assert fallback_param.scheme == act_config.to_scheme()

@@ -310,3 +310,45 @@ class TestStandingHighStrategy:
         config_cls, strategy_cls = get_plugin()
         assert config_cls is StandingHighStrategyConfig
         assert strategy_cls is StandingHighStrategy
+
+    def test_select_layers_returns_empty_when_disable_level_zero(self):
+        """场景：disable_level=0。预期：空列表。"""
+        strategy = StandingHighStrategy.__new__(StandingHighStrategy)
+        strategy.config = self._make_config()
+        strategy._analysis_layer_scores = [
+            {"name": "model.layers.2", "score": 0.9},
+            {"name": "model.layers.1", "score": 0.5},
+        ]
+        assert strategy.select_layers_by_disable_level(0) == []
+
+    def test_select_layers_returns_top_k_names_when_disable_level_positive(self):
+        """场景：disable_level=1。预期：最高分一层。"""
+        strategy = StandingHighStrategy.__new__(StandingHighStrategy)
+        strategy.config = self._make_config()
+        strategy._analysis_layer_scores = [
+            {"name": "model.layers.2", "score": 0.9},
+            {"name": "model.layers.1", "score": 0.5},
+        ]
+        names = strategy.select_layers_by_disable_level(1)
+        assert names == ["model.layers.2"]
+
+    def test_build_practice_config_appends_wildcard_exclude_when_layers_given(self):
+        """场景：指定回退层。预期：linear_quant exclude 含通配符。"""
+        strategy = StandingHighStrategy.__new__(StandingHighStrategy)
+        strategy.config = self._make_config()
+        strategy._StandingHighStrategy__counter = 0
+        practice = strategy._build_practice_config(
+            strategy.config.anti_outlier_strategies[0],
+            ["model.layers.1"],
+        )
+        linear_procs = [p for p in practice.spec.process if p.type == "linear_quant"]
+        assert any("*model.layers.1.*" in (p.exclude or []) for p in linear_procs)
+
+    def test_permute_yields_anti_outlier_strategy_when_called(self):
+        """场景：_permute 首次 yield。预期：返回配置中的策略列表。"""
+        strategy = StandingHighStrategy.__new__(StandingHighStrategy)
+        strategy.config = self._make_config()
+        strategy._StandingHighStrategy__counter = 0
+        strategy._current_index = 0
+        chosen = next(strategy._permute())
+        assert chosen is strategy.config.anti_outlier_strategies[0]

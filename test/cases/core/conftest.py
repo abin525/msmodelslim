@@ -22,6 +22,13 @@ See the Mulan PSL v2 for more details.
 """
 
 import sys
+
+if sys.version_info < (3, 9):
+    import typing
+    import typing_extensions
+
+    typing.Annotated = typing_extensions.Annotated
+
 import pytest
 from unittest.mock import Mock, patch, MagicMock
 from testing_utils.mock import mock_kia_library, mock_security_library, mock_init_config

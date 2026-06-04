@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 
 import pytest
 import torch
-import torch.nn as nn
+from torch import nn
 from pydantic import ValidationError
 
 from msmodelslim.core.quantizer.base import QConfig
@@ -34,18 +34,8 @@ class TestLinearQConfig:
 
     def test_linear_qconfig_creation(self):
         """测试LinearQConfig创建"""
-        act_config = QConfig(
-            dtype="int8",
-            scope="per_tensor",
-            method="minmax",
-            symmetric=True
-        )
-        weight_config = QConfig(
-            dtype="int8",
-            scope="per_channel",
-            method="minmax",
-            symmetric=True
-        )
+        act_config = QConfig(dtype="int8", scope="per_tensor", method="minmax", symmetric=True)
+        weight_config = QConfig(dtype="int8", scope="per_channel", method="minmax", symmetric=True)
 
         config = LinearQConfig(act=act_config, weight=weight_config)
 
@@ -59,27 +49,18 @@ class TestLinearQConfig:
             LinearQConfig()
 
 
-class TestLinearQuantizer:
+class TestLinearQuantizer:  # pylint: disable=attribute-defined-outside-init
     """测试Linear量化器"""
 
     def setup_class(self):
-        self.act_config = QConfig(
-            dtype="int8",
-            scope="per_tensor",
-            method="minmax",
-            symmetric=True
-        )
-        self.weight_config = QConfig(
-            dtype="int8",
-            scope="per_channel",
-            method="minmax",
-            symmetric=True
-        )
+        self.act_config = QConfig(dtype="int8", scope="per_tensor", method="minmax", symmetric=True)
+        self.weight_config = QConfig(dtype="int8", scope="per_channel", method="minmax", symmetric=True)
         self.config = LinearQConfig(act=self.act_config, weight=self.weight_config)
 
     def test_initialization(self):
         """测试初始化"""
         quantizer = LinearQuantizer(self.config)
+        assert isinstance(quantizer, LinearQuantizer)
 
     def test_setup_method_with_valid_input(self):
         """测试setup方法"""
@@ -109,21 +90,12 @@ class TestLinearQuantizer:
 
     def test_deploy_success_with_valid_config(self):
         """测试deploy方法"""
-        act_config = QConfig(
-            dtype="int8",
-            scope="per_tensor",
-            method="minmax",
-            symmetric=True
-        )
-        weight_config = QConfig(
-            dtype="int8",
-            scope="per_channel",
-            method="minmax",
-            symmetric=True
-        )
+        act_config = QConfig(dtype="int8", scope="per_tensor", method="minmax", symmetric=True)
+        weight_config = QConfig(dtype="int8", scope="per_channel", method="minmax", symmetric=True)
 
         config = LinearQConfig(act=act_config, weight=weight_config)
         quantizer = LinearQuantizer(config)
         quantizer.setup(nn.Linear(10, 10))
         quantizer(torch.randn((10,)))
         deployed_quantizer = quantizer.deploy()
+        assert isinstance(deployed_quantizer, LinearQuantizer)

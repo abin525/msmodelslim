@@ -27,11 +27,7 @@ from msmodelslim.ir.qal.qbase import QStorage, QDType, QScheme, QScope
 from msmodelslim import ir as qir
 from msmodelslim.core.observer import MsMinMaxObserver
 from msmodelslim.core.quantizer.base import QConfig, AutoActQuantizer
-from msmodelslim.core.quantizer.impl.minmax import (
-    ActPerTensorMinmax,
-    ActPerTokenMinmax,
-    WeightPerChannelMinmax
-)
+from msmodelslim.core.quantizer.impl.minmax import ActPerTensorMinmax, ActPerTokenMinmax, WeightPerChannelMinmax
 
 
 def to_qconfig(q_scheme: QScheme, method: str) -> QConfig:
@@ -53,12 +49,7 @@ class TestActPerTensorMinmax:
 
     def test_initialization(self):
         """测试初始化"""
-        config = QConfig(
-            dtype="int8",
-            scope="per_tensor",
-            method="minmax",
-            symmetric=True
-        )
+        config = QConfig(dtype="int8", scope="per_tensor", method="minmax", symmetric=True)
 
         quantizer = ActPerTensorMinmax(config)
 
@@ -68,12 +59,7 @@ class TestActPerTensorMinmax:
 
     def test_forward_then_can_get_correct_q_param(self):
         """测试前向传播并验证量化参数"""
-        config = QConfig(
-            dtype="int8",
-            scope="per_tensor",
-            method="minmax",
-            symmetric=True
-        )
+        config = QConfig(dtype="int8", scope="per_tensor", method="minmax", symmetric=True)
 
         quantizer = ActPerTensorMinmax(config)
 
@@ -98,12 +84,7 @@ class TestActPerTensorMinmax:
         assert result.shape == x.shape
 
     def test_forward_with_batch_input(self):
-        config = QConfig(
-            dtype="int8",
-            scope="per_token",
-            method="minmax",
-            symmetric=True
-        )
+        config = QConfig(dtype="int8", scope="per_token", method="minmax", symmetric=True)
 
         quantizer = ActPerTokenMinmax(config)
 
@@ -117,7 +98,7 @@ class TestActPerTensorMinmax:
         [
             to_qconfig(qir.int8_per_tensor_sym, "minmax"),
             to_qconfig(qir.int8_per_tensor_asym, "minmax"),
-        ]
+        ],
     )
     def test_creation_with_auto_quantizer(self, qconfig):
         """测试通过自动量化器创建"""
@@ -130,12 +111,7 @@ class TestActPerTokenMinmax:
 
     def test_initialization(self):
         """测试初始化"""
-        config = QConfig(
-            dtype="int8",
-            scope="per_token",
-            method="minmax",
-            symmetric=True
-        )
+        config = QConfig(dtype="int8", scope="per_token", method="minmax", symmetric=True)
 
         quantizer = ActPerTokenMinmax(config)
 
@@ -145,12 +121,7 @@ class TestActPerTokenMinmax:
 
     def test_forward_then_can_get_correct_q_param(self):
         """测试前向传播并验证量化参数"""
-        config = QConfig(
-            dtype="int8",
-            scope="per_token",
-            method="minmax",
-            symmetric=True
-        )
+        config = QConfig(dtype="int8", scope="per_token", method="minmax", symmetric=True)
 
         quantizer = ActPerTokenMinmax(config)
 
@@ -170,12 +141,7 @@ class TestActPerTokenMinmax:
 
     def test_forward_with_batch_input(self):
         """测试不同输入形状的处理"""
-        config = QConfig(
-            dtype="int8",
-            scope="per_token",
-            method="minmax",
-            symmetric=True
-        )
+        config = QConfig(dtype="int8", scope="per_token", method="minmax", symmetric=True)
 
         quantizer = ActPerTokenMinmax(config)
 
@@ -191,7 +157,7 @@ class TestActPerTokenMinmax:
         [
             to_qconfig(qir.int8_per_token_sym, "minmax"),
             to_qconfig(qir.int8_per_token_asym, "minmax"),
-        ]
+        ],
     )
     def test_creation_with_auto_quantizer(self, qconfig):
         """测试通过自动量化器创建"""
@@ -199,16 +165,11 @@ class TestActPerTokenMinmax:
         assert isinstance(quantizer, ActPerTokenMinmax)
 
 
-class TestWeightPerChannelMinmax:
+class TestWeightPerChannelMinmax:  # pylint: disable=attribute-defined-outside-init
     """测试Per-Channel权重量化器"""
 
     def setup_class(self):
-        self.config = QConfig(
-            dtype="int8",
-            scope="per_channel",
-            method="minmax",
-            symmetric=True
-        )
+        self.config = QConfig(dtype="int8", scope="per_channel", method="minmax", symmetric=True)
 
     def test_initialization(self):
         """测试初始化"""
@@ -292,10 +253,11 @@ class TestWeightPerChannelMinmax:
         "qconfig",
         [
             to_qconfig(qir.int8_per_channel_sym, "minmax"),
-        ]
+        ],
     )
     def test_creation_with_auto_quantizer(self, qconfig):
         """测试通过自动量化器创建"""
         from msmodelslim.core.quantizer.base import AutoWeightQuantizer
+
         quantizer = AutoWeightQuantizer.from_config(qconfig)
         assert isinstance(quantizer, WeightPerChannelMinmax)

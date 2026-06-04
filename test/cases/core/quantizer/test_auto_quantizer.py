@@ -46,7 +46,6 @@ class TestAutoActQuantizerFactory:
 
         @QABCRegistry.register(dispatch_key=(test_scheme, "test"), abc_class=AutoActQuantizer)
         class MyActQuantizer(AutoActQuantizer):
-
             def __init__(self, config: QConfig):
                 super().__init__()
 
@@ -75,7 +74,6 @@ class TestAutoWeightQuantizerFactory:
 
         @QABCRegistry.register(dispatch_key=(test_scheme, "test"), abc_class=AutoWeightQuantizer)
         class MyWeightQuantizer(AutoWeightQuantizer):
-
             def __init__(self, config: QConfig):
                 super().__init__()
 
@@ -87,10 +85,12 @@ class TestAutoWeightQuantizerFactory:
 
             def get_q_storage(self):
                 from msmodelslim.core.quantizer.base import QStorage
+
                 return QStorage()
 
             def get_q_param(self):
                 from msmodelslim.core.quantizer.base import QParam
+
                 return QParam()
 
         config = QConfig(dtype="int8", scope="per_channel", method="test", symmetric=True)

@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import pytest
 
 from msmodelslim.ir.qal.qbase import QScheme, QScope, QDType
@@ -30,13 +31,7 @@ class TestQConfig:
 
     def test_qconfig_creation(self):
         """测试QConfig创建"""
-        config = QConfig(
-            dtype="int8",
-            scope="per_tensor",
-            method="minmax",
-            symmetric=True,
-            ext={"group_size": 128}
-        )
+        config = QConfig(dtype="int8", scope="per_tensor", method="minmax", symmetric=True, ext={"group_size": 128})
 
         assert config.dtype == QDType.INT8
         assert config.scope == QScope.PER_TENSOR
@@ -46,23 +41,13 @@ class TestQConfig:
 
     def test_qconfig_default_ext(self):
         """测试QConfig默认ext参数"""
-        config = QConfig(
-            dtype="int8",
-            scope="per_tensor",
-            method="minmax",
-            symmetric=True
-        )
+        config = QConfig(dtype="int8", scope="per_tensor", method="minmax", symmetric=True)
 
         assert config.ext == {}
 
     def test_qconfig_to_scheme(self):
         """测试QConfig转换为QScheme"""
-        config = QConfig(
-            dtype="int8",
-            scope="per_tensor",
-            method="minmax",
-            symmetric=True
-        )
+        config = QConfig(dtype="int8", scope="per_tensor", method="minmax", symmetric=True)
 
         scheme = config.to_scheme()
         assert isinstance(scheme, QScheme)
@@ -72,12 +57,7 @@ class TestQConfig:
 
     def test_qconfig_to_scheme_asymmetric(self):
         """测试非对称量化配置转换"""
-        config = QConfig(
-            dtype="int8",
-            scope="per_channel",
-            method="minmax",
-            symmetric=False
-        )
+        config = QConfig(dtype="int8", scope="per_channel", method="minmax", symmetric=False)
 
         scheme = config.to_scheme()
         assert scheme.scope == QScope.PER_CHANNEL
@@ -87,24 +67,12 @@ class TestQConfig:
     def test_qconfig_validation_invalid_dtype(self):
         """测试无效dtype参数验证"""
         with pytest.raises(SchemaValidateError):
-            QConfig.model_validate(
-                dict(
-                    dtype="invalid_dtype",
-                    scope="per_tensor",
-                    method="minmax",
-                    symmetric=True
-                )
-            )
+            QConfig.model_validate(dict(dtype="invalid_dtype", scope="per_tensor", method="minmax", symmetric=True))
 
     def test_qconfig_validation_invalid_scope(self):
         """测试无效scope参数验证"""
         with pytest.raises(SchemaValidateError):
-            QConfig(
-                dtype="int8",
-                scope="invalid_scope",
-                method="minmax",
-                symmetric=True
-            )
+            QConfig(dtype="int8", scope="invalid_scope", method="minmax", symmetric=True)
 
     def test_qconfig_validation_missing_required_fields(self):
         """测试缺失必需字段验证"""
@@ -113,7 +81,7 @@ class TestQConfig:
                 dtype="int8",
                 # 缺失scope
                 method="minmax",
-                symmetric=True
+                symmetric=True,
             )
 
     def test_qconfig_with_ext_parameters(self):
@@ -123,10 +91,7 @@ class TestQConfig:
             scope="per_group",
             method="minmax",
             symmetric=True,
-            ext={
-                "group_size": 64,
-                "custom_param": "value"
-            }
+            ext={"group_size": 64, "custom_param": "value"},
         )
 
         assert config.ext["group_size"] == 64
