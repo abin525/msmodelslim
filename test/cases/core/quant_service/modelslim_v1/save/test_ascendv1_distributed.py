@@ -46,7 +46,7 @@ from msmodelslim.core.quant_service.modelslim_v1.save.ascendv1_distributed impor
     save_this_rank_only,
     decorate_on_methods,
 )
-from .ascendv1_distributed_mp import (
+from testing_utils.ascendv1_distributed_mp import (
     SimpleModel,
     iter_tasks_mp_worker,
 )

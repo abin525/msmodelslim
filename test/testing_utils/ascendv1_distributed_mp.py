@@ -4,7 +4,8 @@
 """
 Spawn worker helpers for distributed AscendV1 saver tests.
 
-Kept in an importable package module so multiprocessing spawn can unpickle the target.
+Placed under ``testing_utils`` (on pytest pythonpath) so multiprocessing spawn
+can unpickle the target; the ``save`` test subpackage is not importable in workers.
 """
 
 import os
