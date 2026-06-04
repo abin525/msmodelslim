@@ -35,7 +35,7 @@ from msmodelslim.utils.exception import SchemaValidateError
 from ..base_model_adapter import Wan2_2BaseModelAdapter  # pylint: disable=relative-beyond-top-level
 
 
-class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
+class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):  # pylint: disable=too-many-ancestors
     """Wan2.2 text-to-video model adapter (Wan2.2-T2V-A14B)."""
 
     scene_task = "t2v-A14B"
@@ -107,7 +107,12 @@ class Wan2_2T2VModelAdapter(Wan2_2BaseModelAdapter):
         # 双专家 DiT：进入 low/high 的 autocast + no_sync 上下文
         return self._quantization_context_with_no_sync(self.low_noise_model, self.high_noise_model)
 
-    def _generate_video(self, prompt, image_path, inference_config) -> None:
+    def _generate_video(
+        self,
+        prompt: str,
+        image_path: Optional[str],
+        inference_config: Any = None,
+    ) -> None:
         from wan.configs import SIZE_CONFIGS
 
         # T2V 固定纯文本；image 由 validate_calib_samples 保证不存在。

@@ -35,7 +35,7 @@ from msmodelslim.utils.exception import SchemaValidateError
 from ..base_model_adapter import Wan2_2BaseModelAdapter  # pylint: disable=relative-beyond-top-level
 
 
-class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
+class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):  # pylint: disable=too-many-ancestors
     """Wan2.2 image-to-video model adapter (Wan2.2-I2V-A14B)."""
 
     scene_task = "i2v-A14B"
@@ -106,7 +106,12 @@ class Wan2_2I2VModelAdapter(Wan2_2BaseModelAdapter):
     def quantization_context(self):
         return self._quantization_context_with_no_sync(self.low_noise_model, self.high_noise_model)
 
-    def _generate_video(self, prompt, image_path, inference_config) -> None:
+    def _generate_video(
+        self,
+        prompt: str,
+        image_path: Optional[str],
+        inference_config: Any = None,
+    ) -> None:
         from wan.configs import MAX_AREA_CONFIGS
         from PIL import Image
 
