@@ -66,7 +66,7 @@ class ModelInfoInterface(nami, atmi): ...
 class AttentionAnalysisInterface(amseai): ...
 
 
-# 迁移期兼容：主仓适配器仍引用 upstream 导出名，等价于 LegacyMultimodalPipelineInterface。
+# 迁移期兼容
 MultimodalSDPipelineInterface = LegacyMultimodalPipelineInterface
 
 
