@@ -731,6 +731,53 @@ class TestSetupCache:
             yield mock
 
 
+class TestHunyuanVideoPrepareCalibData:
+    """HunyuanVideoModelAdapter.prepare_calib_data"""
+
+    @staticmethod
+    def test_prepare_calib_data_returns_none_per_expert_when_enable_dump_false_and_user_confirms(tmp_path):
+        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import DumpConfig
+
+        adapter = HunyuanVideoModelAdapter.__new__(HunyuanVideoModelAdapter)
+        adapter.model_args = MagicMock(task_config=TASK_TYPE)
+        models = {"transformer": MagicMock()}
+        dump_config = DumpConfig(enable_dump=False)
+
+        with patch("builtins.input", return_value="y"):
+            with patch(
+                "msmodelslim.model.hunyuan_video.model_adapter.load_cached_data_for_models",
+            ) as mock_load:
+                result = adapter.prepare_calib_data(
+                    models=models,
+                    dump_config=dump_config,
+                    save_path=Path(tmp_path),
+                    dataset=[VlmCalibSample(text="hello")],
+                    inference_config=None,
+                )
+
+        mock_load.assert_not_called()
+        assert result == {"transformer": None}
+
+    @staticmethod
+    def test_prepare_calib_data_raises_unsupported_error_when_enable_dump_false_and_user_declines(tmp_path):
+        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import DumpConfig
+
+        adapter = HunyuanVideoModelAdapter.__new__(HunyuanVideoModelAdapter)
+        adapter.model_args = MagicMock(task_config=TASK_TYPE)
+        models = {"transformer": MagicMock()}
+        dump_config = DumpConfig(enable_dump=False)
+
+        with patch("builtins.input", return_value="n"):
+            with pytest.raises(UnsupportedError):
+                adapter.prepare_calib_data(
+                    models=models,
+                    dump_config=dump_config,
+                    save_path=Path(tmp_path),
+                    dataset=[],
+                    inference_config=None,
+                )
+
+
 # ------------------------------ 依赖检查测试 ------------------------------
 class TestCheckImportDependency:
     @staticmethod
