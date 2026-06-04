@@ -92,7 +92,7 @@ UnsupportedError: Type[ModelslimError] = TrivialError.create_exception(
     "UnsupportedError", 301, "Unsupported operation."
 )
 SpecError: Type[ModelslimError] = TrivialError.create_exception("SpecError", 302, "Specific scenario error.")
-TimeoutError: Type[ModelslimError] = TrivialError.create_exception("TimeoutError", 303, "Timeout error.")
+ModelslimTimeoutError: Type[ModelslimError] = TrivialError.create_exception("ModelslimTimeoutError", 303, "Timeout error.")
 
 # ToDoError
 ToDoError: Type[ModelslimError] = ModelslimError.create_exception("ToDoError", 400, "Bug to be fixed soon.")

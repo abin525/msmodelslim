@@ -19,10 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-"""
-msmodelslim.utils.exception 模块的单元测试
-"""
-
 import unittest
 
 from msmodelslim.utils.exception import ModelslimError, UnexpectedError
