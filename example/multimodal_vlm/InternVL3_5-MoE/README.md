@@ -6,7 +6,7 @@
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/getting_started/install_guide.md)。
+- 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../../../docs/zh/getting_started/install_guide.md)》。
 
 - 需安装依赖包：
 
@@ -20,16 +20,16 @@
 |------|-------------|---------|----------------|---------|
 | InternVL3_5-241B-A28B | [InternVL3_5-241B-A28B](https://huggingface.co/OpenGVLab/InternVL3_5-241B-A28B) | W8A8 混合量化 | vLLM Ascend | [W8A8 混合量化](#internvl3_5-241b-a28b-w8a8混合量化) |
 
-**说明：**
-
-- 点击量化命令列中的链接可跳转到对应的具体量化命令。
-- W8A8 混合量化：Attention 和常规 MLP 层使用静态量化，MoE experts 使用动态量化。
+> [!NOTE]
+>
+> - 点击量化命令列中的链接可跳转到对应的具体量化命令。
+> - W8A8 混合量化：Attention 和常规 MLP 层使用静态量化，MoE experts 使用动态量化。
 
 ## 使用示例
 
 ### <span id="internvl3_5-241b-a28b-w8a8混合量化">InternVL3_5-241B-A28B W8A8 混合量化</span>
 
-该模型的量化已集成至[一键量化](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#参数说明)。
+该模型的量化已集成至一键量化，示例参数详见文档《一键量化完整指南》中的“[参数说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#参数说明)”章节。
 
 ```shell
 msmodelslim quant \
@@ -47,4 +47,3 @@ msmodelslim quant \
 
 - [一键量化配置协议说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#量化配置协议详解)
 - [multimodal_vlm_modelslim_v1 量化服务配置详解](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#multimodal_vlm_modelslim_v1-配置详解)
-- [逐层量化特性说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#逐层量化及分布式逐层量化)

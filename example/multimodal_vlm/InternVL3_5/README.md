@@ -6,7 +6,7 @@
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/getting_started/install_guide.md)。
+- 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../../../docs/zh/getting_started/install_guide.md)》。
 
 - 需安装依赖包：
 
@@ -20,15 +20,15 @@
 |------|-------------|---------|----------------|---------|
 | InternVL3_5-38B | [InternVL3_5-38B](https://huggingface.co/OpenGVLab/InternVL3_5-38B) | W8A8量化 | vLLM Ascend | [W8A8量化](#internvl3_5-38b-w8a8量化) |
 
-**说明：**
-
-- 点击量化命令列中的链接可跳转到对应的具体量化命令。
+> [!NOTE]
+>
+> - 点击量化命令列中的链接可跳转到对应的具体量化命令。
 
 ## 使用示例
 
 ### <span id="internvl3_5-38b-w8a8量化">InternVL3_5-38B W8A8量化</span>
 
-该模型的量化已集成至[一键量化](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#参数说明)。
+该模型的量化已集成至一键量化，示例参数详见文档《一键量化完整指南》中的“[参数说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#参数说明)”章节。
 
 ```shell
 msmodelslim quant \
