@@ -138,7 +138,7 @@ class Qwen25ModelAdapter(  # pylint: disable=too-many-ancestors
             use_fast=False,
             legacy=False,
             padding_side='left',
-            pad_token='<|extra_0|>',
-            eos_token='<|endoftext|>',
+            pad_token='<|extra_0|>',  # nosec B106
+            eos_token='<|endoftext|>',  # nosec B106,
             trust_remote_code=trust_remote_code,
         )
