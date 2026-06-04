@@ -40,8 +40,7 @@ class TestModelslimError(unittest.TestCase):
 
     def test_str_when_error_with_message_and_action_then_return_formatted_string_with_tip(self):
         """测试__str__方法：当错误包含消息和解决推荐时，应返回包含TIP的格式化字符串"""
-        error = ModelslimError("Python version not compatible",
-                               action="Please upgrade to Python 3.8 or higher")
+        error = ModelslimError("Python version not compatible", action="Please upgrade to Python 3.8 or higher")
 
         expected_str = "Code: 0, Message: Python version not compatible\nTIP: Please upgrade to Python 3.8 or higher"
         self.assertEqual(str(error), expected_str)
@@ -76,8 +75,7 @@ class TestModelslimError(unittest.TestCase):
 
     def test_repr_when_error_with_message_and_action_then_return_formatted_repr_with_tip(self):
         """测试__repr__方法：当错误包含消息和解决推荐时，应返回包含TIP的格式化repr字符串"""
-        error = ModelslimError("Python version not compatible",
-                               action="Please upgrade to Python 3.8 or higher")
+        error = ModelslimError("Python version not compatible", action="Please upgrade to Python 3.8 or higher")
 
         expected_repr = "[ModelslimError] Code: 0, Message: Python version not compatible, TIP: Please upgrade to Python 3.8 or higher"
         self.assertEqual(repr(error), expected_repr)
