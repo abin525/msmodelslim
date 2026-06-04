@@ -20,9 +20,9 @@ See the Mulan PSL v2 for more details.
 
 Spawn worker helpers for distributed AscendV1 saver tests.
 
-Placed under ``testing_utils`` (on pytest pythonpath) so multiprocessing spawn
-can unpickle the target; avoid defining workers under ``test/.../save/`` which
-pytest may expose as a top-level ``save`` package.
+Kept under ``testing_utils.mp_workers`` (on pytest pythonpath) so multiprocessing
+spawn can unpickle the target; avoid defining workers under ``test/.../save/``
+which pytest may expose as a top-level ``save`` package.
 """
 
 import os

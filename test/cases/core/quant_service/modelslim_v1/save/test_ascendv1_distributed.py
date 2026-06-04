@@ -35,7 +35,7 @@ import torch.multiprocessing as mp
 import pytest
 from torch import nn
 
-from testing_utils import ascendv1_distributed_mp
+from testing_utils.mp_workers import ascendv1_distributed
 from msmodelslim.core.quant_service.modelslim_v1.save.ascendv1 import (
     AscendV1Config,
     QuaRotOptionalScopeInfo,
@@ -72,7 +72,7 @@ def temp_dir():
 @pytest.fixture
 def mock_model():
     """Create a mock model for testing."""
-    return ascendv1_distributed_mp.SimpleModel()
+    return ascendv1_distributed.SimpleModel()
 
 
 @pytest.fixture
@@ -524,13 +524,13 @@ class TestDistributedAscendV1Saver:
         manager = ctx.Manager()
         results = manager.dict()
 
-        model = ascendv1_distributed_mp.SimpleModel()
+        model = ascendv1_distributed.SimpleModel()
         all_module_names = set(n for n, _ in model.named_modules())
 
         processes = []
         for rank in range(world_size):
             p = ctx.Process(
-                target=ascendv1_distributed_mp.iter_tasks_mp_worker,
+                target=ascendv1_distributed.iter_tasks_mp_worker,
                 args=(rank, world_size, temp_dir, queue, results),
             )
             p.start()
