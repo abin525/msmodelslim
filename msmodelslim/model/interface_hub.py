@@ -66,6 +66,10 @@ class ModelInfoInterface(nami, atmi): ...
 class AttentionAnalysisInterface(amseai): ...
 
 
+# 迁移期兼容：主仓适配器仍引用 upstream 导出名，等价于 LegacyMultimodalPipelineInterface。
+MultimodalSDPipelineInterface = LegacyMultimodalPipelineInterface
+
+
 __all__ = [
     # base interface
     'IModel',  # Necessary, including model_type, model_path, trust_remote_code, etc.
@@ -82,6 +86,7 @@ __all__ = [
     # remaining interface
     'ModelSlimPipelineInterfaceV0',  # For ModelSlim V0 quant service, describing the pipeline of model inference.
     'LegacyMultimodalPipelineInterface',  # 主仓兼容的多模态生成 pipeline 接口。
+    'MultimodalSDPipelineInterface',  # 迁移期别名，与 LegacyMultimodalPipelineInterface 相同。
     'MultimodalPipelineInterface',  # 多模态生成量化 pipeline（当前标准接口）。
     'ModelSlimPipelineInterfaceV1',  # For ModelSlim V1 quant service, describing the pipeline of model inference.
     'LayerWiseOffloadOptionalInterface',  # Optional interface for layer-wise runner offload customization.
