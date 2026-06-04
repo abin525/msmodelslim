@@ -28,6 +28,9 @@ import pytest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
 from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.core.quant_service.multimodal_sd_v1.legacy_pipeline_interface import (
+    LegacyMultimodalPipelineInterface,
+)
 from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import (
     MultimodalSDModelslimV1QuantConfig,
     MultimodalPipelineInterface,
@@ -75,8 +78,8 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
             self.quant_service_config, self.dataset_loader, self.context_factory
         )
 
-        # 模型适配器（保持原逻辑）
-        self.model_adapter = Mock(spec=MultimodalPipelineInterface)
+        # 模型适配器：走 Legacy 编排路径（load_pipeline / apply_quantization / enable_dump 交互）
+        self.model_adapter = Mock(spec=LegacyMultimodalPipelineInterface)
         self.mock_model = Mock()
         self.mock_model1 = Mock()
         self.mock_model2 = Mock()
@@ -109,7 +112,7 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
                 Mock(spec=BaseQuantConfig),
                 Mock(),
                 Path("test"),
-                "model must be a MultimodalPipelineInterface",
+                "model must implement LegacyMultimodalPipelineInterface or MultimodalPipelineInterface",
             ),
             (
                 "invalid_save_path",

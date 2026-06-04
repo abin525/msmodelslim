@@ -21,6 +21,10 @@ from msmodelslim.core.quant_service.modelslim_v1.save.ascendv1_distributed impor
 from msmodelslim.ir.qal import QDType, QScope
 
 
+def _copy_file_stub(src_path, dest_path):
+    shutil.copy(src_path, dest_path)
+
+
 class _Adapter:
     def __init__(self, model_path: str):
         self.model_path = Path(model_path)
@@ -327,7 +331,7 @@ class TestDistributedAscendV1ExportFormat:
         with (
             patch(
                 "msmodelslim.core.quant_service.modelslim_v1.save.ascendv1.safe_copy_file",
-                side_effect=shutil.copy,
+                side_effect=_copy_file_stub,
             ),
             patch(
                 "msmodelslim.core.quant_service.modelslim_v1.save.ascendv1_distributed.dist.all_gather_object"
