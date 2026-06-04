@@ -60,25 +60,29 @@ class ModelslimError(Exception):
 
 
 # EnvironmentError
-EnvError: Type[ModelslimError] = ModelslimError.create_exception("EnvError", 100,
-                                                                 "Environment failed to meet the requirements.")
-VersionError: Type[ModelslimError] = EnvError.create_exception("VersionError", 101,
-                                                               "Version of dependencies mismatched.")
-EnvVarError: Type[ModelslimError] = EnvError.create_exception("EnvVarError", 102,
-                                                              "Environment variable not set right.")
-ConfigError: Type[ModelslimError] = EnvError.create_exception("ConfigError", 103,
-                                                              "Config file is invalid.")
+EnvError: Type[ModelslimError] = ModelslimError.create_exception(
+    "EnvError", 100, "Environment failed to meet the requirements."
+)
+VersionError: Type[ModelslimError] = EnvError.create_exception(
+    "VersionError", 101, "Version of dependencies mismatched."
+)
+EnvVarError: Type[ModelslimError] = EnvError.create_exception("EnvVarError", 102, "Environment variable not set right.")
+ConfigError: Type[ModelslimError] = EnvError.create_exception("ConfigError", 103, "Config file is invalid.")
 
 # MisbehaviorError
 MisbehaviorError: Type[ModelslimError] = ModelslimError.create_exception("MisbehaviorError", 200, "User misbehavior.")
-InvalidModelError: Type[ModelslimError] = MisbehaviorError.create_exception("InvalidModelError", 201,
-                                                                            "Invalid model to load or inference.")
-InvalidDatasetError: Type[ModelslimError] = MisbehaviorError.create_exception("InvalidDatasetError", 202,
-                                                                              "Invalid dataset to load.")
-SchemaValidateError: Type[ModelslimError] = MisbehaviorError.create_exception("SchemaValidateError", 203,
-                                                                              "Argument schema validation failed.")
-SecurityError: Type[ModelslimError] = MisbehaviorError.create_exception("SecurityError", 204,
-                                                                        "Potential security risk.")
+InvalidModelError: Type[ModelslimError] = MisbehaviorError.create_exception(
+    "InvalidModelError", 201, "Invalid model to load or inference."
+)
+InvalidDatasetError: Type[ModelslimError] = MisbehaviorError.create_exception(
+    "InvalidDatasetError", 202, "Invalid dataset to load."
+)
+SchemaValidateError: Type[ModelslimError] = MisbehaviorError.create_exception(
+    "SchemaValidateError", 203, "Argument schema validation failed."
+)
+SecurityError: Type[ModelslimError] = MisbehaviorError.create_exception(
+    "SecurityError", 204, "Potential security risk."
+)
 
 # TrivialError
 TrivialError: Type[ModelslimError] = ModelslimError.create_exception(
@@ -87,15 +91,12 @@ TrivialError: Type[ModelslimError] = ModelslimError.create_exception(
 UnsupportedError: Type[ModelslimError] = TrivialError.create_exception(
     "UnsupportedError", 301, "Unsupported operation."
 )
-SpecError: Type[ModelslimError] = TrivialError.create_exception(
-    "SpecError", 302, "Specific scenario error."
-)
-TimeoutError: Type[ModelslimError] = TrivialError.create_exception(
-    "TimeoutError", 303, "Timeout error."
-)
+SpecError: Type[ModelslimError] = TrivialError.create_exception("SpecError", 302, "Specific scenario error.")
+TimeoutError: Type[ModelslimError] = TrivialError.create_exception("TimeoutError", 303, "Timeout error.")
 
 # ToDoError
 ToDoError: Type[ModelslimError] = ModelslimError.create_exception("ToDoError", 400, "Bug to be fixed soon.")
+
 
 # UnexpectedError
 class UnexpectedError(ModelslimError):
