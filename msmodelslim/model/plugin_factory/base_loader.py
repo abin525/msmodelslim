@@ -101,12 +101,32 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
             )
         module_path, class_name = self.ADAPTER_CLASS_PATH.split(":", 1)
 
+        def get_action_msg(reqs):
+            pip_args = " ".join([f'"{pkg}{spec}"' for pkg, spec in reqs.items()])
+            return f"Dependency version mismatch detected. Please run: pip install {pip_args}"
+
         if not self._is_match:
-            pip_args = " ".join([f'"{pkg}{spec}"' for pkg, spec in self._requirements.items()])
-            action_msg = f"Dependency version mismatch detected. Please run: pip install {pip_args}"
+            action_msg = get_action_msg(self._requirements)
             with exception_handler(err_cls=Exception, ms_err_cls=VersionError, action=action_msg):
                 adapter_module = import_module(module_path)
                 adapter_class = getattr(adapter_module, class_name)
+        else:
+            adapter_module = import_module(module_path)
+            adapter_class = getattr(adapter_module, class_name)
+
+        adapter_reqs = get_require_packages(adapter_class)
+        is_adapter_match = self.check_requirements(
+            plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}",
+            requirements=adapter_reqs,
+        )
+
+        if not is_adapter_match:
+            self._is_match = False
+            self._requirements.update(adapter_reqs)
+
+        if not self._is_match:
+            action_msg = get_action_msg(self._requirements)
+            with exception_handler(err_cls=Exception, ms_err_cls=VersionError, action=action_msg):
                 adapter_instance = adapter_class(
                     model_type=model_type,
                     model_path=model_path,
@@ -127,12 +147,6 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
                     continue
             return adapter_instance
 
-        adapter_module = import_module(module_path)
-        adapter_class = getattr(adapter_module, class_name)
-        self.check_requirements(
-            plugin_name=f"{MODEL_ADAPTER_ENTRY_POINTS}:{model_type}",
-            requirements=get_require_packages(adapter_class),
-        )
         return adapter_class(
             model_type=model_type,
             model_path=model_path,
