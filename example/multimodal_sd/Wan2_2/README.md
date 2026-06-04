@@ -26,7 +26,7 @@ Wan2.2 是阿里巴巴在 Wan 系列上的新一代开源视频基础模型，�
 
 ## Wan2.2 量化支持
 
-Wan2.2模型基于Transformer架构，msmodelslim支持对其中Transformer部分进行量化，并支持逐层量化，能够显著降低量化过程中的内存占用。
+Wan2.2 的 DiT 采用 **双专家**（低噪声 / 高噪声）结构，msModelSlim 对两个专家分别进行逐层量化，输出目录下通常包含 `low_noise_model/`、`high_noise_model/` 子目录。
 
 ### 量化特性
 
@@ -34,6 +34,12 @@ Wan2.2模型基于Transformer架构，msmodelslim支持对其中Transformer部�
 - **单卡量化**: 结合逐层量化特性，可实现在Atlas 800I/800T A2(64G)设备上的单卡量化
 
 ## 量化命令
+
+当前适配 Wan2.2 FA3+W8A8（MXFP8）动态量化时，请将魔乐社区 MindIE Wan2.2 推理仓切换到以下版本：
+
+```bash
+git checkout 521cee68abc4d1b8bde30b6a26855e34f23a0073
+```
 
 ### <span id="wan22-t2v-fa3w8a8动态量化">Wan2.2-T2V-A14B FA3+W8A8动态量化</span>
 
@@ -103,12 +109,14 @@ spec:
           scope: "per_block"
           dtype: "mxfp8"
           symmetric: True
-          method: "minmax"
+          method: "mse_round"
       include:
         - "*"
     - type: "online_quarot"
-      include: 
+      include:
         - "*.self_attn.*"
+      exclude:
+        - "*blocks.0.self_attn*"
     - type: "fa3_quant"
       qconfig:
         dtype: "fp8_e4m3"
@@ -117,68 +125,78 @@ spec:
         method: "minmax"
       include:
         - "*self_attn"
+      exclude:
+        - "*blocks.0.self_attn*"
+
+  dataset: wan2_2_t2v   # I2V: wan2_2_i2v；TI2V: wan2_2_ti2v
+
   save:
     - type: "mindie_format_saver"
       part_file_size: 0
 
-  # 基础配置
   multimodal_sd_config:
     dump_config:
+      enable_dump: False    # 全动态量化示例；静态/离群值抑制请改为 True
       capture_mode: "args"
-      dump_data_dir: ""  # default is save_path
-    model_config:
-      prompt: "A stylish woman walks down a Tokyo street filled with warm glowing neon and animated city signage. She wears a black leather jacket, a long red dress, and black boots, and carries a black purse. She wears sunglasses and red lipstick. She walks confidently and casually. The street is damp and reflective, creating a mirror effect of the colorful lights. Many pedestrians walk about."
-      # 模型加载参数
+      dump_data_dir: ""     # 空则使用 save_path；pth 见下文命名规则
+    inference_config:       # 推荐；勿与已废弃的 model_config 同时配置
+      size: "1280*720"
+      frame_num: 81
+      sample_steps: 40
       convert_model_dtype: True
-      task: "t2v-A14B"
+      task: "t2v-A14B"      # 须与 --model_type 场景一致
 ```
 
 ### 关键配置参数
 
 #### 量化配置 (process)
 
-- **type**: 处理器类型，固定为"linear_quant"
-- **qconfig.act**: 激活值量化配置
-  - `scope`: 量化范围，mxfp8配合使用"per_block"
-  - `dtype`: 数据类型
-  - `symmetric`: 是否对称量化，推荐True
-  - `method`: 量化方法，推荐"minmax"
-- **qconfig.weight**: 权重量化配置
-  - `scope`: 量化范围，mxfp8配合使用"per_block"
-  - `dtype`: 数据类型
-  - `symmetric`: 是否对称量化，推荐True
-  - `method`: 量化方法，推荐"minmax"
+- **linear_quant**：DiT 线性层 W8A8（MXFP8 per-block）。
+- **online_quarot**：注意力 Q/K 在线旋转；示例中排除首层 `blocks.0`。
+- **fa3_quant**：注意力 FA3 动态 FP8 量化。
 
-#### 保存配置 (save)
+#### 校准数据集 (dataset)
 
-- **type**: 保存器类型，使用"mindie_format_saver"
-- **part_file_size**: 分片文件大小，0表示不分片
+- **作用**：指定 `index.json` / `index.jsonl` 或目录路径；短名称在 [`lab_calib`](../../../lab_calib) 下解析。
+- **T2V**：每条须含非空 `text`，**不得**含 `image`。
+- **I2V**：须含 `text` 与可访问的 `image`。
+- **TI2V**：须含 `text`；`image` 可选。
 
 #### 多模态配置 (multimodal_sd_config)
 
-- **dump_config**: 校准数据捕获配置
-  - `capture_mode`: 捕获模式，当前仅支持配置为"args"
-  - `dump_data_dir`: 校准数据保存目录，配置为空字符串时会自动转换为使用量化权重保存路径
-- **model_config**: 模型加载与推理配置，具体可配置的参数需要参考原始推理工程仓[Wan2.2模型仓库](https://modelers.cn/models/MindIE/Wan2.2)
+- **dump_config**
+  - `enable_dump`：是否 load/dump 校准 pth；纯动态量化可设 `False`（仍须为每个专家保留 `calib_data` 的 key）。
+  - `capture_mode`：当前仅支持 `"args"`。
+  - `dump_data_dir`：pth 根目录；为空时使用 `--save_path`。
+  - **pth 命名**（双专家）：`calib_data_<task>_low_noise_model.pth`、`calib_data_<task>_high_noise_model.pth`（例如 `calib_data_t2v-A14B_low_noise_model.pth`）。目录内文件齐全则加载，任一缺失则触发浮点推理 dump。
+- **inference_config**（推荐）：推理参数，字段须与原 Wan2.2 推理仓 CLI 一致，由适配器 Pydantic 校验后桥接到 `model_args`。合法字段以各场景 `*InferenceConfig` 为准。
+- **model_config**（Legacy）：仅 `--model_type Wan2_2` / `Wan2.2` 单体入口使用，**将废弃**；与 `inference_config` 不可同配。
 
-  | 字段名 | 作用 | 说明 | 可选值 |
-  |--------|------|------|--------|
-  | prompt | 校准提示词 | 用于生成校准数据的文本描述 | 字符串 |
-  | offload_model | 模型卸载 | 是否在推理后卸载模型到CPU，值为True时开启 | True/False |
-  | frame_num | 生成帧数 | 视频生成的帧数 | 大于0的整数 |
-  | task | 任务类型 | 指定模型任务类型，"t2v-A14B"表示文本生成视频任务、"i2v-A14B"表示图像生成视频任务，"ti2v-5B"表示文本+图像生成视频任务 | "t2v-A14B", "i2v-A14B", "ti2v-5B" |
-  | size | 生成尺寸 | 视频或图像的尺寸规格 | 参考[Wan2.2模型仓库](https://modelers.cn/models/MindIE/Wan2.2)配置|
-  | sample_steps | 采样步数 | 扩散模型的采样步数 | 大于0的整数 |
+| inference_config 常见字段 | 作用 | 说明 |
+|---------------------------|------|------|
+| size | 生成尺寸 | 如 `"1280*720"`，须在原仓 `SUPPORTED_SIZES` 内 |
+| frame_num | 帧数 | 正整数 |
+| sample_steps | 扩散步数 | 正整数 |
+| task | 任务标识 | 若填写须与当前 `model_type` 绑定（如 T2V 为 `t2v-A14B`） |
+| convert_model_dtype | 权重 dtype 转换 | 布尔 |
+| base_seed | 随机种子 | 可选 |
 
 ## FAQ
 
-现象：如何自定义量化配置？  
-解决方案：可以修改配置文件中的process部分，调整量化参数和层选择策略。
+**如何自定义量化配置？**
+修改 YAML 中 `spec.process` 的处理器链与 `include`/`exclude`；场景相关推理参数放在 `multimodal_sd_config.inference_config`。
+
+**能否只量化 low_noise_model？**
+不能。双专家须全部完成量化，且 `calib_data` 中须包含 `low_noise_model`、`high_noise_model` 两个 key。
+
+**量化报错 calib data missing for expert？**
+检查 `dump_data_dir` / `save_path` 下 pth 是否按专家命名齐全，或设 `enable_dump: True` 重新 dump。
 
 ## 附录
 
 ### 相关资源
 
 - [Wan2.2模型仓库](https://modelers.cn/models/MindIE/Wan2.2)
+- [多模态生成模型接入指南（开发者）](../../../docs/zh/developer_guide/integrating_multimodal_generation_model.md)
 - [一键量化配置协议说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E9%87%8F%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8D%8F%E8%AE%AE%E8%AF%A6%E8%A7%A3)
 - [逐层量化特性说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96%E5%8F%8A%E5%88%86%E5%B8%83%E5%BC%8F%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96)
