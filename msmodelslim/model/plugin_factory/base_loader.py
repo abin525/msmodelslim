@@ -29,7 +29,7 @@ from msmodelslim.utils.dependency_check import (
     DependencyChecker,
     get_require_packages,
 )
-from msmodelslim.utils.exception import UnsupportedError, VersionError
+from msmodelslim.utils.exception import UnexpectedError, UnsupportedError, VersionError
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception_decorator import exception_handler
 
@@ -102,8 +102,8 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
         module_path, class_name = self.ADAPTER_CLASS_PATH.split(":", 1)
 
         def get_action_msg(reqs):
-            pip_args = " ".join([f'"{pkg}{spec}"' for pkg, spec in reqs.items()])
-            return f"Dependency version mismatch detected. Please run: pip install {pip_args}"
+            dep_list = " ".join([f"{pkg}{spec}" for pkg, spec in reqs.items()])
+            return f"Dependency version mismatch detected. Recommended dependencies: {dep_list}"
 
         if not self._is_match:
             action_msg = get_action_msg(self._requirements)
@@ -132,7 +132,7 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
                     model_path=model_path,
                     trust_remote_code=trust_remote_code,
                 )
-
+            # 注入依赖检查失败提示给所有适配器方法
             for attr_name in dir(adapter_instance):
                 if attr_name.startswith('_'):
                     continue
@@ -145,6 +145,9 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
                     setattr(adapter_instance, attr_name, decorated_func)
                 except AttributeError:
                     continue
+            # 注入依赖检查失败提示给UnexpectedError类
+            UnexpectedError.inject_tips(action_msg)
+
             return adapter_instance
 
         return adapter_class(

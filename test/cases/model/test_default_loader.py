@@ -26,7 +26,7 @@ from unittest.mock import patch
 import pytest
 
 from msmodelslim.model.plugin_factory.base_loader import BaseModelAdapterLoader as DefaultModelAdapterLoader
-from msmodelslim.utils.exception import UnsupportedError, VersionError
+from msmodelslim.utils.exception import UnexpectedError, UnsupportedError, VersionError
 
 
 def test_precheck_should_merge_metadata_and_config_with_config_priority():
@@ -189,5 +189,8 @@ def test_load_should_decorate_when_adapter_dependency_check_fails():
             )
 
     # Check that dummy_method raises VersionError because the second validation failed
-    with pytest.raises(VersionError):
+    with pytest.raises(VersionError) as exc_info:
         adapter_instance.dummy_method()
+    assert "Recommended dependencies: einops>=0.8.0" in str(exc_info.value)
+    assert UnexpectedError.tips
+    UnexpectedError.clear_tips()
