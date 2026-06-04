@@ -35,7 +35,7 @@ Wan2.2 的 DiT 采用 **双专家**（低噪声 / 高噪声）结构，msModelSl
 
 ## 量化命令
 
-当前适配 Wan2.2 FA3+W8A8（MXFP8）动态量化时，请将魔乐社区 MindIE Wan2.2 推理仓切换到以下版本：
+当前适配 Wan2.2 FA3+W8A8（MXFP8）动态量化，请通过如下命令切换魔乐社区 MindIE Wan2.2 推理仓版本：
 
 ```bash
 git checkout 521cee68abc4d1b8bde30b6a26855e34f23a0073
@@ -197,6 +197,6 @@ spec:
 ### 相关资源
 
 - [Wan2.2模型仓库](https://modelers.cn/models/MindIE/Wan2.2)
-- [多模态生成模型接入指南（开发者）](../../../docs/zh/developer_guide/integrating_multimodal_generation_model.md)
+- [《多模态生成模型接入指南（开发者）》](../../../docs/zh/developer_guide/integrating_multimodal_generation_model.md)
 - [一键量化配置协议说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E9%87%8F%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8D%8F%E8%AE%AE%E8%AF%A6%E8%A7%A3)
 - [逐层量化特性说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96%E5%8F%8A%E5%88%86%E5%B8%83%E5%BC%8F%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96)
