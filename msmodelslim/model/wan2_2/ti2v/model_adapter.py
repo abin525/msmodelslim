@@ -35,7 +35,7 @@ from msmodelslim.utils.exception import SchemaValidateError
 from ..base_model_adapter import Wan2_2BaseModelAdapter  # pylint: disable=relative-beyond-top-level
 
 
-class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
+class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):  # pylint: disable=too-many-ancestors
     """
     Wan2.2 统一 TI2V 模型适配器（Wan2.2-TI2V-5B）。
 
@@ -99,7 +99,12 @@ class Wan2_2TI2VModelAdapter(Wan2_2BaseModelAdapter):
         # 单 DiT：仅包装 transformer
         return self._quantization_context_with_no_sync(self.transformer)
 
-    def _generate_video(self, prompt, image_path, inference_config) -> None:
+    def _generate_video(
+        self,
+        prompt: str,
+        image_path: Optional[str],
+        inference_config: Any = None,
+    ) -> None:
         from wan.configs import SIZE_CONFIGS, MAX_AREA_CONFIGS
         from PIL import Image
 
