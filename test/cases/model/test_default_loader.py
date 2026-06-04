@@ -18,9 +18,10 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -41,8 +42,10 @@ def test_precheck_should_merge_metadata_and_config_with_config_priority():
         "accelerate": ">=0.30",
     }
 
-    with patch("msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
-               SimpleNamespace(model_adapter_dependencies={plugin_name: config_requirements})):
+    with patch(
+        "msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
+        SimpleNamespace(model_adapter_dependencies={plugin_name: config_requirements}),
+    ):
         with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.set_plugin") as mock_set_plugin:
             with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin"):
                 loader.precheck(
@@ -59,8 +62,10 @@ def test_precheck_should_merge_metadata_and_config_with_config_priority():
 def test_precheck_should_fallback_when_metadata_missing():
     loader = DefaultModelAdapterLoader()
 
-    with patch("msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
-               SimpleNamespace(model_adapter_dependencies={})):
+    with patch(
+        "msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
+        SimpleNamespace(model_adapter_dependencies={}),
+    ):
         with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.set_plugin") as mock_set_plugin:
             with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin"):
                 loader.precheck(
@@ -110,8 +115,10 @@ def test_precheck_should_support_loader_class_decorator_requirements():
 
     loader = DecoratedLoader()
 
-    with patch("msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
-               SimpleNamespace(model_adapter_dependencies={})):
+    with patch(
+        "msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
+        SimpleNamespace(model_adapter_dependencies={}),
+    ):
         with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.set_plugin") as mock_set_plugin:
             with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin"):
                 loader.precheck(
@@ -128,10 +135,14 @@ def test_precheck_should_not_raise_error_when_dependency_check_fails():
     loader = DefaultModelAdapterLoader()
     loader._require_packages = {"numpy": ">=1.26"}
 
-    with patch("msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
-               SimpleNamespace(model_adapter_dependencies={})):
-        with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin",
-                   side_effect=VersionError("dependency mismatch")):
+    with patch(
+        "msmodelslim.model.plugin_factory.base_loader.msmodelslim_config",
+        SimpleNamespace(model_adapter_dependencies={}),
+    ):
+        with patch(
+            "msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin",
+            side_effect=VersionError("dependency mismatch"),
+        ):
             loader.precheck(
                 model_type="test-model",
                 model_path=Path("/tmp/path"),
@@ -148,6 +159,7 @@ def test_load_should_raise_when_adapter_path_not_configured():
             model_type="missing-model",
             model_path=Path("/tmp/path"),
         )
+
 
 def test_load_should_decorate_when_adapter_dependency_check_fails():
     loader = DefaultModelAdapterLoader()
@@ -166,7 +178,10 @@ def test_load_should_decorate_when_adapter_dependency_check_fails():
 
     with patch("msmodelslim.model.plugin_factory.base_loader.import_module") as mock_import_module:
         mock_import_module.return_value = SimpleNamespace(DummyAdapter=DummyAdapter)
-        with patch("msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin", side_effect=VersionError("mock error")):
+        with patch(
+            "msmodelslim.model.plugin_factory.base_loader.DependencyChecker.check_plugin",
+            side_effect=VersionError("mock error"),
+        ):
             adapter_instance = loader.load(
                 model_type="test-model",
                 model_path=Path("/tmp/path"),
