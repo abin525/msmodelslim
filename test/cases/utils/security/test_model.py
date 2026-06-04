@@ -79,6 +79,30 @@ def create_mock_jsonl(tmp_path, file_name="test_dataset.jsonl", is_humaneval=Fal
 class TestSafeGenerator:
 
     @staticmethod
+    def test_load_jsonl_return_prompts_when_humaneval_filename(mock_self):
+        """humaneval_x.jsonl 应使用 prompt 字段"""
+        lines = [
+            json.dumps({"prompt": "def add():", "inputs_pretokenized": "ignored"}),
+        ]
+        mock_file = MagicMock()
+        mock_file.readlines.return_value = [line + "\n" for line in lines]
+        mock_cm = MagicMock()
+        mock_cm.__enter__ = Mock(return_value=mock_file)
+        mock_cm.__exit__ = Mock(return_value=False)
+        with patch("os.fdopen", return_value=mock_cm):
+            with patch("os.open", return_value=0):
+                dataset = mock_self.safe_gen.load_jsonl("humaneval_x.jsonl")
+        assert dataset == ["def add():"]
+
+    @staticmethod
+    def test_load_jsonl_return_line_when_key_missing(mock_self, tmp_path):
+        """缺少 key 时应回退为整行文本"""
+        jsonl_path = tmp_path / "missing_key.jsonl"
+        jsonl_path.write_text('{"other": "val"}\n', encoding="utf-8")
+        dataset = mock_self.safe_gen.load_jsonl(str(jsonl_path))
+        assert len(dataset) == 1
+
+    @staticmethod
     def test_load_jsonl_normal_success(mock_self, tmp_path):
         """测试加载普通 JSONL 数据集（默认 key: inputs_pretokenized）"""
         mock_jsonl_path = create_mock_jsonl(tmp_path, is_humaneval=False)
@@ -111,6 +135,23 @@ class TestSafeGenerator:
         mock = Mock()
         mock.safe_gen = SafeGenerator()
         return mock
+
+    @patch("msmodelslim.utils.security.model.get_valid_read_path")
+    def test_get_config_from_pretrained_return_config_when_valid(
+        self, mock_get_valid, mock_self, tmp_path
+    ):
+        """正常目录应返回 AutoConfig"""
+        mock_model_dir = create_mock_model_dir(tmp_path)
+        mock_get_valid.return_value = mock_model_dir
+        mock_config = MagicMock()
+
+        with patch("transformers.AutoConfig.from_pretrained", return_value=mock_config) as mock_from_pretrained:
+            result = mock_self.safe_gen.get_config_from_pretrained(mock_model_dir)
+
+        mock_from_pretrained.assert_called_once_with(
+            mock_model_dir, local_files_only=True
+        )
+        assert result is mock_config
 
     @patch("msmodelslim.utils.security.model.get_valid_read_path")
     def test_get_config_from_pretrained_fail_missing_config(
