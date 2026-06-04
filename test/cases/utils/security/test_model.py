@@ -78,6 +78,7 @@ def create_mock_jsonl(tmp_path, file_name="test_dataset.jsonl", is_humaneval=Fal
 
 class TestSafeGenerator:
 
+    # ---------- load_jsonl / get_config_from_pretrained 补充用例 ----------
     @staticmethod
     def test_load_jsonl_return_prompts_when_humaneval_filename(mock_self):
         """humaneval_x.jsonl 应使用 prompt 字段"""
@@ -96,7 +97,7 @@ class TestSafeGenerator:
 
     @staticmethod
     def test_load_jsonl_return_line_when_key_missing(mock_self, tmp_path):
-        """缺少 key 时应回退为整行文本"""
+        """缺少默认 key 时应回退为整行 JSON 文本"""
         jsonl_path = tmp_path / "missing_key.jsonl"
         jsonl_path.write_text('{"other": "val"}\n', encoding="utf-8")
         dataset = mock_self.safe_gen.load_jsonl(str(jsonl_path))

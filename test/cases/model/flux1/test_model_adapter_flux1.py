@@ -62,14 +62,17 @@ def mock_diffusers_modules(monkeypatch):
             del sys.modules[mod]
 
 
+# ------------------------------ 补充覆盖率：测试辅助类与 fixture ------------------------------
 class FluxTransformerBlock(nn.Module):
-    """类名含 transformerblock，供 generate_model_forward 识别"""
+    """模拟 Flux transformer block，类名含 transformerblock 供 forward 遍历识别"""
 
     def forward(self, hidden_states, encoder_hidden_states=None):
         return encoder_hidden_states, hidden_states
 
 
 class FluxModel(nn.Module):
+    """由若干 FluxTransformerBlock 组成的简易模型，用于驱动 generate_model_forward"""
+
     def __init__(self, num_blocks=3):
         super().__init__()
         for i in range(num_blocks):
@@ -87,11 +90,12 @@ class FluxModel(nn.Module):
 
 
 class FluxAttention(nn.Module):
-    pass
+    """模拟 FluxAttention，用于在线旋转配置相关用例"""
 
 
 @pytest.fixture
 def flux1_adapter():
+    """创建已 mock 默认参数的 FLUX1ModelAdapter 实例"""
     with patch("msmodelslim.model.flux1.model_adapter.FLUX1ModelAdapter._get_default_model_args"):
         return FLUX1ModelAdapter("flux1", Path(test_model_path))
 
@@ -212,6 +216,7 @@ class TestGenerateModelForward:
                 except StopIteration:
                     pass
 
+    # 以下为 generate_model_forward 真实逻辑补充用例（不 mock 方法本身）
     def test_generate_model_forward_call_barrier_when_dist_initialized(self, flux1_adapter):
         """分布式已初始化时应调用 dist.barrier"""
         model = FluxModel(num_blocks=1)
@@ -1009,7 +1014,10 @@ class TestErrorHandling:
                 adapter.set_model_args(invalid_config)
 
 
+# ------------------------------ 补充覆盖率测试 ------------------------------
 class TestSetModelArgsBool:
+    """测试 set_model_args 对 bool 类型配置项的 argv 拼装"""
+
     def test_set_model_args_append_flag_when_bool_true(self, flux1_adapter):
         """bool 为 True 时应仅追加 --key 标志"""
 
@@ -1034,6 +1042,8 @@ class TestSetModelArgsBool:
 
 
 class TestApplyQuantizationNoSync:
+    """测试 apply_quantization 在无 no_sync 时的降级逻辑"""
+
     def test_apply_quantization_use_noop_when_no_sync_missing(self, flux1_adapter):
         """无 no_sync 属性时应使用 noop 上下文并成功执行 process_func"""
         process_func = Mock()
@@ -1043,6 +1053,8 @@ class TestApplyQuantizationNoSync:
 
 
 class TestGetOnlineRotationConfigsExtended:
+    """测试 get_online_rotation_configs 对 FluxAttention 的处理分支"""
+
     def test_get_online_rotation_configs_return_configs_when_flux_attention(self, flux1_adapter):
         """FluxAttention 模块应注册 q_rot/k_rot 并返回旋转配置"""
         attn = FluxAttention()
@@ -1083,6 +1095,8 @@ class TestGetOnlineRotationConfigsExtended:
 
 
 class TestInjectFa3PlaceholdersExtended:
+    """测试 inject_fa3_placeholders 在根模块上的注入路径"""
+
     def test_inject_fa3_placeholders_set_root_submodules_when_empty_name(self, flux1_adapter):
         """Attention 模块 name 为空时应直接在 root 注入 fa3 占位符"""
 
@@ -1100,6 +1114,8 @@ class TestInjectFa3PlaceholdersExtended:
 
 
 class TestValidateArgsDefaults:
+    """测试 _validate_args 对可选参数的默认值填充"""
+
     def test_validate_args_set_defaults_when_optional_none(self, flux1_adapter):
         """num_inference_steps/batch_size/seed 为 None 时应写入默认值"""
 
@@ -1121,6 +1137,8 @@ class TestValidateArgsDefaults:
 
 
 class TestGetDefaultModelArgs:
+    """测试 _get_default_model_args 初始化 model_args"""
+
     def test_get_default_model_args_initialize_when_called(self):
         """_get_default_model_args 应解析默认参数并赋值 model_args"""
         with patch("msmodelslim.model.flux1.model_adapter.FLUX1ModelAdapter._get_default_model_args"):
