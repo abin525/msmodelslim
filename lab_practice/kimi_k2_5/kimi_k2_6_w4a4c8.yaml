@@ -67,7 +67,7 @@ spec:
           symmetric: True
           method: "minmax"
         fa_v:
-          dtype: "int8"
+          dtype: "fp8_e4m3"
           scope: "per_head"
           symmetric: True
           method: "minmax"
