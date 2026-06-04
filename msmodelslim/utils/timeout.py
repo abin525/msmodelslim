@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 """通用超时机制：基于 signal（Unix）或线程池（Windows/非主线程）。"""
 import signal
 import sys
