@@ -31,6 +31,16 @@ ACTION_REPORT = f'Please report this issue to the msModelSlim developers. ' \
                 f'Repository: {msmodelslim_config.urls.repository} ' \
                 f'Q&A: {msmodelslim_config.urls.question_and_answer}'
 
+ACTION_REPORT_IF_TIPS_FAIL = f'If the tips below cannot resolve your issue, please report this issue to the msModelSlim developers. ' \
+                             f'Repository: {msmodelslim_config.urls.repository} ' \
+                             f'Q&A: {msmodelslim_config.urls.question_and_answer}'
+
+
+def get_action_report() -> str:
+    if UnexpectedError.tips:
+        return ACTION_REPORT_IF_TIPS_FAIL
+    return ACTION_REPORT
+
 
 def exception_handler(*set_args,
                       err_cls: Type[Exception] = Exception,
@@ -182,7 +192,7 @@ def exception_catcher(func):
             raise
         except Exception as e:
             # 先转换为UnexpectedError，再记录日志和错误栈
-            unexpected_error = UnexpectedError(action=ACTION_REPORT)
+            unexpected_error = UnexpectedError(action=get_action_report())
             get_logger().error(f'{repr(unexpected_error)}')
             get_logger().error(f'Original exception: {repr(e)}')
             get_logger().error(f'Traceback:\n{traceback.format_exc()}')
