@@ -2,7 +2,7 @@
 
 ## 模型介绍
 
-  [Qwen3-VL-Embedding & Reranker](https://github.com/QwenLM/Qwen3-VL-Embedding) 是基于 Qwen3-VL-Embedding 打造的开源多模态向量化模型，可把文本、图片、图文文档、视频转为同空间向量，主打跨模态检索，MMEB-V2 评测登顶 SOTA，支持 MRL 动态降维与 32K 超长输入;Qwen3-VL-Reranker 依托 Qwen3-VL 视觉语言底座，对图文候选结果做细粒度相关性打分重排，大幅优化多模态检索与多模态 RAG 的召回准确率
+  [Qwen3-VL-Embedding & Reranker](https://github.com/QwenLM/Qwen3-VL-Embedding) 是基于 Qwen3-VL-Embedding 打造的开源多模态向量化模型，可把文本、图片、图文文档、视频转为同空间向量，主打跨模态检索，MMEB-V2 评测登顶 SOTA，支持 MRL 动态降维与 32K 超长；入Qwen3-VL-Reranker 依托 Qwen3-VL 视觉语言底座，对图文候选结果做细粒度相关性打分重排，大幅优化多模态检索与多模态 RAG 的召回准确率
 
 ## 环境配置
 
@@ -15,12 +15,12 @@
 
 ## Qwen3-VL-Embedding & Reranker模型当前已验证的量化方法
 
-| 模型                    | 原始浮点权重                                                                               | 量化方式   | 推理框架支持情况                   | 量化命令                                  |
-|-----------------------|--------------------------------------------------------------------------------------|--------|----------------------------|---------------------------------------|
-| Qwen3-VL-Embedding-2B | [Qwen3-VL-Embedding-2B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Embedding-2B) | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 | [W8A8量化](#qwen3-vl-embedding-2b-w8a8) |
-| Qwen3-VL-Embedding-8B | [Qwen3-VL-Embedding-8B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Embedding-8B) | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 | [W8A8量化](#qwen3-vl-embedding-2b-w8a8) |
-| Qwen3-VL-Reranker-2B  | [Qwen3-VL-Reranker-2B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Reranker-2B)   | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 | [W8A8量化](#qwen3-vl-embedding-2b-w8a8) |
-| Qwen3-VL-Reranker-8B  | [Qwen3-VL-Reranker-8B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Reranker-8B)   | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 | [W8A8量化](#qwen3-vl-embedding-2b-w8a8) |
+| 模型                    | 原始浮点权重                                                                               | 量化方式   | 推理框架支持情况                   | 
+|-----------------------|--------------------------------------------------------------------------------------|--------|----------------------------|
+| Qwen3-VL-Embedding-2B | [Qwen3-VL-Embedding-2B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Embedding-2B) | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 |
+| Qwen3-VL-Embedding-8B | [Qwen3-VL-Embedding-8B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Embedding-8B) | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 |
+| Qwen3-VL-Reranker-2B  | [Qwen3-VL-Reranker-2B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Reranker-2B)   | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 |
+| Qwen3-VL-Reranker-8B  | [Qwen3-VL-Reranker-8B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Reranker-8B)   | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 | 
 
 **说明：**
   点击量化命令列中的链接可跳转到对应的具体量化命令。
@@ -42,7 +42,7 @@ msmodelslim quant --model_path /path/to/Qwen3-VL-Embedding-2B \
 --model_type Qwen3-VL-Embedding-2B \
 --quant_type w8a8
   ```
-- 更多参数配置要求，请参考 [参数说明](../../../docs\zh\feature_guide\quick_quantization_v1/usage.md)
+- 更多参数配置要求，请参考 [参数说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md)
 
 
 **说明：**
