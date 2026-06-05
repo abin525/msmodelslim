@@ -198,14 +198,14 @@ def exception_catcher(func):
             return func(*args, **kwargs)
         except ModelslimError as e:
             # 记录msModelSlim异常
-            get_logger().error(f'{repr(e)}')
+            get_logger().error('%r', e)
             raise
         except Exception as e:
             # 先转换为UnexpectedError，再记录日志和错误栈
             unexpected_error = UnexpectedError(action=get_action_report())
-            get_logger().error(f'{repr(unexpected_error)}')
-            get_logger().error(f'Original exception: {repr(e)}')
-            get_logger().error(f'Traceback:\n{traceback.format_exc()}')
+            get_logger().error('%r', unexpected_error)
+            get_logger().error('Original exception: %r', e)
+            get_logger().error('Traceback:\n%s', traceback.format_exc())
             raise unexpected_error from e
 
     return wrapper
