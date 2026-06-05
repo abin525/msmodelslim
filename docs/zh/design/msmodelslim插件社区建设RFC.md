@@ -114,19 +114,19 @@ AI 模型结构日益复杂、规模快速增长，新型模型与架构层出�
 
 **2）社区治理规范**：制定插件开发规范、发布流程、质量控制标准，建设插件文档与展示页面。
 
-| 维度 | 工作项 | 当前进展 | 目标时间 |
-|:---|:---|:---|:---|
-| 工程 | EntryPoint 机制（适配器、最佳实践） | 适配器/最佳实践已完成，校准集进行中 | 26.1.0 |
-| 工程 | 插件模板工程 | 模板仓库已发布，补充示例与 README | 长期迭代 |
-| 文档 | 插件贡献指南 | 进行中（含插件系统介绍、开发流程、发布说明） | 26.1.0 |
-| 文档 | 插件发布 Issue 模板 | 进行中（规范插件发布流程） | 26.1.0 |
-| 文档 | 插件集中展示 | 进行中（便于社区索引发现） | 26.1.0 |
-| 文档 | 插件机制介绍文档 | 初版已有，补充架构与扩展点说明 | 26.1.0 |
+| 维度 | 工作项 | 当前进展 | 链接/PR 号 | 目标时间 |
+|:---|:---|:---|:---|:---|
+| 工程 | EntryPoint 机制（适配器、最佳实践） | 适配器/最佳实践已完成，校准集进行中 | [PR #158](https://gitcode.com/Ascend/msmodelslim/pull/158) | 26.1.0 |
+| 工程 | 插件模板工程 | 模板仓库已发布，补充示例与 README | [msmodelslim-plugins](https://gitcode.com/rookie_hongchuan/msmodelslim-plugins) | 长期迭代 |
+| 文档 | 插件贡献指南 | 进行中（含插件系统介绍、开发流程、发布说明） | [开发指南](https://gitcode.com/rookie_hongchuan/msmodelslim-plugins/blob/master/docs/msmodelslim-plugin-system-guide.md) | 26.1.0 |
+| 文档 | 插件发布 Issue 模板 | 进行中（规范插件发布流程） | [PR #220](https://gitcode.com/Ascend/msmodelslim/pull/220) | 26.1.0 |
+| 文档 | 插件集中展示 | 进行中（便于社区索引发现） | [讨论 #3](https://gitcode.com/Ascend/msmodelslim/discussions/3) | 26.1.0 |
+| 文档 | 插件机制介绍文档 | 初版已有，补充架构与扩展点说明 | [初版文档](https://gitcode.com/Ascend/msmodelslim/blob/master/docs/zh/developer_guide/integrating_models.md) | 26.1.0 |
 
 ### 插件开发全流程
 
 ```
-1.  Fork 插件模板仓库 → 2. 填写模型适配器代码 → 3. 本地验证量化
+1.  Fork [插件模板仓库](https://gitcode.com/rookie_hongchuan/msmodelslim-plugins) → 2. 填写模型适配器代码 → 3. 本地验证量化
    ↓
 4. 发布插件 Issue（描述插件功能、依赖、验证结果）
    ↓
@@ -241,7 +241,7 @@ entry_points={
 ### 3.4.3 使用说明
 
 **1. 配置参数**：
-- 插件路径通过 `msmodelslim quant --plugin_path` 或插件已安装到 Python 环境时自动发现。
+- 插件通过 Python entry_points 机制自动发现，只需 `pip install` 安装到当前 Python 环境即可。
 - 用户无需额外配置即可使用已安装插件。
 
 **2. 使用约束**：
