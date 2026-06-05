@@ -1,0 +1,87 @@
+# 量化配置
+apiversion: multimodal_sd_modelslim_v1
+metadata:
+  config_id: wan2_2_w4a4f8_mxfp_dualscale_i2v
+  score: 90
+  verified_model_types:
+    - Wan2.2-I2V-A14B
+  label:
+    w_bit: 4
+    a_bit: 4
+    is_sparse: False
+    fa_quant: True
+
+w4a4_exclude: &w4a4_exclude
+  - "*blocks.0.*"
+  - "*blocks.1.*"
+  - "*blocks.2.*"
+  - "*blocks.3.*"
+  - "*blocks.4.*"
+
+spec:
+  process:
+    - type: "iter_smooth"
+      alpha: 0.25
+      exclude: *w4a4_exclude
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "dual_scale"
+          dtype: "mxfp4"
+          symmetric: True
+          method: "dualscale"
+          ext: {
+            dual_block_size: 512
+          }
+        weight:
+          scope: "dual_scale"
+          dtype: "mxfp4"
+          symmetric: True
+          method: "dualscale"
+          ext: {
+            dual_block_size: 512
+          }
+      exclude: *w4a4_exclude
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "per_block"
+          dtype: "mxfp8"
+          symmetric: True
+          method: "minmax"
+        weight:
+          scope: "per_block"
+          dtype: "mxfp8"
+          symmetric: True
+          method: "minmax"
+      include: *w4a4_exclude
+    - type: "online_quarot"
+      include: 
+        - "*.self_attn.*"
+    - type: "fa3_quant"
+      qconfig:
+        dtype: "fp8_e4m3"
+        scope: "per_token"
+        symmetric: True
+        method: "minmax"
+      include:
+        - "*self_attn"
+
+  dataset: wan2_2_i2v
+
+  save:
+    - type: "mindie_format_saver"
+      part_file_size: 0
+
+  # 基础配置
+  multimodal_sd_config:
+    dump_config:
+      enable_dump: True
+      capture_mode: "args"
+      dump_data_dir: ""  # default is save_path
+    inference_config:
+      size: "1280*720"
+      frame_num: 81
+      sample_steps: 40
+      convert_model_dtype: True
+      task: "i2v-A14B"
