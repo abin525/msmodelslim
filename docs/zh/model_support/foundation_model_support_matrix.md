@@ -969,15 +969,6 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
       <td>√</td>
     </tr>
     <tr>
-      <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/multimodal_vlm/Kimi-K2.6/README.md">Kimi-K2.6</a></strong></td>
-      <td>Kimi-K2.6</td>
-      <td>transformers==4.57.6</td>
-      <td>-</td>
-      <td>-</td>
-      <td>-</td>
-      <td>√</td>
-    </tr>
-    <tr>
       <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/multimodal_vlm/InternVL3_5/README.md">InternVL3_5系列</a></strong></td>
       <td>InternVL3_5-38B</td>
       <td>transformers==4.57.6</td>
