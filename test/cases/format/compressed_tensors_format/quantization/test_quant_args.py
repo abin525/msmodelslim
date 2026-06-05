@@ -71,8 +71,6 @@ class TestQuantizationArgs:
     def test_quantization_args_pytorch_dtype_return_int8_when_int8_bits(self):
         args = QuantizationArgs(num_bits=8, type=QuantizationType.INT, strategy=QuantizationStrategy.TENSOR)
 
-        import torch
-
         assert args.pytorch_dtype() == torch.int8
 
     def test_quantization_args_block_structure_parse_string_when_valid(self):
@@ -311,13 +309,21 @@ class TestQuantizationArgs:
         assert args.pytorch_dtype() == torch.int32
 
     def test_quantization_args_pytorch_dtype_return_float8_when_float8_bits(self):
-        args = QuantizationArgs(num_bits=8, type=QuantizationType.FLOAT, strategy=QuantizationStrategy.TENSOR_GROUP, group_size=32)
+        args = QuantizationArgs(
+            num_bits=8, type=QuantizationType.FLOAT, strategy=QuantizationStrategy.TENSOR_GROUP, group_size=32
+        )
 
         dtype = args.pytorch_dtype()
         assert dtype == getattr(torch, "float8_e4m3fn", torch.float16)
 
     def test_quantization_args_raise_not_implemented_when_float_non_8_bits(self):
-        args = QuantizationArgs(num_bits=4, type=QuantizationType.FLOAT, strategy=QuantizationStrategy.TENSOR_GROUP, group_size=32, dynamic="local")
+        args = QuantizationArgs(
+            num_bits=4,
+            type=QuantizationType.FLOAT,
+            strategy=QuantizationStrategy.TENSOR_GROUP,
+            group_size=32,
+            dynamic="local",
+        )
 
         with pytest.raises(NotImplementedError, match="Only num_bits in \\(8\\)"):
             args.pytorch_dtype()
