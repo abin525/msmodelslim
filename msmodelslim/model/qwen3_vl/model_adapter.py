@@ -623,10 +623,24 @@ class Qwen3VLModelAdapter(
 
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
-        """Get weight map from model.safetensors.index.json"""
+        """Get weight map from model.safetensors.index.json, or build from safetensors files."""
         index_path = os.path.join(self.model_path, "model.safetensors.index.json")
-        index_data = json_safe_load(index_path)
-        return index_data["weight_map"]
+        if os.path.exists(index_path):
+            index_data = json_safe_load(index_path)
+            return index_data["weight_map"]
+
+        weight_map = {}
+        safetensors_files = sorted(Path(self.model_path).glob("*.safetensors"))
+        for sf_file in safetensors_files:
+            file_name = sf_file.name
+            file_path = get_valid_read_path(
+                str(sf_file), extensions="safetensors", size_max=MAX_READ_FILE_SIZE_32G
+            )
+            with safe_open(file_path, framework="pt", device="cpu") as f:
+                for key in f.keys():
+                    weight_map[key] = file_name
+        return weight_map
+
 
     def _get_state_dict(
         self, module: nn.Module, prefix: str = ""
