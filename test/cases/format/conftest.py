@@ -21,7 +21,6 @@ See the Mulan PSL v2 for more details.
 Shared fixtures for format unit tests.
 """
 
-
 from __future__ import annotations
 
 from testing_utils.mock import mock_init_config, mock_kia_library, mock_security_library

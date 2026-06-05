@@ -23,8 +23,6 @@ Unit tests for msmodelslim.format.registry.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from msmodelslim.format.ascendV1_format.ascendV1 import AscendV1QuantFormatConfig

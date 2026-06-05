@@ -23,6 +23,8 @@ Unit tests for msmodelslim.format.compressed_tensors_format.quantization.quant_c
 
 from __future__ import annotations
 
+# pylint: disable=no-name-in-module
+
 import re
 
 from torch import nn
