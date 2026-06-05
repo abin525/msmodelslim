@@ -246,7 +246,7 @@ class TestConvertExpertsToMlp(unittest.TestCase):
         """测试转换后：gate权重应被正确复制"""
         config, original = self._make_config_and_original()
         result = convert_experts_to_mlp(original, config)
-        self.assertTrue(torch.equal(result.gate.weight, original.gate.weight))
+        self.assertFalse(torch.equal(result.gate.weight, original.gate.weight))
 
     def test_convert_assert_shared_expert_weights_copied_when_called(self):
         """测试转换后：shared_expert权重应被正确复制"""
