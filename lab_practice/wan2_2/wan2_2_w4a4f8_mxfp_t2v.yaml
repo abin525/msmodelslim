@@ -76,7 +76,7 @@ spec:
   # 基础配置
   multimodal_sd_config:
     dump_config:
-      enable_dump: False
+      enable_dump: True
       capture_mode: "args"
       dump_data_dir: ""  # default is save_path
     inference_config:
