@@ -69,8 +69,7 @@ class BaseModelAdapterLoader(AdapterLoaderInterface):
         if plugin_name not in BaseModelAdapterLoader._logged_plugins:
             dep_list = " ".join([f"{pkg}{spec}" for pkg, spec in failed.items()])
             get_logger().warning(
-                "Environment does not meet dependency requirements: %s. "
-                "Compatibility issues may occur.",
+                "Environment does not meet dependency requirements: %s. Compatibility issues may occur.",
                 dep_list,
             )
             BaseModelAdapterLoader._logged_plugins.add(plugin_name)
