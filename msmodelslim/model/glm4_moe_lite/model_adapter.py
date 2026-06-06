@@ -47,6 +47,13 @@ from msmodelslim.utils.security.model import SafeGenerator
 from .moe_utils import UnstackedGlm4MoeLiteMoE
 
 
+# 当前支持的量化 / 离群值抑制算法：
+#   - QuaRot (QuaRotInterface)         : 旋转量化预处理，平滑激活值分布
+#   - SmoothQuant (IterSmoothInterface)  : 迭代平滑量化
+#   - FlexSmoothQuant (FlexSmoothQuantInterface) : 灵活平滑量化，支持 norm-linear / ov 子图
+#   - LinearQuant (ModelSlimPipelineInterfaceV1) : 线性量化 (W8A8 / W4A8 等)，由 YAML pipeline 指定
+#
+# 如需新增 / 移除算法支持，在此增减对应的 Interface 继承。
 @logger_setter()
 class GLM4MoeLiteFlashModelAdapter(
     TransformersModel,
