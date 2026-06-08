@@ -37,6 +37,7 @@ from ..interface_hub import (
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV0,
     ModelSlimPipelineInterfaceV1,
+    StandingHighWithExperienceInterface,
     IterSmoothInterface,
 )
 
@@ -47,6 +48,7 @@ class QwqModelAdapter(
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV0,
     ModelSlimPipelineInterfaceV1,
+    StandingHighWithExperienceInterface,
     IterSmoothInterface,
     QuaRotInterface,
     LAOSOnlineRotationInterface,

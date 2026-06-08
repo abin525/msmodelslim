@@ -38,6 +38,7 @@ from ..interface_hub import (
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV0,
     ModelSlimPipelineInterfaceV1,
+    StandingHighWithExperienceInterface,
     KVSmoothFusedInterface,
 )
 
@@ -48,6 +49,7 @@ class Qwen2ModelAdapter(
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV0,
     ModelSlimPipelineInterfaceV1,
+    StandingHighWithExperienceInterface,
     KVSmoothFusedInterface,
     AWQInterface,
 ):

@@ -36,6 +36,7 @@ from ..interface_hub import (
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV0,
     ModelSlimPipelineInterfaceV1,
+    StandingHighWithExperienceInterface,
     KVSmoothFusedInterface,
 )
 
@@ -46,6 +47,7 @@ class Qwen25ModelAdapter(  # pylint: disable=too-many-ancestors
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV0,
     ModelSlimPipelineInterfaceV1,
+    StandingHighWithExperienceInterface,
     KVSmoothFusedInterface,
 ):
     def get_model_type(self) -> str:
