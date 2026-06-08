@@ -20,8 +20,8 @@
 ## 使用前准备
 
 - 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/getting_started/install_guide.md)。
-- 对于DeepSeek-V3系列/DeepSeek-R1系列模型，由于模型比较大，请先完成"
-  运行前必检"（[DeepSeek-V3运行前必检](#deepseek-v3-运行前必检) / [DeepSeek-R1运行前必检](#deepseek-r1-运行前必检)）。
+- 对于DeepSeek-V3系列/DeepSeek-R1系列/DeepSeek-V4系列模型，由于模型比较大，请先完成"
+  运行前必检"（[DeepSeek-V3运行前必检](#deepseek-v3-运行前必检) / [DeepSeek-R1运行前必检](#deepseek-r1-运行前必检) / [deepseek-v4运行前必检](#deepseek-v4-运行前必检)）。
 - 由于模型量化对显存要求较高，请确保在单卡显存不低于64G的环境下执行。
 
 ## 支持的模型版本与量化策略
@@ -211,8 +211,6 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
   python3 quant_deepseek_w8a8.py --model_path ${model_path} --save_path ${save_path} --batch_size 4 --fa_quant --trust_remote_code True
   ```
 
-### DeepSeek-V3.1系列
-
 #### <span id="deepseek-v31-w8a8-混合量化--mtp-量化">DeepSeek-V3.1 W8A8 混合量化 + MTP 量化</span>
 
 - 生成DeepSeek-V3.1 W8A8 混合量化 + MTP 量化
@@ -269,8 +267,6 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
    --trust_remote_code True
   ```
 
-### DeepSeek-V3.2系列
-
 #### <span id="deepseek-v32-w8a8">DeepSeek-V3.2-Exp(含MTP层) W8A8 混合量化</span>
 
   ```shell
@@ -293,7 +289,7 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
    --trust_remote_code True
   ```
 
-##### <span id="deepseek-v32-w8a8-quarot">DeepSeek-V3.2(含MTP层) W8A8 混合量化</span>
+#### <span id="deepseek-v32-w8a8-quarot">DeepSeek-V3.2(含MTP层) W8A8 混合量化</span>
 
   ```shell
   msmodelslim quant \
@@ -305,6 +301,13 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
   ```
 
 ### DeepSeek-V4系列
+
+#### <span id="deepseek-v4-运行前必检">运行前必检</span>
+
+- 需安装4.48.2版本的transformers:
+  ```bash
+  pip install transformers==4.48.2
+  ```
 
 #### <span id="deepseek-v4-w8a8-quarot">DeepSeek-V4-Flash(含MTP层) W8A8 动态量化</span>
 
