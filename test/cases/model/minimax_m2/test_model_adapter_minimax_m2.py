@@ -98,9 +98,7 @@ def test_should_build_expected_layer_and_expert_mappings_when_get_adapter_config
     assert ov[0].mapping.targets == ["model.layers.0.self_attn.o_proj"]
     assert ov[0].extra_config["group_method"] == "max"
     assert up_down[0].mapping.source == "model.layers.0.block_sparse_moe.experts.0.w3"
-    assert up_down[0].mapping.targets == [
-        "model.layers.0.block_sparse_moe.experts.0.w2"
-    ]
+    assert up_down[0].mapping.targets == ["model.layers.0.block_sparse_moe.experts.0.w2"]
 
 
 def test_should_build_pre_run_and_layer_rotations_when_get_rotate_map_called_given_block_size(
@@ -137,14 +135,8 @@ def test_should_build_pre_run_and_layer_rotations_when_get_rotate_map_called_giv
     assert len(rotate_pairs) == 2
     assert pre_run[0].right_rot["model.embed_tokens"] == "rot-16-8"
     assert rotate_pairs[0].right_rot["lm_head"] == "rot-16-8"
-    assert (
-        rotate_pairs[0].right_rot["model.layers.0.block_sparse_moe.experts.1.w3"]
-        == "rot-16-8"
-    )
-    assert (
-        rotate_pairs[0].left_rot["model.layers.1.block_sparse_moe.experts.1.w2"]
-        == "rot-16-8"
-    )
+    assert rotate_pairs[0].right_rot["model.layers.0.block_sparse_moe.experts.1.w3"] == "rot-16-8"
+    assert rotate_pairs[0].left_rot["model.layers.1.block_sparse_moe.experts.1.w2"] == "rot-16-8"
     assert rotate_pairs[1].left_rot["model.layers.0.self_attn.v_proj"] == "rot-4-8"
     assert rotate_pairs[1].right_rot["model.layers.1.self_attn.o_proj"] == "rot-4-8"
 
@@ -158,9 +150,7 @@ def test_should_register_hook_with_use_cache_when_enable_kv_cache_called_given_f
     adapter.enable_kv_cache(model, True)
 
     # then
-    _, kwargs = model.model._forward_pre_hooks[
-        next(iter(model.model._forward_pre_hooks))
-    ](model.model, (), {})
+    _, kwargs = model.model._forward_pre_hooks[next(iter(model.model._forward_pre_hooks))](model.model, (), {})
     assert kwargs["use_cache"] is True
 
 
@@ -170,9 +160,7 @@ def test_should_keep_router_pieces_in_fp32_and_promote_bias_when_ascendv1_save_m
     moe = MiniMaxM2SparseMoeBlock()
 
     # when
-    prefix, processed = adapter.ascendv1_save_module_preprocess(
-        "model.layers.0.block_sparse_moe", moe, nn.Identity()
-    )
+    prefix, processed = adapter.ascendv1_save_module_preprocess("model.layers.0.block_sparse_moe", moe, nn.Identity())
 
     # then
     assert prefix == "model.layers.0.block_sparse_moe"
@@ -191,6 +179,4 @@ def test_should_expand_scale_by_block_when_weight_dequant_block_called_given_wei
 
     # then
     assert out.dtype == torch.bfloat16
-    assert torch.equal(
-        out, torch.tensor([[2.0, 4.0], [6.0, 8.0]], dtype=torch.bfloat16)
-    )
+    assert torch.equal(out, torch.tensor([[2.0, 4.0], [6.0, 8.0]], dtype=torch.bfloat16))
