@@ -19,10 +19,37 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import List, Optional, Union
+"""
+ceil_x: MXFP4 per-block weight-only 量化方法。
+
+算法原理：
+  对于每个 block（block_size=32），计算 shared exponent（E8M0 格式）：
+
+      s = ceil(log2(max(|x|) / c + 9.6e-7)) - emax
+
+  其中 c 是可配置的 ceil_x_value（默认 7.25，取值范围 [6.0, 12.0]），
+  emax = 2^(ebits-1) = 2（MXFP4 的 ebits=2）。
+
+  量化/反量化过程：
+      x_q = sign(x) * round(|x| / 2^s * 2^man_bits) / 2^man_bits * 2^private_exp
+      x_dq = x_q * 2^s
+
+  其中 private_exp = clip(floor(log2(|x| / 2^s)), min_exp, emax)，
+  man_bits = mbits - 2 = 1（MXFP4 的 mbits=3）。
+
+设计特点：
+  - ceil_x_value 作为除数，控制 shared exponent 的"收紧"程度：
+    c 越大 → shared_exp 越小 → 量化步长越小 → 精度越高，但需防范溢出。
+    默认值 7.25 在 W4A4 MXFP4 对称量化中经验最优。
+  - 支持 enable_search 模式：在 [search_min, search_max] 范围内
+    按 search_step 步长搜索使 MSE 最小的 ceil_x_value。
+"""
+
+from typing import Annotated, List, Optional, Union
 
 import torch
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
+from typing_extensions import Self
 
 import msmodelslim.ir as qir
 from msmodelslim.ir.api import quantize, dequantize
@@ -40,11 +67,18 @@ class CeilXExtConfig(BaseModel):
     model_config = {"extra": "forbid"}
 
     axes: Union[int, List[int]] = -1
-    ceil_x_value: float = 7.25
+    ceil_x_value: Annotated[float, Field(ge=6.0, le=12.0)] = 7.25
     enable_search: bool = False
-    search_min: float = 6.0
-    search_max: float = 12.0
-    search_step: float = 0.25
+    search_min: Annotated[float, Field(ge=6.0, le=12.0)] = 6.0
+    search_max: Annotated[float, Field(ge=6.0, le=12.0)] = 12.0
+    search_step: Annotated[float, Field(gt=0)] = 0.25
+
+    @model_validator(mode="after")
+    def validate_search_range(self) -> Self:
+        if self.enable_search:
+            if self.search_max <= self.search_min:
+                raise ValueError(f"search_max ({self.search_max}) must be greater than search_min ({self.search_min})")
+        return self
 
 
 def ceil_x_qparam(
@@ -58,7 +92,7 @@ def ceil_x_qparam(
 ) -> QParam:
     """Compute MXFP4 per-block quantization param with ceil_x applied to max_val."""
     mx_finfo = q_dtype.mx_finfo
-    shared_exp = torch.ceil(torch.log2(max_val / ceil_x_value + 9.6e-7))
+    shared_exp = torch.ceil(torch.log2((max_val / ceil_x_value).clamp(min=0) + 9.6e-7))
     scale_emax = 2 ** (mx_finfo.scale_bits - 1) - 1
     shared_exp = torch.clip(shared_exp, -scale_emax - mx_finfo.emax, scale_emax - mx_finfo.emax)
     return QParam(
@@ -152,6 +186,7 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         self._orig_shape = None
         self._padded_shape = None
         self.is_quantized = False
+        self._ceil_x_value: Optional[float] = None
 
     def forward(self, x: Optional[torch.Tensor] = None) -> torch.Tensor:
         if not self.is_quantized:
@@ -167,6 +202,10 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         return dequant_value
 
     def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
+        # 量化延迟到 forward() 首次调用时执行（惰性量化）。
+        # 基于 DTS 的 Data-Free Weight-Only 量化通过 invoke forward 触发
+        # 量化参数计算；将量化统一放在 _quantize() 中可支持多卡加速场景下
+        # 由 forward 统一触发量化入口，避免多卡间逻辑分支重复。
         self.weight = weight
 
     def _quantize(self) -> None:
@@ -185,8 +224,9 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         min_val, max_val = self.minmax_block_observer.get_min_max()
 
         # ceil_x search: find best value by MSE if enabled
+        # 搜索结果存入独立的 _ceil_x_value，不修改配置对象以保留用户原始配置
         if self.ceil_cfg.enable_search:
-            self.ceil_cfg.ceil_x_value = ceil_x_search_best(
+            self._ceil_x_value = ceil_x_search_best(
                 weight_value,
                 min_val,
                 max_val,
@@ -202,7 +242,7 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
         self.w_q_param = ceil_x_qparam(
             min_val=min_val,
             max_val=max_val,
-            ceil_x_value=self.ceil_cfg.ceil_x_value,
+            ceil_x_value=self._ceil_x_value if self._ceil_x_value is not None else self.ceil_cfg.ceil_x_value,
             q_dtype=QDType(self.config.dtype),
             q_scope=QScope(self.config.scope),
             symmetric=self.config.symmetric,
@@ -215,8 +255,6 @@ class MXWeightPerBlockCeilX(AutoWeightQuantizer):
             self.w_q_storage.value.clone(), self._padded_shape, self._orig_shape, axes
         )
         self.w_q_storage_orig = QStorage(self.w_q_storage.dtype, w_q_storage_orig_value)
-        dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
-        dequant_value = undo_reshape_to_blocks(dequant_value, self._padded_shape, self._orig_shape, axes)
 
     def get_q_storage(self) -> QStorage:
         if self.w_q_storage is None:
