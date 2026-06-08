@@ -32,6 +32,7 @@ int8_per_group_sym = QScheme(scope=QScope.PER_GROUP, dtype=QDType.INT8, symmetri
 int8_per_group_asym = QScheme(scope=QScope.PER_GROUP, dtype=QDType.INT8, symmetric=False)
 int8_pd_mix_asym = QScheme(scope=QScope.PD_MIX, dtype=QDType.INT8, symmetric=False)
 mxfp4_per_block_sym = QScheme(scope=QScope.PER_BLOCK, dtype=QDType.MXFP4, symmetric=True)
+mxfp4_dual_scale_sym = QScheme(scope=QScope.DUAL_SCALE, dtype=QDType.MXFP4, symmetric=True)
 mxfp8_per_block_sym = QScheme(scope=QScope.PER_BLOCK, dtype=QDType.MXFP8, symmetric=True)
 int8_per_head_sym = QScheme(scope=QScope.PER_HEAD, dtype=QDType.INT8, symmetric=True)
 
@@ -47,5 +48,6 @@ int4_per_group_sym = QScheme(scope=QScope.PER_GROUP, dtype=QDType.INT4, symmetri
 fp8_e4m3_per_token_sym = QScheme(scope=QScope.PER_TOKEN, dtype=QDType.FP8_E4M3, symmetric=True)
 fp8_e4m3_per_tensor_sym = QScheme(scope=QScope.PER_TENSOR, dtype=QDType.FP8_E4M3, symmetric=True)
 fp8_e4m3_per_channel_sym = QScheme(scope=QScope.PER_CHANNEL, dtype=QDType.FP8_E4M3, symmetric=True)
+fp8_e4m3_per_head_sym = QScheme(scope=QScope.PER_HEAD, dtype=QDType.FP8_E4M3, symmetric=True)
 
 float_per_tensor_sym = QScheme(scope=QScope.PER_TENSOR, dtype=QDType.FLOAT, symmetric=True)
