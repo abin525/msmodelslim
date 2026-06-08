@@ -133,7 +133,7 @@ from msmodelslim.model.interface_hub import ModelSlimPipelineInterfaceV1
 | 调优策略 | 敏感层分析 | 额外接口 |
 |----------|------------|----------|
 | `standing_high` | 始终自动运行 | 无 |
-| `standing_high_with_experience` | 委托 Standing High | **`StandingHighWithExperienceInterface`**（`load_model`，离群值抑制能力探测）；可继承 hub 别名 **`AnalyzePipelineInterface`** |
+| `standing_high_with_experience` | 委托 Standing High | **`StandingHighWithExperienceInterface`**（`load_model`，离群值抑制能力探测）；hub 别名 **`AnalyzePipelineInterface`** 仅含该接口，**`ModelSlimPipelineInterfaceV1` 须单独继承** |
 
 详见 [自动调优配置协议说明](../feature_guide/auto_precision_tuning/configuration_protocols.md) 及各策略算法文档。
 

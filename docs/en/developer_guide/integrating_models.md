@@ -133,7 +133,7 @@ This is the same protocol as the CLI **`msmodelslim analyze`** command and `Pipe
 | Tuning strategy | Sensitivity analysis | Extra interface |
 |-----------------|----------------------|-----------------|
 | `standing_high` | Always automatic | None |
-| `standing_high_with_experience` | Delegated to Standing High | **`StandingHighWithExperienceInterface`** (`load_model`, outlier suppression probe); hub alias **`AnalyzePipelineInterface`** combines both |
+| `standing_high_with_experience` | Delegated to Standing High | **`StandingHighWithExperienceInterface`** (`load_model`, outlier suppression probe); hub alias **`AnalyzePipelineInterface`** covers that only — inherit **`ModelSlimPipelineInterfaceV1`** separately |
 
 See [Automatic Tuning Configuration Protocol](../feature_guide/auto_precision_tuning/configuration_protocols.md) and each strategy algorithm document.
 
