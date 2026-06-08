@@ -851,7 +851,7 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
       <td>transformers==4.57.1</td>
       <td>√</td>
       <td>-</td>
-      <td>√</td>
+      <td>-</td>
       <td>-</td>
     </tr>
     <tr>

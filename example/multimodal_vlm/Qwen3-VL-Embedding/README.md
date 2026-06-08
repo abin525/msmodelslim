@@ -7,7 +7,7 @@
 ## 环境配置
 
 - 基础环境配置请参考[安装指南](../../../docs/zh/getting_started/install_guide.md)，注意：由于高版本transformers的特殊性，PyTorch及torch_npu需要配置安装为≥2.2版本。
-- 针对 Qwen3-VL-Embedding，transformers 版本需要 4.57.1：
+- 针对 Qwen3-VL-Embedding & Reranker模型transformers 版本需要 4.57.1：
 
   ```bash
   pip install transformers==4.57.1
@@ -15,12 +15,12 @@
 
 ## Qwen3-VL-Embedding & Reranker模型当前已验证的量化方法
 
-| 模型                    | 原始浮点权重                                                                               | 量化方式   | 推理框架支持情况                   | 
+| 模型                    | 原始浮点权重                                                                               | 量化方式   | 推理框架支持情况                   |
 |-----------------------|--------------------------------------------------------------------------------------|--------|----------------------------|
 | Qwen3-VL-Embedding-2B | [Qwen3-VL-Embedding-2B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Embedding-2B) | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 |
 | Qwen3-VL-Embedding-8B | [Qwen3-VL-Embedding-8B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Embedding-8B) | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 |
 | Qwen3-VL-Reranker-2B  | [Qwen3-VL-Reranker-2B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Reranker-2B)   | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 |
-| Qwen3-VL-Reranker-8B  | [Qwen3-VL-Reranker-8B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Reranker-8B)   | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 | 
+| Qwen3-VL-Reranker-8B  | [Qwen3-VL-Reranker-8B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Reranker-8B)   | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 |
 
 **说明：**
   点击量化命令列中的链接可跳转到对应的具体量化命令。
@@ -29,7 +29,7 @@
 
 - 若加载自定义模型，调用`from_pretrained`函数时要指定`trust_remote_code=True`，让修改后的自定义代码文件能够正确地被加载（请确保加载的自定义代码文件的安全性）。
 
-#### 1. Qwen3-VL-Embedding & Reranker
+#### 1. Qwen3-VL-Embedding
 
 该示例在NPU上生成Qwen3-VL-Embedding-2B模型的量化权重。
 
@@ -42,6 +42,20 @@ msmodelslim quant --model_path /path/to/Qwen3-VL-Embedding-2B \
 --model_type Qwen3-VL-Embedding-2B \
 --quant_type w8a8
   ```
+#### 2. Qwen3-VL-Reranker
+
+该示例在NPU上生成Qwen3-VL-Embedding-2B模型的量化权重。
+
+一键量化命令如下：
+
+```shell
+msmodelslim quant --model_path /path/to/Qwen3-VL-Reranker-2B \
+--save_path /path/to/Qwen3-VL-Reranker-2B-quantied \
+--device npu \
+--model_type Qwen3-VL-Reranker-2B \
+--quant_type w8a8
+  ```
+
 - 更多参数配置要求，请参考 [参数说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md)
 
 
