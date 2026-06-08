@@ -386,8 +386,6 @@ python3 quant_deepseek_w8a8.py --model_path ${model_path} --save_path ${save_pat
   python3 quant_deepseek_w8a8.py --model_path ${model_path} --save_path ${save_path} --batch_size 4 --quant_mtp mix --trust_remote_code True
   ```
 
-### DeepSeek-R1-0528系列
-
 #### <span id="deepseek-r1-0528-w4a8-per-channel量化">DeepSeek-R1-0528(含MTP层) W4A8 per-channel量化(非MTP层的路由专家采用w4a8 per-channel动态量化，其他线性层均采用w8a8动态量化)</span>
 
   ```shell
