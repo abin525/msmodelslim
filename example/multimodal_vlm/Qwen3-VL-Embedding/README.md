@@ -3,7 +3,7 @@
 ## 模型介绍
 
  - [Qwen3-VL-Embedding](https://github.com/QwenLM/Qwen3-VL-Embedding) 是基于 Qwen3-VL打造的开源多模态向量化模型，可把文本、图片、图文文档、视频转为同空间向量，主打跨模态检索，MMEB-V2 评测登顶 SOTA，支持 MRL 动态降维与 32K 超长输入。
- - [Qwen3-VL-Reranker](https://github.com/QwenLM/Qwen3-VL-Embedding) Qwen3-VL-Reranker 依托 Qwen3-VL 视觉语言底座，对图文候选结果做细粒度相关性打分重排，大幅优化多模态检索与多模态 RAG 的召回准确率。
+ - [Qwen3-VL-Reranker](https://github.com/QwenLM/Qwen3-VL-Embedding) 依托 Qwen3-VL 视觉语言底座，对图文候选结果做细粒度相关性打分重排，大幅优化多模态检索与多模态 RAG 的召回准确率。
 
 ## 环境配置
 
