@@ -774,7 +774,8 @@ class MoE(nn.Module):
             expert = self.experts[i]
             idx, top = torch.where(indices == i)
             y[idx] += expert(x[idx]) * weights[idx, top, None]
-        y += self.shared_experts(x)
+        if not USE_DP_MODE or RANK == 0:
+            y += self.shared_experts(x)
         
         # 专家并行需要all_reduce汇总结果
         if WORLD_SIZE > 1:
