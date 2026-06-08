@@ -2,7 +2,8 @@
 
 ## 模型介绍
 
-  [Qwen3-VL-Embedding & Reranker](https://github.com/QwenLM/Qwen3-VL-Embedding) 是基于 Qwen3-VL-Embedding 打造的开源多模态向量化模型，可把文本、图片、图文文档、视频转为同空间向量，主打跨模态检索，MMEB-V2 评测登顶 SOTA，支持 MRL 动态降维与 32K 超长；入Qwen3-VL-Reranker 依托 Qwen3-VL 视觉语言底座，对图文候选结果做细粒度相关性打分重排，大幅优化多模态检索与多模态 RAG 的召回准确率
+ - [Qwen3-VL-Embedding](https://github.com/QwenLM/Qwen3-VL-Embedding) 是基于 Qwen3-VL打造的开源多模态向量化模型，可把文本、图片、图文文档、视频转为同空间向量，主打跨模态检索，MMEB-V2 评测登顶 SOTA，支持 MRL 动态降维与 32K 超长输入。
+ - [Qwen3-VL-Reranker](https://github.com/QwenLM/Qwen3-VL-Embedding) Qwen3-VL-Reranker 依托 Qwen3-VL 视觉语言底座，对图文候选结果做细粒度相关性打分重排，大幅优化多模态检索与多模态 RAG 的召回准确率。
 
 ## 环境配置
 
@@ -44,7 +45,7 @@ msmodelslim quant --model_path /path/to/Qwen3-VL-Embedding-2B \
   ```
 #### 2. Qwen3-VL-Reranker
 
-该示例在NPU上生成Qwen3-VL-Embedding-2B模型的量化权重。
+该示例在NPU上生成Qwen3-VL-Reranker-2B模型的量化权重。
 
 一键量化命令如下：
 
@@ -61,5 +62,5 @@ msmodelslim quant --model_path /path/to/Qwen3-VL-Reranker-2B \
 
 **说明：**
 
-- Qwen3-VL-Embedding-2B 默认精度为`bfloat16`，若修改模型权重路径下`config.json`中的`torch_dtype`为`float16`进行量化，可能会导致模型精度异常。
+- Qwen3-VL-Embedding & Qwen3-VL-Reranker 默认精度为`bfloat16`，若修改模型权重路径下`config.json`中的`torch_dtype`为`float16`进行量化，可能会导致模型精度异常。
 - 若硬件只支持float16精度推理（例如Atlas 300I/300T系列），建议采用默认精度`bfloat16`量化后将模型权重路径下`config.json`中的`torch_dtype`修改为`float16`进行推理。
