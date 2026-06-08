@@ -572,7 +572,7 @@ class Qwen3VLModelAdapter(
         get_logger().warning(
             "If the model.safetensors.index.json file does not exist, and it is not Qwen3-VL-Embedding-2B or Qwen3-VL-Reranker-2B, make sure to check whether the weight file is complete."
         )
-        # For small models, such as Qwen3-VL-Embedding-2B and Qwen3-VL-Reranker-2B, there is usually a model.safetensors.index.json file,
+        # For small models, such as Qwen3-VL-Embedding-2B and Qwen3-VL-Reranker-2B, there is no model.safetensors.index.json file,
         # create the weight_map by reading the keys of the safetensors.
         weight_map = {}
         safetensors_files = sorted(Path(self.model_path).glob("*.safetensors"))
