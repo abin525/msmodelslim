@@ -434,3 +434,11 @@ class MindIEFormatSaver(AutoSaverProcessor):
             self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
         else:
             raise SchemaValidateError(f"FakeQuantActivationPerToken Unsupported dtype: {module.x_q_scheme.dtype}")
+
+    def on_activation_per_block(self, prefix: str, module: qir.FakeQuantActivationPerBlock):
+        if module.x_q_scheme.dtype == QDType.MXFP4 and module.x_q_scheme.scope == QScope.PER_BLOCK:
+            parent_prefix = prefix.rsplit('.', 1)[0]
+            quant_type_key = parent_prefix + ".quant_type"
+            self.json_writer.write(quant_type_key, "MXFP4_DYNAMIC")
+        else:
+            raise SchemaValidateError(f"FakeQuantActivationPerBlock Unsupported dtype: {module.x_q_scheme.dtype}")
