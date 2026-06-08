@@ -18,17 +18,25 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 __all__ = [
     'IAnalysisService',
     'PipelineAnalysisService',
     'PipelineInterface',
+    'LayerSensitivityAnalysisModelInterface',
     'AnalysisPipelineLoaderInfra',
     'AnalysisConfig',
     'AnalysisResult',
     'AnalysisScope',
 ]
 
-from .interface import IAnalysisService, AnalysisConfig, AnalysisResult, AnalysisScope
+from .interface import (
+    IAnalysisService,
+    AnalysisConfig,
+    AnalysisResult,
+    AnalysisScope,
+    LayerSensitivityAnalysisModelInterface,
+)
 from .pipeline_analysis.pipeline_loader_infra import AnalysisPipelineLoaderInfra
 from .pipeline_analysis.service import PipelineAnalysisService
 from ..runner.pipeline_interface import PipelineInterface

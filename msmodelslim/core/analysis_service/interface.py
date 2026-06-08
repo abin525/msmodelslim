@@ -29,6 +29,10 @@ from msmodelslim.core.const import DeviceType
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.utils.validation.pydantic import validate_str_length
 
+# layer / mse_layer_wise 等 PipelineAnalysisService 路径对模型适配器的诉求（与 PipelineInterface 相同）。
+# 调用方应引用此别名，勿在策略组件内重复声明等价接口。
+LayerSensitivityAnalysisModelInterface = PipelineInterface
+
 
 class AnalysisScope(str, Enum):
     """与 CLI ``linear`` / ``attn`` / ``layer`` 一致；各 scope 使用不同参数字段。"""
