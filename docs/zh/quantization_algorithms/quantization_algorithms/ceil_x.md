@@ -2,8 +2,8 @@
 
 ## 简介
 
-- **问题**：MXFP4 per-block 量化中，传统方法使用 \(s = \lfloor \log_2(\max(|x|)) \rfloor - e_{\text{max}}\) 计算 shared exponent，缩放后数值范围为 \(\max(|x|) / 2^s \in [4, 8)\)，而 MXFP4 的表示上限为 6.0（max_norm），导致 \([6, 8)\) 区间内的大值被截断，引入较大量化误差。
-- **目标**：通过引入可配置除数 \(c\) 配合 `ceil` 操作，将缩放后数值范围压缩至 MXFP4 的可表示区间内，减少大值截断，提升量化精度。
+- **问题**：MXFP4 per-block 量化中，传统方法使用 $s = \lfloor \log_2(\max(|x|)) \rfloor - e_{\text{max}}$ 计算 shared exponent，缩放后数值范围为 $\max(|x|) / 2^s \in [4, 8)$，而 MXFP4 的表示上限为 6.0（max_norm），导致 $\,[6, 8)$ 区间内的大值被截断，引入较大量化误差。
+- **目标**：通过引入可配置除数 $c$ 配合 `ceil` 操作，将缩放后数值范围压缩至 MXFP4 的可表示区间内，减少大值截断，提升量化精度。
 
 ## 使用前准备
 
@@ -25,37 +25,37 @@ $$s_{\text{floor}} = \lfloor \log_2(\max(|x|)) \rfloor - e_{\text{max}}$$
 
 $$\frac{\max(|x|)}{2^{s_{\text{floor}}}} = \frac{\max(|x|)}{2^{\lfloor \log_2(\max(|x|)) \rfloor - 2}} = 4 \cdot \frac{\max(|x|)}{2^{\lfloor \log_2(\max(|x|)) \rfloor}} \in [4, 8)$$
 
-由于 \(\max(|x|) / 2^{\lfloor \log_2(\max(|x|)) \rfloor} \in [1, 2)\)，整体范围落在 \([4, 8)\)。但 MXFP4 的 max_norm = 6.0，\([6, 8)\) 区间内的值被截断，产生较大误差。
+由于 $\max(|x|) / 2^{\lfloor \log_2(\max(|x|)) \rfloor} \in [1, 2)$，整体范围落在 $\,[4, 8)$。但 MXFP4 的 max_norm = 6.0，$\,[6, 8)$ 区间内的值被截断，产生较大误差。
 
 **Ceil_X 的改进：**
 
-Ceil_X 引入除数 \(c\) 并改用 ceil 操作：
+Ceil_X 引入除数 $c$ 并改用 ceil 操作：
 
 $$s = \text{ceil}\left(\log_2\left(\frac{\max(|x|)}{c}\right)\right) - e_{\text{max}}$$
 
-当 \(c > 1\) 时，\(\log_2(\max/c) < \log_2(\max)\)，ceil 后的 shared exponent 可能比 floor 方式小 1，从而使缩放后数值范围左移，避开 \([6, 8)\) 的截断区间。默认 \(c = 7.25\) 时，缩放后最大值约 \(\max / 2^{s_{\text{floor}} - 1} = [4, 8) / 2 = [2, 4)\)，完全落在 MXFP4 的可表示范围内。
+当 $c > 1$ 时，$\log_2(\max/c) < \log_2(\max)$，ceil 后的 shared exponent 可能比 floor 方式小 1，从而使缩放后数值范围左移，避开 $\,[6, 8)$ 的截断区间。默认 $c = 7.25$ 时，缩放后最大值约 $\max / 2^{s_{\text{floor}} - 1} = [4, 8) / 2 = [2, 4)$，完全落在 MXFP4 的可表示范围内。
 
 **核心思想：**
 
 1. **分块处理**：将权重矩阵沿指定轴按块大小 32 划分成独立的数据块。
 2. **Ceil_X 缩放**：对每个数据块计算 shared exponent：
    $$s = \text{ceil}\left(\log_2\left(\frac{\max(|x|)}{c} + \epsilon\right)\right) - e_{\text{max}}$$
-   其中 \(c\) 是可配置的除数（ceil_x_value），\(\epsilon = 9.6 \times 10^{-7}\) 为数值稳定项，\(e_{\text{max}} = 2^{e_{\text{bits}}-1} = 2\)。
-3. **量化**：对每个 block 内的元素，根据 shared exponent \(s\) 完成 MXFP4 量化：
+   其中 $c$ 是可配置的除数（ceil_x_value），$\epsilon = 9.6 \times 10^{-7}$ 为数值稳定项，$e_{\text{max}} = 2^{e_{\text{bits}}-1} = 2$。
+3. **量化**：对每个 block 内的元素，根据 shared exponent $s$ 完成 MXFP4 量化：
    $$p = \text{clip}\left(\left\lfloor \log_2\left(\frac{|x|}{2^s}\right) \right\rfloor,\; -2^{e_{\text{bits}}-1}+2,\; e_{\text{max}}\right)$$
    $$x_q = \text{sign}(x) \cdot \frac{\left\lfloor \frac{|x|}{2^s} \cdot 2^{m-2} + 0.5 \right\rfloor}{2^{m-2}} \cdot 2^{p}$$
-   其中 \(m = 3\) 为 MXFP4 的 mantissa 位数。
+   其中 $m = 3$ 为 MXFP4 的 mantissa 位数。
 4. **反量化**：
    $$\hat{x} = x_q \cdot 2^{s}$$
-5. **自适应搜索（可选）**：在 \([c_{\text{min}}, c_{\text{max}}]\) 范围内以步长 \(c_{\text{step}}\) 搜索使 MSE 最小的除数 \(c\)：
+5. **自适应搜索（可选）**：在 $\,[c_{\text{min}}, c_{\text{max}}]$ 范围内以步长 $c_{\text{step}}$ 搜索使 MSE 最小的除数 $c$：
    $$c^* = \arg\min_{c \in [c_{\text{min}}, c_{\text{max}}]} \sum_{\text{blocks}} \|x - \hat{x}(c)\|^2$$
 
 ### 与 floor 缩放的关键区别
 
-传统 MXFP4 使用 \(s = \lfloor \log_2(\max(|x|)) \rfloor\)，缩放步长为 \(2^s\)。Ceil_X 的 ceil + 除数机制可使 shared exponent 偏小，从而：
+传统 MXFP4 使用 $s = \lfloor \log_2(\max(|x|)) \rfloor$，缩放步长为 $2^s$。Ceil_X 的 ceil + 除数机制可使 shared exponent 偏小，从而：
 
-- **当 \(c > 1\) 时**：\(\log_2(\max(|x|)/c) < \log_2(\max(|x|))\)，`ceil` 后可能比 `floor` 小 1，量化步长减半，精度提升。
-- **c 的取值权衡**：\(c\) 越大，shared exponent 越小，量化步长越小，精度越高；但过大的 \(c\) 可能导致 \(\max(|x|)/c\) 过小，`ceil` 后 shared exponent 过小，量化值超出 MXFP4 的表示范围（\([-6, 6]\)）。默认值 7.25 经经验验证为最优平衡点。
+- **当 $c > 1$ 时**：$\log_2(\max(|x|)/c) < \log_2(\max(|x|))$，`ceil` 后可能比 `floor` 小 1，量化步长减半，精度提升。
+- **c 的取值权衡**：$c$ 越大，shared exponent 越小，量化步长越小，精度越高；但过大的 $c$ 可能导致 $\max(|x|)/c$ 过小，`ceil` 后 shared exponent 过小，量化值超出 MXFP4 的表示范围（$\,[-6, 6]$）。默认值 7.25 经经验验证为最优平衡点。
 
 ### 实现
 
@@ -126,7 +126,7 @@ spec:
 
 | 参数名 | 作用 | 可选值 | 说明 | 默认值 |
 |--------|------|--------|------|--------|
-| `ceil_x_value` | 除数 \(c\) | [6.0, 12.0] | 控制 shared exponent 的收紧程度 | 7.25 |
+| `ceil_x_value` | 除数 $c$ | [6.0, 12.0] | 控制 shared exponent 的收紧程度 | 7.25 |
 | `enable_search` | 是否启用 MSE 搜索 | `true`, `false` | 在搜索范围内寻找最优除数 | `false` |
 | `search_min` | 搜索范围下限 | [6.0, 12.0] | MSE 搜索的起始值 | 6.0 |
 | `search_max` | 搜索范围上限 | [6.0, 12.0] | MSE 搜索的结束值，须大于 search_min | 12.0 |
@@ -138,9 +138,9 @@ spec:
 
 | 特性 | 传统 mxFP4 量化 | Ceil_X 量化 |
 |------|----------------|-------------|
-| Shared exponent 计算 | \(\lfloor \log_2(\max) \rfloor - e_{\text{max}}\) | \(\text{ceil}(\log_2(\max / c)) - e_{\text{max}}\) |
-| 缩放后数值范围 | \([4, 8)\) | \([2, 4)\)（\(c=7.25\) 时） |
-| 大值截断 | \([6, 8)\) 区间被截断 | MXFP4 可表示范围内，无截断 |
+| Shared exponent 计算 | $\lfloor \log_2(\max) \rfloor - e_{\text{max}}$ | $\text{ceil}(\log_2(\max / c)) - e_{\text{max}}$ |
+| 缩放后数值范围 | $\,[4, 8)$ | $\,[2, 4)$（$c=7.25$ 时） |
+| 大值截断 | $\,[6, 8)$ 区间被截断 | MXFP4 可表示范围内，无截断 |
 | 自适应搜索 | 不支持 | 可选 MSE 最优搜索 |
 | 计算复杂度 | O(N) | O(N)（无搜索）/ O(kN)（搜索时） |
 
@@ -148,12 +148,12 @@ spec:
 
 ### Ceil_X 名称的由来？
 
-Ceil_X 来源于算法使用的两个核心操作：`ceil`（向上取整）和可配置除数 `x`（ceil_x_value）。与 floor 缩放相比，ceil 操作使 shared exponent 偏小，将缩放后数值范围从 \([4, 8)\) 左移至 MXFP4 的可表示区间 \([0, 6]\) 内，避免大值截断。
+Ceil_X 来源于算法使用的两个核心操作：`ceil`（向上取整）和可配置除数 `x`（ceil_x_value）。与 floor 缩放相比，ceil 操作使 shared exponent 偏小，将缩放后数值范围从 $\,[4, 8)$ 左移至 MXFP4 的可表示区间 $\,[0, 6]$ 内，避免大值截断。
 
 ### 默认值 7.25 是如何确定的？
 
-7.25 在 W4A4 MXFP4 对称量化中经多次经验验证得到。在该取值下，shared exponent 比传统 floor 方式小 1，缩放后最大值约 \(\max / 2^{s-1} \in [2, 4)\)，完全落在 MXFP4 的表示范围内，在不引入额外溢出的前提下消除截断误差。
+7.25 在 W4A4 MXFP4 对称量化中经多次经验验证得到。在该取值下，shared exponent 比传统 floor 方式小 1，缩放后最大值约 $\max / 2^{s-1} \in [2, 4)$，完全落在 MXFP4 的表示范围内，在不引入额外溢出的前提下消除截断误差。
 
 ### enable_search 模式搜索的是什么？
 
-搜索在同一层权重上寻找使整体 MSE 最小的全局除数 \(c\)（非 per-block 独立搜索）。搜索结果存入独立字段，不会修改用户的原始配置值。
+搜索在同一层权重上寻找使整体 MSE 最小的全局除数 $c$（非 per-block 独立搜索）。搜索结果存入独立字段，不会修改用户的原始配置值。
