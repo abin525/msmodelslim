@@ -122,7 +122,7 @@ wan2_2 = msmodelslim.model.wan2_2.model_adapter:Wan2Point2Adapter
 
 ## Automatic Tuning and Sensitivity Analysis
 
-When using [automatic tuning](../feature_guide/auto_precision_tuning/usage.md) and the strategy must **automatically build rollback candidates** (`standing_high` always; `standing_high_with_experience` delegates to Standing High), the model adapter must implement **`ModelSlimPipelineInterfaceV1`**:
+When using [automatic tuning](../feature_guide/auto_precision_tuning/usage.md) and the strategy must **automatically build rollback candidates** (`standing_high` always; `binary_fallback` when `rollback_candidates` is omitted or empty; `standing_high_with_experience` delegates to Standing High), the model adapter must implement **`ModelSlimPipelineInterfaceV1`**:
 
 ```python
 from msmodelslim.model.interface_hub import ModelSlimPipelineInterfaceV1
@@ -133,6 +133,7 @@ This is the same protocol as the CLI **`msmodelslim analyze`** command and `Pipe
 | Tuning strategy | Sensitivity analysis | Extra interface |
 |-----------------|----------------------|-----------------|
 | `standing_high` | Always automatic | None |
+| `binary_fallback` | Skipped when non-empty `rollback_candidates` is set | None |
 | `standing_high_with_experience` | Delegated to Standing High | **`StandingHighWithExperienceInterface`** (`load_model`, outlier suppression probe); inherit **`ModelSlimPipelineInterfaceV1`** separately |
 
 See [Automatic Tuning Configuration Protocol](../feature_guide/auto_precision_tuning/configuration_protocols.md) and each strategy algorithm document.

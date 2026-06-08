@@ -176,3 +176,4 @@ ${SAVE_PATH}/
 - **Tuning algorithms**: For details about the strategies and algorithms supported by automatic tuning, see the following documents:
   - [Standing High Tuning Algorithm](../../quantization_algorithms/auto_tuning_strategies/standing_high.md): an automatic tuning algorithm based on fallback layers selection and outlier suppression strategies
   - [Standing High With Experience Tuning Algorithm](../../quantization_algorithms/auto_tuning_strategies/standing_high_with_experience.md): a standing high algorithm strategy based on expert experience
+  - [Binary Fallback Tuning Algorithm](../../quantization_algorithms/auto_tuning_strategies/binary_fallback.md): binary-search rollback only; requires **`ModelSlimPipelineInterfaceV1`** when `rollback_candidates` is omitted or empty
