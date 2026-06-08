@@ -2,8 +2,9 @@ apiversion: modelslim_v1
 metadata:
   config_id: minimax_m27_w8a8c8
   score: 95
-  verified_model_types:
-    - MiniMax-M2.7
+  verified_tags:
+    MiniMax-M2.7:
+      - [vllm-ascend, Atlas_A3_Interface]
   label:
     w_bit: 8
     a_bit: 8
