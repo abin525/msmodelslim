@@ -838,7 +838,7 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
       <td>-</td>
     </tr>
     <tr>
-      <td rowspan="4">Qwen3-VL-Embedding系列</td>
+      <td rowspan="4">Qwen3-VL-Embedding&Reranker系列</td>
       <td>Qwen3-VL-Embedding-2B</td>
       <td>transformers==4.57.1</td>
       <td>√</td>
