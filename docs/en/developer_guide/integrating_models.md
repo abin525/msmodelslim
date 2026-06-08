@@ -122,13 +122,13 @@ wan2_2 = msmodelslim.model.wan2_2.model_adapter:Wan2Point2Adapter
 
 ## Automatic Tuning and Sensitivity Analysis
 
-When using [automatic tuning](../feature_guide/auto_precision_tuning/usage.md) and the strategy must **automatically build rollback candidates** (`standing_high` always; `standing_high_with_experience` delegates to Standing High), the model adapter must implement **`LayerSensitivityAnalysisModelInterface`**:
+When using [automatic tuning](../feature_guide/auto_precision_tuning/usage.md) and the strategy must **automatically build rollback candidates** (`standing_high` always; `standing_high_with_experience` delegates to Standing High), the model adapter must implement **`ModelSlimPipelineInterfaceV1`**:
 
 ```python
-from msmodelslim.model.interface_hub import LayerSensitivityAnalysisModelInterface
+from msmodelslim.model.interface_hub import ModelSlimPipelineInterfaceV1
 ```
 
-This is the same protocol as **`ModelSlimPipelineInterfaceV1`** (quantization scheduling pipeline) and the CLI **`msmodelslim analyze`** command. Implement `init_model`, `handle_dataset`, `generate_model_visit`, `generate_model_forward`, and related pipeline methods. Tuning strategies invoke them via `PipelineAnalysisService`; the strategy **does not** call `load_model` upfront.
+This is the same protocol as the CLI **`msmodelslim analyze`** command and `PipelineAnalysisService`. Implement `init_model`, `handle_dataset`, `generate_model_visit`, `generate_model_forward`, and related pipeline methods. Tuning strategies invoke them via `PipelineAnalysisService`; the strategy **does not** call `load_model` upfront.
 
 | Tuning strategy | Sensitivity analysis | Extra interface |
 |-----------------|----------------------|-----------------|

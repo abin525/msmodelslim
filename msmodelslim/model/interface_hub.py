@@ -39,7 +39,6 @@ from msmodelslim.core.quant_service.multimodal_sd_v1.legacy_pipeline_interface i
 )
 from msmodelslim.core.quant_service.multimodal_sd_v1.pipeline_interface import MultimodalPipelineInterface
 from msmodelslim.core.runner.optional_interface import LayerWiseOffloadOptionalInterface
-from msmodelslim.core.analysis_service import LayerSensitivityAnalysisModelInterface
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface as ModelSlimPipelineInterfaceV1
 from msmodelslim.core.tune_strategy.standing_high_with_experience.standing_high_with_experience_interface import (
     StandingHighWithExperienceInterface,
@@ -59,7 +58,7 @@ from msmodelslim.processor.quarot import LAOSOnlineRotationInterface, OnlineQuaR
 
 class AnalyzePipelineInterface(
     StandingHighWithExperienceInterface,
-    LayerSensitivityAnalysisModelInterface,
+    ModelSlimPipelineInterfaceV1,
 ): ...
 
 
@@ -78,7 +77,7 @@ __all__ = [
     'IModel',  # Necessary, including model_type, model_path, trust_remote_code, etc.
     # app interface
     'ModelInfoInterface',  # For Naive Quantization, get model info from model.
-    'AnalyzePipelineInterface',  # SHWE load_model probe + LayerSensitivityAnalysisModelInterface.
+    'AnalyzePipelineInterface',  # SHWE load_model probe + ModelSlimPipelineInterfaceV1.
     # analysis_method interface
     'AttentionAnalysisInterface',  # For Attention Analysis, describing the attention structure of model.
     # algorithm interface
@@ -92,7 +91,6 @@ __all__ = [
     'MultimodalSDPipelineInterface',  # 迁移期别名，与 LegacyMultimodalPipelineInterface 相同。
     'MultimodalPipelineInterface',  # 多模态生成量化 pipeline（当前标准接口）。
     'ModelSlimPipelineInterfaceV1',  # For ModelSlim V1 quant service, describing the pipeline of model inference.
-    'LayerSensitivityAnalysisModelInterface',  # For PipelineAnalysisService layer-scope analysis (alias of PipelineInterface).
     'LayerWiseOffloadOptionalInterface',  # Optional interface for layer-wise runner offload customization.
     'StandingHighWithExperienceInterface',  # For standing_high_with_experience anti_outlier capability probe.
     # FA3 activation quantization interface

@@ -23,7 +23,6 @@ __all__ = [
     'IAnalysisService',
     'PipelineAnalysisService',
     'PipelineInterface',
-    'LayerSensitivityAnalysisModelInterface',
     'AnalysisPipelineLoaderInfra',
     'AnalysisConfig',
     'AnalysisResult',
@@ -35,7 +34,6 @@ from .interface import (
     AnalysisConfig,
     AnalysisResult,
     AnalysisScope,
-    LayerSensitivityAnalysisModelInterface,
 )
 from .pipeline_analysis.pipeline_loader_infra import AnalysisPipelineLoaderInfra
 from .pipeline_analysis.service import PipelineAnalysisService
