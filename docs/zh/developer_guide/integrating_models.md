@@ -122,13 +122,13 @@ wan2_2 = msmodelslim.model.wan2_2.model_adapter:Wan2Point2Adapter
 
 ## 自动调优与敏感层分析
 
-使用 [自动调优](../feature_guide/auto_precision_tuning/usage.md) 且策略需**自动生成回退候选**时（`standing_high` 始终；`standing_high_with_experience` 委托 Standing High 执行），模型适配器须实现 **`LayerSensitivityAnalysisModelInterface`**：
+使用 [自动调优](../feature_guide/auto_precision_tuning/usage.md) 且策略需**自动生成回退候选**时（`standing_high` 始终；`standing_high_with_experience` 委托 Standing High 执行），模型适配器须实现 **`ModelSlimPipelineInterfaceV1`**：
 
 ```python
-from msmodelslim.model.interface_hub import LayerSensitivityAnalysisModelInterface
+from msmodelslim.model.interface_hub import ModelSlimPipelineInterfaceV1
 ```
 
-该接口与 **`ModelSlimPipelineInterfaceV1`**（量化调度 pipeline）及 CLI **`msmodelslim analyze`** 的模型协议相同，需实现 `init_model`、`handle_dataset`、`generate_model_visit`、`generate_model_forward` 等方法。调优策略内由 `PipelineAnalysisService` 调用上述方法，**不会在策略侧预先 `load_model`**。
+该接口与 CLI **`msmodelslim analyze`** 及 `PipelineAnalysisService` 的模型协议相同，需实现 `init_model`、`handle_dataset`、`generate_model_visit`、`generate_model_forward` 等方法。调优策略内由 `PipelineAnalysisService` 调用上述方法，**不会在策略侧预先 `load_model`**。
 
 | 调优策略 | 敏感层分析 | 额外接口 |
 |----------|------------|----------|

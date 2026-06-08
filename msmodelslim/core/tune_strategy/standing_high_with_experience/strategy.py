@@ -32,7 +32,7 @@ from msmodelslim.core.tune_strategy.common.config_builder.expert_experience impo
 )
 from msmodelslim.core.tune_strategy.interface import StrategyConfig, EvaluateResult
 from msmodelslim.core.tune_strategy.standing_high.strategy import StandingHighStrategy, StandingHighStrategyConfig
-from msmodelslim.core.analysis_service import LayerSensitivityAnalysisModelInterface
+from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.core.tune_strategy.standing_high_with_experience.standing_high_with_experience_interface import (
     StandingHighWithExperienceInterface,
 )
@@ -103,14 +103,13 @@ class StandingHighWithExperienceStrategy(BaseTuningStrategy, ITuningStrategy):
 
         Note:
         - 模型适配器需要实现 StandingHighWithExperienceInterface（离群值抑制能力探测需 load_model）
-        - 同时需要实现 LayerSensitivityAnalysisModelInterface（敏感层分析 pipeline）
+        - 同时需要实现 PipelineInterface（敏感层分析 pipeline，与 ModelSlimPipelineInterfaceV1 相同）
         """
         if not isinstance(model, StandingHighWithExperienceInterface):
             raise UnsupportedError(f"model must be StandingHighWithExperienceInterface, got {type(model)}")
-        if not isinstance(model, LayerSensitivityAnalysisModelInterface):
+        if not isinstance(model, PipelineInterface):
             raise UnsupportedError(
-                f"model must implement LayerSensitivityAnalysisModelInterface for sensitivity analysis, "
-                f"got {type(model)}"
+                f"model must implement PipelineInterface for sensitivity analysis, got {type(model)}"
             )
         # 处理 structure_configs：如果为 None，尝试自动检测
         structure_configs = self.config.structure_configs
@@ -148,7 +147,7 @@ class StandingHighWithExperienceStrategy(BaseTuningStrategy, ITuningStrategy):
         Args:
             config: StandingHighWithExperienceStrategyConfig 配置对象
             structure_configs: 结构配置列表（已处理，不会是 None）
-            model: 可选，模型适配器（需同时为 LayerSensitivityAnalysisModelInterface），用于检测离群值抑制是否支持
+            model: 可选，模型适配器（需同时为 PipelineInterface），用于检测离群值抑制是否支持
 
         Returns:
             生成的 StandingHighStrategyConfig 配置对象

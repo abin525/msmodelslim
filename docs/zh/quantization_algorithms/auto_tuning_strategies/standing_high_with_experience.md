@@ -29,7 +29,7 @@ Standing High With Experience 的核心思想是**配置简化 + 专家经验填
 
 **模型适配**：
 
-- 须实现 **`LayerSensitivityAnalysisModelInterface`**（自动敏感层分析，委托 Standing High 执行；实现上即 `ModelSlimPipelineInterfaceV1`）及 **`StandingHighWithExperienceInterface`**（仅 `load_model`，用于过滤当前模型不支持的离群值抑制策略）。
+- 须实现 **`ModelSlimPipelineInterfaceV1`**（自动敏感层分析，委托 Standing High 执行）及 **`StandingHighWithExperienceInterface`**（仅 `load_model`，用于过滤当前模型不支持的离群值抑制策略）。
 - 常见写法：模型适配器继承 **`AnalyzePipelineInterface`**（hub 已组合上述二者）；量化 pipeline 仍按需额外继承 **`ModelSlimPipelineInterfaceV1`** 等接口。
 - 敏感层分析不会在策略侧预先 `load_model`；详见 [自动调优配置协议说明](../../feature_guide/auto_precision_tuning/configuration_protocols.md#strategy---调优策略配置) 与 [LLM 大模型接入指南 — 自动调优与敏感层分析](../../developer_guide/integrating_models.md#自动调优与敏感层分析)。
 
