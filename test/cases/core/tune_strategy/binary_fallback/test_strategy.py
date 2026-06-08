@@ -221,7 +221,7 @@ class TestBinaryFallbackStrategy:
         with pytest.raises(UnsupportedError) as exc_info:
             next(gen)
             gen.send(EvaluateResult(accuracies=[], expectations=[], is_satisfied=False))
-        assert "LayerSensitivityAnalysisModelInterface" in str(exc_info.value)
+        assert "PipelineInterface" in str(exc_info.value)
 
     def test_get_plugin_returns_config_and_strategy_classes_when_called(self):
         config_cls, strategy_cls = get_plugin()

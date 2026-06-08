@@ -30,7 +30,7 @@ class StandingHighWithExperienceInterface(IModel):
     Interface for standing high with experience strategy.
 
     Only ``load_model`` is required here (anti-outlier capability probe).
-    Sensitivity analysis uses ``LayerSensitivityAnalysisModelInterface`` separately.
+    Sensitivity analysis uses ``PipelineInterface`` / ``ModelSlimPipelineInterfaceV1`` separately.
     """
 
     @abstractmethod

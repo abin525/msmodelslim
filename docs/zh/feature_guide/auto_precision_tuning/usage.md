@@ -173,8 +173,8 @@ ${SAVE_PATH}/
 ### 相关资料
 
 - **配置协议**：调优配置文件的详细说明，可以参考 [自动调优配置协议说明](configuration_protocols.md)。完整的配置文件示例，可以参考 [example](example)。
-- **模型适配（自动敏感层分析）**：`standing_high`、`standing_high_with_experience`、`binary_fallback`（未配置 `rollback_candidates` 时）均会在调优过程中自动运行敏感层分析；模型适配器须实现 **`LayerSensitivityAnalysisModelInterface`**（与 `msmodelslim analyze` 相同，详见配置协议「模型适配」小节）。`standing_high_with_experience` 另需 **`StandingHighWithExperienceInterface`**（`load_model`）。
+- **模型适配（自动敏感层分析）**：`standing_high`、`standing_high_with_experience`、`binary_fallback`（未配置 `rollback_candidates` 时）均会在调优过程中自动运行敏感层分析；模型适配器须实现 **`ModelSlimPipelineInterfaceV1`**（与 `msmodelslim analyze` 相同，详见配置协议「模型适配」小节）。`standing_high_with_experience` 另需 **`StandingHighWithExperienceInterface`**（`load_model`）。
 - **调优算法**：对于自动调优支持的多种策略和算法，可以参考相关文档：
-  - [Standing High 调优算法](../../quantization_algorithms/auto_tuning_strategies/standing_high.md)：基于量化回退层选择和离群值抑制策略；须 **`LayerSensitivityAnalysisModelInterface`**
+  - [Standing High 调优算法](../../quantization_algorithms/auto_tuning_strategies/standing_high.md)：基于量化回退层选择和离群值抑制策略；须 **`ModelSlimPipelineInterfaceV1`**
   - [Standing High With Experience 调优算法](../../quantization_algorithms/auto_tuning_strategies/standing_high_with_experience.md)：基于专家经验的摸高算法；另需 **`StandingHighWithExperienceInterface`**
-  - [Binary Fallback 调优算法](../../quantization_algorithms/auto_tuning_strategies/binary_fallback.md)：仅二分搜索回退层；未配置 `rollback_candidates` 时须 **`LayerSensitivityAnalysisModelInterface`**
+  - [Binary Fallback 调优算法](../../quantization_algorithms/auto_tuning_strategies/binary_fallback.md)：仅二分搜索回退层；未配置 `rollback_candidates` 时须 **`ModelSlimPipelineInterfaceV1`**

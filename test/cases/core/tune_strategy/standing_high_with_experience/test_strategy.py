@@ -27,7 +27,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from msmodelslim.core.const import DeviceType, QuantType
-from msmodelslim.core.analysis_service import LayerSensitivityAnalysisModelInterface
+from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.core.tune_strategy.common.config_builder.expert_experience.expert_experience import (
     ExpertExperienceConfigBuilder,
 )
@@ -58,8 +58,8 @@ def _patch_expert_builder_spec_save(monkeypatch):
     )
 
 
-class _MockModel(StandingHighWithExperienceInterface, LayerSensitivityAnalysisModelInterface):
-    """Mock model implementing StandingHighWithExperienceInterface and LayerSensitivityAnalysisModelInterface."""
+class _MockModel(StandingHighWithExperienceInterface, PipelineInterface):
+    """Mock model implementing StandingHighWithExperienceInterface and PipelineInterface."""
 
     @property
     def model_type(self):
