@@ -89,9 +89,7 @@ def _weight_dequant_block(
     """
     m, n = weight.shape
     weight_fp32 = weight.to(torch.float32)
-    scale_expanded = scale.repeat_interleave(block_size, dim=0).repeat_interleave(
-        block_size, dim=1
-    )
+    scale_expanded = scale.repeat_interleave(block_size, dim=0).repeat_interleave(block_size, dim=1)
     scale_expanded = scale_expanded[:m, :n]
     weight_fp32 = weight_fp32 * scale_expanded
     return weight_fp32.to(torch.bfloat16)
@@ -106,7 +104,7 @@ class MiniMaxM2ModelAdapter(
     IterSmoothInterface,
     QuaRotInterface,
     AscendV1SaveInterface,
-):
+):  # pylint: disable=too-many-ancestors
     """Model adapter for MiniMax-M2 quantization.
 
     Architecture summary:
@@ -127,9 +125,7 @@ class MiniMaxM2ModelAdapter(
     def get_model_type(self) -> str:
         return self.model_type
 
-    def handle_dataset(
-        self, dataset: Any, device: DeviceType = DeviceType.NPU
-    ) -> List[Any]:
+    def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
         return self._get_tokenized_data(dataset, device=device, padding=False)
 
     # ------------------------------------------------------------------ #
@@ -155,16 +151,12 @@ class MiniMaxM2ModelAdapter(
         if not isinstance(bias, torch.Tensor):
             return
 
-        is_already_parameter = "e_score_correction_bias" in dict(
-            moe.named_parameters(recurse=False)
-        )
+        is_already_parameter = "e_score_correction_bias" in dict(moe.named_parameters(recurse=False))
         new_bias = bias.detach().to(dtype=torch.float32)
 
         if is_already_parameter:
             # Replace the existing Parameter to keep dtype/storage consistent.
-            moe.e_score_correction_bias = nn.Parameter(
-                new_bias, requires_grad=bias.requires_grad
-            )
+            moe.e_score_correction_bias = nn.Parameter(new_bias, requires_grad=bias.requires_grad)
             return
 
         # Drop the buffer registration before adding the Parameter, otherwise
@@ -255,7 +247,7 @@ class MiniMaxM2ModelAdapter(
 
             origin_layers = self.config.num_hidden_layers
             if _logger:
-                _logger.info(f"MiniMax-M2 model with {origin_layers} layers totally")
+                _logger.info("MiniMax-M2 model with %s layers totally", origin_layers)
 
             self._normalize_config_for_forward()
 
@@ -293,8 +285,9 @@ class MiniMaxM2ModelAdapter(
             model.eval()
             if _logger:
                 _logger.info(
-                    f"Created MiniMax-M2 template with 1/{origin_layers} loaded layers; "
-                    f"remaining decoder shells will load weights on-demand."
+                    "Created MiniMax-M2 template with 1/%s loaded layers; "
+                    "remaining decoder shells will load weights on-demand.",
+                    origin_layers,
                 )
             return model
 
@@ -302,25 +295,19 @@ class MiniMaxM2ModelAdapter(
     # decoder traversal
     # ------------------------------------------------------------------ #
 
-    def generate_model_visit(
-        self, model: nn.Module
-    ) -> Generator[ProcessRequest, Any, None]:
+    def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         return generated_decoder_layer_visit_func(
             model,
             transformer_blocks=self._generate_decoder_layers(model),
         )
 
-    def _generate_decoder_layers(
-        self, model: nn.Module
-    ) -> Generator[Tuple[str, nn.Module], None, None]:
+    def _generate_decoder_layers(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
         for idx in range(self.config.num_hidden_layers):
             name = f"model.layers.{idx}"
             decoder = self._load_decoder_if_not_exist(model, name=name, idx=idx)
             yield name, decoder
 
-    def _load_decoder_if_not_exist(
-        self, model: nn.Module, name: str, idx: int
-    ) -> nn.Module:
+    def _load_decoder_if_not_exist(self, model: nn.Module, name: str, idx: int) -> nn.Module:
         decoder: Optional[nn.Module] = None
         try:
             decoder = model.get_submodule(name)
@@ -334,7 +321,7 @@ class MiniMaxM2ModelAdapter(
             default_dtype(torch.bfloat16),
         ):
             if _logger:
-                _logger.info(f"Creating decoder layer {idx}")
+                _logger.info("Creating decoder layer %s", idx)
 
             model_body = self._get_transformer_body(model)
             module_list = cast(nn.ModuleList, getattr(model_body, "layers"))
@@ -355,7 +342,7 @@ class MiniMaxM2ModelAdapter(
             self._set_decoder_loaded(decoder, True)
 
             if _logger:
-                _logger.info(f"Created decoder layer {idx} successfully")
+                _logger.info("Created decoder layer %s successfully", idx)
 
         return decoder
 
@@ -363,9 +350,7 @@ class MiniMaxM2ModelAdapter(
     # forward pipeline
     # ------------------------------------------------------------------ #
 
-    def generate_model_forward(
-        self, model: nn.Module, inputs: Any
-    ) -> Generator[ProcessRequest, Any, None]:
+    def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
         first_block_input: Optional[Tuple[Tuple[Any, ...], Dict[str, Any]]] = None
 
         def break_hook(_module, hook_args, hook_kwargs):
@@ -375,9 +360,7 @@ class MiniMaxM2ModelAdapter(
 
         model_body = self._get_transformer_body(model)
         layer_0 = cast(nn.ModuleList, getattr(model_body, "layers"))[0]
-        remove_handler = layer_0.register_forward_pre_hook(
-            break_hook, with_kwargs=True, prepend=True
-        )
+        remove_handler = layer_0.register_forward_pre_hook(break_hook, with_kwargs=True, prepend=True)
 
         try:
             if isinstance(inputs, (list, tuple)):
@@ -390,7 +373,7 @@ class MiniMaxM2ModelAdapter(
             pass
         except Exception as e:
             if _logger:
-                _logger.error(f"Error during MiniMax-M2 forward pass: {e}")
+                _logger.error("Error during MiniMax-M2 forward pass: %s", e)
             raise
         finally:
             remove_handler.remove()
@@ -452,9 +435,7 @@ class MiniMaxM2ModelAdapter(
                     f"model.layers.{layer_idx}.self_attn.v_proj",
                 ],
             )
-            adapter_config.append(
-                AdapterConfig(subgraph_type="norm-linear", mapping=input_norm_mapping)
-            )
+            adapter_config.append(AdapterConfig(subgraph_type="norm-linear", mapping=input_norm_mapping))
 
             ov_mapping = MappingConfig(
                 source=f"model.layers.{layer_idx}.self_attn.v_proj",
@@ -473,13 +454,9 @@ class MiniMaxM2ModelAdapter(
                 # Treat w3 as the up-projection and w2 as the down-projection.
                 up_down_mapping = MappingConfig(
                     source=f"model.layers.{layer_idx}.block_sparse_moe.experts.{expert_idx}.w3",
-                    targets=[
-                        f"model.layers.{layer_idx}.block_sparse_moe.experts.{expert_idx}.w2"
-                    ],
+                    targets=[f"model.layers.{layer_idx}.block_sparse_moe.experts.{expert_idx}.w2"],
                 )
-                adapter_config.append(
-                    AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping)
-                )
+                adapter_config.append(AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping))
 
         return adapter_config
 
@@ -656,9 +633,7 @@ class MiniMaxM2ModelAdapter(
                     scales[key] = f.get_tensor(key)
 
         state_dict: Dict[str, torch.Tensor] = {}
-        for file_name, items in tqdm(
-            groups.items(), desc=f"Loading {prefix or 'model'}"
-        ):
+        for file_name, items in tqdm(groups.items(), desc=f"Loading {prefix or 'model'}"):
             file_path = os.path.join(self.model_path, file_name)
             file_path = get_valid_read_path(
                 file_path,
@@ -673,9 +648,7 @@ class MiniMaxM2ModelAdapter(
                         if scale is None:
                             # Fallback: scale lives in same shard.
                             scale = f.get_tensor(scale_full_name)
-                        tensor = _weight_dequant_block(
-                            tensor, scale, block_size=block_size
-                        )
+                        tensor = _weight_dequant_block(tensor, scale, block_size=block_size)
                     state_dict[local_name] = tensor
 
         return state_dict
@@ -699,13 +672,9 @@ class MiniMaxM2ModelAdapter(
             return prefix, module
 
         gate = getattr(module, "gate", None)
-        gate_needs_cast = (
-            isinstance(gate, nn.Linear) and gate.weight.dtype != torch.float32
-        )
+        gate_needs_cast = isinstance(gate, nn.Linear) and gate.weight.dtype != torch.float32
         bias = getattr(module, "e_score_correction_bias", None)
-        bias_is_buffer = isinstance(
-            bias, torch.Tensor
-        ) and "e_score_correction_bias" not in dict(
+        bias_is_buffer = isinstance(bias, torch.Tensor) and "e_score_correction_bias" not in dict(
             module.named_parameters(recurse=False)
         )
         bias_needs_cast = isinstance(bias, torch.Tensor) and bias.dtype != torch.float32
