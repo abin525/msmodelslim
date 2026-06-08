@@ -19,13 +19,13 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 from typing import Optional
 
 import torch
 from pydantic import BaseModel
 from torch import distributed as dist, nn
 
+from msmodelslim.utils.distributed import sync_base_operation
 from msmodelslim.utils.exception import SpecError
 
 
@@ -36,7 +36,6 @@ class RecallWindowObserverConfig(BaseModel):
 
 
 class RecallWindowObserver(nn.Module):
-
     def __init__(self, config: RecallWindowObserverConfig):
         super().__init__()
         self.config = config
@@ -44,10 +43,7 @@ class RecallWindowObserver(nn.Module):
         self._max_values = None
 
     def update(self, x: torch.Tensor, sync: bool = False, group: Optional[dist.ProcessGroup] = None):
-        sample_min, sample_max = recall_window(x,
-                                               self.config.ratio,
-                                               self.config.dim,
-                                               self.config.keepdim)
+        sample_min, sample_max = recall_window(x, self.config.ratio, self.config.dim, self.config.keepdim)
         if self._min_values is None:
             self._min_values = sample_min
         else:
@@ -60,6 +56,10 @@ class RecallWindowObserver(nn.Module):
             index = sample_max > self._max_values
             self._max_values[index] = sample_max[index]
 
+        if sync and dist.is_initialized():
+            sync_base_operation(self._min_values, op="min", group=group)
+            sync_base_operation(self._max_values, op="max", group=group)
+
     def reset(self):
         self._min_values = None
         self._max_values = None
@@ -69,7 +69,8 @@ class RecallWindowObserver(nn.Module):
             raise SpecError(
                 "Trying to get min but no any update_stats invoked,"
                 "maybe you are quantifying a moe expert, but this expert has never been activated.",
-                action="Please check your model and quant config.")
+                action="Please check your model and quant config.",
+            )
         return self._min_values
 
     def get_max(self) -> torch.Tensor:
@@ -77,7 +78,8 @@ class RecallWindowObserver(nn.Module):
             raise SpecError(
                 "Trying to get max but no any update_stats invoked,"
                 "maybe you are quantifying a moe expert, but this expert has never been activated.",
-                action="Please check your model and quant config.")
+                action="Please check your model and quant config.",
+            )
         return self._max_values
 
 
