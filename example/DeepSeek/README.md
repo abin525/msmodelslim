@@ -53,8 +53,8 @@
 
 ### quant_deepseek.py 量化参数说明
 
-| 参数名                 | 含义                             | 默认值                         | 使用方法                                                                                                                      | 
-|---------------------|--------------------------------|-----------------------------|---------------------------------------------------------------------------------------------------------------------------| 
+| 参数名                 | 含义                             | 默认值                         | 使用方法                                                                                                                      |
+|---------------------|--------------------------------|-----------------------------|---------------------------------------------------------------------------------------------------------------------------|
 | model_path          | 浮点权重路径                         | 无默认值                        | 必选参数；<br>输入DeepSeek权重目录路径。                                                                                                |
 | save_directory      | 量化权重路径                         | 无默认值                        | 必选参数；<br>输出量化结果目录路径。                                                                                                      |
 | part_file_size      | 生成量化权重文件大小，单位是GB               | 5                           | 可选参数；<br>生成量化权重文件大小，默认5GB。                                                                                                |
@@ -373,7 +373,7 @@ python3 quant_deepseek_w8a8.py --model_path ${model_path} --save_path ${save_pat
   ```shell
   # 下面命令默认使用 10 条校准集
   python3 quant_deepseek_w4a8.py --model_path ${model_path} --save_path ${save_path} --trust_remote_code True
-  
+
   # 如果想要获取更高的精度，可以使用 50 条校准集，如果显存够用可以尝试 16 batch_size 加载校准集
   python3 quant_deepseek_w4a8.py --model_path ${model_path} --save_path ${save_path} --anti_dataset ../common/deepseek_anti_prompt_50.json --calib_dataset ../common/deepseek_calib_prompt_50.json  --batch_size 16 --trust_remote_code True
   ```
