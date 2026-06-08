@@ -55,7 +55,7 @@ from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import (
 
 
 @logger_setter()
-class Qwen3ModelAdapter(
+class Qwen3ModelAdapter(  # pylint: disable=too-many-ancestors
     DefaultModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV0,
@@ -70,7 +70,7 @@ class Qwen3ModelAdapter(
     FlatQuantInterface,
     AWQInterface,
 ):
-    def get_flatquant_subgraph(self) -> List[Dict[str, object]]:
+    def get_flatquant_subgraph(self) -> List[Dict[str, object]]:  # pylint: disable=arguments-differ
         """分析Qwen模型结构并注册所有相关的结构对。"""
         attn_norm_linear_names = ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj"]
         attn_linear_linear_names = ["self_attn.o_proj"]
@@ -267,7 +267,7 @@ class Qwen3ModelAdapter(
 
     def get_rotate_map(self, block_size):
         pre_run, rot_pairs, _, _ = qwen3_get_rotate_map(self.config, block_size)
-        return [pre_run], [pair for pair in rot_pairs.values()]
+        return [pre_run], list(rot_pairs.values())
 
 
 def qwen3_get_ln_fuse_map(config):

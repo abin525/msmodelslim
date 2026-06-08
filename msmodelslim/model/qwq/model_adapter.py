@@ -43,7 +43,7 @@ from ..interface_hub import (
 
 
 @logger_setter()
-class QwqModelAdapter(
+class QwqModelAdapter(  # pylint: disable=too-many-ancestors
     DefaultModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV0,
@@ -68,8 +68,8 @@ class QwqModelAdapter(
             use_fast=False,
             legacy=False,
             padding_side='left',
-            pad_token='<|extra_0|>',
-            eos_token='<|endoftext|>',
+            pad_token='<|extra_0|>',  # nosec B106
+            eos_token='<|endoftext|>',  # nosec B106
             trust_remote_code=trust_remote_code,
         )
 
@@ -185,7 +185,7 @@ class QwqModelAdapter(
 
     def get_rotate_map(self, block_size):
         pre_run, rot_pairs, _, _ = qwq_get_rotate_map(self.config, block_size)
-        return [pre_run], [pair for pair in rot_pairs.values()]
+        return [pre_run], list(rot_pairs.values())
 
 
 def qwq_get_ln_fuse_map(config):

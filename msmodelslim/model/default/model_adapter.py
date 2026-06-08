@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 from pathlib import Path
 from typing import List, Any, Generator
 
-import torch.nn as nn
+from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
@@ -43,7 +43,7 @@ from ..interface_hub import (
 
 
 @logger_setter()
-class DefaultModelAdapter(
+class DefaultModelAdapter(  # pylint: disable=too-many-ancestors
     TransformersModel,
     ModelInfoInterface,  # support naive quantization
     ModelSlimPipelineInterfaceV0,  # support modelslim v0
