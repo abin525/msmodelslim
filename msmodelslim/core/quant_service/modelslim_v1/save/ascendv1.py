@@ -405,11 +405,20 @@ class AscendV1Saver(AutoSaverProcessor):
                 raise SchemaValidateError("w_axes must be int or list[int].")
             weight_scale = module.weight_scale
             self.group_size = 32
-            self.write_tensor(prefix + ".weight", "W8A8_MXFP8", module.weight.cpu().to(torch.float8_e4m3fn))
+            weight = module.weight
+            k_dim = weight.shape[1] // self.group_size
+            scale_squeezed = weight_scale.squeeze(dim=module.w_axes)
+            if k_dim % 2 != 0:
+                # Align to even number of scale groups for inference reshape(n, k//2, 2)
+                pad_width = (k_dim + 1) * self.group_size - weight.shape[1]
+                weight = torch.nn.functional.pad(weight, (0, pad_width), value=0)
+                pad_col = scale_squeezed[:, -1:].clone()
+                scale_squeezed = torch.cat([scale_squeezed, pad_col], dim=1)
+            self.write_tensor(prefix + ".weight", "W8A8_MXFP8", weight.cpu().to(torch.float8_e4m3fn))
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W8A8_MXFP8",
-                (weight_scale.squeeze(dim=module.w_axes) + 127).to(torch.uint8),
+                (scale_squeezed + 127).to(torch.uint8)
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:

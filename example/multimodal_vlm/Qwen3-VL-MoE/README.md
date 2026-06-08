@@ -30,13 +30,15 @@ Qwen3-VL-MoE 是阿里云 Qwen 团队推出的大规模多模态视觉语言 Mix
 | 模型 | 原始浮点权重 | 量化方式 | 推理框架支持情况 | 量化命令 |
 |------|-------------|---------|----------------|---------|
 | Qwen3-VL-235B-A22B | [Qwen3-VL-235B-A22B](https://huggingface.co/Qwen/Qwen3-VL-235B-A22B-Instruct/tree/main) | W8A8 混合量化 | MindIE 待支持<br>vLLM Ascend 支持中 | [W8A8 混合量化](#qwen3-vl-moe-w8a8-混合量化) |
+| Qwen3-VL-235B-A22B / Qwen3-VL-30B-A3B | [Qwen3-VL-235B-A22B](https://huggingface.co/Qwen/Qwen3-VL-235B-A22B-Instruct/tree/main) / [Qwen3-VL-30B-A3B](https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct/tree/main) | W8A8 + MXFP8 静态量化 | MindIE 待支持<br>vLLM Ascend 支持中 | [W8A8 + MXFP8 静态量化](#qwen3-vl-moe-w8a8-mxfp8) |
 
 注：[Qwen3-VL-30B-A3B](https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct/tree/main) 尚未验证过量化精度，用户可根据实际需求进行配置尝试，但量化效果和功能稳定性无法得到官方保证。
 
 **说明：**
 
 - 点击量化命令列中的链接可跳转到对应的具体量化命令
-- W8A8 混合量化：Attention 和常规 MLP 层使用静态量化，MoE experts 使用动态量化
+- W8A8 混合量化：Attention 和常规 MLP 层使用 INT8 静态量化，MoE experts 使用 INT8 动态量化
+- W8A8 + MXFP8 静态量化：Attention 与常规 MLP 走 per_block MXFP8 静态量化（`group_size=32`），敏感的视觉 `attn.proj`、`merger`、`deepstack`、`mlp.gate` 等层维持浮点
 
 ## 量化特性
 
@@ -81,6 +83,20 @@ msmodelslim quant \
     --device npu \
     --model_type Qwen3-VL-235B-A22B \
     --quant_type w8a8 \
+    --trust_remote_code True
+```
+
+### <span id="qwen3-vl-moe-w8a8-mxfp8">Qwen3-VL-MoE W8A8 + MXFP8 静态量化</span>
+
+`--quant_type` 当前仅支持 `w4a4 / w4a8 / w4a8c8 / w8a16 / w8a8 / w8a8s / w8a8c8 / w16a16s` 等 INT 模式枚举值，因此 W8A8 + MXFP8 量化通过 `--config_path` 显式指定本仓库提供的 yaml 模板触发：
+
+```shell
+msmodelslim quant \
+    --model_path /path/to/qwen3_vl_moe_float_weights \
+    --save_path /path/to/qwen3_vl_moe_quantized_weights \
+    --device npu \
+    --model_type Qwen3-VL-235B-A22B \
+    --config_path lab_practice/qwen3_vl_moe/qwen3_vl_moe_w8a8_mxfp8.yaml \
     --trust_remote_code True
 ```
 
