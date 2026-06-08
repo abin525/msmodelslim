@@ -61,6 +61,12 @@ class LayerTrainer:
             return convert_outputs_to_inputs(float_output)
         optimizer, scheduler = self.setup_optimizer(trainable_params, nsamples)
 
+        if nsamples < self.config.cali_bsz:
+            get_logger().warning(
+                f"{request.name}: nsamples({nsamples}) < cali_bsz({self.config.cali_bsz}), "
+                "no training steps will run. Consider decreasing cali_bsz or increasing nsamples."
+            )
+
         quant_outputs = []
         with self.config.traincast():
             for epoch in range(self.config.epochs):
