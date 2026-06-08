@@ -445,7 +445,7 @@ python3 quant_deepseek_w8a8.py --model_path ${model_path} --save_path ${save_pat
 
 ## FAQ
 
-#### DeepSeek-V3/R1量化QA
+### DeepSeek-V3/R1量化QA
 
 - Q：报错 This modeling file requires the following packages that were not found in your environment： flash_attn. Run '
   pip install flash_attn'
