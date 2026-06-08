@@ -56,15 +56,6 @@ from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, 
 from msmodelslim.processor.quarot import LAOSOnlineRotationInterface, OnlineQuaRotInterface, QuaRotInterface
 
 
-class AnalyzePipelineInterface(StandingHighWithExperienceInterface):
-    """
-    Marker for analyze + SHWE anti-outlier probe (``load_model``).
-
-    Do not mix in ``ModelSlimPipelineInterfaceV1`` here: model adapters already
-    inherit it explicitly; combining both in ``AnalyzePipelineInterface`` breaks MRO.
-    """
-
-
 class ModelInfoInterface(nami, atmi): ...
 
 
@@ -80,7 +71,6 @@ __all__ = [
     'IModel',  # Necessary, including model_type, model_path, trust_remote_code, etc.
     # app interface
     'ModelInfoInterface',  # For Naive Quantization, get model info from model.
-    'AnalyzePipelineInterface',  # SHWE load_model probe; pair with ModelSlimPipelineInterfaceV1 on adapters.
     # analysis_method interface
     'AttentionAnalysisInterface',  # For Attention Analysis, describing the attention structure of model.
     # algorithm interface

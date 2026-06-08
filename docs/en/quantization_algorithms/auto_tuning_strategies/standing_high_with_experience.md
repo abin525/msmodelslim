@@ -30,7 +30,7 @@ Standing High With Experience combines **configuration simplification** with **e
 **Model adapter**:
 
 - Implement **`ModelSlimPipelineInterfaceV1`** (automatic sensitivity analysis, delegated to Standing High) and **`StandingHighWithExperienceInterface`** (`load_model` only, to filter unsupported outlier suppression strategies).
-- Typical adapter declaration: inherit **`AnalyzePipelineInterface`** (hub: `StandingHighWithExperienceInterface` / `load_model` probe only) **and** **`ModelSlimPipelineInterfaceV1`** (sensitivity analysis and quantization pipeline; do not mix the latter into `AnalyzePipelineInterface` or adapter MRO breaks).
+- Typical adapter declaration: inherit **`StandingHighWithExperienceInterface`** (`load_model` probe) **and** **`ModelSlimPipelineInterfaceV1`** (sensitivity analysis and quantization pipeline).
 - Sensitivity analysis does not call `load_model` in the strategy layer; see [Automatic Tuning Configuration Protocol](../../feature_guide/auto_precision_tuning/configuration_protocols.md#strategy---tuning-strategy-configuration) and [Integrating LLM Models — Automatic Tuning and Sensitivity Analysis](../../developer_guide/integrating_models.md#automatic-tuning-and-sensitivity-analysis).
 
 ## Function Description
