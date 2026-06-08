@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import ClassVar, Iterable, Union
+from typing import Iterable, Union
 
 from typing_extensions import Self, Type
 
