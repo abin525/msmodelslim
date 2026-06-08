@@ -305,6 +305,7 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
 #### <span id="deepseek-v4-运行前必检">运行前必检</span>
 
 - 需安装4.48.2版本的transformers:
+
   ```bash
   pip install transformers==4.48.2
   ```
