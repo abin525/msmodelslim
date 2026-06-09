@@ -33,9 +33,11 @@ spec:
           qconfig: *default_w8a8_dynamic
           include: 
             - "*self_attn*"
+            - "*visual.blocks*"
           exclude: 
             - "*self_attn.o_proj*"
             - "mtp*"
+            - "*linear_fc2*"
         - type: "linear_quant"
           qconfig: *default_w8a8_dynamic
           include: 
