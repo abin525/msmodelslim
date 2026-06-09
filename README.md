@@ -10,7 +10,7 @@
   <strong>昇腾模型压缩工具</strong>
   <!-- 用分隔线替代背景 -->
 
-[![License](https://img.shields.io/badge/license-MulanPSL--2.0-blue)](https://gitcode.com/Ascend/msmodelslim/blob/master/LICENSE)
+[![License](https://img.shields.io/badge/license-MulanPSL--2.0-bl1ue)](https://gitcode.com/Ascend/msmodelslim/blob/master/LICENSE)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Keithwwa/msmodelslim)
 <br><br>
 [🌐项目主页](https://gitcode.com/Ascend/msmodelslim) |
