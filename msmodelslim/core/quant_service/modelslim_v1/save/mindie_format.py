@@ -118,6 +118,12 @@ DEFAULT_DESC_JSON_NAME = "quant_model_description.json"
 DEFAULT_SAFETENSORS_NAME = "quant_model_weight.safetensors"
 DEFAULT_GROUP_SIZE = 32
 
+DTYPE_PREFIX_MAP = {
+    QDType.FP8_E4M3: "FP8",
+    QDType.INT8: "INT8",
+    QDType.MXFP4: "MXFP4",
+}
+
 
 def save_this_rank_only():
     """
@@ -286,11 +292,20 @@ class MindIEFormatSaver(AutoSaverProcessor):
     def on_dynamic_cache(self, prefix: str, module: qir.FakeQuantDynamicCache):
         self._raise_ascendv1_saver_recommended("on_dynamic_cache")
 
+    def _save_activation_per_head(self, prefix: str, module, offset_dtype: torch.dtype):
+        """参考 AscendV1Saver._save_activation_per_head，保存 per-head scale/offset 张量。"""
+        scale = module.input_scale.to(torch.float32).unsqueeze(-1)
+        if scale.dim() == 1:
+            scale = scale.unsqueeze(-1)
+        offset = torch.zeros_like(scale, dtype=offset_dtype)
+        self.write_tensor(prefix + ".scale", "FAQuant", scale)
+        self.write_tensor(prefix + ".offset", "FAQuant", offset)
+
     def on_int8_activation_per_head(self, prefix: str, module: qir.INT8FakeQuantActivationPerHead):
-        self._raise_ascendv1_saver_recommended("on_int8_activation_per_head")
+        self._save_activation_per_head(prefix, module, torch.int8)
 
     def on_fp8_activation_per_head(self, prefix: str, module: qir.FP8FakeQuantActivationPerHead):
-        self._raise_ascendv1_saver_recommended("on_fp8_activation_per_head")
+        self._save_activation_per_head(prefix, module, torch.float32)
 
     def on_quarot_extra_info_wrapper(self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR):
         self._raise_ascendv1_saver_recommended("on_quarot_extra_info_wrapper")
@@ -427,18 +442,24 @@ class MindIEFormatSaver(AutoSaverProcessor):
         for name, param in module.named_parameters(recurse=False, prefix=prefix):
             self.write_tensor(name, "FLOAT", param)
 
+    def update_fa_quant_type(self, prefix: str, module):
+        """
+        拼装FA3量化策略字符串（参考 AscendV1Saver.update_fa_quant_type）。
+        MindIEFormat 输出不含 activation 前缀，格式为 "{dtype}_{DYNAMIC|STATIC}"。
+        """
+        dtype = DTYPE_PREFIX_MAP.get(module.x_q_scheme.dtype)
+        if not dtype:
+            raise SchemaValidateError(f"AutoFakeQuantActivation Unsupported dtype: {module.x_q_scheme.dtype}")
+        is_dynamic = module.x_q_scheme.scope in (QScope.PER_TOKEN, QScope.PER_BLOCK)
+        strat_suffix = "_DYNAMIC" if is_dynamic else ""
+        final_quant_type = f"{dtype}{strat_suffix}"
+
+        parent_prefix = prefix.rsplit('.', 1)[0]
+        quant_type_key = f"{parent_prefix}.quant_type"
+        self.json_writer.write(quant_type_key, final_quant_type)
+
     def on_activation_per_token(self, prefix: str, module: qir.FakeQuantActivationPerToken):
-        if module.x_q_scheme.dtype == QDType.FP8_E4M3 and module.x_q_scheme.scope == QScope.PER_TOKEN:
-            parent_prefix = prefix.rsplit('.', 1)[0]
-            quant_type_key = parent_prefix + ".quant_type"
-            self.json_writer.write(quant_type_key, "FP8_DYNAMIC")
-        else:
-            raise SchemaValidateError(f"FakeQuantActivationPerToken Unsupported dtype: {module.x_q_scheme.dtype}")
+        self.update_fa_quant_type(prefix, module)
 
     def on_activation_per_block(self, prefix: str, module: qir.FakeQuantActivationPerBlock):
-        if module.x_q_scheme.dtype == QDType.MXFP4 and module.x_q_scheme.scope == QScope.PER_BLOCK:
-            parent_prefix = prefix.rsplit('.', 1)[0]
-            quant_type_key = parent_prefix + ".quant_type"
-            self.json_writer.write(quant_type_key, "MXFP4_DYNAMIC")
-        else:
-            raise SchemaValidateError(f"FakeQuantActivationPerBlock Unsupported dtype: {module.x_q_scheme.dtype}")
+        self.update_fa_quant_type(prefix, module)

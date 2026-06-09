@@ -110,6 +110,13 @@ def _mindie_post_run_case(method_name: str):
             "model.layers.0.self_attn.quant_type",
             None,
         )
+    if method_name == "on_activation_per_block":
+        return (
+            "model.layers.0.self_attn.fa3_q",
+            SimpleNamespace(x_q_scheme=SimpleNamespace(dtype=QDType.MXFP4, scope=QScope.PER_BLOCK)),
+            "model.layers.0.self_attn.quant_type",
+            None,
+        )
     raise AssertionError(method_name)
 
 
@@ -122,6 +129,7 @@ def _mindie_expected_desc_value(method_name: str):
         "on_float_linear": "FLOAT",
         "on_float_module": "FLOAT",
         "on_activation_per_token": "FP8_DYNAMIC",
+        "on_activation_per_block": "MXFP4_DYNAMIC",
     }[method_name]
 
 
@@ -135,6 +143,7 @@ class TestMindIEFormatSaver:
             "on_float_linear",
             "on_float_module",
             "on_activation_per_token",
+            "on_activation_per_block",
         }
         actual = {n for n, _ in inspect.getmembers(MindIEFormatSaver, predicate=callable) if n.startswith("on_")}
         assert expected.issubset(actual)
@@ -220,8 +229,13 @@ class TestMindIEFormatSaver:
         saver.on_activation_per_token("model.layers.0.self_attn.fa3_q", module)
         saver.json_writer.write.assert_called_once_with("model.layers.0.self_attn.quant_type", "FP8_DYNAMIC")
 
+    def test_MindIEFormatSaver_json_writes_mxfp4_dynamic_quant_type_when_on_activation_per_block(self, saver):
+        module = SimpleNamespace(x_q_scheme=SimpleNamespace(dtype=QDType.MXFP4, scope=QScope.PER_BLOCK))
+        saver.on_activation_per_block("model.layers.0.self_attn.fa3_q", module)
+        saver.json_writer.write.assert_called_once_with("model.layers.0.self_attn.quant_type", "MXFP4_DYNAMIC")
+
     def test_MindIEFormatSaver_raises_schema_validate_error_when_activation_scheme_invalid(self, saver):
-        module = SimpleNamespace(x_q_scheme=SimpleNamespace(dtype=QDType.INT8, scope=QScope.PER_CHANNEL))
+        module = SimpleNamespace(x_q_scheme=SimpleNamespace(dtype=QDType.INT4, scope=QScope.PER_TOKEN))
         with pytest.raises(SchemaValidateError):
             saver.on_activation_per_token("model.layers.0.self_attn.fa3_q", module)
 
@@ -236,6 +250,7 @@ class TestMindIEFormatSaver:
             "on_float_linear",
             "on_float_module",
             "on_activation_per_token",
+            "on_activation_per_block",
         ],
     )
     def test_MindIEFormatSaver_post_run_artifacts_match_on_method_when_parametrized(
