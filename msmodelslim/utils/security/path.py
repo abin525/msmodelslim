@@ -179,13 +179,13 @@ def check_write_directory(dir_name, check_user_stat=False):
         )
 
 
-def get_write_directory(dir_name, write_mode=0o750):
+def get_write_directory(dir_name):
     real_dir_name = get_valid_path(dir_name)
     if os.path.exists(real_dir_name):
         get_logger().info("write directory exists, write file to directory %r", dir_name)
     else:
         get_logger().warning("write directory not exists, creating directory %r", dir_name)
-        os.makedirs(name=real_dir_name, mode=write_mode, exist_ok=True)
+        os.makedirs(name=real_dir_name, exist_ok=True)
     return real_dir_name
 
 
@@ -276,8 +276,7 @@ def yaml_safe_dump(obj, path, extensions=("yml", "yaml"), check_user_stat=False)
     check_dict_character(obj)
     write_path = get_valid_write_path(path, extensions, check_user_stat)
 
-    default_mode = 0o666
-    with os.fdopen(os.open(write_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode=default_mode), "w") as yaml_file:
+    with open(write_path, 'w', encoding='utf-8') as yaml_file:
         yaml.safe_dump(obj, yaml_file, sort_keys=False)
 
 
@@ -286,8 +285,7 @@ def json_safe_dump(obj, path, indent=None, extensions="json", check_user_stat=Fa
         check_dict_character(obj)
     write_path = get_valid_write_path(path, extensions, check_user_stat)
 
-    default_mode = 0o666
-    with os.fdopen(os.open(write_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode=default_mode), "w") as json_file:
+    with open(write_path, 'w', encoding='utf-8') as json_file:
         json.dump(obj, json_file, indent=indent)
 
 
@@ -296,8 +294,7 @@ def file_safe_write(obj, path, extensions=None, check_user_stat=False):
     if not isinstance(obj, str):
         raise SecurityError(f"obj must be str, not {type(obj)}", action='Please make sure the obj is a string.')
     write_path = get_valid_write_path(path, extensions, check_user_stat)
-    default_mode = 0o666
-    with os.fdopen(os.open(write_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode=default_mode), "w") as file:
+    with open(write_path, 'w', encoding='utf-8') as file:
         file.write(obj)
 
 
@@ -330,31 +327,26 @@ def set_file_stat(path, stat_mode="640"):
 
 
 class SafeWriteUmask:
-    """Write with preset umask
-    Usage:
-    As a decorator:
+    """No-op stub: does not modify the process umask at runtime.
+
+    Preserved for API compatibility with existing callers.
+    Usage (unchanged):
     >>> @SafeWriteUmask
     >>> def function():
     >>>     ...
 
-    In with block:
     >>> with SafeWriteUmask(), open(..., "w") as ...:
     >>>     ...
     """
 
-    def __init__(self, func=None, umask=0o027):
+    def __init__(self, func=None, umask=None):
         self.func = func
-        self.umask = umask
-        self.ori_umask = None
 
     def __call__(self, *args, **kwargs):
-        self.__enter__()
-        out = self.func(*args, **kwargs)
-        self.__exit__()
-        return out
+        return self.func(*args, **kwargs)
 
     def __enter__(self):
-        self.ori_umask = os.umask(self.umask)
+        return self
 
     def __exit__(self, exc_type=None, exc_val=None, exc_tb=None):
-        os.umask(self.ori_umask)
+        pass
