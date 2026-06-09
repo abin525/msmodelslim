@@ -29,12 +29,7 @@ __all__ = [
     'AnalysisScope',
 ]
 
-from .interface import (
-    IAnalysisService,
-    AnalysisConfig,
-    AnalysisResult,
-    AnalysisScope,
-)
+from .interface import IAnalysisService, AnalysisConfig, AnalysisResult, AnalysisScope
 from .pipeline_analysis.pipeline_loader_infra import AnalysisPipelineLoaderInfra
 from .pipeline_analysis.service import PipelineAnalysisService
 from ..runner.pipeline_interface import PipelineInterface

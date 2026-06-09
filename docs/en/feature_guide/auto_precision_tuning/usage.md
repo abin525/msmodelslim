@@ -173,7 +173,6 @@ ${SAVE_PATH}/
 ### References
 
 - **Configuration protocols**: For detailed descriptions of the tuning configuration file, see the [Automatic Tuning Configuration Protocol](configuration_protocols.md). For complete configuration file examples, see [example](example).
-- **Model adapter (automatic sensitivity analysis)**: `standing_high` and `standing_high_with_experience` run layer sensitivity analysis during tuning. The model adapter must implement **`ModelSlimPipelineInterfaceV1`** (same as `msmodelslim analyze`; see the "Model adapter" section in the configuration protocol). `standing_high_with_experience` additionally requires **`StandingHighWithExperienceInterface`** (`load_model`).
 - **Tuning algorithms**: For details about the strategies and algorithms supported by automatic tuning, see the following documents:
-  - [Standing High Tuning Algorithm](../../quantization_algorithms/auto_tuning_strategies/standing_high.md): fallback layer selection and outlier suppression; requires **`ModelSlimPipelineInterfaceV1`**
-  - [Standing High With Experience Tuning Algorithm](../../quantization_algorithms/auto_tuning_strategies/standing_high_with_experience.md): expert-experience standing high; additionally requires **`StandingHighWithExperienceInterface`**
+  - [Standing High Tuning Algorithm](../../quantization_algorithms/auto_tuning_strategies/standing_high.md): an automatic tuning algorithm based on fallback layers selection and outlier suppression strategies
+  - [Standing High With Experience Tuning Algorithm](../../quantization_algorithms/auto_tuning_strategies/standing_high_with_experience.md): a standing high algorithm strategy based on expert experience
