@@ -50,12 +50,12 @@ spec:
   parallel:
     # 计算瓶颈（非 IO），用多进程突破 GIL，全程 CPU 执行
     backend: process
-    # 组间并行进程数：同时处理多个 dependency group
     workers: 64
-    # 组内并行线程数：MoE 同组 experts 并发量化（torch 算子释放 GIL，可多核），共享 fused 权重缓存
-    intra_group_workers: 3
+    # 同 shard 组内并行线程数（无 fused 依赖的任务按 safetensors 文件分组）
+    intra_group_workers: 8
     task_granularity: dependency_group
-    # 在途内存上限。内存充裕时放宽，避免限流成为并发瓶颈
+    # 组内 LRU：每个 shard 组通常只读 1 个 safetensors，1 即可
+    shard_cache_size: 1
     max_inflight_bytes: 206158430208
     prefetch_tasks: 2
 

@@ -18,6 +18,7 @@ from typing import Any
 
 from msmodelslim.core.convert.catalog import TensorCatalog, TensorEntry
 from msmodelslim.core.convert.protocol import ICheckpointReader
+from msmodelslim.infra.io.shard_handle_cache import ShardHandleCache
 from msmodelslim.utils.logging import get_logger
 
 logger = get_logger()
@@ -140,6 +141,10 @@ class CheckpointReader(ICheckpointReader):
         device: str = "cpu",
     ) -> dict[str, Any]:
         """按 shard 批量读 tensor；返回 dict[key, Tensor]。"""
+        cache = getattr(self, "shard_handle_cache", None)
+        if isinstance(cache, ShardHandleCache):
+            return cache.load_tensors(self.model_path, inverse_weight_map, device=device)
+
         from safetensors import safe_open
 
         out: dict[str, Any] = {}
