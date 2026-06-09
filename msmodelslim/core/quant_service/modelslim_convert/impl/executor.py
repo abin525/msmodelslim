@@ -10,7 +10,8 @@ ConvertExecutor（convert_design.md §10）。
   3. 返回 ``IRResult`` 供 Application 写回虚拟树。
 
 并行策略：
-  - ``task_granularity=dependency_group``：共享 ``fused_from`` 的任务同组，减少重复读盘；
+  - ``task_granularity=dependency_group``：共享 ``fused_from`` 或同一 safetensors shard 的任务同组；
+  - ``ShardHandleCache``：组内复用 ``safe_open`` 句柄，避免重复 mmap 同一 shard；
   - ``worker_backend=process``：组间 ProcessPoolExecutor（纯 CPU），突破 GIL，适合计算瓶颈；
   - ``worker_backend=thread``：组内线程池（兼容旧行为，CPU 受 GIL 限制）；
   - ``max_inflight_bytes``：组内/组间并发任务的粗粒度内存上限。
@@ -78,6 +79,8 @@ class _GroupTimingRecord:
     pool_wait_s: float
     fused_loads: int
     fused_hits: int
+    shard_opens: int = 0
+    shard_hits: int = 0
 
 
 @dataclass
@@ -93,6 +96,8 @@ class _ConvertRunTiming:
     group_count: int = 0
     fused_loads: int = 0
     fused_hits: int = 0
+    shard_opens: int = 0
+    shard_hits: int = 0
     groups: list[_GroupTimingRecord] = field(default_factory=list)
 
     def add_group(self, record: _GroupTimingRecord) -> None:
@@ -106,16 +111,29 @@ class _ConvertRunTiming:
         self.group_count += 1
         self.fused_loads += record.fused_loads
         self.fused_hits += record.fused_hits
+        self.shard_opens += record.shard_opens
+        self.shard_hits += record.shard_hits
 
 
 def _group_key(task: IRTask, dep_map: DependencyMap) -> str:
-    """依赖组键：同一 fused 源上的 expert 任务落入同一组。"""
+    """
+    依赖组键：
+
+    - 有 ``fused_from`` / catalog 依赖：同 fused 源一组（Qwen MoE fused 缓存）；
+    - 否则按 ``inverse_weight_map`` 的 shard 分组：同 safetensors 文件的任务
+      进一组，组内并行 + shard handle 缓存，避免 DeepSeek 等「一任务一组」的调度开销。
+    """
     deps: set[str] = set()
     for ref in task.tensor_bindings.values():
-        deps.update(dep_map.dependencies_of(ref.key))
         if ref.meta.get("fused_from"):
             deps.add(ref.meta["fused_from"])
-    return "|".join(sorted(deps)) if deps else task.module_path
+        deps.update(dep_map.dependencies_of(ref.key))
+    if deps:
+        return "dep:" + "|".join(sorted(deps))
+    shards = sorted(task.inverse_weight_map.keys())
+    if shards:
+        return "shard:" + "|".join(shards)
+    return task.module_path
 
 
 def _schedule_groups(routed_tasks: list[RoutedTask], dep_map: DependencyMap) -> list[list[RoutedTask]]:
@@ -168,7 +186,7 @@ def _log_run_timing(stats: _ConvertRunTiming, backend: str) -> None:
         "ConvertExecutor timing summary (%s): total=%.2fs | schedule=%.3fs | "
         "lazy_init=%.2fs (%.1f%%) | transform=%.2fs (%.1f%%) | lookup=%.2fs (%.1f%%) | "
         "group_wall=%.2fs | pool_wait=%.2fs (%.1f%%) | "
-        "tasks=%d groups=%d | fused_loads=%d fused_hits=%d",
+        "tasks=%d groups=%d | fused_loads=%d fused_hits=%d | shard_opens=%d shard_hits=%d",
         backend,
         stats.total_s,
         stats.schedule_s,
@@ -185,7 +203,26 @@ def _log_run_timing(stats: _ConvertRunTiming, backend: str) -> None:
         stats.group_count,
         stats.fused_loads,
         stats.fused_hits,
+        stats.shard_opens,
+        stats.shard_hits,
     )
+    if stats.groups:
+        slowest = sorted(stats.groups, key=lambda g: g.wall_s, reverse=True)[:5]
+        for rank, rec in enumerate(slowest, 1):
+            logger.info(
+                "ConvertExecutor slow group #%d: key=%r tasks=%d wall=%.2fs "
+                "lazy_init=%.2fs transform=%.2fs fused=%d/%d shard=%d/%d",
+                rank,
+                rec.group_key,
+                rec.task_count,
+                rec.wall_s,
+                rec.lazy_init_s,
+                rec.transform_s,
+                rec.fused_loads,
+                rec.fused_hits,
+                rec.shard_opens,
+                rec.shard_hits,
+            )
 
 
 class ConvertExecutor(IConvertExecutor):
@@ -361,28 +398,37 @@ class ConvertExecutor(IConvertExecutor):
                         summary: GroupWorkSummary = fut.result()
                         pool_wait_s = time.perf_counter() - wait_t0
                         completed += 1
+                        main_wall_s = time.perf_counter() - group_t0
                         run_stats.add_group(
                             _GroupTimingRecord(
                                 group_key=group_label,
                                 task_count=summary.task_count,
-                                wall_s=time.perf_counter() - group_t0,
-                                lazy_init_s=0.0,
-                                transform_s=0.0,
-                                lookup_s=0.0,
-                                pool_wait_s=pool_wait_s,
+                                wall_s=main_wall_s,
+                                lazy_init_s=summary.lazy_init_s,
+                                transform_s=summary.transform_s,
+                                lookup_s=summary.lookup_s,
+                                pool_wait_s=pool_wait_s + summary.pool_wait_s,
                                 fused_loads=summary.fused_loads,
                                 fused_hits=summary.fused_hits,
+                                shard_opens=summary.shard_opens,
+                                shard_hits=summary.shard_hits,
                             )
                         )
                         if summary.task_count >= _GROUP_TIMING_LOG_THRESHOLD:
                             logger.info(
-                                "ConvertExecutor process group done: key=%r tasks=%d wall=%.2fs "
-                                "fused=%d/%d",
+                                "ConvertExecutor process group done: key=%r tasks=%d "
+                                "main_wall=%.2fs worker_wall=%.2fs "
+                                "lazy_init=%.2fs transform=%.2fs fused=%d/%d shard=%d/%d",
                                 group_label,
                                 summary.task_count,
-                                time.perf_counter() - group_t0,
+                                main_wall_s,
+                                summary.worker_wall_s,
+                                summary.lazy_init_s,
+                                summary.transform_s,
                                 summary.fused_loads,
                                 summary.fused_hits,
+                                summary.shard_opens,
+                                summary.shard_hits,
                             )
                         yield from self._drain_result_queue(result_queue, pbar, block=True)
 
@@ -437,6 +483,8 @@ class ConvertExecutor(IConvertExecutor):
                 pool_wait_s=stats.pool_wait_s,
                 fused_loads=stats.fused_loads,
                 fused_hits=stats.fused_hits,
+                shard_opens=stats.shard_opens,
+                shard_hits=stats.shard_hits,
             )
         )
         for result in results:
@@ -445,7 +493,7 @@ class ConvertExecutor(IConvertExecutor):
         if stats.task_count >= _GROUP_TIMING_LOG_THRESHOLD:
             logger.info(
                 "ConvertExecutor group timing: key=%r tasks=%d wall=%.2fs "
-                "lazy_init=%.2fs transform=%.2fs pool_wait=%.2fs fused=%d/%d",
+                "lazy_init=%.2fs transform=%.2fs pool_wait=%.2fs fused=%d/%d shard=%d/%d",
                 group_label,
                 stats.task_count,
                 group_wall_s,
@@ -454,4 +502,6 @@ class ConvertExecutor(IConvertExecutor):
                 stats.pool_wait_s,
                 stats.fused_loads,
                 stats.fused_hits,
+                stats.shard_opens,
+                stats.shard_hits,
             )

@@ -89,6 +89,7 @@ class ParallelSpecConfig(BaseModel):
     intra_group_workers: int | None = None
     # 单组最大任务数；超过则拆成多个子组分散到不同进程，缓解 MoE 大组拖尾
     max_group_size: int | None = None
+    shard_cache_size: int = 1
     # 仅 thread 后端 + NPU 时生效
     worker_device: str = "cpu"
     npu_max_workers: int = 1
@@ -248,6 +249,7 @@ def spec_to_convert_config(
         worker_backend=spec.parallel.backend,
         intra_group_workers=spec.parallel.intra_group_workers,
         max_group_size=spec.parallel.max_group_size,
+        shard_cache_size=spec.parallel.shard_cache_size,
         worker_device=spec.parallel.worker_device,
         npu_max_workers=spec.parallel.npu_max_workers,
     )

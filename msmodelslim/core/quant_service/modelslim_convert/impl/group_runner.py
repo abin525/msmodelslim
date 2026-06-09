@@ -23,6 +23,7 @@ from msmodelslim.core.convert.router import IRRouter
 from msmodelslim.core.convert.tasks import IRResult, IRTask, PortableTensor, RoutedTask
 from msmodelslim.core.quant_service.modelslim_convert.virtual_module import ModelFreeModule
 from msmodelslim.core.quant_service.modelslim_convert.weight_mapping.fused_cache import FusedTensorCache
+from msmodelslim.infra.io.shard_handle_cache import ShardHandleCache
 
 
 def estimate_task_bytes(task: IRTask, catalog: TensorCatalog | None) -> int:
@@ -57,6 +58,8 @@ class GroupRunStats:
     task_count: int = 0
     fused_loads: int = 0
     fused_hits: int = 0
+    shard_opens: int = 0
+    shard_hits: int = 0
 
 
 @dataclass
@@ -115,7 +118,8 @@ class DependencyGroupRunner:
         group_t0 = time.perf_counter()
         pool_wait_s = 0.0
         reader = context.reader
-        cache = FusedTensorCache()
+        fused_cache = FusedTensorCache()
+        shard_cache = ShardHandleCache(max_shards=context.config.parallel.shard_cache_size)
         collector = _TimingCollector()
         results: list[IRResult] = []
 
@@ -126,10 +130,11 @@ class DependencyGroupRunner:
             else:
                 results.append(prepared)
 
-        # reader 在组内挂载 fused cache，使同组 expert 任务复用 3D fused 权重。
-        had_cache_attr = reader is not None and hasattr(reader, "fused_tensor_cache")
+        had_fused_attr = reader is not None and hasattr(reader, "fused_tensor_cache")
+        had_shard_attr = reader is not None and hasattr(reader, "shard_handle_cache")
         if reader is not None:
-            reader.fused_tensor_cache = cache
+            reader.fused_tensor_cache = fused_cache
+            reader.shard_handle_cache = shard_cache
         try:
             if max_workers <= 1:
                 for rt in group:
@@ -162,14 +167,22 @@ class DependencyGroupRunner:
                         completed += 1
         finally:
             if reader is not None:
-                if had_cache_attr:
+                if had_fused_attr:
                     reader.fused_tensor_cache = None
                 else:
                     try:
                         delattr(reader, "fused_tensor_cache")
                     except AttributeError:
                         pass
-            cache.clear()
+                if had_shard_attr:
+                    reader.shard_handle_cache = None
+                else:
+                    try:
+                        delattr(reader, "shard_handle_cache")
+                    except AttributeError:
+                        pass
+            fused_cache.clear()
+            shard_cache.clear()
 
         self._last_stats = GroupRunStats(
             lazy_init_s=collector.lazy_init_s,
@@ -177,8 +190,10 @@ class DependencyGroupRunner:
             lookup_s=collector.lookup_s,
             pool_wait_s=pool_wait_s,
             task_count=collector.task_count,
-            fused_loads=cache.misses,
-            fused_hits=cache.hits,
+            fused_loads=fused_cache.misses,
+            fused_hits=fused_cache.hits,
+            shard_opens=shard_cache.opens,
+            shard_hits=shard_cache.hits,
         )
         self._last_wall_s = time.perf_counter() - group_t0
         return results

@@ -60,6 +60,13 @@ class GroupWorkSummary:
     task_count: int
     fused_loads: int
     fused_hits: int
+    shard_opens: int = 0
+    shard_hits: int = 0
+    lazy_init_s: float = 0.0
+    transform_s: float = 0.0
+    lookup_s: float = 0.0
+    pool_wait_s: float = 0.0
+    worker_wall_s: float = 0.0
 
 
 def convert_dependency_group(payload: GroupWorkPayload) -> GroupWorkSummary:
@@ -99,4 +106,11 @@ def convert_dependency_group(payload: GroupWorkPayload) -> GroupWorkSummary:
         task_count=stats.task_count,
         fused_loads=stats.fused_loads,
         fused_hits=stats.fused_hits,
+        shard_opens=stats.shard_opens,
+        shard_hits=stats.shard_hits,
+        lazy_init_s=stats.lazy_init_s,
+        transform_s=stats.transform_s,
+        lookup_s=stats.lookup_s,
+        pool_wait_s=stats.pool_wait_s,
+        worker_wall_s=runner.last_wall_s,
     )
