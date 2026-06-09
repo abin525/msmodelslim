@@ -40,9 +40,7 @@ spec:
         symmetric: True
         method: "minmax"
       include:
-        - "*self_attn"
-      exclude:
-        - "*blocks.0.self_attn*"
+      - "*self_attn*"
 
   dataset: wan2_2_t2v
 
@@ -56,6 +54,8 @@ spec:
       enable_dump: False
       capture_mode: "args"
       dump_data_dir: ""  # default is save_path
+    model_config:
+      prompt: "A stylish woman walks down a Tokyo street filled with warm glowing neon and animated city signage."
     inference_config:
       size: "1280*720"
       frame_num: 81
