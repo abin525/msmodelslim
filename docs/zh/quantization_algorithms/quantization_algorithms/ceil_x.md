@@ -2,7 +2,7 @@
 
 ## 简介
 
-- **问题**：MXFP4 per-block 量化中，传统方法使用 $s = \lfloor \log_2(\max(|x|)) \rfloor - e_{\text{max}}$ 计算 shared exponent，缩放后数值范围为 $\max(|x|) / 2^s \in [4, 8)$，而 MXFP4 的表示上限为 6.0（max_norm），导致 $\,[6, 8)$ 区间内的大值被截断，引入较大量化误差。
+- **问题**：MXFP4 per-block 量化中，传统方法使用 $s = \lfloor \log_2(\max(|x|)) \rfloor - e_{\text{max}}$ 计算 shared exponent，缩放后数值范围为 $\max(|x|) / 2^s \in [4, 8)$，而 MXFP4 的表示上限为 6.0，导致 $\,[6, 8)$ 区间内的大值被截断，引入较大量化误差。
 - **目标**：通过引入可配置除数 $c$ 配合 `ceil` 操作，将缩放后数值范围压缩至 MXFP4 的可表示区间内，减少大值截断，提升量化精度。
 
 ## 使用前准备
@@ -25,7 +25,7 @@ $$s_{\text{floor}} = \lfloor \log_2(\max(|x|)) \rfloor - e_{\text{max}}$$
 
 $$\frac{\max(|x|)}{2^{s_{\text{floor}}}} = \frac{\max(|x|)}{2^{\lfloor \log_2(\max(|x|)) \rfloor - 2}} = 4 \cdot \frac{\max(|x|)}{2^{\lfloor \log_2(\max(|x|)) \rfloor}} \in [4, 8)$$
 
-由于 $\max(|x|) / 2^{\lfloor \log_2(\max(|x|)) \rfloor} \in [1, 2)$，整体范围落在 $\,[4, 8)$。但 MXFP4 的 max_norm = 6.0，$\,[6, 8)$ 区间内的值被截断，产生较大误差。
+由于 $\max(|x|) / 2^{\lfloor \log_2(\max(|x|)) \rfloor} \in [1, 2)$，整体范围落在 $\,[4, 8)$。但 MXFP4 的表示上限为 6.0，$\,[6, 8)$ 区间内的值被截断，产生较大误差。
 
 **Ceil_X 的改进：**
 
