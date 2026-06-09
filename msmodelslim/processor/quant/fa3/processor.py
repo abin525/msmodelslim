@@ -175,7 +175,7 @@ class FA3QuantProcessor(AutoSessionProcessor):
     def postprocess(self, request: BatchProcessRequest) -> None:
         # 遍历所有 observer，先同步统计量，再创建 IR
         for name, submodule in request.module.named_modules(prefix=request.name):
-            if not isinstance(submodule, _FA3PerHeadObserver) or (name not in self.include) or (name in self.exclude):
+            if not isinstance(submodule, _FA3PerHeadObserver):
                 continue
 
             fa_prefix = name.rsplit('.', 1)[-1]
