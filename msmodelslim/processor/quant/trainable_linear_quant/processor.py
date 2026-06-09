@@ -56,6 +56,79 @@ from .data_handler import get_tlq_block_handler, TLQBlockDataHandler, BlockInput
 
 SUPPORTED_LAYER_TYPES = (torch.nn.Linear,)
 
+# 块训练采样时跨 batch 共享的 input_others 字段（见 TrainableLinearQuantBlockTrainer.sampling_inputs）
+_SHARED_CACHE_KEYS = ("position_ids", "cache_position", "position_embeddings", "freqs")
+
+
+def _merge_input_others(request_datas: List[Tuple[List[Any], Dict[str, Any]]]) -> Dict[str, Any]:
+    """合并input_others数据
+    
+    Args:
+        request_datas: 请求数据列表，每个元素包含input_ids和input_others
+        
+    Returns:
+        合并后的input_others字典
+    """
+    merged_input_others = {}
+
+    # 收集所有input_others
+    for _, input_others in request_datas:
+        for key, value in input_others.items():
+            if key not in merged_input_others:
+                merged_input_others[key] = []
+            merged_input_others[key].append(value)
+
+    # 处理特殊字段
+    for key, value in merged_input_others.items():
+        if isinstance(value, list) and not all(isinstance(v, torch.Tensor) for v in value):
+            if key != "position_embeddings":
+                merged_input_others[key] = value[0] if value else None
+
+    return merged_input_others
+
+
+def _extract_input_ids(request_datas: List[Tuple[List[Any], Dict[str, Any]]]) -> List[Any]:
+    """提取所有input_ids
+
+    Args:
+        request_datas: 请求数据列表
+
+    Returns:
+        所有input_ids的列表
+    """
+    all_input_ids = []
+    for input_ids, _ in request_datas:
+        if isinstance(input_ids, list):
+            all_input_ids.extend(input_ids)
+        else:
+            all_input_ids.append(input_ids[0])
+    return all_input_ids
+
+
+def _convert_request_datas_format(request_datas: List[Tuple[List[Any], Dict[str, Any]]]) -> Tuple[
+    List[Any], Dict[str, Any]]:
+    """将request.datas格式转换为训练器所需的格式
+    
+    Args:
+        request_datas: 请求数据列表
+        
+    Returns:
+        转换后的(input_ids, input_others)元组
+        
+    Raises:
+        ValueError: 当request_datas为空时
+    """
+    if not request_datas:
+        raise ValueError("request_datas不能为空")
+
+    # 提取所有input_ids
+    all_input_ids = _extract_input_ids(request_datas)
+
+    # 合并input_others
+    merged_input_others = _merge_input_others(request_datas)
+    merged_input_others["positional_inputs"] = ()
+
+    return all_input_ids, merged_input_others
 
 def _linear_layer_qconfig_key(block_name: str, submodule_path: str, m: nn.Module) -> str:
     cached = getattr(m, "name", None)
@@ -317,6 +390,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         )
 
     def _run_forward_cpu_outputs(self, request: BatchProcessRequest) -> None:
+        """Run forward passes one at a time, storing outputs on CPU to minimize NPU memory."""
         outputs = []
         for data in request.datas:
             args, kwargs = data
