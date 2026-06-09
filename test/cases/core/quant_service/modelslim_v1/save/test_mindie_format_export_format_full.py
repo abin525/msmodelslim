@@ -128,8 +128,8 @@ def _mindie_expected_desc_value(method_name: str):
         "on_online_rotation_wrapper": "FLOAT",
         "on_float_linear": "FLOAT",
         "on_float_module": "FLOAT",
-        "on_activation_per_token": "FP8_DYNAMIC",
-        "on_activation_per_block": "MXFP4_DYNAMIC",
+        "on_activation_per_token": "Q_FP8_DYNAMIC",
+        "on_activation_per_block": "Q_MXFP4_DYNAMIC",
     }[method_name]
 
 
@@ -227,12 +227,12 @@ class TestMindIEFormatSaver:
     def test_MindIEFormatSaver_json_writes_fp8_dynamic_quant_type_when_on_activation_per_token(self, saver):
         module = SimpleNamespace(x_q_scheme=SimpleNamespace(dtype=QDType.FP8_E4M3, scope=QScope.PER_TOKEN))
         saver.on_activation_per_token("model.layers.0.self_attn.fa3_q", module)
-        saver.json_writer.write.assert_called_once_with("model.layers.0.self_attn.quant_type", "FP8_DYNAMIC")
+        saver.json_writer.write.assert_called_once_with("model.layers.0.self_attn.quant_type", "Q_FP8_DYNAMIC")
 
     def test_MindIEFormatSaver_json_writes_mxfp4_dynamic_quant_type_when_on_activation_per_block(self, saver):
         module = SimpleNamespace(x_q_scheme=SimpleNamespace(dtype=QDType.MXFP4, scope=QScope.PER_BLOCK))
         saver.on_activation_per_block("model.layers.0.self_attn.fa3_q", module)
-        saver.json_writer.write.assert_called_once_with("model.layers.0.self_attn.quant_type", "MXFP4_DYNAMIC")
+        saver.json_writer.write.assert_called_once_with("model.layers.0.self_attn.quant_type", "Q_MXFP4_DYNAMIC")
 
     def test_MindIEFormatSaver_raises_schema_validate_error_when_activation_scheme_invalid(self, saver):
         module = SimpleNamespace(x_q_scheme=SimpleNamespace(dtype=QDType.INT4, scope=QScope.PER_TOKEN))
