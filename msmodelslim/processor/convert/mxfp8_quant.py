@@ -29,7 +29,8 @@ def _materialize_linear(module: nn.Module, context: ConvertContext | None = None
 
     if isinstance(module, ModelFreeLinear):
         if not module.lazy_initialized and context is not None and context.reader is not None:
-            module.lazy_init(context.reader, device=context.config.parallel.worker_device)
+            # convert 计算全程 CPU；NPU 设备解析交由 group_runner 的 lazy_init 处理。
+            module.lazy_init(context.reader, device="cpu")
         weight = getattr(module, "weight", None)
         if weight is None:
             return None

@@ -13,6 +13,20 @@ from __future__ import annotations
 import torch
 
 from msmodelslim.core.convert.protocol import ICheckpointReader
+from msmodelslim.core.quant_service.modelslim_convert.weight_mapping.fused_cache import FusedTensorCache
+
+
+def _load_fused_tensor(reader: ICheckpointReader, fused_key: str, device: str) -> torch.Tensor:
+    """加载 fused 源张量；reader 携带 ``fused_tensor_cache`` 时组内复用，避免重复读盘。"""
+    def _loader() -> torch.Tensor:
+        weight_map = reader.read_weight_map()
+        shard = weight_map[fused_key]
+        return reader.load_tensors({shard: [fused_key]}, device=device)[fused_key]
+
+    cache = getattr(reader, "fused_tensor_cache", None)
+    if not isinstance(cache, FusedTensorCache):
+        return _loader()
+    return cache.get_or_load(fused_key, device, _loader)
 
 
 def load_logical_tensor(
@@ -36,9 +50,7 @@ def load_logical_tensor(
         shard = weight_map[key]
         return reader.load_tensors({shard: [key]}, device=device)[key]
 
-    weight_map = reader.read_weight_map()
-    shard = weight_map[fused_key]
-    fused = reader.load_tensors({shard: [fused_key]}, device=device)[fused_key]
+    fused = _load_fused_tensor(reader, fused_key, device)
 
     expert_id = int(meta["expert_id"])
     projection = meta["projection"]

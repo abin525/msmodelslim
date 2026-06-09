@@ -37,9 +37,18 @@ spec:
       part_file_size: 4
 
   parallel:
-    workers: 4
+    # 鲲鹏 920：192 物理核 / 2TB 内存。计算瓶颈，用多进程突破 GIL，全程 CPU。
+    backend: process
+    # 组间并行进程数：同时处理 64 个 dependency group
+    workers: 64
+    # 组内并行线程数：MoE 同组 experts 并发量化（torch 算子释放 GIL，可多核），且共享 fused 权重缓存
+    intra_group_workers: 3
+    # 注意：经实测，拆分 MoE 大组（max_group_size）会让每个子组重复加载巨大的 3D fused 权重
+    # 并重复 spawn 初始化，开销远超并行收益（512 任务整组 ~30s vs 64 任务子组 ~55s），为负优化。
+    # 故保持不拆分（整组共享 fused 缓存，fused_hits 复用率最高）。
     task_granularity: dependency_group
-    max_inflight_bytes: 2147483648
+    # 在途内存上限。2TB 内存充裕，放宽到 192GB 避免限流成为并发瓶颈
+    max_inflight_bytes: 206158430208
     prefetch_tasks: 2
 
   policy:

@@ -83,6 +83,15 @@ class ParallelSpecConfig(BaseModel):
     max_inflight_bytes: int | None = None
     prefetch_tasks: int = 2
     task_granularity: Literal["ir_task", "dependency_group"] = "dependency_group"
+    # thread: 组内线程池（受 GIL 限制）；process: 组间多进程，纯 CPU 计算并行
+    backend: Literal["thread", "process"] = "process"
+    # process 模式下单个 dependency group 内的线程数；None 时与 workers 相同
+    intra_group_workers: int | None = None
+    # 单组最大任务数；超过则拆成多个子组分散到不同进程，缓解 MoE 大组拖尾
+    max_group_size: int | None = None
+    # 仅 thread 后端 + NPU 时生效
+    worker_device: str = "cpu"
+    npu_max_workers: int = 1
 
 
 class ModelslimConvertServiceConfig(BaseModel):
@@ -167,20 +176,41 @@ def _map_convert_ops(ops: list[ConvertOpConfig]) -> list[WeightOpConfig]:
     return mapped
 
 
+# 源 IR -> (source_format, 额外 tensor 绑定)。决定虚拟树如何绑定权重并供 router 选路。
+_SOURCE_IR_BINDINGS: dict[IRKind, tuple[str, dict[str, str]]] = {
+    IRKind.FP8_BLOCK: (
+        "fp8_block",
+        {"weight": "{module}.weight", "weight_scale_inv": "{module}.weight_scale_inv"},
+    ),
+    IRKind.FLOAT: ("bf16", {"weight": "{module}.weight"}),
+}
+
+
+def _infer_source_ir(route: list[IRKind] | str) -> IRKind:
+    """显式 route 的首元素即源 IR；route=auto 时默认按 FLOAT(bf16) 处理。"""
+    if isinstance(route, list) and route:
+        return route[0]
+    return IRKind.FLOAT
+
+
 def _linears_to_module_and_convert_rules(
     linears: list[LinearConvertConfig],
 ) -> tuple[list[ModuleRule], list[ConvertRule]]:
     module_rules: list[ModuleRule] = []
     convert_rules: list[ConvertRule] = []
     for linear in linears:
+        source_ir = _infer_source_ir(linear.route)
+        source_format, tensor_map = _SOURCE_IR_BINDINGS.get(
+            source_ir, _SOURCE_IR_BINDINGS[IRKind.FLOAT]
+        )
         for pattern in linear.match:
             module_rules.append(
                 ModuleRule(
                     match=pattern,
                     module_kind="linear",
-                    source_format="bf16",
-                    source_ir=IRKind.FLOAT,
-                    tensor_map={"weight": "{module}.weight"},
+                    source_format=source_format,
+                    source_ir=source_ir,
+                    tensor_map=dict(tensor_map),
                 ),
             )
             convert_rules.append(
@@ -215,6 +245,11 @@ def spec_to_convert_config(
         max_inflight_bytes=spec.parallel.max_inflight_bytes,
         prefetch_tasks=spec.parallel.prefetch_tasks,
         task_granularity=spec.parallel.task_granularity,
+        worker_backend=spec.parallel.backend,
+        intra_group_workers=spec.parallel.intra_group_workers,
+        max_group_size=spec.parallel.max_group_size,
+        worker_device=spec.parallel.worker_device,
+        npu_max_workers=spec.parallel.npu_max_workers,
     )
 
     return ConvertConfig(
