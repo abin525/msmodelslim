@@ -107,7 +107,8 @@ class MinmaxTuneOp(TLQOp):
             return
         max_scale = self._clamped_scale(ctx, self.MAX_KEY, default=1.0)
         if isinstance(max_scale, torch.Tensor):
-            ctx.block_max = ctx.block_max * max_scale.unsqueeze(-1).to(ctx.block_max.device)
+            target_shape = [-1] + [1] * (ctx.block_max.dim() - 1)
+            ctx.block_max = ctx.block_max * max_scale.reshape(target_shape).to(ctx.block_max.device)
         else:
             ctx.block_max = ctx.block_max * float(max_scale)
 
