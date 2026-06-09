@@ -40,6 +40,7 @@ $$\frac{\max(|x|)}{2^s} = \frac{\max(|x|)}{2^{\text{ceil}(\log_2(\max(|x|)/c))}}
 当 $\max(|x|) \in (c/2, c]$ 时，$\log_2(\max/c) \in (-1, 0]$，$\text{ceil}=0$，缩放后值为 $\max(|x|) \in (c/2, c]$；当 $\max(|x|) \in (c, 2c)$ 时，$\log_2(\max/c) \in (0, 1)$，$\text{ceil}=1$，缩放后值为 $\max(|x|)/2 \in (c/2, c)$。因此缩放后数值范围被压缩到 $(c/2, c]$。
 
 默认 $c = 7.25$ 时，缩放后数值范围为 $(3.625, 7.25]$。相比传统方法的 $[4, 8)$：
+
 - 下界从 $4$ 降至 $3.625$，为小值保留了更大的表示范围，提升小值量化精度
 - $[6, 8)$ 区间仅剩 $(6, 7.25]$ 仍存在轻微截断，截断比例显著减小
 
@@ -49,21 +50,8 @@ $$\frac{\max(|x|)}{2^s} = \frac{\max(|x|)}{2^{\text{ceil}(\log_2(\max(|x|)/c))}}
 2. **Ceil_X 缩放**：对每个数据块计算 shared exponent：
    $$s = \text{ceil}\left(\log_2\left(\frac{\max(|x|)}{c} + \epsilon\right)\right) - e_{\text{max}}$$
    其中 $c$ 是可配置的除数（ceil_x_value），$\epsilon = 9.6 \times 10^{-7}$ 为数值稳定项，$e_{\text{max}} = 2^{e_{\text{bits}}-1} = 2$。
-3. **量化**：对每个 block 内的元素，根据 shared exponent $s$ 完成 MXFP4 量化：
-   $$p = \text{clip}\left(\left\lfloor \log_2\left(\frac{|x|}{2^s}\right) \right\rfloor,\; -2^{e_{\text{bits}}-1}+2,\; e_{\text{max}}\right)$$
-   $$x_q = \text{sign}(x) \cdot \frac{\left\lfloor \frac{|x|}{2^s} \cdot 2^{m-2} + 0.5 \right\rfloor}{2^{m-2}} \cdot 2^{p}$$
-   其中 $m = 3$ 为 MXFP4 的 mantissa 位数。
-4. **反量化**：
-   $$\hat{x} = x_q \cdot 2^{s}$$
-5. **自适应搜索（可选）**：在 $\,[c_{\text{min}}, c_{\text{max}}]$ 范围内以步长 $c_{\text{step}}$ 搜索使 MSE 最小的除数 $c$：
+3. **自适应搜索（可选）**：在 $\,[c_{\text{min}}, c_{\text{max}}]$ 范围内以步长 $c_{\text{step}}$ 搜索使 MSE 最小的除数 $c$：
    $$c^* = \arg\min_{c \in [c_{\text{min}}, c_{\text{max}}]} \sum_{\text{blocks}} \|x - \hat{x}(c)\|^2$$
-
-### 与 floor 缩放的关键区别
-
-传统 MXFP4 使用 $s = \lfloor \log_2(\max(|x|)) \rfloor$，缩放步长为 $2^s$。Ceil_X 的 ceil + 除数机制可使 shared exponent 偏小，从而：
-
-- **当 $c > 1$ 时**：$\log_2(\max(|x|)/c) < \log_2(\max(|x|))$，`ceil` 后可能比 `floor` 小 1，量化步长减半，精度提升。
-- **c 的取值权衡**：$c$ 越大，shared exponent 越小，量化步长越小，精度越高；但过大的 $c$ 可能导致 $\max(|x|)/c$ 过小，`ceil` 后 shared exponent 过小，量化值超出 MXFP4 的表示范围（$\,[-6, 6]$）。默认值 7.25 经经验验证为最优平衡点。
 
 ### 实现
 
