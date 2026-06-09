@@ -85,8 +85,7 @@ class Wan2Point2Adapter(BaseModelAdapter,
                         FA3QuantAdapterInterface,
                         OnlineQuaRotInterface,
                         IterSmoothInterface,
-                        
-                        
+                        OASQInterface,
                         ):
     def __init__(self,
                  model_type: str,

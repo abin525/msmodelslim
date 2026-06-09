@@ -69,6 +69,11 @@ class TrainableLinearQuantBlockTrainer:
         return SignSGD
 
     @staticmethod
+    def _clean_input_others(input_others: dict) -> None:
+        """Remove keys not meant for block forward."""
+        input_others.pop("output_attentions", None)
+
+    @staticmethod
     def scale_loss_and_backward(loss):
         scale_loss = loss * 1000
         scale_loss.backward()
@@ -95,18 +100,28 @@ class TrainableLinearQuantBlockTrainer:
         for key in input_others.keys():
             if "positional_inputs" in key:
                 continue
-            if (key not in share_cache_keys or len(indices) == 1) and not isinstance(
+            if key not in share_cache_keys and not isinstance(
                     input_others[key], (str, bool, type(None))
             ):
                 current_input_others[key] = None
                 if input_others[key] is not None:
-                    current_input_others[key] = [input_others[key][i] for i in indices]
-                    if len(indices) == 1:
-                        current_input_others[key] = current_input_others[key][0]
+                    if isinstance(input_others[key], list):
+                        if len(input_others[key]) >= max(indices) + 1:
+                            current_input_others[key] = [input_others[key][i] for i in indices]
+                        else:
+                            current_input_others[key] = input_others[key]
                     else:
+                        current_input_others[key] = input_others[key]
+                    if len(indices) == 1 and isinstance(current_input_others[key], (list, tuple)):
+                        current_input_others[key] = current_input_others[key][0]
+                    elif len(indices) > 1:
                         try:
                             current_input_others[key] = torch.cat(current_input_others[key], dim=0)
-                        except TypeError:
+                        except (TypeError, RuntimeError):
+                            pass
+                        try:
+                            current_input_others[key] = torch.cat(current_input_others[key], dim=0)
+                        except (TypeError, RuntimeError):
                             pass
             else:
                 current_input_others[key] = input_others[key]
@@ -186,6 +201,7 @@ class TrainableLinearQuantBlockTrainer:
                     current_input_ids = self.to_device(current_input_ids, device)
                     current_input_others = self.to_device(current_input_others, device)
                 current_input_tuple = current_input_others.pop("positional_inputs", None)
+                self._clean_input_others(current_input_others)
                 if self.amp:
                     with autocast(device_type=device.split(":")[0], dtype=self.amp_dtype):  # pragma: no cover
                         output_q = block(current_input_ids, *current_input_tuple, **current_input_others)

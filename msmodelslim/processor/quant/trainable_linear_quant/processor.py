@@ -20,6 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 
 
+import gc
 from typing import Any, Dict, List, Literal, Optional, Set, Tuple
 
 from collections import defaultdict
@@ -55,7 +56,7 @@ from .tlq_utils.trainer import TrainableLinearQuantBlockTrainer
 SUPPORTED_LAYER_TYPES = (torch.nn.Linear,)
 
 # 块训练采样时跨 batch 共享的 input_others 字段（见 TrainableLinearQuantBlockTrainer.sampling_inputs）
-_SHARED_CACHE_KEYS = ("position_ids", "cache_position", "position_embeddings")
+_SHARED_CACHE_KEYS = ("position_ids", "cache_position", "position_embeddings", "freqs")
 
 
 def _merge_input_others(request_datas: List[Tuple[List[Any], Dict[str, Any]]]) -> Dict[str, Any]:
@@ -87,17 +88,17 @@ def _merge_input_others(request_datas: List[Tuple[List[Any], Dict[str, Any]]]) -
 
 def _extract_input_ids(request_datas: List[Tuple[List[Any], Dict[str, Any]]]) -> List[Any]:
     """提取所有input_ids
-    
+
     Args:
         request_datas: 请求数据列表
-        
+
     Returns:
         所有input_ids的列表
     """
     all_input_ids = []
     for input_ids, _ in request_datas:
         if isinstance(input_ids, list):
-            all_input_ids.extend(input_ids[0])
+            all_input_ids.extend(input_ids)
         else:
             all_input_ids.append(input_ids[0])
     return all_input_ids
@@ -224,11 +225,12 @@ def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLine
         ext={
             "scale": scale,
             "offset": offset,
-            "group_size": group_size
+            "group_size": group_size,
+            "axes": -1,
         }
     )
     x_q_scheme: QScheme = orig_layer.act_qconfig.to_scheme()
-    x_q_param = QParam(scheme=x_q_scheme)
+    x_q_param = QParam(scheme=x_q_scheme, ext={})
     w_q = QStorage(dtype=w_q_scheme.dtype, value=orig_layer.weight)
 
     get_logger().debug(f"Fake quantizer parameters: weight_scheme={w_q_scheme}, activation_scheme={x_q_scheme}")
@@ -418,18 +420,51 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             block_name,
         )
 
+    def _run_forward_cpu_outputs(self, request: BatchProcessRequest) -> None:
+        """Run forward passes one at a time, storing outputs on CPU to minimize NPU memory."""
+        outputs = []
+        for data in request.datas:
+            args, kwargs = data
+            if args or kwargs:
+                output = request.module(*args, **kwargs)
+                if isinstance(output, (tuple, list)):
+                    outputs.append(tuple(o.cpu() if isinstance(o, torch.Tensor) else o for o in output))
+                elif isinstance(output, torch.Tensor):
+                    outputs.append(output.cpu())
+                else:
+                    outputs.append(output)
+                gc.collect()
+                if hasattr(torch, 'npu'):
+                    torch.npu.empty_cache()
+        request.outputs = outputs
+
     def preprocess(self, request: BatchProcessRequest) -> None:
         self.device = next(request.module.parameters()).device.type
 
-        self._run_forward_if_need(request)
+        self._log_npu_mem("BEFORE_FORWARD")
+        self._run_forward_cpu_outputs(request)
+        self._log_npu_mem("AFTER_FORWARD")
         self.float_output = [output[0] for output in request.outputs]
-        get_logger().debug(f"Captured {len(self.float_output)} float outputs")
+        request.outputs = None
+        gc.collect()
+        if hasattr(torch, 'npu'):
+            torch.npu.empty_cache()
+        self._log_npu_mem("AFTER_CLEANUP")
+        get_logger().info(f"Captured {len(self.float_output)} float outputs")
 
         with torch.device(device=self.device):
             wrappers_by_path = self._wrap_block_linears(request.name, request.module)
             self._install_tlq_ops(request.name, request.module, wrappers_by_path)
+        self._log_npu_mem("AFTER_WRAPPING")
+
+    def _log_npu_mem(self, tag: str) -> None:
+        if hasattr(torch, 'npu'):
+            allocated = torch.npu.memory_allocated() / 1024**3
+            reserved = torch.npu.memory_reserved() / 1024**3
+            get_logger().info(f"[MEM {tag}] allocated={allocated:.2f}GB, reserved={reserved:.2f}GB")
 
     def process(self, request: BatchProcessRequest) -> None:
+        self._log_npu_mem("BEFORE_TRAINING")
         get_logger().info(f"Starting quantization training with {self.train_config.iters} iterations")
 
         trainer = TrainableLinearQuantBlockTrainer(
@@ -442,7 +477,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         )
 
         input_ids, input_others = _convert_request_datas_format(request.datas)
-        get_logger().debug(f"Converted input data: {len(input_ids)} input_ids, {len(input_others)} input_others")
+        get_logger().info(f"TLQ training: {len(input_ids)} samples, {len(input_others)} input keys")
 
         if self.quantized_output is not None:
             input_ids = self.quantized_output
