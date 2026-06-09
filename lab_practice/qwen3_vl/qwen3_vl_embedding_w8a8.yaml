@@ -61,6 +61,8 @@ spec:
         - "*"
       exclude:
         - "model.language_model.layers.*.mlp.down_proj"
+        - "model.language_model.layers.*.mlp.up_proj"
+        - "model.language_model.layers.*.mlp.gate_proj"
         - "*linear_fc2"
         - "*merger*"
         - "model.visual.blocks.*.attn.proj*"

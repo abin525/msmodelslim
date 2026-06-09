@@ -23,8 +23,6 @@
 | Qwen3-VL-Reranker-2B  | [Qwen3-VL-Reranker-2B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Reranker-2B)   | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 |
 | Qwen3-VL-Reranker-8B  | [Qwen3-VL-Reranker-8B](https://www.modelscope.cn/models/Qwen/Qwen3-VL-Reranker-8B)   | W8A8量化 | vLLM Ascend v0.19.0及之后版本支持 |
 
-**说明：**
-  点击量化命令列中的链接可跳转到对应的具体量化命令。
 
 ### 使用案例
 
@@ -57,10 +55,10 @@ msmodelslim quant --model_path /path/to/Qwen3-VL-Reranker-2B \
 --quant_type w8a8
   ```
 
-- 更多参数配置要求，请参考 [参数说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md)
+- 更多参数配置要求，请参考《[参数说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md)》。
 
 
-**说明：**
-
-- Qwen3-VL-Embedding & Qwen3-VL-Reranker 默认精度为`bfloat16`，若修改模型权重路径下`config.json`中的`torch_dtype`为`float16`进行量化，可能会导致模型精度异常。
-- 若硬件只支持float16精度推理（例如Atlas 300I/300T系列），建议采用默认精度`bfloat16`量化后将模型权重路径下`config.json`中的`torch_dtype`修改为`float16`进行推理。
+> [!Note] 说明
+>
+> - Qwen3-VL-Embedding & Qwen3-VL-Reranker 默认精度为`bfloat16`，建议在支持bfloat16精度的设备上量化权重，若修改模型权重路径下`config.json`中的`torch_dtype`为`float16`进行量化，可能会导致模型精度异常。
+> - 若硬件只支持bfloat16精度推理（例如Atlas 300I/300T系列），建议采用默认精度`bfloat16`量化后将模型权重路径下`config.json`中的`torch_dtype`修改为`float16`进行推理。
