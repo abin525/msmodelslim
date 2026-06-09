@@ -477,3 +477,158 @@ def test_init_model_given_load_model_raises_when_called_then_restore_initialize_
     assert target.PreTrainedModel._initialize_missing_keys is original
     # 当前实现在异常路径不会恢复 num_hidden_layers，这里仅看护 monkey patch 回滚
     assert adapter.config.text_config.num_hidden_layers == 1
+
+
+def _fake_deepseek_module():
+    class M:
+        @staticmethod
+        def apply_rotary_pos_emb(q, k, *args, **kwargs):
+            return q, k
+    return M()
+
+
+def _make_root_with_attention():
+    class FakeAttention(nn.Module):
+        def forward(self, x):
+            return x
+
+    class RootModule(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.attn = FakeAttention()
+
+    return RootModule()
+
+
+def test_inject_fa3_placeholders_injects_submodules_when_should_inject_returns_true(monkeypatch):
+    adapter = _adapter()
+    root = _make_root_with_attention()
+    monkeypatch.setattr(target, "import_module", lambda *_: _fake_deepseek_module())
+
+    adapter.inject_fa3_placeholders("root", root, lambda name: True)
+
+    assert hasattr(root.attn, 'fa_q')
+    assert hasattr(root.attn, 'fa_k')
+    assert hasattr(root.attn, 'fa_v')
+    assert isinstance(root.attn.fa_q, target.FA3QuantPlaceHolder)
+    assert isinstance(root.attn.fa_k, target.FA3QuantPlaceHolder)
+    assert isinstance(root.attn.fa_v, target.FA3QuantPlaceHolder)
+    assert root.attn.fa_q.get_ratio() == pytest.approx(0.9999)
+    assert root.attn.fa_k.get_ratio() == pytest.approx(0.9999)
+    assert root.attn.fa_v.get_ratio() == pytest.approx(1.0)
+
+
+def test_inject_fa3_placeholders_skips_module_when_should_inject_returns_false():
+    adapter = _adapter()
+    root = _make_root_with_attention()
+
+    adapter.inject_fa3_placeholders("root", root, lambda name: False)
+
+    assert not hasattr(root.attn, 'fa_q')
+    assert not hasattr(root.attn, 'fa_k')
+    assert not hasattr(root.attn, 'fa_v')
+
+
+def test_inject_fa3_placeholders_skips_non_attention_modules():
+    class FakeMLP(nn.Module):
+        def forward(self, x):
+            return x
+
+    class RootModule(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.mlp = FakeMLP()
+
+    adapter = _adapter()
+    root = RootModule()
+
+    adapter.inject_fa3_placeholders("root", root, lambda name: True)
+
+    assert not hasattr(root.mlp, 'fa_q')
+
+
+def test_inject_fa3_placeholders_calls_should_inject_with_full_name():
+    adapter = _adapter()
+    root = _make_root_with_attention()
+    called_names = []
+
+    adapter.inject_fa3_placeholders("my_root", root, lambda name: (called_names.append(name), True)[1])
+
+    assert called_names == ["my_root.attn"]
+
+
+def test_inject_fa3_placeholders_uses_name_only_when_root_name_empty():
+    adapter = _adapter()
+    root = _make_root_with_attention()
+    called_names = []
+
+    adapter.inject_fa3_placeholders("", root, lambda name: (called_names.append(name), True)[1])
+
+    assert called_names == ["attn"]
+
+
+def test_inject_fa3_placeholders_wraps_forward_when_should_inject_returns_true(monkeypatch):
+    adapter = _adapter()
+    root = _make_root_with_attention()
+    original_forward = root.attn.forward
+    monkeypatch.setattr(target, "import_module", lambda *_: _fake_deepseek_module())
+
+    adapter.inject_fa3_placeholders("root", root, lambda name: True)
+
+    assert root.attn.forward is not original_forward
+
+
+def test_inject_fa3_placeholders_does_not_wrap_forward_when_should_inject_returns_false():
+    adapter = _adapter()
+    root = _make_root_with_attention()
+    original_forward = root.attn.forward
+
+    adapter.inject_fa3_placeholders("root", root, lambda name: False)
+
+    assert root.attn.forward is original_forward
+
+
+def test_inject_fa3_placeholders_handles_multiple_attention_modules(monkeypatch):
+    class FakeAttention(nn.Module):
+        def forward(self, x):
+            return x
+
+    class RootModule(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.attn0 = FakeAttention()
+            self.attn1 = FakeAttention()
+
+    adapter = _adapter()
+    root = RootModule()
+    monkeypatch.setattr(target, "import_module", lambda *_: _fake_deepseek_module())
+
+    adapter.inject_fa3_placeholders("root", root, lambda name: True)
+
+    assert hasattr(root.attn0, 'fa_q')
+    assert hasattr(root.attn0, 'fa_k')
+    assert hasattr(root.attn0, 'fa_v')
+    assert hasattr(root.attn1, 'fa_q')
+    assert hasattr(root.attn1, 'fa_k')
+    assert hasattr(root.attn1, 'fa_v')
+
+
+def test_inject_fa3_placeholders_selectively_injects_based_on_should_inject(monkeypatch):
+    class FakeAttention(nn.Module):
+        def forward(self, x):
+            return x
+
+    class RootModule(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.attn0 = FakeAttention()
+            self.attn1 = FakeAttention()
+
+    adapter = _adapter()
+    root = RootModule()
+    monkeypatch.setattr(target, "import_module", lambda *_: _fake_deepseek_module())
+
+    adapter.inject_fa3_placeholders("root", root, lambda name: "attn0" in name)
+
+    assert hasattr(root.attn0, 'fa_q')
+    assert not hasattr(root.attn1, 'fa_q')
