@@ -141,38 +141,20 @@ ${SAVE_PATH}/
 └── aisbench_output/      # AISBench 详细输出
 ```
 
-- **量化模型权重**
-  - **路径**：`${SAVE_PATH}/quant_model`
-  - **说明**：保存最后一次迭代生成的量化模型权重文件。根据量化配置中 `save` 字段指定的保存器类型。
-
-- **调优历史记录**
-  - **路径**：`${SAVE_PATH}/history`
-  - **说明**：保存所有迭代的调优历史记录，包括：
-    - `history.yaml`：调优历史索引文件，记录每次迭代的基本信息（配置ID、精度指标等）
-    - `accuracy.yaml`：精度缓存文件，记录已评估过的评估配置和量化配置的精度结果，用于中断恢复时复用评估结果。
-    - 每次迭代的量化配置 YAML 文件：以配置 ID 命名的 YAML 文件，记录每次迭代使用的量化配置
-
-- **vLLM 服务日志**
-  - **路径**：`${SAVE_PATH}/vllm_server.log`
-  - **说明**：记录最近一次 vLLM-Ascend 服务启动和运行过程中的日志信息，包括模型加载、服务启动、推理请求处理等日志。
-
-- **AISBench 评估日志**
-  - **路径**：`${SAVE_PATH}/aisbench_logs`
-  - **说明**：保存每次迭代的 AISBench 评估日志文件，记录每次迭代的评估过程日志。
-
-- **AISBench 详细输出**
-  - **路径**：`${SAVE_PATH}/aisbench_output`
-  - **说明**：保存每次迭代的 AISBench 详细评估输出，包含评估任务配置、推理和评估日志、推理结果、精度评估结果及汇总报告等文件。
-
-- **最终量化配置 YAML**
-  - **路径**（精度达标且写入最佳实践库时）：若设置了环境变量 `MSMODELSLIM_CUSTOM_PRACTICE_REPO`，会在该路径下按模型谱系生成目录并写入 YAML，如 `qwen3/xxx.yaml`。
-  - **说明**：未设置 `MSMODELSLIM_CUSTOM_PRACTICE_REPO` 时**不会**写入最佳实践库；此时可在 `${SAVE_PATH}/history` 中查看各次迭代的量化配置与精度结果，并根据需要自行选择对应的 `<config_id>.yaml` 进行复现。写入最佳实践库的 YAML 可直接用于后续模型量化任务。若因达到最大迭代次数或超时而停止，则不会向最佳实践库写入最终配置。
+| 目录 | 路径 | 说明 |
+| --- | --- | --- |
+| 量化模型权重 | `${SAVE_PATH}/quant_model` | 保存最后一次迭代生成的量化模型权重文件。根据量化配置中 `save` 字段指定的保存器类型。 |
+| 调优历史记录 | `${SAVE_PATH}/history` | 保存所有迭代的调优历史记录，包括 `history.yaml`（调优历史索引）、`accuracy.yaml`（精度缓存）及各次迭代的 `<config_id>.yaml`（量化配置）。 |
+| vLLM 服务日志 | `${SAVE_PATH}/vllm_server.log` | 记录最近一次 vLLM-Ascend 服务启动和运行过程中的日志信息，包括模型加载、服务启动、推理请求处理等日志。 |
+| AISBench 评估日志 | `${SAVE_PATH}/aisbench_logs` | 保存每次迭代的 AISBench 评估日志文件，记录每次迭代的评估过程日志。 |
+| AISBench 详细输出 | `${SAVE_PATH}/aisbench_output` | 保存每次迭代的 AISBench 详细评估输出，包含评估任务配置、推理和评估日志、推理结果、精度评估结果及汇总报告等文件。 |
+| 最终量化配置 YAML | 精度达标且写入最佳实践库时：由 `MSMODELSLIM_CUSTOM_PRACTICE_REPO` 指定路径下按模型谱系生成（如 `qwen3/xxx.yaml`） | 未设置 `MSMODELSLIM_CUSTOM_PRACTICE_REPO` 时**不会**写入最佳实践库；可在 `${SAVE_PATH}/history` 中查看各次迭代配置与精度并选择 `<config_id>.yaml` 复现。写入最佳实践库的 YAML 可直接用于后续量化；若因达到最大迭代次数或超时而停止，则不会写入最终配置。 |
 
 ## 附录
 
 ### 相关资料
 
-- **配置协议**：调优配置文件的详细说明，可以参考 [自动调优配置协议说明](configuration_protocols.md)。完整的配置文件示例，可以参考 [example](example)。
+- **配置协议**：调优配置文件的详细说明，可以参考 [《自动调优配置协议说明》](configuration_protocols.md)。完整的配置文件示例，可以参考 [example](example)。
 - **调优算法**：对于自动调优支持的多种策略和算法，可以参考相关文档：
-  - [Standing High 调优算法](../../quantization_algorithms/auto_tuning_strategies/standing_high.md)：基于量化回退层选择和离群值抑制策略的自动调优算法
-  - [Standing High With Experience 调优算法](../../quantization_algorithms/auto_tuning_strategies/standing_high_with_experience.md)：基于专家经验的摸高算法策略
+  - [《Standing High 调优算法》](../../quantization_algorithms/auto_tuning_strategies/standing_high.md)：基于量化回退层选择和离群值抑制策略的自动调优算法
+  - [《Standing High With Experience 调优算法》](../../quantization_algorithms/auto_tuning_strategies/standing_high_with_experience.md)：基于专家经验的摸高算法策略
