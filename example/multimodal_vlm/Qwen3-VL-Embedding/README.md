@@ -61,4 +61,4 @@ msmodelslim quant --model_path /path/to/Qwen3-VL-Reranker-2B \
 > [!Note] 说明
 >
 > - Qwen3-VL-Embedding & Qwen3-VL-Reranker 默认精度为`bfloat16`，建议在支持bfloat16精度的设备上量化权重，若修改模型权重路径下`config.json`中的`torch_dtype`为`float16`进行量化，可能会导致模型精度异常。
-> - 若硬件只支持bfloat16精度推理（例如Atlas 300I/300T系列），建议采用默认精度`bfloat16`量化后将模型权重路径下`config.json`中的`torch_dtype`修改为`float16`进行推理。
+> - 若硬件只支持float16精度推理（例如Atlas 300I/300T系列），建议采用默认精度`bfloat16`量化后将模型权重路径下`config.json`中的`torch_dtype`修改为`float16`进行推理。
