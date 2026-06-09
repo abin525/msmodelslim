@@ -88,7 +88,7 @@ class LayerTrainer:
                     
                     quant_output = request.module(device_args, **device_kwargs)[0]
                     loss = self.loss_fn(quant_output.to(device), float_out.to(device))
-                    mse += loss.detach().cpu()
+                    mse += loss.detach().cpu().item()
                     loss = loss / loss.clone().detach()
                     optimizer.zero_grad()
                     loss.backward()

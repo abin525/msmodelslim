@@ -24,6 +24,8 @@ import torch.nn as nn
 from msmodelslim.utils.exception import UnexpectedError, UnsupportedError, SchemaValidateError
 from msmodelslim.processor.flat_quant.flat_quant_utils.utils import get_init_weight, get_inverse
 
+TRANS_MATRIX_MAX_SIZE=256
+
 
 class SingleTransMatrix(nn.Module):
     """基础变换矩阵类，支持左乘或右乘输入张量，用于实现可学习的线性变换。"""
@@ -213,6 +215,162 @@ class GeneralMatrixTrans(nn.Module):
 
     def to_eval_mode(self):
         """统一切换所有子模块至评估模式，触发重参数化，用于推理前优化。"""
+        self.left_trans.to_eval_mode()
+        self.right_trans.to_eval_mode()
+        if self.diag_trans is not None:
+            self.diag_trans.to_eval_mode()
+
+    def get_save_params(self):
+        """返回需要保存的变换参数（左、右矩阵），支持模型回退模式。"""
+        return {**self.left_trans.get_save_params(), **self.right_trans.get_save_params()}
+
+
+class BlockDiagSingleTransMatrix(nn.Module):
+    """分块对角变换矩阵：仅对角线上的块有值，其余位置为0。
+    支持独立参数（每个块拥有自己的变换矩阵）或共享参数（所有块引用同一个变换矩阵）。
+    每个对角块为 SVDSingleTransMatrix 或 InvSingleTransMatrix。
+    训练模式下逐块应用变换以节省显存，评估模式下使用完整分块对角矩阵。
+    """
+
+    def __init__(self, block_size, num_blocks, direction="left", shared=False, tran_type="svd"):
+        super().__init__()
+        self.block_size = block_size
+        self.num_blocks = num_blocks
+        self.total_size = block_size * num_blocks
+        self.direction = direction
+        self._eval_mode = False
+        self.shared = shared
+
+        TranMatrix = SVDSingleTransMatrix if tran_type == "svd" else InvSingleTransMatrix
+
+        if shared:
+            self.block = TranMatrix(block_size, direction=direction)
+        else:
+            self.blocks = nn.ModuleList([
+                TranMatrix(block_size, direction=direction)
+                for _ in range(num_blocks)
+            ])
+
+    def __repr__(self):
+        return (f"{self.__class__.__name__}(eval_mode={self._eval_mode}, "
+                f"block_size={self.block_size}, num_blocks={self.num_blocks}, "
+                f"shared={self.shared}, direction={self.direction})")
+
+    def _get_block(self, idx):
+        """获取第 idx 个对角块的变换矩阵模块。"""
+        if self.shared:
+            return self.block
+        return self.blocks[idx]
+
+    def get_matrix(self, inv_t=False):
+        """构建完整的分块对角矩阵。评估模式下从缓冲区读取，训练模式下动态计算。"""
+        if self._eval_mode:
+            return self.matrix_inv_t if inv_t else self.matrix
+        block_matrices = [self._get_block(i).get_matrix(inv_t=inv_t) for i in range(self.num_blocks)]
+        return torch.block_diag(*block_matrices)
+
+    def forward(self, inp, inv_t=False):
+        """对输入张量应用分块对角变换。训练模式下逐块应用以节省显存，评估模式下使用完整矩阵。"""
+        if self._eval_mode:
+            matrix = self.matrix_inv_t if inv_t else self.matrix
+            if self.direction == "right":
+                init_shape = inp.shape
+                inp = inp.reshape(-1, matrix.shape[0])
+                return (inp @ matrix.to(inp)).reshape(init_shape)
+            elif self.direction == "left":
+                init_shape = inp.shape
+                inp = inp.reshape(-1, self.total_size, init_shape[-1] // self.total_size)
+                return (matrix.T.to(inp) @ inp).reshape(init_shape)
+            else:
+                raise SchemaValidateError(
+                    f"Invalid transformation direction: {self.direction}. "
+                    "Only 'left' or 'right' are supported."
+                )
+
+        # 训练模式：逐块应用变换，避免构建完整分块对角矩阵
+        init_shape = inp.shape
+
+        if self.direction == "left":
+            right_dim = init_shape[-1] // self.total_size
+            inp_reshaped = inp.reshape(-1, self.num_blocks, self.block_size, right_dim)
+            outputs = []
+            for i in range(self.num_blocks):
+                block_matrix = self._get_block(i).get_matrix(inv_t=inv_t).T.to(inp)
+                outputs.append(block_matrix @ inp_reshaped[:, i])
+            return torch.stack(outputs, dim=1).reshape(init_shape)
+
+        elif self.direction == "right":
+            inp_reshaped = inp.reshape(-1, self.num_blocks, self.block_size)
+            outputs = []
+            for i in range(self.num_blocks):
+                block_matrix = self._get_block(i).get_matrix(inv_t=inv_t).to(inp)
+                outputs.append(inp_reshaped[:, i] @ block_matrix)
+            return torch.stack(outputs, dim=1).reshape(init_shape)
+
+        else:
+            raise SchemaValidateError(
+                f"Invalid transformation direction: {self.direction}. "
+                "Only 'left' or 'right' are supported."
+            )
+
+    def reparameterize(self):
+        """重参数化：将可学习参数固化为固定分块对角矩阵缓冲区，释放动态参数以节省内存。"""
+        self.matrix = self.get_matrix()
+        self.matrix_inv_t = self.get_matrix(inv_t=True)
+        if self.shared:
+            del self.block
+        else:
+            del self.blocks
+        self._eval_mode = True
+
+    def to_eval_mode(self):
+        """切换至评估模式：触发重参数化，冻结参数，提升推理效率。"""
+        if not self._eval_mode:
+            with torch.no_grad():
+                self.reparameterize()
+            self._eval_mode = True
+
+    def get_save_params(self):
+        """返回需要保存的参数字典，用于模型序列化。"""
+        return {self.direction + "_trans": self.get_matrix()}
+
+
+class BlockDiagGeneralMatrixTrans(nn.Module):
+    """分块对角通用矩阵变换：左矩阵为分块对角变换，右矩阵为常规变换，
+    组合形式为 L_block_diag @ diag_trans(X) @ R。
+    适用于 LinearLinearPair 在 TP 行并行切分场景下的变换，
+    每个 TP 卡可独立应用对应的对角块，无需跨卡通信。
+    """
+
+    def __init__(self, left_block_size, num_blocks, right_size,
+                 shared_left=False, add_diag=False, diag_init_para=None,
+                 tran_type="svd"):
+        super().__init__()
+        self.left_trans = BlockDiagSingleTransMatrix(
+            block_size=left_block_size,
+            num_blocks=num_blocks,
+            direction="left",
+            shared=shared_left,
+            tran_type=tran_type,
+        )
+        TranMatrix = SVDSingleTransMatrix if tran_type == "svd" else InvSingleTransMatrix
+        self.right_trans = TranMatrix(right_size, direction="right")
+        self.diag_trans = DiagonalTransMatrix(
+            left_block_size * num_blocks * right_size, diag_init_para
+        ) if add_diag else None
+
+    def forward(self, inp, inv_t=False):
+        """按顺序应用变换：对角缩放 → 右乘 → 分块对角左乘。"""
+        if self.diag_trans is not None:
+            inp = self.diag_trans(inp, inv_t=inv_t)
+        if self.right_trans is not None:
+            inp = self.right_trans(inp, inv_t=inv_t)
+        if self.left_trans is not None:
+            inp = self.left_trans(inp, inv_t=inv_t)
+        return inp
+
+    def to_eval_mode(self):
+        """统一切换所有子模块至评估模式，触发重参数化。"""
         self.left_trans.to_eval_mode()
         self.right_trans.to_eval_mode()
         if self.diag_trans is not None:

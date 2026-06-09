@@ -29,6 +29,8 @@ __all__ = [
     'asym_quant',
     'asym_dequant',
     'GeneralMatrixTrans',
+    'BlockDiagSingleTransMatrix',
+    'BlockDiagGeneralMatrixTrans',
     'SVDSingleTransMatrix',
     'InvSingleTransMatrix',
     'DiagonalTransMatrix'
@@ -51,6 +53,7 @@ from .flat_quant_manager import FlatQuantLayerManager
 
 from .structure_pair import (
     StructurePair,
+    StructurePairConfig,
     NormLinearPair,
     MLPLinearLinearPair,
     MLPNormLinearPair,
@@ -59,6 +62,8 @@ from .structure_pair import (
 )
 from .trans_matrix import (
     GeneralMatrixTrans,
+    BlockDiagSingleTransMatrix,
+    BlockDiagGeneralMatrixTrans,
     SVDSingleTransMatrix,
     InvSingleTransMatrix,
     DiagonalTransMatrix

@@ -99,6 +99,9 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     deactive_amp: bool = Field(default=False, init=False, description="是否禁用混合精度训练（用于调试）")
     tran_type: str = Field(default="svd", init=False, description="变换矩阵实现方式：svd 表示基于 SVD 分解")
 
+    tp_max: int = Field(default=4, init=False, description="TP行并行切分卡数，>1时启用分块对角变换矩阵")
+    shared_left: bool = Field(default=False, init=False, description="分块对角左变换是否共享参数（所有块共用同一变换矩阵）")
+
     @model_validator(mode='after')
     def validate_init_fields(self):
         """
@@ -178,7 +181,10 @@ class FlatQuantProcessor(AutoSessionProcessor):
     def pre_run(self) -> None:
         """模型预处理阶段：设置为评估模式，冻结参数，执行全局量化插入并清空缓存"""
         self.model.eval()
-        self.model.config._attn_implementation_internal = "eager"
+        model_config = getattr(self.model, "config", None)
+        if model_config is not None and hasattr(model_config, "_attn_implementation_internal"):
+            model_config._attn_implementation_internal = "eager"
+
     def preprocess(self, request: BatchProcessRequest) -> None:
         """为当前层准备训练：记录原始输出、拷贝层、应用FlatQuant结构并切换至原始模式"""
         for param in request.module.parameters():
@@ -235,7 +241,7 @@ class FlatQuantProcessor(AutoSessionProcessor):
                 should_rollback = True
 
             if should_rollback:
-                self.layer_quantizer.rollback_trans(pair_name=name)
+                self.layer_quantizer.rollback_trans(pair_name=name, rollback_clip_factor=self.config.rollback_clip_factor)
 
     @torch.no_grad()
     def set_hook_ir(self, block: torch.nn.Module) -> None:

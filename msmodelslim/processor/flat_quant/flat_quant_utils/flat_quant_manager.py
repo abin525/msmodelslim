@@ -24,7 +24,7 @@ from collections import OrderedDict
 from typing import Dict, List, Union, Type, Pattern, Tuple, Any, Callable
 
 
-from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import StructurePair
+from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import StructurePair, StructurePairConfig
 from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear import ForwardMode
 from msmodelslim.processor.flat_quant.flat_quant_utils.utils import remove_after_substring
 from msmodelslim.utils.exception import SchemaValidateError
@@ -38,6 +38,30 @@ class FlatQuantLayerManager:
         self.config = config or getattr(module, 'config', None)
         self._structure_pair_map: Dict[str, List[StructurePair]] = {}
         self._layer_pairs_list: List[StructurePair] = []
+        self._pair_config = self._build_pair_config(self.config)
+
+    @staticmethod
+    def _build_pair_config(config) -> StructurePairConfig:
+        """从处理器配置构建 StructurePairConfig，完成参数从处理器层到结构对层的解耦映射。"""
+        return StructurePairConfig(
+            w_bits=config.w_bits,
+            w_asym=config.w_asym,
+            lwc=config.lwc,
+            a_bits=config.a_bits,
+            a_asym=config.a_asym,
+            lac=config.lac,
+            a_groupsize=config.a_groupsize,
+            a_per_tensor=config.a_per_tensor,
+            add_diag=config.add_diag,
+            tran_type=config.tran_type,
+            diag_init=config.diag_init,
+            diag_alpha=config.diag_alpha,
+            rollback_clip_factor=config.rollback_clip_factor,
+            tp_max=config.tp_max,
+            shared_left=config.shared_left,
+            custom_left_block_size=config.custom_left_block_size,
+            custom_right_size=config.custom_right_size,
+        )
 
     def register_structure_pair(self, pair: StructurePair) -> None:
         """注册一个结构对实例（如 MLP 与 Linear 的配对），避免重复注册。"""
@@ -63,7 +87,7 @@ class FlatQuantLayerManager:
                         targets.append(source_clean_name.replace(config["source"], target_name))
                     kwargs = config.get('extra_config', {})
                     self.register_structure_pair(
-                        config["pair_class"](self.config, source_clean_name, targets, layer_name, self.module, **kwargs)
+                        config["pair_class"](self._pair_config, source_clean_name, targets, layer_name, self.module, **kwargs)
                     )
 
         pairs_dict = self._structure_pair_map
@@ -85,7 +109,7 @@ class FlatQuantLayerManager:
     def rollback_trans(self, pair_name: str = "") -> None:
         """回退已应用的变换矩阵（trans），恢复原始状态。"""
         self._call_method_on_pairs(
-            method_name="rollback_trans", 
+            method_name="rollback_trans",
             pair_name=pair_name
         )
 
