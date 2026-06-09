@@ -112,11 +112,21 @@ class ParallelConfig(BaseModel):
     max_inflight_bytes: int | None = None
     max_tensor_bytes_per_task: int | None = None
     shard_cache_size: int = 2
-    worker_device: Literal["cpu", "npu", "auto"] = "cpu"
+    worker_device: str = "cpu"
+    # thread: 组内 ThreadPoolExecutor（受 GIL 限制）；process: 组间 ProcessPoolExecutor，纯 CPU 计算并行
+    worker_backend: Literal["thread", "process"] = "process"
+    # process 模式下单个 dependency group 内的线程数；None 时与 max_workers 相同
+    intra_group_workers: int | None = None
+    # 仅 worker_backend=thread 且 worker_device 指向 NPU 时生效，限制组内并发以防显存 OOM
+    npu_max_workers: int = 1
     prefetch_tasks: int = 2
     save_in_main_process: bool = True
     task_granularity: Literal["ir_task", "dependency_group"] = "dependency_group"
     return_mode: Literal["tensor_ref", "state_dict"] = "state_dict"
+    # 单个 dependency group 的最大任务数；超过则按任务切成多个子组分散到不同进程并行，
+    # 缓解 MoE 大组（一层 512 个 expert 任务）只能单进程承包导致的收尾拖尾、多核空闲。
+    # None 或 <=0 表示不拆分（保持整组，fused 缓存复用率最高）。
+    max_group_size: int | None = None
 
 
 class ConvertConfig(BaseModel):

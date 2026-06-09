@@ -71,6 +71,9 @@ class ConvertContext:
         self.virtual_tree: nn.Module | None = None
         self.preprocess_result: PreprocessResult | None = None
         self.catalog: TensorCatalog | None = None
+        # resolve_worker_device(config.parallel.worker_device) 的结果；executor / processor 共用。
+        # worker_backend=process 时固定为 "cpu"。
+        self.resolved_worker_device: str = "cpu"
 
 
 class IConvertReport(ABC):

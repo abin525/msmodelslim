@@ -20,6 +20,7 @@ from tqdm import tqdm
 
 from msmodelslim.core.quant_service.modelslim_convert.report import ConvertReport
 from msmodelslim.core.convert.config import ConvertConfig
+from msmodelslim.core.convert.device import resolve_worker_device
 from msmodelslim.core.convert.protocol import ConvertContext
 from msmodelslim.core.convert.router import IRRouter
 from msmodelslim.core.convert.tasks import RoutedTask
@@ -60,8 +61,18 @@ class ConvertApplication:
     def run(self, config: ConvertConfig) -> None:
         """执行一次完整 convert 任务；``config.dry_run`` 时仅规划路由并写 report。"""
         context = ConvertContext(config=config, report=ConvertReport())
+        # process 后端固定 CPU（多进程突破 GIL）；thread 后端可解析到 NPU。
+        if config.parallel.worker_backend == "process":
+            context.resolved_worker_device = "cpu"
+        else:
+            context.resolved_worker_device = resolve_worker_device(config.parallel.worker_device)
         reader = self._reader_factory(config.model_path)
         context.reader = reader
+        logger.info(
+            "Convert backend=%s, device=%s",
+            config.parallel.worker_backend,
+            context.resolved_worker_device,
+        )
 
         with tqdm(total=1, desc="read checkpoint index") as pbar:
             raw_catalog = reader.read_catalog()
@@ -100,7 +111,7 @@ class ConvertApplication:
 
         for result in self._executor.run(context, routed):
             context.report.record_layer_result(result)
-            _replace_submodule(tree, result.module_path, result.module)
+            _replace_submodule(tree, result.module_path, result.resolve_module())
 
         with tqdm(total=1, desc="save checkpoint") as pbar:
             self._save_adapter.save(context, tree, catalog_result.restore_plan)
