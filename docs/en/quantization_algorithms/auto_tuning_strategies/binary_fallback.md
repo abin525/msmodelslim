@@ -100,6 +100,6 @@ rollback_candidates:
 | Scenario | Requirement |
 |----------|-------------|
 | Non-empty `rollback_candidates` configured | No extra model protocol (sensitivity analysis skipped) |
-| `rollback_candidates` omitted or empty | **`LayerSensitivityAnalysisModelInterface`** required (same as `PipelineAnalysisService` model protocol / `ModelSlimPipelineInterfaceV1`); calibration data is loaded via tune-level `DatasetLoaderInfra` inside the analysis service |
+| `rollback_candidates` omitted or empty | **`ModelSlimPipelineInterfaceV1`** required (same as `PipelineAnalysisService` model protocol / `PipelineInterface`); calibration data is loaded via tune-level `DatasetLoaderInfra` inside the analysis service |
 
 Same automatic sensitivity-analysis requirements as [Standing High](standing_high.md#application-requirements). See [Integrating LLM Models — Automatic Tuning and Sensitivity Analysis](../../developer_guide/integrating_models.md#automatic-tuning-and-sensitivity-analysis).

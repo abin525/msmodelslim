@@ -56,7 +56,7 @@ When a tuning strategy needs **automatic layer sensitivity analysis** (to build 
 |----------|-------------------------|
 | `standing_high` | **`ModelSlimPipelineInterfaceV1`** (always runs automatic sensitivity analysis) |
 | `standing_high_with_experience` | Above + **`StandingHighWithExperienceInterface`** (`load_model`, outlier suppression capability probe) |
-| `binary_fallback` | No extra requirement when non-empty `rollback_candidates` is set (skips sensitivity analysis); otherwise **`LayerSensitivityAnalysisModelInterface`** |
+| `binary_fallback` | No extra requirement when non-empty `rollback_candidates` is set (skips sensitivity analysis); otherwise **`ModelSlimPipelineInterfaceV1`** |
 
 See each strategy document and [Integrating LLM Models](../../developer_guide/integrating_models.md#automatic-tuning-and-sensitivity-analysis).
 

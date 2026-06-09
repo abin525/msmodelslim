@@ -26,7 +26,6 @@ from pydantic import Field, model_validator
 from msmodelslim.core.analysis_service import (
     AnalysisConfig,
     AnalysisScope,
-    LayerSensitivityAnalysisModelInterface,
     PipelineAnalysisService,
 )
 from msmodelslim.core.const import DeviceType
@@ -36,6 +35,7 @@ from msmodelslim.core.quant_service.modelslim_v1.quant_config import (
     ModelslimV1ServiceConfig,
     load_specific_config,
 )
+from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.core.tune_strategy import ITuningStrategy
 from msmodelslim.core.tune_strategy.base import BaseTuningStrategy
 from msmodelslim.core.tune_strategy.dataset_loader_infra import DatasetLoaderInfra
@@ -120,10 +120,9 @@ class BinaryFallbackStrategy(BaseTuningStrategy, ITuningStrategy):
             )
             return list(user_candidates)
 
-        if not isinstance(model, LayerSensitivityAnalysisModelInterface):
+        if not isinstance(model, PipelineInterface):
             raise UnsupportedError(
-                f"model must implement LayerSensitivityAnalysisModelInterface for sensitivity analysis, "
-                f"got {type(model)}"
+                f"model must implement PipelineInterface for sensitivity analysis, got {type(model)}"
             )
 
         self._run_sensitive_layer_analysis(model=model, device=device)
@@ -145,7 +144,7 @@ class BinaryFallbackStrategy(BaseTuningStrategy, ITuningStrategy):
 
     def _run_sensitive_layer_analysis(
         self,
-        model: LayerSensitivityAnalysisModelInterface,
+        model: PipelineInterface,
         device: DeviceType,
     ) -> None:
         analysis_service = PipelineAnalysisService(

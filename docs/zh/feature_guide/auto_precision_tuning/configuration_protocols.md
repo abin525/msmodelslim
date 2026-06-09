@@ -56,7 +56,7 @@ evaluation:
 |------|----------------|
 | `standing_high` | **`ModelSlimPipelineInterfaceV1`**（始终自动敏感层分析） |
 | `standing_high_with_experience` | 上表接口 + **`StandingHighWithExperienceInterface`**（`load_model`，离群值抑制能力探测） |
-| `binary_fallback` | 配置了非空 `rollback_candidates` 时无额外要求（跳过敏感层分析）；否则须 **`LayerSensitivityAnalysisModelInterface`** |
+| `binary_fallback` | 配置了非空 `rollback_candidates` 时无额外要求（跳过敏感层分析）；否则须 **`ModelSlimPipelineInterfaceV1`** |
 
 详见各策略文档「适用要求 / 模型适配」章节及 [LLM 大模型接入指南](../../developer_guide/integrating_models.md#自动调优与敏感层分析)。
 
