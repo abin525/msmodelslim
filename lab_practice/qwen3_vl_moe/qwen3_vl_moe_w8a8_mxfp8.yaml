@@ -10,6 +10,7 @@ metadata:
     Qwen3-VL-235B-A22B:
       - - vLLM_Ascend
         - Atlas_350
+
   label:
     w_bit: 8
     a_bit: 8
