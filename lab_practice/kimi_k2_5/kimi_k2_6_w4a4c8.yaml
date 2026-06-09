@@ -2,8 +2,10 @@ apiversion: multimodal_vlm_modelslim_v1
 metadata:
   config_id: kimi_k2_6_w4a4c8
   score: 90
-  verified_model_types:
-    - Kimi-K2.6
+  verified_tags:
+    Kimi-K2.6:
+      - - vLLM_Ascend
+        - Atlas_350
   label:
     w_bit: 4
     a_bit: 4
