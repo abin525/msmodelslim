@@ -66,14 +66,14 @@ class TestCeilXExtConfig:
                 "axes": -1,
                 "ceil_x_value": 8.0,
                 "enable_search": True,
-                "search_min": 4.0,
+                "search_min": 8.0,
                 "search_max": 10.0,
                 "search_step": 0.5,
             }
         )
         assert cfg.ceil_x_value == 8.0
         assert cfg.enable_search is True
-        assert cfg.search_min == 4.0
+        assert cfg.search_min == 8.0
 
     # ---------- 边界情形 ----------
 
@@ -82,10 +82,10 @@ class TestCeilXExtConfig:
         cfg = CeilXExtConfig.model_validate({"axes": [0, 1]})
         assert cfg.axes == [0, 1]
 
-    def test_parse_sets_search_step_when_zero_provided(self):
-        """边界：search_step 为 0 时应接受（虽然后续可能除零）。"""
-        cfg = CeilXExtConfig.model_validate({"search_step": 0})
-        assert cfg.search_step == 0.0
+    def test_parse_raises_when_search_step_is_zero(self):
+        """边界：search_step 为 0 时应拒绝（后续可能除零）。"""
+        with pytest.raises(Exception):
+            CeilXExtConfig.model_validate({"search_step": 0})
 
     # ---------- 异常情形 ----------
 
