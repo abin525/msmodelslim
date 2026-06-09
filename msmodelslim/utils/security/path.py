@@ -324,29 +324,3 @@ def set_file_stat(path, stat_mode="640"):
     real_path = get_valid_path(path)
     if os.path.isfile(real_path):
         os.chmod(real_path, int(stat_mode, 8))
-
-
-class SafeWriteUmask:
-    """No-op stub: does not modify the process umask at runtime.
-
-    Preserved for API compatibility with existing callers.
-    Usage (unchanged):
-    >>> @SafeWriteUmask
-    >>> def function():
-    >>>     ...
-
-    >>> with SafeWriteUmask(), open(..., "w") as ...:
-    >>>     ...
-    """
-
-    def __init__(self, func=None, umask=None):
-        self.func = func
-
-    def __call__(self, *args, **kwargs):
-        return self.func(*args, **kwargs)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type=None, exc_val=None, exc_tb=None):
-        pass
