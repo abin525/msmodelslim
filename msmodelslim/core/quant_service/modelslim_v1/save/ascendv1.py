@@ -418,7 +418,7 @@ class AscendV1Saver(AutoSaverProcessor):
             self.write_tensor(
                 prefix + ".weight_scale",
                 "W8A8_MXFP8",
-                (scale_squeezed + 127).to(torch.uint8)
+                (scale_squeezed + 127).to(torch.uint8),
                 # +127 是对 weight_scale 进行偏移处理，使其从-127~128偏移到0~255，正好覆盖torch_uint8的取值范围
             )
             if module.bias is not None:

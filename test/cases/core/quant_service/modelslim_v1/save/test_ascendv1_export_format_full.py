@@ -204,7 +204,6 @@ class TestAscendV1ExportFormatMethods:
         with pytest.raises(SchemaValidateError):
             saver.on_w8a8_mx_dynamic_per_block("m.mx", module)
 
-
     def test_w8a8_mx_per_block_should_pad_when_k_dim_is_odd(self, saver):
         # K=96, group_size=32 -> k_dim=3 (odd) should pad to 4 groups (128 cols)
         calls = _capture_write_tensor_with_shape(saver)
@@ -232,7 +231,6 @@ class TestAscendV1ExportFormatMethods:
         assert scale_dtype == torch.uint8
         assert scale_shape == (4, 4)
 
-
     def test_w8a8_mx_per_block_should_not_pad_when_k_dim_is_even(self, saver):
         # K=128, group_size=32 -> k_dim=4 (even) should not trigger padding
         calls = _capture_write_tensor_with_shape(saver)
@@ -256,7 +254,6 @@ class TestAscendV1ExportFormatMethods:
         _, _, _, scale_shape, _ = scale_records[0]
         assert scale_shape == (4, 4)
 
-
     def test_w8a8_mx_per_block_pad_should_replicate_last_scale_column(self, saver):
         # Verify padding replicates last scale column rather than zero-fills
         calls = _capture_write_tensor_with_shape(saver)
@@ -279,7 +276,6 @@ class TestAscendV1ExportFormatMethods:
         expected_last_col = torch.tensor([30 + 127, 25 + 127], dtype=torch.uint8)
         assert torch.equal(scale_tensor[:, -1], expected_last_col)
         assert torch.equal(scale_tensor[:, -2], expected_last_col)
-
 
     def test_w4a8_dynamic_should_export_weight_when_invoked(self, saver):
         calls = _capture_write_tensor(saver)
