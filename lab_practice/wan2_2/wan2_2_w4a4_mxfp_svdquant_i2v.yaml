@@ -36,7 +36,7 @@ spec:
       include: *w4a4_include
       exclude: *w4a4_exclude
     - type: "svd_res"
-      rank: 32                   # 16/32/64
+      rank: 32
       include: *w4a4_include
       exclude: *w4a4_exclude
     - type: "linear_quant"
@@ -80,4 +80,3 @@ spec:
       # 模型加载参数
       convert_model_dtype: True
       task: "i2v-A14B"
-      # sample_steps: 2
