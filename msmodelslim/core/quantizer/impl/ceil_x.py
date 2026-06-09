@@ -19,32 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-"""
-ceil_x: MXFP4 per-block weight-only 量化方法。
-
-算法原理：
-  对于每个 block（block_size=32），计算 shared exponent（E8M0 格式）：
-
-      s = ceil(log2(max(|x|) / c + 9.6e-7)) - emax
-
-  其中 c 是可配置的 ceil_x_value（默认 7.25，取值范围 [6.0, 12.0]），
-  emax = 2^(ebits-1) = 2（MXFP4 的 ebits=2）。
-
-  量化/反量化过程：
-      x_q = sign(x) * round(|x| / 2^s * 2^man_bits) / 2^man_bits * 2^private_exp
-      x_dq = x_q * 2^s
-
-  其中 private_exp = clip(floor(log2(|x| / 2^s)), min_exp, emax)，
-  man_bits = mbits - 2 = 1（MXFP4 的 mbits=3）。
-
-设计特点：
-  - ceil_x_value 作为除数，控制 shared exponent 的"收紧"程度：
-    c 越大 → shared_exp 越小 → 量化步长越小 → 精度越高，但需防范溢出。
-    默认值 7.25 在 W4A4 MXFP4 对称量化中经验最优。
-  - 支持 enable_search 模式：在 [search_min, search_max] 范围内
-    按 search_step 步长搜索使 MSE 最小的 ceil_x_value。
-"""
-
 from typing import Annotated, List, Optional, Union
 
 import torch
@@ -59,6 +33,33 @@ from msmodelslim.utils.exception import SpecError, SchemaValidateError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
 from ..base import AutoWeightQuantizer, QConfig
+
+
+# ceil_x: MXFP4 per-block weight-only 量化方法。
+# ceil_x: MXFP4 per-block weight-only 量化方法。
+#
+# 算法原理：
+# 对于每个 block（block_size=32），计算 shared exponent（E8M0 格式）：
+#
+# s = ceil(log2(max(|x|) / c + 9.6e-7)) - emax
+#
+# 其中 c 是可配置的 ceil_x_value（默认 7.25，取值范围 [6.0, 12.0]），
+# emax = 2^(ebits-1) = 2（MXFP4 的 ebits=2）。
+#
+# 量化/反量化过程：
+# x_q = sign(x) * round(|x| / 2^s * 2^man_bits) / 2^man_bits * 2^private_exp
+# x_dq = x_q * 2^s
+#
+# 其中 private_exp = clip(floor(log2(|x| / 2^s)), min_exp, emax)，
+# man_bits = mbits - 2 = 1（MXFP4 的 mbits=3）。
+#
+# 设计特点：
+# - ceil_x_value 作为除数，控制 shared exponent 的"收紧"程度：
+# c 越大 → shared_exp 越小 → 量化步长越小 → 精度越高，但需防范溢出。
+# 默认值 7.25 在 W4A4 MXFP4 对称量化中经验最优。
+# - 支持 enable_search 模式：在 [search_min, search_max] 范围内
+# 按 search_step 步长搜索使 MSE 最小的 ceil_x_value。
+# """
 
 
 class CeilXExtConfig(BaseModel):
