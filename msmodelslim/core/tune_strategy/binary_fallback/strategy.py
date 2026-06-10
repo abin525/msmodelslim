@@ -168,9 +168,21 @@ class BinaryFallbackStrategy(BaseTuningStrategy, ITuningStrategy):
             key=lambda item: item.get("score", 0.0),
             reverse=True,
         )
+        get_logger().info("[BinaryFallback] Sensitivity analysis completed. Top layers (descending):")
+        for i, item in enumerate(self._analysis_layer_scores):
+            get_logger().info("  [%d] %s (score=%.6f)", i, item.get("name", "?"), item.get("score", 0.0))
 
     def _build_practice(self, rollback_list: List[str]) -> PracticeConfig:
-        practice = set_pydantic_model_path(self.config.template, self.config.rollback_path, list(rollback_list))
+        # 敏感层分析返回 block 级别名称（如 "model.layers.15"），
+        # 需要转换为 glob 通配符（如 "*model.layers.15.*"）才能匹配到具体线性层。
+        # 用户提供的 rollback_candidates 可能已包含通配符，保持原样。
+        wildcard_list = [name if "*" in name else f"*{name}.*" for name in rollback_list]
+        get_logger().info(
+            "[BinaryFallback] Building practice with %d rollback layers: %s",
+            len(wildcard_list),
+            wildcard_list,
+        )
+        practice = set_pydantic_model_path(self.config.template, self.config.rollback_path, list(wildcard_list))
         new_config_id = f"{practice.metadata.config_id}_{self.__counter}"
         self.__counter += 1
         practice.metadata = Metadata(

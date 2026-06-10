@@ -221,8 +221,7 @@ core/                     # Domain layer organizing and managing quantization ca
     ├── interface.py              # Definition and protocol for tuning strategies
     ├── plugin_factory.py         # Plugin-based factory for tuning strategies
     ├── standing_high/            # Standing-high tuning strategy
-    ├── standing_high_with_experience/  # Standing-high tuning strategy based on expert experience
-    └── binary_fallback/          # Binary fallback tuning strategy
+    └── standing_high_with_experience/  # Standing-high tuning strategy based on expert experience
 ```
 
 ---
