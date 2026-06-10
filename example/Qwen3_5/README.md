@@ -89,7 +89,7 @@
 
 ##### <span id="Qwen3.6-27B-w8a8">Qwen3.6-27B W8A8量化</span>
 
-该模型的量化已集成至[一键量化](../../docs/zh/feature_guide/quick_quantization_v1/usage.md)。
+该模型的量化已集成至《[一键量化](../../docs/zh/feature_guide/quick_quantization_v1/usage.md)》。
 
   ```shell
   msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
