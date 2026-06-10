@@ -29,7 +29,7 @@ from msmodelslim.core.convert.catalog import PreprocessResult, TensorCatalog
 from msmodelslim.core.convert.config import ConvertConfig, WeightMappingRule
 from msmodelslim.core.convert.edges import RouteConstraints, TransformEdge
 from msmodelslim.core.convert.tasks import IRResult, IRTask, RoutedTask
-from msmodelslim.core.convert.types import IRKind, SourceIR
+from msmodelslim.core.convert.types import IRKind
 
 
 class ConvertContext:
@@ -43,8 +43,6 @@ class ConvertContext:
     字段说明：
     - config: ``ConvertConfig``
       本次任务的静态配置（路径、规则、并行参数、目标格式等）。
-    - report: ``IConvertReport``
-      报告采集器，记录预处理摘要、路由结果、每层转换结果并最终落盘。
     - model_path / save_path: ``Path``
       源 checkpoint 目录与输出目录（从 config 预解析为 Path）。
     - reader: ``ICheckpointReader | None``
@@ -60,11 +58,9 @@ class ConvertContext:
     def __init__(
         self,
         config: ConvertConfig,
-        report: IConvertReport | None = None,
         reader: ICheckpointReader | None = None,
     ) -> None:
         self.config = config
-        self.report = report or NullConvertReport()
         self.model_path = Path(config.model_path)
         self.save_path = Path(config.save_path)
         self.reader = reader
@@ -74,65 +70,6 @@ class ConvertContext:
         # resolve_worker_device(config.parallel.worker_device) 的结果；executor / processor 共用。
         # worker_backend=process 时固定为 "cpu"。
         self.resolved_worker_device: str = "cpu"
-
-
-class IConvertReport(ABC):
-    """
-    convert 报告采集接口。
-
-    目标：统一产出结构化 `convert_report.json`，便于 dry-run 审核与线上排障。
-    """
-
-    @abstractmethod
-    def record_preprocess(self, rule_id: str, details: dict[str, Any]) -> None:
-        """记录一条 preprocess rule 的执行摘要（如 added/removed 等统计信息）。"""
-        ...
-
-    @abstractmethod
-    def record_route(self, task: IRTask, route_ir_names: list[IRKind], loss_level: str) -> None:
-        """记录某个 IRTask 的路由规划结果（src->...->dst）与有损/无损标记。"""
-        ...
-
-    @abstractmethod
-    def record_layer_result(self, result: IRResult) -> None:
-        """记录单层任务执行结果（最终 IR、最终模块、实际路由）。"""
-        ...
-
-    @abstractmethod
-    def dump_tree_summary(self, root: nn.Module) -> None:
-        """记录虚拟树摘要（模块数量、模块类型分布、关键路径等）。"""
-        ...
-
-    @abstractmethod
-    def write(self, path: Path) -> None:
-        """将累计结果写入 JSON 文件。"""
-        ...
-
-
-class NullConvertReport(IConvertReport):
-    """
-    空实现报告器（No-Op）。
-
-    用途：
-    - 单元测试中避免真实落盘；
-    - 不关心报告内容的场景；
-    - 作为 ConvertContext 的默认 report，避免调用处判空。
-    """
-
-    def record_preprocess(self, rule_id: str, details: dict[str, Any]) -> None:
-        pass
-
-    def record_route(self, task: IRTask, route_ir_names: list[IRKind], loss_level: str) -> None:
-        pass
-
-    def record_layer_result(self, result: IRResult) -> None:
-        pass
-
-    def dump_tree_summary(self, root: nn.Module) -> None:
-        pass
-
-    def write(self, path: Path) -> None:
-        pass
 
 
 class ICheckpointReader(ABC):
@@ -217,7 +154,6 @@ class IPreprocessPlanner(ABC):
     - 不涉及磁盘写入和 tensor 数值变换。
 
     典型用途：
-    - dry-run 预演；
     - 规则调试与可视化审计。
     """
 
@@ -323,7 +259,7 @@ class IIRTransformProcessor(Protocol):
 
         参数:
             module: 当前层模块（通常为虚拟层或中间转换产物）
-            context: 本次运行上下文（可用于读取配置/reader/report）
+            context: 本次运行上下文（可用于读取配置/reader）
 
         返回:
             转换后的模块（目标 IR 形态）

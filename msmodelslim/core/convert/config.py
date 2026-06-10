@@ -21,6 +21,8 @@ from msmodelslim.core.convert.types import IRKind
 # 产品约束：W8A8_MXFP8 权重仅在昇腾 NPU 上运行，落盘须走 AscendV1，不用 HF/compressed_tensors。
 _MXFP8_TARGET_IR = IRKind.W8A8_MXFP8
 _ASCENDV1_DST_FORMATS = frozenset({"ascendv1", "ascendv1_saver"})
+# OCP MXFP8 per-block 大小；与 QDType.MXFP8.mx_finfo.block_size、AscendV1 落盘 group_size 一致。
+MXFP8_GROUP_SIZE = 32
 
 
 class WeightOpConfig(BaseModel):
@@ -87,22 +89,6 @@ class ConvertDefaults(BaseModel):
     dst_ir: IRKind | None = None
 
 
-class ConvertPolicy(BaseModel):
-    """Algorithm knobs that are not part of routing itself."""
-
-    model_config = ConfigDict(extra="allow")
-
-    detection_mode: Literal["strict", "permissive"] = "strict"
-    copy_unparsed_tensors: bool = False
-    # When set, ``copy_unparsed_tensors`` only attaches keys whose module path fnmatch these scopes.
-    copy_unparsed_scope: list[str] = Field(default_factory=list)
-    # After convert, write every catalog tensor not consumed by IR/tree (mtp.*, lm_head, …) as FLOAT.
-    preserve_all_tensors: bool = True
-    preserve_preprocessed_layout: bool = False
-    mxfp8_group_size: int | None = None
-    num_experts: int | None = None
-
-
 class ParallelConfig(BaseModel):
     """Worker pool and memory budget for IR-task execution."""
 
@@ -119,7 +105,6 @@ class ParallelConfig(BaseModel):
     intra_group_workers: int | None = None
     # 仅 worker_backend=thread 且 worker_device 指向 NPU 时生效，限制组内并发以防显存 OOM
     npu_max_workers: int = 1
-    prefetch_tasks: int = 2
     save_in_main_process: bool = True
     task_granularity: Literal["ir_task", "dependency_group"] = "dependency_group"
     return_mode: Literal["tensor_ref", "state_dict"] = "state_dict"
@@ -147,9 +132,7 @@ class ConvertConfig(BaseModel):
     preprocess_rules: list[WeightMappingRule] = Field(default_factory=list)
     module_rules: list[ModuleRule] = Field(default_factory=list)
     convert_rules: list[ConvertRule] = Field(default_factory=list)
-    policy: ConvertPolicy = Field(default_factory=ConvertPolicy)
     parallel: ParallelConfig = Field(default_factory=ParallelConfig)
-    dry_run: bool = False
 
     @field_validator("model_path", "save_path", mode="after")
     @classmethod

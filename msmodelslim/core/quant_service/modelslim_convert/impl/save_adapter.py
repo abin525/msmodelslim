@@ -20,8 +20,9 @@ from pathlib import Path
 from torch import nn
 
 from msmodelslim.core.convert.protocol import ConvertContext, ISaveProcessorAdapter
-from msmodelslim.core.quant_service.modelslim_convert.model_adapter import ConvertPathModelAdapter
 from msmodelslim.format.registry import parse_format_config
+from msmodelslim.model.interface import IModel
+from msmodelslim.model.base import BaseModelAdapter
 from msmodelslim.processor.save.processor import QuantSaveProcessor, QuantSaveProcessorConfig
 from msmodelslim.utils.logging import get_logger
 
@@ -49,7 +50,10 @@ class SaveProcessorAdapter(ISaveProcessorAdapter):
         dst = context.config.dst_format.lower()
         save_dir = str(context.save_path)
         model_type = context.config.model_family or "convert"
-        adapter = ConvertPathModelAdapter(context.model_path, model_type=model_type)
+        adapter = BaseModelAdapter(
+            model_type=model_type,
+            model_path=Path(context.model_path),
+        )
 
         if dst in ("huggingface", "hf", "compressed_tensors"):
             self._save_compressed_tensors(context, tree, save_dir, adapter)
@@ -63,7 +67,7 @@ class SaveProcessorAdapter(ISaveProcessorAdapter):
         context: ConvertContext,
         tree: nn.Module,
         save_dir: str,
-        adapter: ConvertPathModelAdapter,
+        adapter: IModel,
     ) -> None:
         format_cfg = parse_format_config({"type": "compressed_tensors", "part_file_size": 4})
         cfg = QuantSaveProcessorConfig(type="saver", format=format_cfg)
@@ -84,7 +88,7 @@ class SaveProcessorAdapter(ISaveProcessorAdapter):
         context: ConvertContext,
         tree: nn.Module,
         save_dir: str,
-        adapter: ConvertPathModelAdapter,
+        adapter: IModel,
     ) -> None:
         from msmodelslim.core.quant_service.modelslim_v1.save.ascendv1 import AscendV1Config, AscendV1Saver
 

@@ -129,11 +129,8 @@ class VirtualModelTreeBuilder(IVirtualModelTreeBuilder):
                 continue
             _install_rule_modules(root, catalog, catalog_keys, rule, matched_paths, context)
 
-        if context.config.policy.preserve_all_tensors:
-            handled = collect_bound_catalog_keys(root)
-            _attach_preserve_all_catalog(root, catalog, catalog_keys, handled, context, matched_paths)
-        elif context.config.policy.copy_unparsed_tensors:
-            _attach_passthrough(root, catalog, matched_paths, context.config)
+        handled = collect_bound_catalog_keys(root)
+        _attach_preserve_all_catalog(root, catalog, catalog_keys, handled, context, matched_paths)
         return root
 
 
@@ -242,9 +239,9 @@ def _attach_preserve_all_catalog(
     matched_paths: set[str],
 ) -> None:
     """
-    将 catalog 中尚未绑定的张量挂为 ``PassthroughModule``，保存时走标准 ``AscendV1Saver.post_run``。
+    将 catalog 中尚未绑定的张量挂为 ``PassthroughModule``，保存时原样 FLOAT 落盘。
 
-    覆盖 ``mtp.*``、``lm_head``、``A_log``、``down_proj`` 等非 module_rules 的 key。
+    覆盖 ``embed_tokens``、``lm_head``、``norm`` 等非 linears 匹配的 key。
     """
     remaining: list[str] = []
     for key in catalog_keys:
@@ -287,51 +284,7 @@ def _attach_preserve_all_catalog(
         attached += _install_passthrough_group(root, module_path, bindings, matched_paths)
 
     logger.info(
-        "preserve_all_tensors: attached %d catalog tensor(s) across %d passthrough module(s)",
+        "Attached %d catalog tensor(s) across %d passthrough module(s) (non-linear preserve)",
         attached,
         len(groups),
     )
-
-
-def _attach_passthrough(
-    root: nn.Module,
-    catalog: TensorCatalog,
-    matched: set[str],
-    config: ConvertConfig,
-) -> None:
-    """
-    ``policy.copy_unparsed_tensors``：catalog 中尚未挂树的 ``*.weight`` 挂 ``PassthroughModule``。
-
-    若配置了 ``copy_unparsed_scope``，仅处理 fnmatch 命中的 module path（避免误收 ``mtp.*`` 等）。
-    """
-    scopes = config.policy.copy_unparsed_scope or []
-    if not scopes:
-        logger.warning(
-            "copy_unparsed_tensors is true but copy_unparsed_scope is empty; "
-            "skipping auto-passthrough. Declare norm/embed via module_rules instead.",
-        )
-        return
-
-    attached = 0
-    for key, entry in catalog.items():
-        if not key.endswith(".weight") or key.endswith(WEIGHT_SCALE_INV_SUFFIX):
-            continue
-        path = key[: -len(".weight")]
-        if path in matched:
-            continue
-        if not any(fnmatch.fnmatch(path, scope) for scope in scopes):
-            continue
-        set_submodule_by_path(
-            root,
-            path,
-            PassthroughModule(
-                full_name=path,
-                tensor_bindings={
-                    "weight": TensorRef("weight", key, entry.shard, entry.dtype, entry.shape),
-                },
-            ),
-        )
-        matched.add(path)
-        attached += 1
-    if attached:
-        logger.info("copy_unparsed: attached %d passthrough module(s)", attached)
