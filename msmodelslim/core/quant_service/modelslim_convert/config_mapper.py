@@ -193,11 +193,31 @@ _SOURCE_IR_BINDINGS: dict[IRKind, tuple[str, dict[str, str]]] = {
 }
 
 
-def _infer_source_ir(route: list[IRKind] | str) -> IRKind:
-    """显式 route 的首元素即源 IR；route=auto 时默认按 FLOAT(bf16) 处理。"""
-    if isinstance(route, list) and route:
+def _infer_source_ir(route: list[IRKind] | str) -> IRKind | None:
+    """显式 route 的首元素即源 IR；route=auto 时由虚拟树按 catalog dtype 推断。"""
+    if route == "auto":
+        return None
+    if route:
         return route[0]
     return IRKind.FLOAT
+
+
+def _module_rule_fields_for_route(route: list[IRKind] | str) -> tuple[str | None, IRKind | None, dict[str, str]]:
+    """Return (source_format, source_ir, tensor_map) for a linear route spec."""
+    source_ir = _infer_source_ir(route)
+    if source_ir is None:
+        return (
+            None,
+            None,
+            {
+                "weight": "{module}.weight",
+                "weight_scale_inv": "{module}.weight_scale_inv",
+            },
+        )
+    source_format, tensor_map = _SOURCE_IR_BINDINGS.get(
+        source_ir, _SOURCE_IR_BINDINGS[IRKind.FLOAT]
+    )
+    return source_format, source_ir, dict(tensor_map)
 
 
 def _linears_to_module_and_convert_rules(
@@ -206,10 +226,7 @@ def _linears_to_module_and_convert_rules(
     module_rules: list[ModuleRule] = []
     convert_rules: list[ConvertRule] = []
     for linear in linears:
-        source_ir = _infer_source_ir(linear.route)
-        source_format, tensor_map = _SOURCE_IR_BINDINGS.get(
-            source_ir, _SOURCE_IR_BINDINGS[IRKind.FLOAT]
-        )
+        source_format, source_ir, tensor_map = _module_rule_fields_for_route(linear.route)
         for pattern in linear.match:
             module_rules.append(
                 ModuleRule(

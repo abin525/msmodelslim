@@ -17,9 +17,7 @@ spec:
         - "model.layers.*.mlp.up_proj"
         - "model.layers.*.mlp.down_proj"
       target: W8A8_MXFP8
-      route: 
-        - FLOAT
-        - W8A8_MXFP8
+      route: auto
 
   save:
     - type: ascend_v1

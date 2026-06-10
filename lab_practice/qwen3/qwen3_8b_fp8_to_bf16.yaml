@@ -15,9 +15,7 @@ spec:
         - "model.layers.*.mlp.up_proj"
         - "model.layers.*.mlp.down_proj"
       target: FLOAT
-      route:
-        - FP8_BLOCK
-        - FLOAT
+      route: auto
 
   save:
     - type: huggingface
