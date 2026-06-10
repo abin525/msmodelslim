@@ -52,14 +52,6 @@ class PreprocessExecutor(IPreprocessExecutor):
         for rule in tqdm(rules, desc="preprocess rules"):
             result = apply_preprocess_ops(catalog, rule, num_experts=num_experts)
             restore_plan.extend(result.restore_rules)
-            context.report.record_preprocess(
-                rule.id,
-                {
-                    "ops": [op.type for op in rule.ops],
-                    "added": len(result.added_keys),
-                    "removed": len(result.removed_keys),
-                },
-            )
 
         dep_map = build_dependency_map(catalog.to_weight_map(), rules, catalog=catalog)
         logger.info(
@@ -77,7 +69,7 @@ class PreprocessExecutor(IPreprocessExecutor):
 
 def _resolve_num_experts(context: ConvertContext) -> int:
     """
-    ``split_fused_gate_up`` 所需专家数：优先 config.json，其次 policy.num_experts，默认 256。
+    ``split_fused_gate_up`` 所需专家数：优先 model ``config.json``，否则默认 256。
     """
     cfg_path = Path(context.config.model_path) / "config.json"
     if cfg_path.is_file():
@@ -89,6 +81,4 @@ def _resolve_num_experts(context: ConvertContext) -> int:
         ):
             if candidate is not None:
                 return int(candidate)
-    if context.config.policy.num_experts is not None:
-        return int(context.config.policy.num_experts)
     return 256
