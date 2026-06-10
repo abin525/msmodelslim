@@ -161,7 +161,7 @@ class IPreprocessExecutor(ABC):
         rules: list[WeightMappingRule],
     ) -> PreprocessResult:
         ...
-   
+
 
 
 class IVirtualModelTreeBuilder(ABC):
@@ -261,7 +261,7 @@ class IConvertExecutor(ABC):
         routed_tasks: list[RoutedTask],
     ) -> Iterator[IRResult]:
         ...
- 
+
 
 class ISaveProcessorAdapter(ABC):
     """
