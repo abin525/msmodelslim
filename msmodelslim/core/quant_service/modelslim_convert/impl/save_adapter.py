@@ -21,6 +21,7 @@ from torch import nn
 
 from msmodelslim.core.convert.protocol import ConvertContext, ISaveProcessorAdapter
 from msmodelslim.core.quant_service.modelslim_convert.model_adapter import ConvertPathModelAdapter
+from msmodelslim.format.registry import parse_format_config
 from msmodelslim.processor.save.processor import QuantSaveProcessor, QuantSaveProcessorConfig
 from msmodelslim.utils.logging import get_logger
 
@@ -64,7 +65,8 @@ class SaveProcessorAdapter(ISaveProcessorAdapter):
         save_dir: str,
         adapter: ConvertPathModelAdapter,
     ) -> None:
-        cfg = QuantSaveProcessorConfig(format={"type": "compressed_tensors", "part_file_size": 4})
+        format_cfg = parse_format_config({"type": "compressed_tensors", "part_file_size": 4})
+        cfg = QuantSaveProcessorConfig(type="saver", format=format_cfg)
         cfg.set_save_directory(save_dir)
         _lazy_init_unsaved_modules(context, tree)
         saver = QuantSaveProcessor(tree, cfg, adapter)
