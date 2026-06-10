@@ -8,7 +8,7 @@
   - preprocess: rename / convert（chunk、merge）
   - linears: 匹配线性层并指定 target IR 与 route
   - save: 落盘格式（ascend_v1 等）
-  - parallel / policy: 并行与策略参数
+  - parallel: 并行参数
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from msmodelslim.core.convert.config import (
     ConvertConfig,
     ConvertDefaults,
-    ConvertPolicy,
     ConvertRule,
     ModuleRule,
     ParallelConfig,
@@ -77,20 +76,20 @@ class SaveConfig(BaseModel):
 
 
 class ParallelSpecConfig(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
 
     workers: int = 1
-    max_inflight_bytes: int | None = None
-    prefetch_tasks: int = 2
-    task_granularity: Literal["ir_task", "dependency_group"] = "dependency_group"
-    # thread: 组内线程池（受 GIL 限制）；process: 组间多进程，纯 CPU 计算并行
-    backend: Literal["thread", "process"] = "process"
-    # process 模式下单个 dependency group 内的线程数；None 时与 workers 相同
+    max_inflight_gb: float | None = None
+    # true：同 shard / fused 依赖的任务分组，组内共享 shard 句柄与 fused 缓存
+    share_cache: bool = True
+    # true：组间多进程 + 组内线程（CPU，突破 GIL）；false：单进程组内线程（可配 NPU）
+    multiprocess: bool = True
+    # 单个 dependency group 内的并行线程数；None 时与 workers 相同
     intra_group_workers: int | None = None
     # 单组最大任务数；超过则拆成多个子组分散到不同进程，缓解 MoE 大组拖尾
     max_group_size: int | None = None
     shard_cache_size: int = 1
-    # 仅 thread 后端 + NPU 时生效
+    # 仅 multiprocess=false 且 worker_device 指向 NPU 时生效
     worker_device: str = "cpu"
     npu_max_workers: int = 1
 
@@ -104,9 +103,7 @@ class ModelslimConvertServiceConfig(BaseModel):
     linears: list[LinearConvertConfig] = Field(default_factory=list)
     save: list[SaveConfig] = Field(default_factory=list)
     parallel: ParallelSpecConfig = Field(default_factory=ParallelSpecConfig)
-    policy: ConvertPolicy = Field(default_factory=ConvertPolicy)
     defaults: ConvertDefaults = Field(default_factory=ConvertDefaults)
-    dry_run: bool = False
 
 
 _SAVE_TYPE_MAP = {
@@ -117,6 +114,15 @@ _SAVE_TYPE_MAP = {
     "hf": "huggingface",
     "compressed_tensors": "compressed_tensors",
 }
+
+
+_GIB = 1024**3
+
+
+def _max_inflight_bytes_from_gb(gb: float | None) -> int | None:
+    if gb is None:
+        return None
+    return int(gb * _GIB)
 
 
 def _preprocess_to_rules(spec: ModelslimConvertServiceConfig) -> list[WeightMappingRule]:
@@ -243,10 +249,9 @@ def spec_to_convert_config(
     module_rules, convert_rules = _linears_to_module_and_convert_rules(spec.linears)
     parallel = ParallelConfig(
         max_workers=spec.parallel.workers,
-        max_inflight_bytes=spec.parallel.max_inflight_bytes,
-        prefetch_tasks=spec.parallel.prefetch_tasks,
-        task_granularity=spec.parallel.task_granularity,
-        worker_backend=spec.parallel.backend,
+        max_inflight_bytes=_max_inflight_bytes_from_gb(spec.parallel.max_inflight_gb),
+        task_granularity="dependency_group" if spec.parallel.share_cache else "ir_task",
+        worker_backend="process" if spec.parallel.multiprocess else "thread",
         intra_group_workers=spec.parallel.intra_group_workers,
         max_group_size=spec.parallel.max_group_size,
         shard_cache_size=spec.parallel.shard_cache_size,
@@ -263,9 +268,7 @@ def spec_to_convert_config(
         preprocess_rules=_preprocess_to_rules(spec),
         module_rules=module_rules,
         convert_rules=convert_rules,
-        policy=spec.policy,
         parallel=parallel,
-        dry_run=spec.dry_run,
     )
 
 
