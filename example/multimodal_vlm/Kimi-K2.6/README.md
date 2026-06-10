@@ -25,6 +25,7 @@ Kimi K2.6 是月之暗面（Moonshot AI）研发的原生多模态模型，推�
 | 模型 | 原始浮点权重 | 量化方式 | 推理框架支持情况 | 量化命令 |
 |------|-------------|---------|----------------|---------|
 | Kimi-K2.6 | [Kimi-K2.6](https://huggingface.co/moonshotai/Kimi-K2.6) | W4A8 量化 | vLLM Ascend | [W4A8 量化](#Kimi-K2.6-w4a8) |
+| Kimi-K2.6 | [Kimi-K2.6](https://huggingface.co/moonshotai/Kimi-K2.6) | W4A4C8 量化 | vLLM Ascend | [W4A4C8 量化](#Kimi-K2.6-w4a4c8) |
 
 > [!note]
 >
@@ -34,7 +35,7 @@ Kimi K2.6 是月之暗面（Moonshot AI）研发的原生多模态模型，推�
 
 ### <span id="Kimi-K2.6-w4a8">Kimi-K2.6 W4A8 量化</span>
 
-该系列模型的量化已集成至[一键量化](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#参数说明)。
+该模型的量化已集成至一键量化，示例参数详见文档《一键量化完整指南》中的“[参数说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#参数说明)”章节。
 
 ```shell
 msmodelslim quant \
@@ -43,6 +44,20 @@ msmodelslim quant \
     --device npu \
     --model_type Kimi-K2.6 \
     --quant_type w4a8 \
+    --trust_remote_code True
+```
+
+### <span id="Kimi-K2.6-w4a4c8">Kimi-K2.6 W4A4C8 量化</span>
+
+该模型的量化已集成至一键量化，示例参数详见文档《一键量化完整指南》中的“[参数说明](../../../docs/zh/feature_guide/quick_quantization_v1/usage.md#参数说明)”章节。
+
+```shell
+msmodelslim quant \
+    --model_path ${model_path} \
+    --save_path ${save_path} \
+    --device npu \
+    --model_type Kimi-K2.6 \
+    --quant_type w4a4c8 \
     --trust_remote_code True
 ```
 

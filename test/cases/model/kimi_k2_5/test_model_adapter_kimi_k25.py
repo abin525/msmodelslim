@@ -580,20 +580,22 @@ def test_inject_fa3_placeholders_skips_non_attention_modules():
     assert not hasattr(root.mlp, 'fa_q')
 
 
-def test_inject_fa3_placeholders_calls_should_inject_with_full_name():
+def test_inject_fa3_placeholders_calls_should_inject_with_full_name(monkeypatch):
     adapter = _adapter()
     root = _make_root_with_attention()
     called_names = []
+    monkeypatch.setattr(target, "import_module", lambda *_: _fake_deepseek_module())
 
     adapter.inject_fa3_placeholders("my_root", root, lambda name: (called_names.append(name), True)[1])
 
     assert called_names == ["my_root.attn"]
 
 
-def test_inject_fa3_placeholders_uses_name_only_when_root_name_empty():
+def test_inject_fa3_placeholders_uses_name_only_when_root_name_empty(monkeypatch):
     adapter = _adapter()
     root = _make_root_with_attention()
     called_names = []
+    monkeypatch.setattr(target, "import_module", lambda *_: _fake_deepseek_module())
 
     adapter.inject_fa3_placeholders("", root, lambda name: (called_names.append(name), True)[1])
 
@@ -618,7 +620,7 @@ def test_inject_fa3_placeholders_does_not_wrap_forward_when_should_inject_return
 
     adapter.inject_fa3_placeholders("root", root, lambda name: False)
 
-    assert root.attn.forward is original_forward
+    assert root.attn.forward.__func__ is original_forward.__func__
 
 
 def test_inject_fa3_placeholders_handles_multiple_attention_modules(monkeypatch):
