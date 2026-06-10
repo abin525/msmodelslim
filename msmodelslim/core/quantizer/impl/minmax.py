@@ -303,33 +303,53 @@ class MXWeightPerBlockMinmax(AutoWeightQuantizer):
             )
         self.block_size = config.dtype.mx_finfo.block_size
 
+        # Lazy quantization state: init_weight stores weight, forward triggers _quantize.
+        # Unified entry point ensures consistent behavior across single-card and DTS multi-card.
+        self.weight: Optional[QStorage] = None
         self.w_q_param: Optional[QParam] = None
         self.w_q_storage: Optional[QStorage] = None
+        self.w_q_storage_orig: Optional[QStorage] = None
+        self._orig_shape = None
+        self._padded_shape = None
+        self._axes = None
+        self.is_quantized = False
 
     def forward(self, x: Optional[torch.Tensor] = None) -> torch.Tensor:
-        if self.weight is None:
-            raise SpecError("No weight was set", action="please call init_weight first")
+        if not self.is_quantized:
+            if self.weight is None:
+                raise SpecError("No weight was set", action="please call init_weight first")
+            self._quantize()
+            self.is_quantized = True
 
         dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
-        dequant_value = undo_reshape_to_blocks(dequant_value, padded_shape, orig_shape, axes)
+        dequant_value = undo_reshape_to_blocks(dequant_value, self._padded_shape, self._orig_shape, self._axes)
         return dequant_value
 
     @validate_call(config=dict(arbitrary_types_allowed=True))
     def init_weight(self, weight: QStorage, bias: Optional[torch.Tensor] = None) -> None:
-        minmax_config = MinMaxBlockObserverConfig(axes=self.axes)
-        minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
-        weight_value = weight.value.detach()
+        # 量化延迟到 forward() 首次调用时执行（惰性量化），
+        # 统一入口确保 DTS 场景下单卡多卡行为一致。
+        self.weight = weight
+
+    def _quantize(self) -> None:
+        weight_value = self.weight.value.detach()
         axes = self.axes
         axes = [axes] if isinstance(axes, int) else axes
         axes = [x + weight_value.ndim if x < 0 else x for x in axes]
 
+        minmax_config = MinMaxBlockObserverConfig(axes=self.axes)
+        minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
+
         weight_value, axes_, orig_shape, padded_shape = reshape_to_blocks(weight_value, axes, self.block_size)
         shared_exp_axes = [x + 1 for x in axes_] if self.block_size > 0 else axes_
 
-        minmax_block_observer.update(weight_value, sync=self.sync, shared_exp_axes=shared_exp_axes)
+        minmax_block_observer.update(weight_value, sync=False, shared_exp_axes=shared_exp_axes)
 
         min_val, max_val = minmax_block_observer.get_min_max()
 
+        self._axes = axes
+        self._orig_shape = orig_shape
+        self._padded_shape = padded_shape
         self.w_q_param = calculate_qparam(
             min_val=min_val,
             max_val=max_val,
@@ -340,14 +360,22 @@ class MXWeightPerBlockMinmax(AutoWeightQuantizer):
         )
         self.w_q_param.ext['axes'] = self.axes
         self.w_q_storage = quantize(QStorage(QDType.FLOAT, weight_value), self.w_q_param)
-        dequant_value = dequantize(self.w_q_storage, self.w_q_param).value
-        dequant_value = undo_reshape_to_blocks(dequant_value, padded_shape, orig_shape, axes)
-        self.w_q_storage.value = undo_reshape_to_blocks(self.w_q_storage.value, padded_shape, orig_shape, axes)
+        # keep w_q_storage in block shape for forward(); store original shape separately
+        w_q_storage_orig_value = undo_reshape_to_blocks(
+            self.w_q_storage.value.clone(), padded_shape, orig_shape, axes
+        )
+        self.w_q_storage_orig = QStorage(self.w_q_storage.dtype, w_q_storage_orig_value)
+        del self.weight
+        self.weight = None
 
     def get_q_storage(self) -> QStorage:
-        return self.w_q_storage
+        if self.w_q_storage_orig is None:
+            _ = self.forward(None)
+        return self.w_q_storage_orig
 
     def get_q_param(self) -> QParam:
+        if self.w_q_param is None:
+            _ = self.forward(None)
         return self.w_q_param
 
 
