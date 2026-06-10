@@ -18,6 +18,7 @@ from msmodelslim.core.quant_service.modelslim_convert.weight_mapping.fused_cache
 
 def _load_fused_tensor(reader: ICheckpointReader, fused_key: str, device: str) -> torch.Tensor:
     """加载 fused 源张量；reader 携带 ``fused_tensor_cache`` 时组内复用，避免重复读盘。"""
+
     def _loader() -> torch.Tensor:
         weight_map = reader.read_weight_map()
         shard = weight_map[fused_key]

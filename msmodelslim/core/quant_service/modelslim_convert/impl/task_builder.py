@@ -14,7 +14,7 @@ import fnmatch
 
 from torch import nn
 
-from msmodelslim.core.quant_service.modelslim_convert.virtual_module import ModelFreeLinear, ModelFreeModule
+from msmodelslim.core.quant_service.modelslim_convert.virtual_module import ModelFreeLinear
 from msmodelslim.core.convert.auto_routes import resolve_auto_route
 from msmodelslim.core.convert.catalog import DependencyMap, TensorCatalog
 from msmodelslim.core.convert.config import ConvertRule
@@ -31,11 +31,7 @@ class DefaultIRTaskBuilder(IRTaskBuilder):
         catalog: TensorCatalog,
     ) -> list[IRTask]:
         tasks: list[IRTask] = []
-        dep_map = (
-            context.preprocess_result.dependency_map
-            if context.preprocess_result is not None
-            else DependencyMap()
-        )
+        dep_map = context.preprocess_result.dependency_map if context.preprocess_result is not None else DependencyMap()
         if context.preprocess_result is None:
             for key, entry in catalog.items():
                 dep_map.add_owner(key, entry.shard)
@@ -61,10 +57,7 @@ class DefaultIRTaskBuilder(IRTaskBuilder):
             constraints = RouteConstraints(explicit_route=route)
 
             # 加载计划使用物理 key（fused 源），lazy_init 再按 meta 切片
-            load_keys = [
-                (ref.meta or {}).get("fused_from") or ref.key
-                for ref in mod.tensor_bindings.values()
-            ]
+            load_keys = [(ref.meta or {}).get("fused_from") or ref.key for ref in mod.tensor_bindings.values()]
             inv_map = dep_map.inverse_load_map(load_keys)
 
             tasks.append(

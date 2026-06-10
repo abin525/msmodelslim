@@ -27,7 +27,6 @@ from torch import nn
 
 from msmodelslim.core.convert.catalog import PreprocessResult, TensorCatalog
 from msmodelslim.core.convert.config import ConvertConfig, WeightMappingRule
-from msmodelslim.core.convert.edges import RouteConstraints, TransformEdge
 from msmodelslim.core.convert.tasks import IRResult, IRTask, RoutedTask
 from msmodelslim.core.convert.types import IRKind
 
@@ -91,7 +90,7 @@ class ICheckpointReader(ABC):
         返回:
             dict[tensor_key, shard_path]
         """
-        ...
+        pass
 
     @abstractmethod
     def read_catalog(self) -> TensorCatalog:
@@ -100,7 +99,7 @@ class ICheckpointReader(ABC):
 
         实现可选择“仅 index 快速构建”或“携带部分 header 信息”。
         """
-        ...
+        pass
 
     @abstractmethod
     def read_header(self, key: str) -> tuple[str, tuple[int, ...]]:
@@ -110,7 +109,7 @@ class ICheckpointReader(ABC):
         返回:
             (dtype_name, shape)
         """
-        ...
+        pass
 
     @abstractmethod
     def load_tensors(
@@ -132,7 +131,7 @@ class ICheckpointReader(ABC):
         返回:
             dict[tensor_key, tensor]
         """
-        ...
+        pass
 
     @abstractmethod
     def read_model_config(self) -> dict[str, Any]:
@@ -141,7 +140,7 @@ class ICheckpointReader(ABC):
 
         用于提供 preprocess/processor 所需的上下文参数（例如 num_experts、block_size）。
         """
-        ...
+        pass
 
 
 class IPreprocessExecutor(ABC):
@@ -160,8 +159,7 @@ class IPreprocessExecutor(ABC):
         raw_catalog: TensorCatalog,
         rules: list[WeightMappingRule],
     ) -> PreprocessResult:
-        ...
-   
+        pass
 
 
 class IVirtualModelTreeBuilder(ABC):
@@ -178,7 +176,7 @@ class IVirtualModelTreeBuilder(ABC):
 
     @abstractmethod
     def build(self, context: ConvertContext, catalog: TensorCatalog) -> nn.Module:
-        ...
+        pass
 
 
 class IRTaskBuilder(ABC):
@@ -195,7 +193,7 @@ class IRTaskBuilder(ABC):
         tree: nn.Module,
         catalog: TensorCatalog,
     ) -> list[IRTask]:
-        ...
+        pass
 
 
 @runtime_checkable
@@ -219,6 +217,7 @@ class IIRTransformProcessor(Protocol):
     - 返回转换后的模块（可原地改，也可返回新对象）；
     - 不应依赖运行时样本数据（forward/calibration 数据）。
     """
+
     name: str
     src_ir: IRKind
     dst_ir: IRKind
@@ -237,7 +236,7 @@ class IIRTransformProcessor(Protocol):
         返回:
             转换后的模块（目标 IR 形态）
         """
-        ...
+        pass
 
 
 class IConvertExecutor(ABC):
@@ -260,8 +259,8 @@ class IConvertExecutor(ABC):
         context: ConvertContext,
         routed_tasks: list[RoutedTask],
     ) -> Iterator[IRResult]:
-        ...
- 
+        pass
+
 
 class ISaveProcessorAdapter(ABC):
     """
@@ -282,4 +281,4 @@ class ISaveProcessorAdapter(ABC):
         context: ConvertContext,
         tree: nn.Module,
     ) -> None:
-        ...
+        pass

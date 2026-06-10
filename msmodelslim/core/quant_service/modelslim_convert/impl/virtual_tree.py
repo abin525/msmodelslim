@@ -100,13 +100,22 @@ def _resolve_bindings(
     if not bindings and weight_key in catalog_keys:
         e = catalog.get(weight_key)
         bindings["weight"] = TensorRef(
-            "weight", weight_key, e.shard, e.dtype, e.shape, meta=dict(e.meta),
+            "weight",
+            weight_key,
+            e.shard,
+            e.dtype,
+            e.shape,
+            meta=dict(e.meta),
         )
         inv_key = module_path + WEIGHT_SCALE_INV_SUFFIX
         if inv_key in catalog_keys:
             ie = catalog.get(inv_key)
             bindings["weight_scale_inv"] = TensorRef(
-                "weight_scale_inv", inv_key, ie.shard, ie.dtype, ie.shape,
+                "weight_scale_inv",
+                inv_key,
+                ie.shard,
+                ie.dtype,
+                ie.shape,
             )
     else:
         bindings = {k: _fill_ref(v, catalog) for k, v in bindings.items()}
@@ -283,7 +292,10 @@ def _attach_preserve_all_catalog(
         if _submodule_has_leaves(root, module_path):
             for leaf, ref in bindings.items():
                 attached += _install_passthrough_group(
-                    root, ref.key, {leaf: ref}, matched_paths,
+                    root,
+                    ref.key,
+                    {leaf: ref},
+                    matched_paths,
                 )
             continue
         attached += _install_passthrough_group(root, module_path, bindings, matched_paths)

@@ -138,11 +138,11 @@ class IRRouter:
                     continue
                 if (edge.src_ir, edge.dst_ir) in forbidden:
                     continue
-                nd = d + edge.cost
-                if nd < dist.get(edge.dst_ir, 10**9):
-                    dist[edge.dst_ir] = nd
+                new_dist = d + edge.cost
+                if new_dist < dist.get(edge.dst_ir, 10**9):
+                    dist[edge.dst_ir] = new_dist
                     prev[edge.dst_ir] = (node, edge)
-                    heapq.heappush(heap, (nd, edge.dst_ir))
+                    heapq.heappush(heap, (new_dist, edge.dst_ir))
 
         if dst not in prev:
             return None

@@ -11,7 +11,7 @@ from abc import ABC, abstractmethod
 
 from torch import nn
 
-from msmodelslim.core.convert.protocol import ConvertContext, IIRTransformProcessor
+from msmodelslim.core.convert.protocol import ConvertContext
 from msmodelslim.core.convert.types import IRKind, LossLevel
 
 
@@ -30,5 +30,4 @@ class BaseConvertProcessor(ABC):
     loss_level: str = LossLevel.LOSSY.value
 
     @abstractmethod
-    def transform(self, module: nn.Module, context: ConvertContext) -> nn.Module:
-        ...
+    def transform(self, module: nn.Module, context: ConvertContext) -> nn.Module: ...
