@@ -17,7 +17,7 @@ Customize the tuning configuration file based on your environment. For a referen
 
 ```yaml
 strategy:
-  type: <strategy_type>  # Tuning strategy type, such as standing_high, standing_high_with_experience, or binary_fallback.
+  type: <strategy_type>  # Tuning strategy type, such as standing_high or standing_high_with_experience.
   # Different strategies have different configuration fields and semantics. For details, see the corresponding strategy documentation.
 
 evaluation:
@@ -44,7 +44,7 @@ evaluation:
 
 **Type**: `string`
 
-**Value**: Determined by the currently implemented tuning strategy. Valid values: `standing_high`, `standing_high_with_experience`, or `binary_fallback`.
+**Value**: Determined by the currently implemented tuning strategy. Valid values: `standing_high`, `standing_high_with_experience`.
 
 **Model adapter (by strategy)**
 
@@ -56,7 +56,6 @@ When a tuning strategy needs **automatic layer sensitivity analysis** (to build 
 |----------|-------------------------|
 | `standing_high` | **`ModelSlimPipelineInterfaceV1`** (always runs automatic sensitivity analysis) |
 | `standing_high_with_experience` | Above + **`StandingHighWithExperienceInterface`** (`load_model`, outlier suppression capability probe) |
-| `binary_fallback` | No extra requirement when non-empty `rollback_candidates` is set (skips sensitivity analysis); otherwise **`ModelSlimPipelineInterfaceV1`** |
 
 See each strategy document and [Integrating LLM Models](../../developer_guide/integrating_models.md#automatic-tuning-and-sensitivity-analysis).
 
@@ -66,7 +65,6 @@ The configuration fields vary significantly depending on the selected tuning str
 
 - [Standing High Tuning Algorithm](../../quantization_algorithms/auto_tuning_strategies/standing_high.md)
 - [Standing High With Experience Tuning Algorithm](../../quantization_algorithms/auto_tuning_strategies/standing_high_with_experience.md)
-- [Binary Fallback Tuning Algorithm](../../quantization_algorithms/auto_tuning_strategies/binary_fallback.md)
 
 ### `evaluation` - Evaluation Service Configuration
 
@@ -376,4 +374,3 @@ Refer to the following files for complete automatic tuning configuration example
 
 - Configuration for the `standing_high` tuning strategy: [`standing_high.yaml`](./example/standing_high.yaml)
 - Configuration for the `standing_high_with_experience` tuning strategy: [`standing_high_with_experience.yaml`](./example/standing_high_with_experience.yaml)
-- Configuration for the `binary_fallback` tuning strategy: [`binary_fallback.yaml`](./example/binary_fallback.yaml)
