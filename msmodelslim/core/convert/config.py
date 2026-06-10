@@ -95,12 +95,12 @@ class ParallelConfig(BaseModel):
     max_workers: int = 1
     max_inflight_bytes: int | None = None
     max_tensor_bytes_per_task: int | None = None
-    shard_cache_size: int = 2
+    shard_cache_size: int = 1
     worker_device: str = "cpu"
     # thread: 组内 ThreadPoolExecutor（受 GIL 限制）；process: 组间 ProcessPoolExecutor，纯 CPU 计算并行
     worker_backend: Literal["thread", "process"] = "process"
-    # process 模式下单个 dependency group 内的线程数；None 时与 max_workers 相同
-    intra_group_workers: int | None = None
+    # 每个 worker 进程内的线程数（YAML 层固定为 4，不经配置暴露）
+    worker_threads: int = 4
     # 仅 worker_backend=thread 且 worker_device 指向 NPU 时生效，限制组内并发以防显存 OOM
     npu_max_workers: int = 1
     task_granularity: Literal["ir_task", "dependency_group"] = "dependency_group"

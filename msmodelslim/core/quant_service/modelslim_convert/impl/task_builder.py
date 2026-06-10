@@ -15,6 +15,7 @@ import fnmatch
 from torch import nn
 
 from msmodelslim.core.quant_service.modelslim_convert.virtual_module import ModelFreeLinear, ModelFreeModule
+from msmodelslim.core.convert.auto_routes import resolve_auto_route
 from msmodelslim.core.convert.catalog import DependencyMap, TensorCatalog
 from msmodelslim.core.convert.config import ConvertRule
 from msmodelslim.core.convert.edges import RouteConstraints
@@ -48,15 +49,16 @@ class DefaultIRTaskBuilder(IRTaskBuilder):
             if mod.target_ir is None:
                 mod.target_ir = rule.target_ir
 
-            constraints = None
-            if rule.route != "auto":
+            if rule.route == "auto":
+                route = resolve_auto_route(mod.source_ir.kind, rule.target_ir)
+            else:
                 # explicit_route 须以 source_ir 起、target_ir 止。
                 # 若 YAML 的 route 已显式包含起点（如 [FP8_BLOCK, FLOAT, W8A8_MXFP8]），
                 # 直接采用；否则补上 source_ir 作为起点，避免出现 FP8_BLOCK->FP8_BLOCK 自环边。
                 route = list(rule.route)
                 if not route or route[0] != mod.source_ir.kind:
                     route = [mod.source_ir.kind, *route]
-                constraints = RouteConstraints(explicit_route=route)
+            constraints = RouteConstraints(explicit_route=route)
 
             # 加载计划使用物理 key（fused 源），lazy_init 再按 meta 切片
             load_keys = [

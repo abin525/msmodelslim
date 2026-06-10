@@ -17,18 +17,11 @@ spec:
         - "model.layers.*.mlp.up_proj"
         - "model.layers.*.mlp.down_proj"
       target: W8A8_MXFP8
-      route: 
-        - FLOAT
-        - W8A8_MXFP8
+      route: auto
 
   save:
     - type: ascend_v1
       part_file_size: 4
 
   parallel:
-    multiprocess: true
     workers: 8
-    intra_group_workers: 4
-    share_cache: true
-    shard_cache_size: 1
-    max_inflight_gb: 16

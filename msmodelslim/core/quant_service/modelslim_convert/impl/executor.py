@@ -243,21 +243,21 @@ class ConvertExecutor(IConvertExecutor):
         backend = parallel.worker_backend
         process_workers = max(1, parallel.max_workers)
         if backend == "process":
-            intra_group_workers = max(1, parallel.intra_group_workers or parallel.max_workers)
+            worker_threads = max(1, parallel.worker_threads or parallel.max_workers)
         else:
-            intra_group_workers = effective_convert_workers(
-                parallel.intra_group_workers or parallel.max_workers,
+            worker_threads = effective_convert_workers(
+                parallel.worker_threads or parallel.max_workers,
                 context.resolved_worker_device,
                 parallel.npu_max_workers,
             )
         logger.info(
             "Convert schedule: %d IR tasks, %d groups, backend=%s, "
-            "process_workers=%d, intra_group_workers=%d",
+            "process_workers=%d, worker_threads=%d",
             len(routed_tasks),
             len(groups),
             backend,
             process_workers,
-            intra_group_workers,
+            worker_threads,
         )
 
         budget = parallel.max_inflight_bytes
@@ -268,7 +268,7 @@ class ConvertExecutor(IConvertExecutor):
                 context,
                 groups,
                 process_workers,
-                intra_group_workers,
+                worker_threads,
                 budget,
                 catalog,
                 dep_map,
@@ -317,7 +317,7 @@ class ConvertExecutor(IConvertExecutor):
         context: ConvertContext,
         groups: list[list[RoutedTask]],
         process_workers: int,
-        intra_group_workers: int,
+        worker_threads: int,
         budget: int | None,
         catalog: TensorCatalog | None,
         dep_map: DependencyMap,
@@ -353,7 +353,7 @@ class ConvertExecutor(IConvertExecutor):
                             model_path=str(context.model_path),
                             routed_tasks=group,
                             config=context.config,
-                            intra_group_workers=max(1, intra_group_workers),
+                            worker_threads=max(1, worker_threads),
                             budget=budget,
                             return_mode=return_mode,
                         )

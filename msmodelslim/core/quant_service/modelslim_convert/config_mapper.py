@@ -78,18 +78,11 @@ class SaveConfig(BaseModel):
 class ParallelSpecConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # workers=1：单进程组内线程（可配 NPU）；workers>1：组间多进程 + 组内线程（CPU，突破 GIL）
     workers: int = 1
-    max_inflight_gb: float | None = None
-    # true：同 shard / fused 依赖的任务分组，组内共享 shard 句柄与 fused 缓存
-    share_cache: bool = True
-    # true：组间多进程 + 组内线程（CPU，突破 GIL）；false：单进程组内线程（可配 NPU）
-    multiprocess: bool = True
-    # 单个 dependency group 内的并行线程数；None 时与 workers 相同
-    intra_group_workers: int | None = None
     # 单组最大任务数；超过则拆成多个子组分散到不同进程，缓解 MoE 大组拖尾
     max_group_size: int | None = None
-    shard_cache_size: int = 1
-    # 仅 multiprocess=false 且 worker_device 指向 NPU 时生效
+    # 仅 workers=1 且 worker_device 指向 NPU 时生效
     worker_device: str = "cpu"
     npu_max_workers: int = 1
 
@@ -116,13 +109,10 @@ _SAVE_TYPE_MAP = {
 }
 
 
-_GIB = 1024**3
-
-
-def _max_inflight_bytes_from_gb(gb: float | None) -> int | None:
-    if gb is None:
-        return None
-    return int(gb * _GIB)
+# 固定策略：同 shard / fused 依赖的任务分组，组内共享 shard 句柄与 fused 缓存。
+_DEFAULT_TASK_GRANULARITY = "dependency_group"
+_DEFAULT_SHARD_CACHE_SIZE = 1
+_DEFAULT_WORKER_THREADS = 4
 
 
 def _preprocess_to_rules(spec: ModelslimConvertServiceConfig) -> list[WeightMappingRule]:
@@ -193,11 +183,31 @@ _SOURCE_IR_BINDINGS: dict[IRKind, tuple[str, dict[str, str]]] = {
 }
 
 
-def _infer_source_ir(route: list[IRKind] | str) -> IRKind:
-    """显式 route 的首元素即源 IR；route=auto 时默认按 FLOAT(bf16) 处理。"""
-    if isinstance(route, list) and route:
+def _infer_source_ir(route: list[IRKind] | str) -> IRKind | None:
+    """显式 route 的首元素即源 IR；route=auto 时由虚拟树按 catalog dtype 推断。"""
+    if route == "auto":
+        return None
+    if route:
         return route[0]
     return IRKind.FLOAT
+
+
+def _module_rule_fields_for_route(route: list[IRKind] | str) -> tuple[str | None, IRKind | None, dict[str, str]]:
+    """Return (source_format, source_ir, tensor_map) for a linear route spec."""
+    source_ir = _infer_source_ir(route)
+    if source_ir is None:
+        return (
+            None,
+            None,
+            {
+                "weight": "{module}.weight",
+                "weight_scale_inv": "{module}.weight_scale_inv",
+            },
+        )
+    source_format, tensor_map = _SOURCE_IR_BINDINGS.get(
+        source_ir, _SOURCE_IR_BINDINGS[IRKind.FLOAT]
+    )
+    return source_format, source_ir, dict(tensor_map)
 
 
 def _linears_to_module_and_convert_rules(
@@ -206,10 +216,7 @@ def _linears_to_module_and_convert_rules(
     module_rules: list[ModuleRule] = []
     convert_rules: list[ConvertRule] = []
     for linear in linears:
-        source_ir = _infer_source_ir(linear.route)
-        source_format, tensor_map = _SOURCE_IR_BINDINGS.get(
-            source_ir, _SOURCE_IR_BINDINGS[IRKind.FLOAT]
-        )
+        source_format, source_ir, tensor_map = _module_rule_fields_for_route(linear.route)
         for pattern in linear.match:
             module_rules.append(
                 ModuleRule(
@@ -249,12 +256,11 @@ def spec_to_convert_config(
     module_rules, convert_rules = _linears_to_module_and_convert_rules(spec.linears)
     parallel = ParallelConfig(
         max_workers=spec.parallel.workers,
-        max_inflight_bytes=_max_inflight_bytes_from_gb(spec.parallel.max_inflight_gb),
-        task_granularity="dependency_group" if spec.parallel.share_cache else "ir_task",
-        worker_backend="process" if spec.parallel.multiprocess else "thread",
-        intra_group_workers=spec.parallel.intra_group_workers,
+        task_granularity=_DEFAULT_TASK_GRANULARITY,
+        worker_backend="process" if spec.parallel.workers > 1 else "thread",
+        worker_threads=_DEFAULT_WORKER_THREADS,
         max_group_size=spec.parallel.max_group_size,
-        shard_cache_size=spec.parallel.shard_cache_size,
+        shard_cache_size=_DEFAULT_SHARD_CACHE_SIZE,
         worker_device=spec.parallel.worker_device,
         npu_max_workers=spec.parallel.npu_max_workers,
     )

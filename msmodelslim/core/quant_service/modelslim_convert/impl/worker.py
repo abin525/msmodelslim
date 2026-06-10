@@ -31,7 +31,7 @@ def _init_worker(result_queue: Any) -> None:
 
     同时把单个 torch 算子限制为单线程：多进程 + 组内线程已提供并行度，
     若再让每个 torch 算子开满 OpenMP 线程会造成线程超订（oversubscription），
-    总线程数远超物理核数而拖慢计算。并行度统一交由 workers × intra_group_workers 控制。
+    总线程数远超物理核数而拖慢计算。并行度统一交由 workers × worker_threads 控制。
     """
     global _RESULT_QUEUE
     _RESULT_QUEUE = result_queue
@@ -48,7 +48,7 @@ class GroupWorkPayload:
     model_path: str
     routed_tasks: list[RoutedTask]
     config: ConvertConfig
-    intra_group_workers: int
+    worker_threads: int
     budget: int | None
     return_mode: str
 
@@ -95,7 +95,7 @@ def convert_dependency_group(payload: GroupWorkPayload) -> GroupWorkSummary:
     runner.run_group(
         context=context,
         group=payload.routed_tasks,
-        max_workers=payload.intra_group_workers,
+        max_workers=payload.worker_threads,
         budget=payload.budget,
         catalog=None,
         return_mode=payload.return_mode,
