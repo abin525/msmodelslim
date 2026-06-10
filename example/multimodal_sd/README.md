@@ -40,17 +40,19 @@
 
 ## 支持的模型版本与量化策略
 
-| 模型系列 | 模型版本 | HuggingFace链接 | W8A8 | W8A16 | W4A16 | W4A4 | 稀疏量化 | KV Cache | Attention | 时间步量化 | FA3量化 | 量化命令 |
-|---------|---------|---------------------------------------------------------------|-----|-------|-------|------|---------|----------|-----------|----------|----------|----------|
-| **SD3** | SD3-Medium | [SD3-Medium](https://huggingface.co/stabilityai/stable-diffusion-3-medium) | ✅ | | | | | | | | | [W8A8静态量化](#sd3-medium-w8a8静态量化) |
-| **Open-Sora-Plan** | Open-Sora-Plan v1.2 | [Open-Sora-Plan v1.2](https://huggingface.co/LanguageBind/Open-Sora-Plan-v1.2.0) | ✅ | | | | | | | | | [W8A8静态量化](#open-sora-plan-v12-w8a8静态量化) |
-| **FLUX** | FLUX.1-dev | [FLUX.1-dev](https://huggingface.co/black-forest-labs/FLUX.1-dev/tree/main) | ✅ | | | | | | ✅ | ✅ | ✅ | [W8A8静态量化](#flux1-dev-w8a8静态量化) / [W8A8分时间步量化](#flux1-dev-w8a8分时间步量化) / [FA3+W8A8动态量化](#flux1-dev-fa3w8a8动态量化) / [异常值抑制+W8A8动态量化](#flux1-dev-异常值抑制w8a8动态量化) |
+| 模型系列 | 模型版本 | HuggingFace链接 | W8A8 | W8A16 | W4A16 | W4A4 | 稀疏量化 | KV Cache | Attention | 时间步量化 | FA3量化 | 量化命令                                                                                                                                                                    |
+|---------|---------|---------------------------------------------------------------|-----|-------|-------|------|---------|----------|-----------|----------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **SD3** | SD3-Medium | [SD3-Medium](https://huggingface.co/stabilityai/stable-diffusion-3-medium) | ✅ | | | | | | | | | [W8A8静态量化](#sd3-medium-w8a8静态量化)                                                                                                                                        |
+| **Open-Sora-Plan** | Open-Sora-Plan v1.2 | [Open-Sora-Plan v1.2](https://huggingface.co/LanguageBind/Open-Sora-Plan-v1.2.0) | ✅ | | | | | | | | | [W8A8静态量化](#open-sora-plan-v12-w8a8静态量化)                                                                                                                                |
+| **FLUX** | FLUX.1-dev | [FLUX.1-dev](https://huggingface.co/black-forest-labs/FLUX.1-dev/tree/main) | ✅ | | | | | | ✅ | ✅ | ✅ | [W8A8静态量化](#flux1-dev-w8a8静态量化) / [W8A8分时间步量化](#flux1-dev-w8a8分时间步量化) / [FA3+W8A8动态量化](#flux1-dev-fa3w8a8动态量化) / [异常值抑制+W8A8动态量化](#flux1-dev-异常值抑制w8a8动态量化)             |
 | **HunyuanVideo** | HunyuanVideo | [HunyuanVideo](https://huggingface.co/tencent/HunyuanVideo) | ✅ | | | | | | ✅ | ✅ | ✅ | [W8A8静态量化](#hunyuanvideo-w8a8静态量化) / [W8A8分时间步量化](#hunyuanvideo-w8a8分时间步量化) / [FA3+W8A8动态量化](#hunyuanvideo-fa3w8a8动态量化) / [异常值抑制+W8A8动态量化](#hunyuanvideo-异常值抑制w8a8动态量化) |
-| **Wan2.1** | Wan2.1-T2V-14B | [Wan2.1-T2V-14B](https://huggingface.co/Wan-AI/Wan2.1-T2V-14B) | ✅ | | | | | | | | | [W8A8动态量化](#wan21-w8a8动态量化) |
-| **Wan2.2** | Wan2.2-T2V-A14B | [Wan2.2-T2V-A14B](https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B) | ✅ | | | | | |✅ | | | [FA3+W8A8动态量化](#wan22-fa3w8a8动态量化)|
-| **Wan2.2** | Wan2.2-I2V-A14B | [Wan2.2-I2V-A14B](https://huggingface.co/Wan-AI/Wan2.2-I2V-A14B) | ✅ | | | | | |✅ | | |  [FA3+W8A8动态量化](#wan22-fa3w8a8动态量化)|
-| **Wan2.2** | Wan2.2-TI2V-5B | [Wan2.2-TI2V-5B](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) | ✅ | | | | | |✅ | | | [FA3+W8A8动态量化](#wan22-fa3w8a8动态量化)|
-| **Qwen-Image-Edit** | Qwen-Image-Edit-2509 | [Qwen-Image-Edit-2509](https://huggingface.co/Qwen/Qwen-Image-Edit-2509) | ✅ | | | | | |✅ | | | [FA3+W8A8动态量化](#qwen-image-edit-2509-fa3w8a8动态量化)|
+| **Wan2.1** | Wan2.1-T2V-14B | [Wan2.1-T2V-14B](https://huggingface.co/Wan-AI/Wan2.1-T2V-14B) | ✅ | | | | | | | | | [W8A8动态量化](#wan21-w8a8动态量化)                                                                                                                                             |
+| **Wan2.2** | Wan2.2-T2V-A14B | [Wan2.2-T2V-A14B](https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B) | ✅ | | | | | |✅ | | | [FA3+W8A8动态量化](#wan22-fa3w8a8动态量化)                                                                                                                                      |
+| **Wan2.2** | Wan2.2-I2V-A14B | [Wan2.2-I2V-A14B](https://huggingface.co/Wan-AI/Wan2.2-I2V-A14B) | ✅ | | | | | |✅ | | | [FA3+W8A8动态量化](#wan22-fa3w8a8动态量化)                                                                                                                                      |
+| **Wan2.2** | Wan2.2-TI2V-5B | [Wan2.2-TI2V-5B](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) | ✅ | | | | | |✅ | | | [FA3+W8A8动态量化](#wan22-fa3w8a8动态量化)                                                                                                                                      |
+| **Wan2.2** | Wan2.2-T2V-A14B | [Wan2.2-T2V-A14B](https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B) |  | | |✅ | | |✅ | | | [FA3+W4A4动态量化](#wan22-fa3w4a4动态量化)                                                                                                                                      |
+| **Wan2.2** | Wan2.2-I2V-A14B | [Wan2.2-I2V-A14B](https://huggingface.co/Wan-AI/Wan2.2-I2V-A14B) |  | | |✅ | | |✅ | | | [FA3+W4A4动态量化](#wan22-fa3w4a4动态量化)                                                                                                                                      |
+| **Qwen-Image-Edit** | Qwen-Image-Edit-2509 | [Qwen-Image-Edit-2509](https://huggingface.co/Qwen/Qwen-Image-Edit-2509) | ✅ | | | | | |✅ | | | [FA3+W8A8动态量化](#qwen-image-edit-2509-fa3w8a8动态量化)                                                                                                                       |
 
 **说明：**
 
@@ -115,6 +117,10 @@
 请参考[Wan2.1 量化使用说明](./Wan2_1/README.md)
 
 ### <span id="wan22-fa3w8a8动态量化">Wan2.2 FA3+W8A8动态量化</span>
+
+请参考[Wan2.2 量化使用说明](./Wan2_2/README.md)
+
+### <span id="wan22-fa3w4a4动态量化">Wan2.2 FA3+W4A4动态量化</span>
 
 请参考[Wan2.2 量化使用说明](./Wan2_2/README.md)
 
