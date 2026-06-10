@@ -67,12 +67,14 @@ def _is_mxfp8_deploy_state(state_dict: dict[str, Any]) -> bool:
 
 
 def _float_module_from_state_dict(state_dict: dict[str, Any]) -> nn.Module:
-    """MXFP8 跳过时，从 state_dict 重建 FLOAT 模块供 AscendV1 落盘。"""
+    """从 state_dict 重建 FLOAT 模块；直接挂 Parameter，避免 ``nn.Linear.load_state_dict`` 把 bf16 升成 float32。"""
     weight = state_dict.get("weight")
     if weight is not None and weight.ndim == 2:
         bias = state_dict.get("bias")
         linear = nn.Linear(weight.shape[1], weight.shape[0], bias=bias is not None)
-        linear.load_state_dict(state_dict, strict=False)
+        linear.weight = nn.Parameter(weight.detach(), requires_grad=False)
+        if bias is not None:
+            linear.bias = nn.Parameter(bias.detach(), requires_grad=False)
         return linear
 
     mod = nn.Module()
@@ -140,6 +142,8 @@ class IRResult:
         if self.state_dict is None:
             raise ValueError(f"IRResult for {self.module_path} has no module or state_dict")
         state_dict = _restore_state_dict(self.state_dict)
+        if self.final_ir == IRKind.FLOAT:
+            return _float_module_from_state_dict(state_dict)
         if self.final_ir == IRKind.W8A8_MXFP8:
             if _is_mxfp8_deploy_state(state_dict):
                 from msmodelslim.ir.w8a8_mx_dynamic import W8A8MXDynamicPerBlockFakeQuantLinear
