@@ -13,8 +13,7 @@ from typing import Any
 import torch
 from torch import nn
 
-from msmodelslim.core.convert.edges import RouteConstraints
-from msmodelslim.core.convert.edges import TransformEdge
+from msmodelslim.core.convert.edges import RouteConstraints, TransformEdge
 from msmodelslim.core.convert.types import IRKind, SourceIR, TensorRef
 
 _MXFP8_DEPLOY_KEYS = frozenset({"weight", "weight_scale", "weight_offset"})
@@ -131,7 +130,6 @@ class IRResult:
     final_ir: IRKind
     module: nn.Module | None = None
     state_dict: dict[str, Any] | None = None
-    tensor_file_ref: str | None = None
     loss_level: str = "lossy"
     route_ir_names: list[IRKind] = field(default_factory=list)
 

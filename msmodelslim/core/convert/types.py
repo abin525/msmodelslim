@@ -25,18 +25,6 @@ class IRKind(str, Enum):
     HIFP4 = "HIFP4"
     UNKNOWN = "UNKNOWN"
 
-
-class ModuleKind(str, Enum):
-    """Semantic module type on the virtual ``nn.Module`` tree."""
-
-    LINEAR = "linear"
-    NORM = "norm"
-    EMBEDDING = "embedding"
-    LM_HEAD = "lm_head"
-    PASSTHROUGH = "passthrough"
-    FUSED_MOE = "fused_moe"
-
-
 class TensorRole(str, Enum):
     """Role of a tensor within a logical weight group."""
 
@@ -84,7 +72,3 @@ class SourceIR:
     source_format: str | None = None
     confidence: float = 1.0
     evidence: list[str] = field(default_factory=list)
-
-    @property
-    def is_known(self) -> bool:
-        return self.kind != IRKind.UNKNOWN and self.confidence > 0.0

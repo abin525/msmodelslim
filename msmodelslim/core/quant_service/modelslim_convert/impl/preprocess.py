@@ -5,13 +5,10 @@
 PreprocessExecutor（convert_design.md §6）。
 
 职责：对原始 ``TensorCatalog`` 应用 ``preprocess_rules``，仅做结构变换（rename / split 等），
-不做数值量化。输出供虚拟树使用的逻辑 catalog、``restore_plan`` 与 ``DependencyMap``。
+不做数值量化。输出供虚拟树使用的逻辑 catalog 与 ``DependencyMap``。
 """
 
 from __future__ import annotations
-
-import json
-from pathlib import Path
 
 from tqdm import tqdm
 
@@ -47,38 +44,27 @@ class PreprocessExecutor(IPreprocessExecutor):
             )
 
         num_experts = _resolve_num_experts(context)
-        restore_plan = []
 
         for rule in tqdm(rules, desc="preprocess rules"):
-            result = apply_preprocess_ops(catalog, rule, num_experts=num_experts)
-            restore_plan.extend(result.restore_rules)
+            apply_preprocess_ops(catalog, rule, num_experts=num_experts)
 
-        dep_map = build_dependency_map(catalog.to_weight_map(), rules, catalog=catalog)
-        logger.info(
-            "Preprocess done: %d catalog keys, %d restore rules",
-            len(catalog),
-            len(restore_plan),
-        )
+        dep_map = build_dependency_map(catalog.to_weight_map(), catalog=catalog)
+        logger.info("Preprocess done: %d catalog keys", len(catalog))
         return PreprocessResult(
             catalog=catalog,
-            restore_plan=restore_plan,
             dependency_map=dep_map,
             applied_rules=[r.id for r in rules],
         )
 
 
 def _resolve_num_experts(context: ConvertContext) -> int:
-    """
-    ``split_fused_gate_up`` 所需专家数：优先 model ``config.json``，否则默认 256。
-    """
-    cfg_path = Path(context.config.model_path) / "config.json"
-    if cfg_path.is_file():
-        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        for candidate in (
-            cfg.get("num_experts"),
-            (cfg.get("text_config") or {}).get("num_experts"),
-            (cfg.get("language_config") or {}).get("num_experts"),
-        ):
-            if candidate is not None:
-                return int(candidate)
+    """``split_fused_gate_up`` 所需专家数：优先 model ``config.json``，否则默认 256。"""
+    cfg = context.reader.read_model_config() if context.reader is not None else {}
+    for candidate in (
+        cfg.get("num_experts"),
+        (cfg.get("text_config") or {}).get("num_experts"),
+        (cfg.get("language_config") or {}).get("num_experts"),
+    ):
+        if candidate is not None:
+            return int(candidate)
     return 256

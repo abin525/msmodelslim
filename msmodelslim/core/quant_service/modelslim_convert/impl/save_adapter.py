@@ -10,7 +10,6 @@ SaveProcessorAdapter（convert_design.md §11）。
   - **``dst_format=huggingface|compressed_tensors``**：``QuantSaveProcessor`` + compressed_tensors —
     用于 **FLOAT / bf16** 等 HF 侧导出（如 fp8_block → bf16），**不**作为 MXFP8 生产落盘格式。
 
-``restore_plan`` 预留：保存前将 per-expert 权重合回 fused（merge_gate_up，尚未实现）。
 """
 
 from __future__ import annotations
@@ -46,7 +45,7 @@ def _lazy_init_unsaved_modules(context: ConvertContext, tree: nn.Module) -> None
 
 
 class SaveProcessorAdapter(ISaveProcessorAdapter):
-    def save(self, context: ConvertContext, tree: nn.Module, restore_plan=None) -> None:
+    def save(self, context: ConvertContext, tree: nn.Module) -> None:
         dst = context.config.dst_format.lower()
         save_dir = str(context.save_path)
         model_type = context.config.model_family or "convert"

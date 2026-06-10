@@ -34,7 +34,6 @@ class ModelFreeModule(nn.Module):
     source_ir: SourceIR
     target_ir: IRKind | None
     tensor_bindings: dict[str, TensorRef]
-    route: list[str] | None
     lazy_initialized: bool
 
     def __init__(
@@ -44,7 +43,6 @@ class ModelFreeModule(nn.Module):
         source_format: str | None = None,
         source_ir: SourceIR | None = None,
         target_ir: IRKind | None = None,
-        route: list[str] | None = None,
     ) -> None:
         super().__init__()
         self.full_name = full_name
@@ -52,7 +50,6 @@ class ModelFreeModule(nn.Module):
         self.source_ir = source_ir or SourceIR(kind=IRKind.UNKNOWN)
         self.target_ir = target_ir
         self.tensor_bindings = tensor_bindings or {}
-        self.route = route
         self.lazy_initialized = False
 
     def lazy_init(self, reader: ICheckpointReader, device: torch.device | str = "cpu") -> None:

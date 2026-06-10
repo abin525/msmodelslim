@@ -50,7 +50,7 @@ class ConvertContext:
     - virtual_tree: ``nn.Module | None``
       虚拟模块树（不做 forward）；executor 会把转换后的模块写回此树。
     - preprocess_result: ``PreprocessResult | None``
-      预处理结果，含目录改写、restore_plan、DependencyMap。
+      预处理结果，含目录改写与 DependencyMap。
     - catalog: ``TensorCatalog | None``
       当前有效“权重目录”（一般为 preprocess 后目录）。
     """
@@ -144,39 +144,12 @@ class ICheckpointReader(ABC):
         ...
 
 
-class IPreprocessPlanner(ABC):
-    """
-    预处理规划接口（只规划，不执行）。
-
-    作用：
-    - 输入原始权重目录 + preprocess 规则；
-    - 输出“如果执行规则，将得到什么目录/依赖关系”的逻辑结果；
-    - 不涉及磁盘写入和 tensor 数值变换。
-
-    典型用途：
-    - 规则调试与可视化审计。
-    """
-
-    @abstractmethod
-    def build(
-        self,
-        catalog: TensorCatalog,
-        rules: list[WeightMappingRule],
-    ) -> PreprocessResult:
-        ...
-
-
 class IPreprocessExecutor(ABC):
     """
-    预处理执行接口（真实流程使用）。
-
-    与 Planner 的区别：
-    - Planner: 偏“推演/规划”；
-    - Executor: 偏“执行/产出可被后续阶段直接消费的结果”。
+    预处理执行接口：对 catalog 应用 preprocess 规则并产出后续阶段可直接消费的结果。
 
     输出 ``PreprocessResult``，通常包含：
     - 预处理后的逻辑目录（catalog）
-    - restore_plan（未来可能用于逆变换/合并）
     - DependencyMap（任务分组、逆向加载映射等）
     """
 
@@ -308,6 +281,5 @@ class ISaveProcessorAdapter(ABC):
         self,
         context: ConvertContext,
         tree: nn.Module,
-        restore_plan: list[Any] | None = None,
     ) -> None:
         ...

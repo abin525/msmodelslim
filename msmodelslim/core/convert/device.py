@@ -2,20 +2,14 @@
 # -*- coding: UTF-8 -*-
 
 """
-Convert 阶段的设备解析与显存/内存回写工具。
+Convert 阶段的设备解析与 worker 并发上限工具。
 
-参考 llm-compressor ``model_free_ptq`` 的模式：
-  - 权重按任务/分片加载到 accelerator（NPU）；
-  - 量化/变换在 accelerator 上完成；
-  - 结果立即搬回 CPU，供 AscendV1 落盘（safetensors writer 要求 CPU tensor）。
-
-``worker_backend=process`` 时全程固定 CPU，本模块仅在 thread 后端 + NPU 场景生效。
+``worker_backend=process`` 时全程固定 CPU；thread 后端可解析到 NPU。
 """
 
 from __future__ import annotations
 
 import torch
-from torch import nn
 
 from msmodelslim.utils.logging import get_logger
 
@@ -63,20 +57,6 @@ def resolve_worker_device(worker_device: str | None) -> str:
         f"Unsupported worker_device {worker_device!r}; "
         "expected cpu, npu, auto, or an explicit npu:<index> device string"
     )
-
-
-def offload_module_to_cpu(module: nn.Module) -> None:
-    """量化/变换完成后将模块参数与 buffer 搬回 CPU，释放 accelerator 显存。"""
-    with torch.no_grad():
-        for tensor in list(module.parameters()) + list(module.buffers()):
-            if tensor.device.type != "cpu":
-                tensor.data = tensor.data.cpu()
-
-
-def release_accelerator_memory() -> None:
-    """每个 IR task 结束后尝试归还 NPU 缓存，缓解碎片化导致的 OOM。"""
-    if npu_available():
-        torch.npu.empty_cache()
 
 
 def effective_convert_workers(
