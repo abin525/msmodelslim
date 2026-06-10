@@ -28,7 +28,6 @@ class PreprocessApplyResult:
 
     catalog: TensorCatalog
     restore_rules: list[RestoreRule]
-    removed_keys: list[str]
     added_keys: list[str]
 
 
@@ -38,32 +37,30 @@ def apply_preprocess_ops(
     num_experts: int | None = None,
 ) -> PreprocessApplyResult:
     """顺序执行 rule.ops 中的结构操作。"""
-    removed: list[str] = []
     added: list[str] = []
     restore: list[RestoreRule] = []
 
     for op in rule.ops:
         if op.type == "rename":
-            removed, added = _op_rename(catalog, rule, removed, added)
+            added = _op_rename(catalog, rule, added)
         elif op.type == "split_fused_gate_up":
             n_exp = int(op.params.get("num_experts", num_experts or 0))
             if n_exp <= 0:
                 raise ValueError("split_fused_gate_up requires num_experts in op.params or model config.json")
-            removed, added, restore = _op_split_fused_gate_up(
-                catalog, rule, n_exp, op.params, removed, added, restore,
+            added, restore = _op_split_fused_gate_up(
+                catalog, rule, n_exp, op.params, added, restore,
             )
         else:
             raise NotImplementedError(f"preprocess op {op.type!r} not implemented")
 
-    return PreprocessApplyResult(catalog, restore, removed, added)
+    return PreprocessApplyResult(catalog, restore, added)
 
 
 def _op_rename(
     catalog: TensorCatalog,
     rule: WeightMappingRule,
-    removed: list[str],
     added: list[str],
-) -> tuple[list[str], list[str]]:
+) -> list[str]:
     """``re.fullmatch`` + ``expand`` 生成新 key，保留原 shard。"""
     src_pat = rule.source_patterns[0]
     tgt_tmpl = rule.target_patterns[0]
@@ -85,7 +82,7 @@ def _op_rename(
             ),
         )
         added.append(new_key)
-    return removed, added
+    return added
 
 
 def _op_split_fused_gate_up(
@@ -93,10 +90,9 @@ def _op_split_fused_gate_up(
     rule: WeightMappingRule,
     num_experts: int,
     params: dict,
-    removed: list[str],
     added: list[str],
     restore: list[RestoreRule],
-) -> tuple[list[str], list[str], list[RestoreRule]]:
+) -> tuple[list[str], list[RestoreRule]]:
     """
     将 ``*.mlp.experts.gate_up_proj``（shape [E, 2*I, H]）展开为 E×2 个 2D 逻辑 key。
 
@@ -138,7 +134,6 @@ def _op_split_fused_gate_up(
                 added.append(logical_key)
 
         catalog._entries.pop(key, None)
-        removed.append(key)
         if rule.reversible:
             restore.append(
                 RestoreRule(
@@ -150,4 +145,4 @@ def _op_split_fused_gate_up(
                 ),
             )
 
-    return removed, added, restore
+    return added, restore

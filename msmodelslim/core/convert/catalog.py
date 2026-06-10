@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterator
 
-from msmodelslim.core.convert.config import WeightMappingRule, WeightOpConfig
+from msmodelslim.core.convert.config import WeightOpConfig
 
 
 @dataclass
@@ -119,21 +119,15 @@ class PreprocessResult:
     """PreprocessExecutor 输出，挂到 ``ConvertContext.preprocess_result``。"""
 
     catalog: TensorCatalog
-    restore_plan: list[RestoreRule] = field(default_factory=list)
     dependency_map: DependencyMap = field(default_factory=DependencyMap)
     applied_rules: list[str] = field(default_factory=list)
 
 
 def build_dependency_map(
     weight_map: dict[str, str],
-    preprocess_rules: list[WeightMappingRule],
     catalog: TensorCatalog | None = None,
 ) -> DependencyMap:
-    """
-    构建默认依赖图。
-
-    ``preprocess_rules`` 预留扩展点（rule.get_dependencies）；当前从 catalog.meta.fused_from 推断。
-    """
+    """构建默认依赖图；``fused_from`` meta 会写入 ``add_dependency``。"""
     deps = DependencyMap()
     for key, shard in weight_map.items():
         deps.add_owner(key, shard)

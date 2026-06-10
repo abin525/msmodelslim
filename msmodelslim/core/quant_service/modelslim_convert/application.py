@@ -25,6 +25,7 @@ from msmodelslim.core.convert.device import resolve_worker_device
 from msmodelslim.core.convert.protocol import ConvertContext
 from msmodelslim.core.convert.router import IRRouter
 from msmodelslim.core.convert.tasks import RoutedTask
+from msmodelslim.core.quant_service.modelslim_convert.virtual_module import set_submodule_by_path
 from msmodelslim.utils.logging import get_logger, logger_setter
 
 logger = get_logger()
@@ -123,21 +124,12 @@ class ConvertApplication:
 
         phase_t0 = time.perf_counter()
         for result in self._executor.run(context, routed):
-            _replace_submodule(tree, result.module_path, result.resolve_module())
+            set_submodule_by_path(tree, result.module_path, result.resolve_module())
         logger.info("Convert phase timing: convert_ir=%.2fs", time.perf_counter() - phase_t0)
 
         phase_t0 = time.perf_counter()
         with tqdm(total=1, desc="save checkpoint") as pbar:
-            self._save_adapter.save(context, tree, catalog_result.restore_plan)
+            self._save_adapter.save(context, tree)
             pbar.update(1)
         logger.info("Convert phase timing: save_checkpoint=%.2fs", time.perf_counter() - phase_t0)
         logger.info("Convert finished in %.2fs", time.perf_counter() - pipeline_t0)
-
-
-def _replace_submodule(root, path: str, module) -> None:
-    """将 IR 转换后的子模块写回虚拟树（供 SaveProcessor 遍历）。"""
-    parts = path.split(".")
-    parent = root
-    for part in parts[:-1]:
-        parent = getattr(parent, part)
-    setattr(parent, parts[-1], module)

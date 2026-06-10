@@ -18,7 +18,6 @@ from collections import defaultdict
 from torch import nn
 from tqdm import tqdm
 
-from msmodelslim.core.quant_service.modelslim_convert.catalog_keys import collect_bound_catalog_keys
 from msmodelslim.core.quant_service.modelslim_convert.impl.source_ir import bind_tensors_for_module, infer_source_ir
 from msmodelslim.core.quant_service.modelslim_convert.virtual_module import (
     ModelFreeModule,
@@ -35,6 +34,19 @@ from msmodelslim.infra.io.checkpoint_reader import CheckpointReader
 from msmodelslim.utils.logging import get_logger
 
 logger = get_logger()
+
+
+def collect_bound_catalog_keys(tree: nn.Module) -> set[str]:
+    """All checkpoint keys referenced by ``tensor_bindings`` on the virtual tree."""
+    handled: set[str] = set()
+    for mod in tree.modules():
+        if isinstance(mod, ModelFreeModule):
+            for ref in mod.tensor_bindings.values():
+                handled.add(ref.key)
+                fused = (ref.meta or {}).get("fused_from")
+                if fused:
+                    handled.add(fused)
+    return handled
 
 
 def _candidate_module_paths(catalog_keys: set[str], rule_match: str) -> list[str]:
@@ -119,14 +131,7 @@ class VirtualModelTreeBuilder(IVirtualModelTreeBuilder):
             logger.info("Enriched metadata for %d keys", len(needed))
 
         matched_paths: set[str] = set()
-        for rule in context.config.module_rules:
-            if not rule.convert:
-                continue
-            _install_rule_modules(root, catalog, catalog_keys, rule, matched_paths, context)
-
-        for rule in context.config.module_rules:
-            if rule.convert:
-                continue
+        for rule in sorted(context.config.module_rules, key=lambda r: r.convert):
             _install_rule_modules(root, catalog, catalog_keys, rule, matched_paths, context)
 
         handled = collect_bound_catalog_keys(root)

@@ -144,19 +144,9 @@ class CheckpointReader(ICheckpointReader):
         cache = getattr(self, "shard_handle_cache", None)
         if isinstance(cache, ShardHandleCache):
             return cache.load_tensors(self.model_path, inverse_weight_map, device=device)
-
-        from safetensors import safe_open
-
-        out: dict[str, Any] = {}
-        for shard, names in inverse_weight_map.items():
-            shard_path = Path(shard)
-            if not shard_path.is_absolute():
-                shard_path = self.model_path / shard
-            with safe_open(str(shard_path), framework="pt", device=device) as f:
-                load_keys = names if names is not None else list(f.keys())
-                for key in load_keys:
-                    out[key] = f.get_tensor(key)
-        return out
+        return ShardHandleCache(max_shards=1).load_tensors(
+            self.model_path, inverse_weight_map, device=device,
+        )
 
     def read_model_config(self) -> dict[str, Any]:
         """读取 ``config.json``（不存在则返回空 dict）。"""

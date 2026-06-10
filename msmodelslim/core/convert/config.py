@@ -21,8 +21,6 @@ from msmodelslim.core.convert.types import IRKind
 # 产品约束：W8A8_MXFP8 权重仅在昇腾 NPU 上运行，落盘须走 AscendV1，不用 HF/compressed_tensors。
 _MXFP8_TARGET_IR = IRKind.W8A8_MXFP8
 _ASCENDV1_DST_FORMATS = frozenset({"ascendv1", "ascendv1_saver"})
-# OCP MXFP8 per-block 大小；与 QDType.MXFP8.mx_finfo.block_size、AscendV1 落盘 group_size 一致。
-MXFP8_GROUP_SIZE = 32
 
 
 class WeightOpConfig(BaseModel):
@@ -105,9 +103,7 @@ class ParallelConfig(BaseModel):
     intra_group_workers: int | None = None
     # 仅 worker_backend=thread 且 worker_device 指向 NPU 时生效，限制组内并发以防显存 OOM
     npu_max_workers: int = 1
-    save_in_main_process: bool = True
     task_granularity: Literal["ir_task", "dependency_group"] = "dependency_group"
-    return_mode: Literal["tensor_ref", "state_dict"] = "state_dict"
     # 单个 dependency group 的最大任务数；超过则按任务切成多个子组分散到不同进程并行，
     # 缓解 MoE 大组（一层 512 个 expert 任务）只能单进程承包导致的收尾拖尾、多核空闲。
     # None 或 <=0 表示不拆分（保持整组，fused 缓存复用率最高）。
@@ -121,12 +117,9 @@ class ConvertConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    version: int = 1
     model_path: str
     save_path: str
-    config_path: str | None = None
     model_family: str | None = None
-    scope: str | None = None
     dst_format: str = "ascendv1"
     defaults: ConvertDefaults = Field(default_factory=ConvertDefaults)
     preprocess_rules: list[WeightMappingRule] = Field(default_factory=list)

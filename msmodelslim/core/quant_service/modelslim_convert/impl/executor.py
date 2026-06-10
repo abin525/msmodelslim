@@ -37,9 +37,6 @@ from msmodelslim.core.quant_service.modelslim_convert.impl.group_runner import (
     DependencyGroupRunner,
     estimate_task_bytes,
 )
-from msmodelslim.core.quant_service.modelslim_convert.impl.group_runner import (
-    estimate_task_bytes as _estimate_task_bytes,  # 向后兼容别名
-)
 from msmodelslim.core.quant_service.modelslim_convert.impl.worker import (
     GroupWorkPayload,
     GroupWorkSummary,
@@ -54,18 +51,6 @@ _GROUP_TIMING_LOG_THRESHOLD = 50
 # Manager.Queue：0 表示不限制深度，避免 worker put 阻塞导致死锁
 _RESULT_QUEUE_MAXSIZE = 0
 _QUEUE_GET_TIMEOUT_S = 0.2
-
-
-def _configure_torch_mp_sharing() -> None:
-    """
-    保留为兼容占位：回传 tensor 已在 ``prepare_result`` 中转为 numpy 按值 pickle，
-    不依赖 torch 共享内存（file_system / file_descriptor）传递。
-
-    历史上这里设置 ``file_system`` 策略，但在大规模 MoE（数万个回传 tensor）下，
-    主进程每个 tensor 都建立一块 mmap，会超过 ``vm.max_map_count`` 上限触发
-    ``unable to mmap ...: Cannot allocate memory``，故不再设置任何共享策略。
-    """
-    return
 
 
 @dataclass
@@ -230,10 +215,6 @@ class ConvertExecutor(IConvertExecutor):
         self._router = router or IRRouter.default()
         self._group_runner = DependencyGroupRunner(self._router)
 
-    def _run_one(self, context: ConvertContext, routed: RoutedTask):
-        """单任务执行（委托 group_runner），返回 ``(IRResult, TaskTiming)``。"""
-        return self._group_runner._run_one(context, routed)
-
     def run(
         self,
         context: ConvertContext,
@@ -343,7 +324,6 @@ class ConvertExecutor(IConvertExecutor):
         pbar: tqdm,
         run_stats: _ConvertRunTiming,
     ) -> Iterator[IRResult]:
-        _configure_torch_mp_sharing()
         mp_ctx = mp.get_context("spawn")
         # 多进程回传必须走 state_dict，避免 pickle 自定义 nn.Module 子类。
         return_mode = "state_dict"
