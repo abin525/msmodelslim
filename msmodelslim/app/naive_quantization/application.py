@@ -334,7 +334,7 @@ class NaiveQuantizationApplication:
 
     @exception_catcher
     def quant(self,
-              model_type: str,
+              model_type: Optional[str],
               model_path: str,
               save_path: str,
               device_type: DeviceType = DeviceType.NPU,
@@ -346,7 +346,7 @@ class NaiveQuantizationApplication:
         """
         Run the naive quantization application.
         Args:
-            model_type: str, the type of the model
+            model_type: Optional[str], the type of the model; omit when config_path uses apiversion modelslim_convert
             model_path: str, the path of the model
             save_path: str, the path to save the quantized model
             device_type: DeviceType, the type of device (e.g., DeviceType.NPU, DeviceType.CPU)
@@ -360,15 +360,14 @@ class NaiveQuantizationApplication:
             tag: Optional[List[str]], e.g. ['vLLM-Ascend','Atlas_A2_Inference'], tags to match configs with verified_tags
         """
         # 字符串类型与长度校验
-        str_params = [
-            ("model_type", model_type),
-            ("model_path", model_path),
-            ("save_path", save_path)
-        ]
-        for param_name, value in str_params:
+        for param_name, value in [("model_path", model_path), ("save_path", save_path)]:
             if not isinstance(value, str):
                 raise SchemaValidateError(f"{param_name} must be a string, but got {type(value)}")
             validate_str_length(input_str=value, str_name=param_name)
+        if model_type is not None:
+            if not isinstance(model_type, str):
+                raise SchemaValidateError(f"model_type must be a string, but got {type(model_type)}")
+            validate_str_length(input_str=model_type, str_name="model_type")
 
         model_path = convert_to_readable_dir(model_path)
         if not isinstance(model_path, Path):
@@ -390,6 +389,13 @@ class NaiveQuantizationApplication:
             raise SchemaValidateError(f"quant_type must be a QuantType")
         if config_path is not None and not isinstance(config_path, Path):
             raise SchemaValidateError(f"config_path must be a Path, but got {type(config_path)}")
+        if model_type is None:
+            from msmodelslim.core.quant_service.modelslim_convert.config_detect import is_modelslim_convert_config
+
+            if config_path is None or not is_modelslim_convert_config(config_path):
+                raise SchemaValidateError(
+                    "model_type is required unless config_path uses apiversion modelslim_convert"
+                )
         if not isinstance(trust_remote_code, bool):
             raise SchemaValidateError(f"trust_remote_code must be a bool")
         if tag is not None:
@@ -428,7 +434,7 @@ class NaiveQuantizationApplication:
 
     def _quant(
             self,
-            model_type: str,
+            model_type: Optional[str],
             model_path: Path,
             save_path: Path,
             device_type: DeviceType = DeviceType.NPU,
@@ -439,10 +445,24 @@ class NaiveQuantizationApplication:
             tag: Optional[List[str]] = None,
     ):
         get_logger().info(f"===========ANALYSE MODEL===========")
-        model_adapter = self.model_factory.create(
-            model_type, model_path, trust_remote_code
-        )
-        get_logger().info(f"Using model adapter {model_adapter.__class__.__name__}.")
+        from msmodelslim.core.quant_service.modelslim_convert.config_detect import is_modelslim_convert_config
+        from msmodelslim.model.base import BaseModelAdapter
+
+        use_convert_adapter = config_path is not None and is_modelslim_convert_config(config_path)
+        if use_convert_adapter:
+            model_adapter = BaseModelAdapter(
+                model_type=model_type or "convert",
+                model_path=model_path,
+                trust_remote_code=trust_remote_code,
+            )
+            get_logger().info(
+                "Using BaseModelAdapter for modelslim_convert (no model code load)."
+            )
+        else:
+            model_adapter = self.model_factory.create(
+                model_type, model_path, trust_remote_code
+            )
+            get_logger().info(f"Using model adapter {model_adapter.__class__.__name__}.")
 
         get_logger().info(f"===========GET BEST PRACTICE===========")
         practice_config = self.get_best_practice(
@@ -452,9 +472,10 @@ class NaiveQuantizationApplication:
             tag=tag
         )
         # 使用量化配置导出基础设施导出配置
+        export_model_type = model_type or "convert"
         self.quant_config_export_infra.export_quant_config(
             practice_config,
-            model_type,
+            export_model_type,
             save_path
         )
 

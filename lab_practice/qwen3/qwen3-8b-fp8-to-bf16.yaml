@@ -1,0 +1,28 @@
+apiversion: modelslim_convert
+
+spec:
+  linears:
+    - match:
+        - "model.layers.*.self_attn.q_proj"
+        - "model.layers.*.self_attn.k_proj"
+        - "model.layers.*.self_attn.v_proj"
+        - "model.layers.*.self_attn.o_proj"
+        - "model.layers.*.mlp.gate_proj"
+        - "model.layers.*.mlp.up_proj"
+        - "model.layers.*.mlp.down_proj"
+      target: FLOAT
+      route:
+        - FP8_BLOCK
+        - FLOAT
+
+  save:
+    - type: huggingface
+      part_file_size: 4
+
+  parallel:
+    multiprocess: true
+    workers: 8
+    intra_group_workers: 4
+    share_cache: true
+    shard_cache_size: 1
+    max_inflight_gb: 16
