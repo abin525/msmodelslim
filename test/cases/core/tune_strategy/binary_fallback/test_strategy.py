@@ -181,14 +181,14 @@ class TestBinaryFallbackStrategy:
         _ = gen.send(EvaluateResult(accuracies=[], expectations=[], is_satisfied=True))
         _ = gen.send(EvaluateResult(accuracies=[], expectations=[], is_satisfied=False))
         final = gen.send(EvaluateResult(accuracies=[], expectations=[], is_satisfied=True))
-        assert resolve_pydantic_model_path(final, "spec.process.0.exclude") == ["layer.a", "layer.b"]
+        assert resolve_pydantic_model_path(final, "spec.process.0.exclude") == ["*layer.a.*", "*layer.b.*"]
 
         with pytest.raises(StopIteration):
             gen.send(EvaluateResult(accuracies=[], expectations=[], is_satisfied=True))
 
     def test_generate_practice_raises_SpecError_when_max_rollback_still_not_satisfied(self):
         strategy = BinaryFallbackStrategy(
-            config=self._make_config(rollback_candidates=["layer.a", "layer.b"]),
+            config=self._make_config(rollback_candidates=["*layer.a.*", "*layer.b.*"]),
             dataset_loader=self._make_dataset_loader(),
         )
         gen = strategy.generate_practice(_MockModel(), device=DeviceType.NPU)
