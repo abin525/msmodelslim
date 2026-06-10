@@ -21,7 +21,7 @@ from msmodelslim.core.convert.protocol import ICheckpointReader
 from msmodelslim.core.convert.types import IRKind, SourceIR, TensorRef
 
 
-class ModelFreeModule(nn.Module):
+class ModelFreeModule(nn.Module):  # pylint: disable=abstract-method
     """
     Convert 专用模块基类：元数据 + ``tensor_bindings``，首次访问权重时 ``lazy_init``。
 
@@ -90,13 +90,13 @@ class ModelFreeModule(nn.Module):
             self.register_buffer(logical, tensor, persistent=True)
 
 
-class ModelFreeLinear(ModelFreeModule):
+class ModelFreeLinear(ModelFreeModule):  # pylint: disable=abstract-method
     """Linear 语义虚拟模块；convert_rules 仅对此类生成 IRTask。"""
 
     pass
 
 
-class PassthroughModule(ModelFreeModule):
+class PassthroughModule(ModelFreeModule):  # pylint: disable=abstract-method
     """Norm / embedding / catalog 余量：原样 FLOAT 落盘，走 AscendV1 ``on_float_module``。"""
 
     def _register_logical(self, logical: str, tensor: torch.Tensor) -> None:
@@ -104,20 +104,29 @@ class PassthroughModule(ModelFreeModule):
         safe = logical.replace(".", "_")
         self.register_parameter(safe, nn.Parameter(tensor, requires_grad=False))
 
-    def named_parameters(self, prefix: str = "", recurse: bool = True):
+    def _single_bound_parameter(self, prefix: str) -> tuple[str, nn.Parameter] | None:
+        if prefix != self.full_name or len(self.tensor_bindings) != 1:
+            return None
+        logical, ref = next(iter(self.tensor_bindings.items()))
+        if ref.key not in (self.full_name, prefix):
+            return None
+        safe = logical.replace(".", "_")
+        param = self._parameters.get(safe)
+        if param is None:
+            return None
+        return prefix, param
+
+    def named_parameters(self, prefix: str = "", recurse: bool = True, remove_duplicate: bool = True):
         """
         单子量且 ``full_name`` 与 checkpoint key 一致时（如 ``...experts.down_proj``），
         写出名须为 prefix 本身，不能是 ``prefix.down_proj``。
         """
-        if not recurse and prefix == self.full_name and len(self.tensor_bindings) == 1:
-            ref = next(iter(self.tensor_bindings.values()))
-            if ref.key == self.full_name or ref.key == prefix:
-                safe = next(iter(self.tensor_bindings)).replace(".", "_")
-                param = self._parameters.get(safe)
-                if param is not None:
-                    yield prefix, param
-                    return
-        yield from super().named_parameters(prefix=prefix, recurse=recurse)
+        if not recurse:
+            single = self._single_bound_parameter(prefix)
+            if single is not None:
+                yield single
+                return
+        yield from super().named_parameters(prefix=prefix, recurse=recurse, remove_duplicate=remove_duplicate)
 
 
 def create_model_free_module(

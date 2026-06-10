@@ -204,9 +204,7 @@ def _module_rule_fields_for_route(route: list[IRKind] | str) -> tuple[str | None
                 "weight_scale_inv": "{module}.weight_scale_inv",
             },
         )
-    source_format, tensor_map = _SOURCE_IR_BINDINGS.get(
-        source_ir, _SOURCE_IR_BINDINGS[IRKind.FLOAT]
-    )
+    source_format, tensor_map = _SOURCE_IR_BINDINGS.get(source_ir, _SOURCE_IR_BINDINGS[IRKind.FLOAT])
     return source_format, source_ir, dict(tensor_map)
 
 

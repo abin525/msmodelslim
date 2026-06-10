@@ -222,11 +222,7 @@ class ConvertExecutor(IConvertExecutor):
     ) -> Iterator[IRResult]:
         run_t0 = time.perf_counter()
         parallel = context.config.parallel
-        dep_map = (
-            context.preprocess_result.dependency_map
-            if context.preprocess_result is not None
-            else DependencyMap()
-        )
+        dep_map = context.preprocess_result.dependency_map if context.preprocess_result is not None else DependencyMap()
         catalog = context.catalog
 
         schedule_t0 = time.perf_counter()
@@ -251,8 +247,7 @@ class ConvertExecutor(IConvertExecutor):
                 parallel.npu_max_workers,
             )
         logger.info(
-            "Convert schedule: %d IR tasks, %d groups, backend=%s, "
-            "process_workers=%d, worker_threads=%d",
+            "Convert schedule: %d IR tasks, %d groups, backend=%s, process_workers=%d, worker_threads=%d",
             len(routed_tasks),
             len(groups),
             backend,
@@ -340,9 +335,7 @@ class ConvertExecutor(IConvertExecutor):
                 initargs=(result_queue,),
             ) as pool:
                 while completed < len(groups) or pending:
-                    inflight_bytes = sum(
-                        _estimate_group_bytes(group, catalog) for group, _, _ in pending.values()
-                    )
+                    inflight_bytes = sum(_estimate_group_bytes(group, catalog) for group, _, _ in pending.values())
                     while submitted < len(groups) and len(pending) < process_workers:
                         group = groups[submitted]
                         est = _estimate_group_bytes(group, catalog)

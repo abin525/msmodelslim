@@ -55,8 +55,7 @@ class PortableTensor:
 def _restore_state_dict(state_dict: dict[str, Any]) -> dict[str, Any]:
     """把回传 state_dict 中的 ``PortableTensor`` 还原为 ``torch.Tensor``。"""
     return {
-        key: (value.to_tensor() if isinstance(value, PortableTensor) else value)
-        for key, value in state_dict.items()
+        key: (value.to_tensor() if isinstance(value, PortableTensor) else value) for key, value in state_dict.items()
     }
 
 
