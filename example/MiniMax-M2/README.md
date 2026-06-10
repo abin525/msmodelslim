@@ -6,7 +6,7 @@
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/getting_started/install_guide.md)。
+- 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../../docs/zh/getting_started/install_guide.md)》。
 - 由于模型量化对显存要求较高，请确保在满足模型加载和校准数据处理需求的环境下执行。
 
 ## 昇腾AI处理器支持情况
@@ -19,11 +19,11 @@
 |---------|---------|----------------|------|-------|------|--------|--------|---------|----------|-----------|----------|
 | **MiniMax-M2** | MiniMax-M2.7 | [MiniMax-M2.7](https://huggingface.co/MiniMaxAI/MiniMax-M2.7) | ✅ |  |  | ✅ |  |  | ✅ |  | [W8A8](#minimax-m27-w8a8量化) / [W8A8C8](#minimax-m27-w8a8c8量化) |
 
-**说明：**
-
-- ✅ 表示该量化策略已通过 msModelSlim 官方验证，功能完整、性能稳定，建议优先采用。
-- 空格表示该量化策略暂未通过 msModelSlim 官方验证，用户可根据实际需求进行配置尝试，但量化效果和功能稳定性无法得到官方保证。
-- W8A8C8 表示在 W8A8 量化基础上开启 KV Cache INT8 量化。
+>[!NOTE]
+>
+> - ✅ 表示该量化策略已通过 msModelSlim 官方验证，功能完整且性能稳定，建议优先采用。
+> - 空格表示该量化策略暂未通过 msModelSlim 官方验证，用户可根据实际需求进行配置尝试，但量化效果和功能稳定性无法得到官方保证。
+> - W8A8C8 表示在 W8A8 量化基础上开启 KV Cache INT8 量化。
 
 ## 量化权重生成
 
