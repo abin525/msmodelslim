@@ -110,9 +110,10 @@ class PassthroughModule(ModelFreeModule):
         写出名须为 prefix 本身，不能是 ``prefix.down_proj``。
         """
         if not recurse and prefix == self.full_name and len(self.tensor_bindings) == 1:
-            ref = next(iter(self.tensor_bindings.values()))
-            if ref.key == self.full_name or ref.key == prefix:
-                safe = next(iter(self.tensor_bindings)).replace(".", "_")
+            leaf_name = list(self.tensor_bindings)[0]
+            ref = self.tensor_bindings[leaf_name]
+            if ref.key in (self.full_name, prefix):
+                safe = leaf_name.replace(".", "_")
                 param = self._parameters.get(safe)
                 if param is not None:
                     yield prefix, param

@@ -145,7 +145,9 @@ class CheckpointReader(ICheckpointReader):
         if isinstance(cache, ShardHandleCache):
             return cache.load_tensors(self.model_path, inverse_weight_map, device=device)
         return ShardHandleCache(max_shards=1).load_tensors(
-            self.model_path, inverse_weight_map, device=device,
+            self.model_path,
+            inverse_weight_map,
+            device=device,
         )
 
     def read_model_config(self) -> dict[str, Any]:

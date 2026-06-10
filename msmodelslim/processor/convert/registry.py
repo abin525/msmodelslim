@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
+# pylint: disable=cyclic-import
 
 """Register data-free convert processors on the global IR router."""
 

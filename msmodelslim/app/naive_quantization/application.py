@@ -182,7 +182,7 @@ class NaiveQuantizationApplication:
         use_fa_quant = suffix == 'f8'
         is_sparse = bool(match_result.group(4))
 
-        """Check if the label matches the quantization parameters"""
+        # Check if the label matches the quantization parameters
         if label.get('w_bit') != w_bit:
             return ScenarioTagMatch.NO_MATCH
         if label.get('a_bit') != a_bit:
@@ -222,7 +222,7 @@ class NaiveQuantizationApplication:
         if config_path is not None:
             config_dict = yaml_safe_load(str(config_path))
             config = PracticeConfig.model_validate(config_dict)
-            get_logger().info(f"Naive Quant apply config_path: {config_path}")
+            get_logger().info("Naive Quant apply config_path: %s", config_path)
             return config
 
         if not isinstance(model_adapter, ModelInfoInterface):
@@ -257,10 +257,10 @@ class NaiveQuantizationApplication:
             quant_type: Optional[QuantType] = None,
             tag: Optional[List[str]] = None
     ):
-        has_quant_type = True if quant_type is not None else False
+        has_quant_type = quant_type is not None
         use_quant_type = quant_type if quant_type is not None else DEFAULT_QUANT_TYPE
         standby_configs: List[PracticeConfig] = []
-        is_default = True if model_pedigree==DEFAULT_PEDIGREE else False
+        is_default = model_pedigree == DEFAULT_PEDIGREE
 
         def _check(config: PracticeConfig, model_type: str, qt: QuantType, tag: Optional[List[str]] = None,
                    is_default=False):
@@ -405,27 +405,30 @@ class NaiveQuantizationApplication:
                 tag = None
 
         # Log parameters
-        get_logger().info(f'quantization with following parameters:')
-        get_logger().info(f"model_type: {model_type}")
-        get_logger().info(f"model_path: {model_path}")
-        get_logger().info(f"save_path: {save_path}")
-        get_logger().info(f"device_type: {device_type}")
+        get_logger().info('quantization with following parameters:')
+        get_logger().info("model_type: %s", model_type)
+        get_logger().info("model_path: %s", model_path)
+        get_logger().info("save_path: %s", save_path)
+        get_logger().info("device_type: %s", device_type)
         if device_index is not None and len(device_index) > 1:
             device_list = ','.join(map(str, device_index))
             get_logger().info(
-                f"using {len(device_index)} devices: {device_type.value}:{device_list}"
+                "using %d devices: %s:%s",
+                len(device_index),
+                device_type.value,
+                device_list,
             )
         elif device_index is not None and len(device_index) == 1:
-            get_logger().info(f"using single device: {device_type.value}:{device_index[0]}")
+            get_logger().info("using single device: %s:%s", device_type.value, device_index[0])
         else:
-            get_logger().info(f"using single device (default): {device_type.value}")
+            get_logger().info("using single device (default): %s", device_type.value)
         if quant_type is not None:
-            get_logger().info(f"quant_type: {quant_type}")
+            get_logger().info("quant_type: %s", quant_type)
         if config_path is not None:
-            get_logger().info(f"config_path: {config_path}")
-        get_logger().info(f"trust_remote_code: {trust_remote_code}")
+            get_logger().info("config_path: %s", config_path)
+        get_logger().info("trust_remote_code: %s", trust_remote_code)
         if tag:
-            get_logger().info(f"tag: {tag}")
+            get_logger().info("tag: %s", tag)
 
         self._quant(
             model_type, model_path, save_path, device_type,
@@ -444,7 +447,7 @@ class NaiveQuantizationApplication:
             trust_remote_code: bool = False,
             tag: Optional[List[str]] = None,
     ):
-        get_logger().info(f"===========ANALYSE MODEL===========")
+        get_logger().info("===========ANALYSE MODEL===========")
         from msmodelslim.core.quant_service.modelslim_convert.config_detect import is_modelslim_convert_config
         from msmodelslim.model.base import BaseModelAdapter
 
@@ -462,9 +465,9 @@ class NaiveQuantizationApplication:
             model_adapter = self.model_factory.create(
                 model_type, model_path, trust_remote_code
             )
-            get_logger().info(f"Using model adapter {model_adapter.__class__.__name__}.")
+            get_logger().info("Using model adapter %s.", model_adapter.__class__.__name__)
 
-        get_logger().info(f"===========GET BEST PRACTICE===========")
+        get_logger().info("===========GET BEST PRACTICE===========")
         practice_config = self.get_best_practice(
             model_adapter=model_adapter,
             quant_type=quant_type,
@@ -479,9 +482,9 @@ class NaiveQuantizationApplication:
             save_path
         )
 
-        get_logger().info(f"Get best practice {practice_config.metadata.config_id} success.")
+        get_logger().info("Get best practice %s success.", practice_config.metadata.config_id)
 
-        get_logger().info(f"===========QUANTIZE MODEL===========")
+        get_logger().info("===========QUANTIZE MODEL===========")
         self.quant_service.quantize(
             quant_config=practice_config.extract_quant_config(),
             model_adapter=model_adapter,
@@ -489,4 +492,4 @@ class NaiveQuantizationApplication:
             device=device_type,
             device_indices=device_index
         )
-        get_logger().info(f"===========SUCCESS===========")
+        get_logger().info("===========SUCCESS===========")

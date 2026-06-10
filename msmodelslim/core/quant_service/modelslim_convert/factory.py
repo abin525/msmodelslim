@@ -34,7 +34,7 @@ def create_convert_application() -> ConvertApplication:
     """
     router = register_convert_processors()
     return ConvertApplication(
-        checkpoint_reader_factory=lambda path: CheckpointReader(path),
+        checkpoint_reader_factory=CheckpointReader,
         preprocess_executor=PreprocessExecutor(),
         tree_builder=VirtualModelTreeBuilder(),
         task_builder=DefaultIRTaskBuilder(),
