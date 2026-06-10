@@ -68,6 +68,24 @@ class W8A8MXDynamicPerBlockFakeQuantLinear(AutoFakeQuantLinear):
     def __repr__(self) -> str:
         return f"W8A8MXDynamicPerBlockFakeQuantLinear(symmetric={self.w_scheme.symmetric})"
 
+    @classmethod
+    def from_deploy_state_dict(cls, state_dict: dict[str, torch.Tensor]) -> "W8A8MXDynamicPerBlockFakeQuantLinear":
+        """从 deploy 后的 state_dict 重建模块（convert 多进程回传，仅供 AscendV1 落盘）。"""
+        mx_scheme = QScheme(scope=QScope.PER_BLOCK, dtype=QDType.MXFP8, symmetric=True)
+        axes = -1
+        x_q_param = QParam(scheme=mx_scheme, ext={"axes": axes})
+        w_q_param = QParam(
+            scheme=mx_scheme,
+            ext={
+                "axes": axes,
+                "scale": state_dict["weight_scale"],
+                "offset": state_dict["weight_offset"],
+            },
+        )
+        w_q = QStorage(QDType.MXFP8, state_dict["weight"])
+        bias = state_dict.get("bias")
+        return cls(x_q_param, w_q_param, w_q, bias)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         axes = self.x_axes
         axes = [axes] if isinstance(axes, int) else axes
