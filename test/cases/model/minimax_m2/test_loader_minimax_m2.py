@@ -74,7 +74,9 @@ def test_minimax_m2_adapter_loader_given_loader_instance_when_load_called_then_i
 
     with (
         patch.object(base_loader, "get_require_packages", side_effect=fake_get_require_packages),
-        patch.object(base_loader, "import_module", return_value=SimpleNamespace(MiniMaxM2ModelAdapter=fake_adapter_class)),
+        patch.object(
+            base_loader, "import_module", return_value=SimpleNamespace(MiniMaxM2ModelAdapter=fake_adapter_class)
+        ),
         patch.object(loader, "check_requirements") as mock_check,
     ):
         out = loader.load("minimax_m2", Path("/tmp/model"), trust_remote_code=True)
