@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from msmodelslim.core.convert.catalog import TensorCatalog, TensorEntry
-from msmodelslim.core.convert.protocol import ICheckpointReader
+from msmodelslim.core.convert.reader_protocol import ICheckpointReader
 from msmodelslim.infra.io.shard_handle_cache import ShardHandleCache
 from msmodelslim.utils.logging import get_logger
 
@@ -145,7 +145,9 @@ class CheckpointReader(ICheckpointReader):
         if isinstance(cache, ShardHandleCache):
             return cache.load_tensors(self.model_path, inverse_weight_map, device=device)
         return ShardHandleCache(max_shards=1).load_tensors(
-            self.model_path, inverse_weight_map, device=device,
+            self.model_path,
+            inverse_weight_map,
+            device=device,
         )
 
     def read_model_config(self) -> dict[str, Any]:

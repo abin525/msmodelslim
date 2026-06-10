@@ -5,14 +5,20 @@
 
 from __future__ import annotations
 
-from msmodelslim.core.convert.router import IRRouter
+from typing import TYPE_CHECKING
+
 from msmodelslim.processor.convert.dequant_to_float import DequantToFloatProcessor
 from msmodelslim.processor.convert.mxfp8_quant import MxFp8QuantProcessor
+
+if TYPE_CHECKING:
+    from msmodelslim.core.convert.router import IRRouter
 
 _REGISTERED = False
 
 
 def register_convert_processors(router: IRRouter | None = None) -> IRRouter:
+    from msmodelslim.core.convert.router import IRRouter
+
     global _REGISTERED
     r = router or IRRouter.default()
     if _REGISTERED and router is None:

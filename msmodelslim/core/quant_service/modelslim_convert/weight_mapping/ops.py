@@ -48,7 +48,12 @@ def apply_preprocess_ops(
             if n_exp <= 0:
                 raise ValueError("split_fused_gate_up requires num_experts in op.params or model config.json")
             added, restore = _op_split_fused_gate_up(
-                catalog, rule, n_exp, op.params, added, restore,
+                catalog,
+                rule,
+                n_exp,
+                op.params,
+                added,
+                restore,
             )
         else:
             raise NotImplementedError(f"preprocess op {op.type!r} not implemented")

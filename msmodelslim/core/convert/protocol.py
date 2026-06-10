@@ -21,13 +21,13 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Iterator, Protocol, runtime_checkable
+from typing import Iterator, Protocol, runtime_checkable
 
 from torch import nn
 
 from msmodelslim.core.convert.catalog import PreprocessResult, TensorCatalog
 from msmodelslim.core.convert.config import ConvertConfig, WeightMappingRule
-from msmodelslim.core.convert.edges import RouteConstraints, TransformEdge
+from msmodelslim.core.convert.reader_protocol import ICheckpointReader
 from msmodelslim.core.convert.tasks import IRResult, IRTask, RoutedTask
 from msmodelslim.core.convert.types import IRKind
 
@@ -72,78 +72,6 @@ class ConvertContext:
         self.resolved_worker_device: str = "cpu"
 
 
-class ICheckpointReader(ABC):
-    """
-    离线 checkpoint 读取协议（不依赖模型 forward）。
-
-    职责边界：
-    - 负责“如何从磁盘读取 index/header/tensor”；
-    - 不负责规则匹配、路由、转换、保存等业务决策。
-
-    典型实现位于 ``infra/io``，本接口是 convert 领域层对读盘能力的契约。
-    """
-
-    @abstractmethod
-    def read_weight_map(self) -> dict[str, str]:
-        """
-        读取原始索引映射。
-
-        返回:
-            dict[tensor_key, shard_path]
-        """
-        ...
-
-    @abstractmethod
-    def read_catalog(self) -> TensorCatalog:
-        """
-        构建权重目录（TensorCatalog）。
-
-        实现可选择“仅 index 快速构建”或“携带部分 header 信息”。
-        """
-        ...
-
-    @abstractmethod
-    def read_header(self, key: str) -> tuple[str, tuple[int, ...]]:
-        """
-        读取单个 tensor 的头信息（不加载真实 tensor 数据）。
-
-        返回:
-            (dtype_name, shape)
-        """
-        ...
-
-    @abstractmethod
-    def load_tensors(
-        self,
-        inverse_weight_map: dict[str, list[str] | None],
-        device: str = "cpu",
-    ) -> dict[str, Any]:
-        """
-        按任务加载 tensor 数据。
-
-        参数:
-            inverse_weight_map:
-                dict[shard_path, list[tensor_key] | None]
-                - list 为具体要加载的 key 列表
-                - None 表示该 shard 全量加载（由实现决定是否支持）
-            device:
-                目标设备（通常为 "cpu"）
-
-        返回:
-            dict[tensor_key, tensor]
-        """
-        ...
-
-    @abstractmethod
-    def read_model_config(self) -> dict[str, Any]:
-        """
-        读取模型配置（如 config.json）。
-
-        用于提供 preprocess/processor 所需的上下文参数（例如 num_experts、block_size）。
-        """
-        ...
-
-
 class IPreprocessExecutor(ABC):
     """
     预处理执行接口：对 catalog 应用 preprocess 规则并产出后续阶段可直接消费的结果。
@@ -160,8 +88,7 @@ class IPreprocessExecutor(ABC):
         raw_catalog: TensorCatalog,
         rules: list[WeightMappingRule],
     ) -> PreprocessResult:
-        ...
-   
+        pass
 
 
 class IVirtualModelTreeBuilder(ABC):
@@ -178,7 +105,7 @@ class IVirtualModelTreeBuilder(ABC):
 
     @abstractmethod
     def build(self, context: ConvertContext, catalog: TensorCatalog) -> nn.Module:
-        ...
+        pass
 
 
 class IRTaskBuilder(ABC):
@@ -195,7 +122,7 @@ class IRTaskBuilder(ABC):
         tree: nn.Module,
         catalog: TensorCatalog,
     ) -> list[IRTask]:
-        ...
+        pass
 
 
 @runtime_checkable
@@ -219,6 +146,7 @@ class IIRTransformProcessor(Protocol):
     - 返回转换后的模块（可原地改，也可返回新对象）；
     - 不应依赖运行时样本数据（forward/calibration 数据）。
     """
+
     name: str
     src_ir: IRKind
     dst_ir: IRKind
@@ -237,7 +165,7 @@ class IIRTransformProcessor(Protocol):
         返回:
             转换后的模块（目标 IR 形态）
         """
-        ...
+        pass
 
 
 class IConvertExecutor(ABC):
@@ -260,8 +188,8 @@ class IConvertExecutor(ABC):
         context: ConvertContext,
         routed_tasks: list[RoutedTask],
     ) -> Iterator[IRResult]:
-        ...
- 
+        pass
+
 
 class ISaveProcessorAdapter(ABC):
     """
@@ -282,4 +210,4 @@ class ISaveProcessorAdapter(ABC):
         context: ConvertContext,
         tree: nn.Module,
     ) -> None:
-        ...
+        pass

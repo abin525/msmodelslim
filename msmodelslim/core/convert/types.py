@@ -25,6 +25,7 @@ class IRKind(str, Enum):
     HIFP4 = "HIFP4"
     UNKNOWN = "UNKNOWN"
 
+
 class TensorRole(str, Enum):
     """Role of a tensor within a logical weight group."""
 

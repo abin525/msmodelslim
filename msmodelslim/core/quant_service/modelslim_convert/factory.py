@@ -20,7 +20,6 @@ from msmodelslim.core.quant_service.modelslim_convert.impl import (
     SaveProcessorAdapter,
     VirtualModelTreeBuilder,
 )
-from msmodelslim.core.convert.router import IRRouter
 from msmodelslim.infra.io.checkpoint_reader import CheckpointReader
 from msmodelslim.processor.convert.registry import register_convert_processors
 
@@ -34,7 +33,7 @@ def create_convert_application() -> ConvertApplication:
     """
     router = register_convert_processors()
     return ConvertApplication(
-        checkpoint_reader_factory=lambda path: CheckpointReader(path),
+        checkpoint_reader_factory=CheckpointReader,
         preprocess_executor=PreprocessExecutor(),
         tree_builder=VirtualModelTreeBuilder(),
         task_builder=DefaultIRTaskBuilder(),

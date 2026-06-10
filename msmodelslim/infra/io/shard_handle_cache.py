@@ -45,10 +45,10 @@ class ShardHandleCache:
             abs_path = str(shard_path.resolve())
             cache_key = (abs_path, str(device))
 
-            def _open() -> Any:
-                return safe_open(abs_path, framework="pt", device=device)
-
-            handle, handle_lock = self._get_or_open(cache_key, _open)
+            handle, handle_lock = self._get_or_open(
+                cache_key,
+                lambda path=abs_path: safe_open(path, framework="pt", device=device),
+            )
             load_keys = names if names is not None else list(handle.keys())
             with handle_lock:
                 for key in load_keys:
@@ -84,7 +84,7 @@ class ShardHandleCache:
     def _close_handle(handle: Any) -> None:
         try:
             handle.__exit__(None, None, None)
-        except Exception:
+        except Exception:  # nosec B110
             pass
 
     def clear(self) -> None:

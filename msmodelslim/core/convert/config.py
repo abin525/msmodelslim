@@ -34,10 +34,10 @@ class WeightOpConfig(BaseModel):
 
 class WeightMappingRule(BaseModel):
     """
-    Preprocess rule: map checkpoint keys to logical keys via structural ops.
+      Preprocess rule: map checkpoint keys to logical keys via structural ops.
 
-    Inspired by HuggingFace ``WeightConverter`` / ``ConversionOps``; applied
-  to the catalog before virtual tree construction.
+      Inspired by HuggingFace ``WeightConverter`` / ``ConversionOps``; applied
+    to the catalog before virtual tree construction.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -137,9 +137,7 @@ class ConvertConfig(BaseModel):
     @model_validator(mode="after")
     def _mxfp8_requires_ascendv1(self) -> ConvertConfig:
         """任意 convert_rule 目标为 W8A8_MXFP8 时，dst_format 必须为 ascendv1。"""
-        wants_mxfp8 = any(
-            r.action == "transform" and r.target_ir == _MXFP8_TARGET_IR for r in self.convert_rules
-        )
+        wants_mxfp8 = any(r.action == "transform" and r.target_ir == _MXFP8_TARGET_IR for r in self.convert_rules)
         if not wants_mxfp8:
             return self
         dst = self.dst_format.lower()

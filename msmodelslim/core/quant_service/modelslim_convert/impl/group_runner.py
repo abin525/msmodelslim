@@ -85,10 +85,7 @@ def prepare_result(result: IRResult, return_mode: str) -> IRResult:
     """
     if return_mode != "state_dict" or result.module is None:
         return result
-    state_dict = {
-        key: PortableTensor.from_tensor(value)
-        for key, value in result.module.state_dict().items()
-    }
+    state_dict = {key: PortableTensor.from_tensor(value) for key, value in result.module.state_dict().items()}
     return IRResult(
         module_path=result.module_path,
         final_ir=result.final_ir,
@@ -104,6 +101,8 @@ class DependencyGroupRunner:
 
     def __init__(self, router: IRRouter) -> None:
         self._router = router
+        self._last_stats = GroupRunStats()
+        self._last_wall_s = 0.0
 
     def run_group(
         self,
@@ -200,11 +199,11 @@ class DependencyGroupRunner:
 
     @property
     def last_stats(self) -> GroupRunStats:
-        return getattr(self, "_last_stats", GroupRunStats())
+        return self._last_stats
 
     @property
     def last_wall_s(self) -> float:
-        return getattr(self, "_last_wall_s", 0.0)
+        return self._last_wall_s
 
     def _run_one(self, context: ConvertContext, routed: RoutedTask) -> tuple[IRResult, TaskTiming]:
         timing = TaskTiming()
@@ -217,7 +216,8 @@ class DependencyGroupRunner:
         timing.lookup_s = time.perf_counter() - lookup_t0
 
         if isinstance(mod, ModelFreeModule) and not mod.lazy_initialized:
-            assert context.reader is not None
+            if context.reader is None:
+                raise RuntimeError(f"checkpoint reader is required to lazy_init {routed.task.module_path}")
             lazy_t0 = time.perf_counter()
             mod.lazy_init(context.reader, device=context.resolved_worker_device)
             timing.lazy_init_s = time.perf_counter() - lazy_t0

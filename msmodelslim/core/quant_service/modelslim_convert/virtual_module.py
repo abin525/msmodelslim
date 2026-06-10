@@ -17,7 +17,7 @@ import torch
 from torch import nn
 
 from msmodelslim.core.quant_service.modelslim_convert.weight_mapping.fused_load import load_logical_tensor
-from msmodelslim.core.convert.protocol import ICheckpointReader
+from msmodelslim.core.convert.reader_protocol import ICheckpointReader
 from msmodelslim.core.convert.types import IRKind, SourceIR, TensorRef
 
 
@@ -110,9 +110,10 @@ class PassthroughModule(ModelFreeModule):
         写出名须为 prefix 本身，不能是 ``prefix.down_proj``。
         """
         if not recurse and prefix == self.full_name and len(self.tensor_bindings) == 1:
-            ref = next(iter(self.tensor_bindings.values()))
-            if ref.key == self.full_name or ref.key == prefix:
-                safe = next(iter(self.tensor_bindings)).replace(".", "_")
+            leaf_name = list(self.tensor_bindings)[0]
+            ref = self.tensor_bindings[leaf_name]
+            if ref.key in (self.full_name, prefix):
+                safe = leaf_name.replace(".", "_")
                 param = self._parameters.get(safe)
                 if param is not None:
                     yield prefix, param
