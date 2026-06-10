@@ -665,7 +665,7 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
       <td>-</td>
     </tr>
     <tr>
-      <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/MiniMax-M2/README.md">MiniMax-M2系列</a></strong></td>
+      <td rowspan="1"><strong><a href="../../../example/MiniMax-M2/README.md">MiniMax-M2系列</a></strong></td>
       <td>MiniMax-M2.7</td>
       <td>-</td>
       <td>-</td>
