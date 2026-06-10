@@ -48,7 +48,7 @@ def apply_preprocess_ops(
         elif op.type == "split_fused_gate_up":
             n_exp = int(op.params.get("num_experts", num_experts or 0))
             if n_exp <= 0:
-                raise ValueError("split_fused_gate_up requires num_experts in op.params or policy/config")
+                raise ValueError("split_fused_gate_up requires num_experts in op.params or model config.json")
             removed, added, restore = _op_split_fused_gate_up(
                 catalog, rule, n_exp, op.params, removed, added, restore,
             )

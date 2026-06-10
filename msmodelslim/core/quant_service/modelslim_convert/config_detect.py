@@ -7,8 +7,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from msmodelslim.core.quant_service.modelslim_convert.model_adapter import MODELSLIM_CONVERT_APIVERSION
 from msmodelslim.utils.security import yaml_safe_load
+
+MODELSLIM_CONVERT_APIVERSION = "modelslim_convert"
 
 
 def is_modelslim_convert_config(config_path: str | Path) -> bool:

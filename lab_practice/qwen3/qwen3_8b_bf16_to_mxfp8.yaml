@@ -1,19 +1,11 @@
 apiversion: modelslim_convert
 
-metadata:
-  config_id: Qwen3-8B BF16 to MXFP8
-  label:
-    w_bit: 8
-    a_bit: 8
-  verified_model_types:
-    - Qwen3-8B
-
 # 权重结构（Qwen3-8B dense bf16  checkpoint）：
 #   - 前缀 model.layers.*（36 层 layer 0~35）
 #   - 每层 7 个 linear：self_attn.{q,k,v,o}_proj + mlp.{gate,up,down}_proj
 #   - 源格式 bf16（FLOAT），仅 .weight，无 weight_scale_inv
 #   - q_norm / k_norm / layernorm 不纳入 linears
-#   - embed_tokens / lm_head / model.norm 由 preserve_all_tensors 以 FLOAT 保留
+#   - embed_tokens / lm_head / model.norm 等非 linears 权重自动原样保留并落盘
 spec:
   linears:
     - match:
@@ -32,15 +24,9 @@ spec:
       part_file_size: 4
 
   parallel:
-    backend: process
+    multiprocess: true
     workers: 8
     intra_group_workers: 4
-    task_granularity: dependency_group
+    share_cache: true
     shard_cache_size: 1
-    max_inflight_bytes: 17179869184
-    prefetch_tasks: 2
-
-  policy:
-    mxfp8_group_size: 32
-    preserve_all_tensors: true
-    copy_unparsed_tensors: false
+    max_inflight_gb: 16
