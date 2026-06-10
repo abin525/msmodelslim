@@ -26,8 +26,14 @@ from pydantic import ValidationError
 from msmodelslim.ir.qal.qbase import QStorage, QDType, QScheme, QScope
 from msmodelslim import ir as qir
 from msmodelslim.core.observer import MsMinMaxObserver
-from msmodelslim.core.quantizer.base import QConfig, AutoActQuantizer
-from msmodelslim.core.quantizer.impl.minmax import ActPerTensorMinmax, ActPerTokenMinmax, WeightPerChannelMinmax
+from msmodelslim.core.quantizer.base import QConfig, AutoActQuantizer, AutoWeightQuantizer
+from msmodelslim.core.quantizer.impl.minmax import (
+    ActPerTensorMinmax,
+    ActPerTokenMinmax,
+    WeightPerChannelMinmax,
+    MXWeightPerBlockMinmax,
+)
+from msmodelslim.utils.exception import SpecError, SchemaValidateError
 
 
 def to_qconfig(q_scheme: QScheme, method: str) -> QConfig:
@@ -257,7 +263,252 @@ class TestWeightPerChannelMinmax:  # pylint: disable=attribute-defined-outside-i
     )
     def test_creation_with_auto_quantizer(self, qconfig):
         """测试通过自动量化器创建"""
-        from msmodelslim.core.quantizer.base import AutoWeightQuantizer
-
         quantizer = AutoWeightQuantizer.from_config(qconfig)
         assert isinstance(quantizer, WeightPerChannelMinmax)
+
+    def test_get_q_storage_lazy_trigger_before_forward(self):
+        """惰性：WeightPerChannel 的 get_q_storage 在 forward 前应自动触发。"""
+        config = QConfig(dtype="int8", scope="per_channel", method="minmax", symmetric=True)
+        quantizer = WeightPerChannelMinmax(config)
+        weight = QStorage(QDType.FLOAT, torch.randn(10, 20))
+        quantizer.init_weight(weight)
+        storage = quantizer.get_q_storage()
+        assert storage is not None
+
+    def test_get_q_param_lazy_trigger_before_forward(self):
+        """惰性：WeightPerChannel 的 get_q_param 在 forward 前应自动触发。"""
+        config = QConfig(dtype="int8", scope="per_channel", method="minmax", symmetric=True)
+        quantizer = WeightPerChannelMinmax(config)
+        weight = QStorage(QDType.FLOAT, torch.randn(10, 20))
+        quantizer.init_weight(weight)
+        qp = quantizer.get_q_param()
+        assert qp is not None
+
+
+def _make_mxfp_qconfig(dtype: QDType, **ext_kwargs) -> QConfig:
+    return QConfig(
+        dtype=dtype,
+        scope=QScope.PER_BLOCK,
+        symmetric=True,
+        method="minmax",
+        ext=ext_kwargs,
+    )
+
+
+class TestMXWeightPerBlockMinmax:
+    """Test suite for MXWeightPerBlockMinmax — MXFP8/MXFP4 per-block weight quantizer."""
+
+    # ---------- 正常情形 ----------
+
+    def test_init_and_forward_returns_same_shape_when_mxfp8(self):
+        """正常：MXFP8 init_weight + forward 应返回与输入相同 shape 的反量化权重。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = MXWeightPerBlockMinmax(config)
+        w = torch.randn(64, 128)
+        wq.init_weight(QStorage(QDType.FLOAT, w))
+        out = wq.forward(None)
+        assert out.shape == w.shape
+
+    def test_init_and_forward_returns_same_shape_when_mxfp4(self):
+        """正常：MXFP4 init_weight + forward 应返回与输入相同 shape。"""
+        config = _make_mxfp_qconfig(QDType.MXFP4)
+        wq = AutoWeightQuantizer.from_config(config)
+        w = torch.randn(64, 128)
+        wq.init_weight(QStorage(QDType.FLOAT, w))
+        out = wq.forward(None)
+        assert out.shape == w.shape
+
+    def test_repeated_forward_returns_same_shape(self):
+        """正常：多次 forward 应返回一致的结果。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        wq.init_weight(QStorage(QDType.FLOAT, torch.randn(32, 64)))
+        out1 = wq.forward(None)
+        out2 = wq.forward(None)
+        assert out1.shape == out2.shape
+
+    def test_get_q_storage_returns_original_shape(self):
+        """正常：get_q_storage 应返回原始 shape 的量化存储。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        orig = torch.randn(32, 64)
+        wq.init_weight(QStorage(QDType.FLOAT, orig))
+        wq.forward(None)
+        storage = wq.get_q_storage()
+        assert storage.value.shape == orig.shape
+
+    def test_get_q_param_returns_qparam_with_scale(self):
+        """正常：get_q_param 应返回包含 scale 和 axes 的 QParam。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        wq.init_weight(QStorage(QDType.FLOAT, torch.randn(32, 64)))
+        qp = wq.get_q_param()
+        assert "scale" in qp.ext
+        assert "axes" in qp.ext
+
+    def test_is_data_free_returns_true(self):
+        """正常：is_data_free 应返回 True。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        assert wq.is_data_free() is True
+
+    def test_support_distributed_returns_true(self):
+        """正常：support_distributed 应返回 True。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        assert wq.support_distributed() is True
+
+    # ---------- 边界情形 ----------
+
+    def test_forward_returns_same_shape_when_1d_weight(self):
+        """边界：1D 权重应正常处理。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        wq.init_weight(QStorage(QDType.FLOAT, torch.randn(64)))
+        out = wq.forward(None)
+        assert out.shape == (64,)
+
+    def test_forward_returns_same_shape_when_3d_weight(self):
+        """边界：3D 权重应正常处理。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        wq.init_weight(QStorage(QDType.FLOAT, torch.randn(4, 32, 64)))
+        out = wq.forward(None)
+        assert out.shape == (4, 32, 64)
+
+    def test_forward_returns_same_shape_when_zero_weight(self):
+        """边界：全零权重应正常量化。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        wq.init_weight(QStorage(QDType.FLOAT, torch.zeros(32, 64)))
+        out = wq.forward(None)
+        assert out.shape == (32, 64)
+
+    def test_forward_with_axes_zero(self):
+        """边界：axes=0 时应正常量化。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8, axes=0)
+        wq = AutoWeightQuantizer.from_config(config)
+        wq.init_weight(QStorage(QDType.FLOAT, torch.randn(32, 64)))
+        out = wq.forward(None)
+        assert out.shape == (32, 64)
+
+    def test_get_q_storage_same_shape_when_called_twice(self):
+        """边界：多次调用 get_q_storage 应返回一致结果。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        wq.init_weight(QStorage(QDType.FLOAT, torch.randn(32, 64)))
+        wq.forward(None)
+        s1 = wq.get_q_storage()
+        s2 = wq.get_q_storage()
+        assert s1.value.shape == s2.value.shape
+
+    # ---------- 惰性触发 ----------
+
+    def test_get_q_storage_lazy_trigger_before_forward(self):
+        """惰性：get_q_storage 在 forward 之前应自动触发 _quantize。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        w = torch.randn(32, 64)
+        wq.init_weight(QStorage(QDType.FLOAT, w))
+        storage = wq.get_q_storage()
+        assert storage.value.shape == w.shape
+
+    def test_get_q_param_lazy_trigger_before_forward(self):
+        """惰性：get_q_param 在 forward 之前应自动触发 _quantize。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        wq.init_weight(QStorage(QDType.FLOAT, torch.randn(32, 64)))
+        qp = wq.get_q_param()
+        assert "scale" in qp.ext
+
+    # ---------- 异常情形 ----------
+
+    def test_forward_before_init_weight_raises_spec_error(self):
+        """异常：未调用 init_weight 就 forward 应报 SpecError。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        with pytest.raises(SpecError):
+            wq.forward(None)
+
+    def test_raises_when_invalid_axes_type(self):
+        """异常：非法的 axes 类型应报 SchemaValidateError。"""
+        with pytest.raises(SchemaValidateError):
+            AutoWeightQuantizer.from_config(_make_mxfp_qconfig(QDType.MXFP8, axes="invalid"))
+
+    def test_get_q_storage_before_init_weight_raises(self):
+        """异常：未 init_weight 时 get_q_storage 应报错。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        with pytest.raises(SpecError):
+            wq.get_q_storage()
+
+    def test_get_q_param_before_init_weight_raises(self):
+        """异常：未 init_weight 时 get_q_param 应报错。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        wq = AutoWeightQuantizer.from_config(config)
+        with pytest.raises(SpecError):
+            wq.get_q_param()
+
+    # ---------- 自动创建 ----------
+
+    @pytest.mark.parametrize(
+        "qconfig",
+        [
+            _make_mxfp_qconfig(QDType.MXFP8),
+            _make_mxfp_qconfig(QDType.MXFP4),
+        ],
+    )
+    def test_creation_with_auto_quantizer(self, qconfig):
+        """自动：通过 AutoWeightQuantizer.from_config 应正确创建。"""
+        quantizer = AutoWeightQuantizer.from_config(qconfig)
+        assert isinstance(quantizer, MXWeightPerBlockMinmax)
+
+
+class TestMXActPerBlockMinmax:
+    """Test suite for MXActPerBlockMinmax — MXFP8/MXFP4 per-block activation quantizer."""
+
+    def test_init_returns_qparam_with_axes_when_mxfp8(self):
+        """正常：MXFP8 per_block 初始化应设置 q_param。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        quantizer = AutoActQuantizer.from_config(config)
+        qp = quantizer.get_q_param()
+        assert qp.scheme.dtype == QDType.MXFP8
+        assert qp.scheme.scope == QScope.PER_BLOCK
+        assert "axes" in qp.ext
+
+    def test_init_returns_qparam_with_axes_when_mxfp4(self):
+        """正常：MXFP4 per_block 初始化应设置 q_param。"""
+        config = _make_mxfp_qconfig(QDType.MXFP4)
+        quantizer = AutoActQuantizer.from_config(config)
+        qp = quantizer.get_q_param()
+        assert qp.scheme.dtype == QDType.MXFP4
+
+    def test_forward_returns_input_unchanged(self):
+        """正常：forward 应直接返回输入。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        quantizer = AutoActQuantizer.from_config(config)
+        x = torch.randn(2, 4)
+        result = quantizer(x)
+        assert torch.equal(result, x)
+
+    def test_is_data_free_returns_true(self):
+        """正常：is_data_free 应返回 True。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        quantizer = AutoActQuantizer.from_config(config)
+        assert quantizer.is_data_free() is True
+
+    def test_raises_when_invalid_axes(self):
+        """异常：非法的 axes 类型应报 SchemaValidateError。"""
+        with pytest.raises(SchemaValidateError):
+            config = QConfig(
+                dtype=QDType.MXFP8, scope=QScope.PER_BLOCK, symmetric=True, method="minmax", ext={"axes": "bad"}
+            )
+            AutoActQuantizer.from_config(config)
+
+    def test_get_q_param_fallback_when_none(self):
+        """边界：q_param 为 None 时应返回兜底 QParam。"""
+        config = _make_mxfp_qconfig(QDType.MXFP8)
+        quantizer = AutoActQuantizer.from_config(config)
+        quantizer.q_param = None
+        qp = quantizer.get_q_param()
+        assert qp is not None
