@@ -52,90 +52,14 @@ from .tlq_utils.wrapper import (
 )
 from .tlq_utils.op_subgraph import partition_op_subgraphs, subgraph_types_for_op_install
 from .tlq_utils.trainer import TrainableLinearQuantBlockTrainer
+from .data_handler import get_tlq_block_handler, TLQBlockDataHandler, BlockInput
 
 SUPPORTED_LAYER_TYPES = (torch.nn.Linear,)
 
-# 块训练采样时跨 batch 共享的 input_others 字段（见 TrainableLinearQuantBlockTrainer.sampling_inputs）
 _SHARED_CACHE_KEYS = ("position_ids", "cache_position", "position_embeddings", "freqs")
 
 
-def _merge_input_others(request_datas: List[Tuple[List[Any], Dict[str, Any]]]) -> Dict[str, Any]:
-    """合并input_others数据
-    
-    Args:
-        request_datas: 请求数据列表，每个元素包含input_ids和input_others
-        
-    Returns:
-        合并后的input_others字典
-    """
-    merged_input_others = {}
-
-    # 收集所有input_others
-    for _, input_others in request_datas:
-        for key, value in input_others.items():
-            if key not in merged_input_others:
-                merged_input_others[key] = []
-            merged_input_others[key].append(value)
-
-    # 处理特殊字段
-    for key, value in merged_input_others.items():
-        if isinstance(value, list) and not all(isinstance(v, torch.Tensor) for v in value):
-            if key != "position_embeddings":
-                merged_input_others[key] = value[0] if value else None
-
-    return merged_input_others
-
-
-def _extract_input_ids(request_datas: List[Tuple[List[Any], Dict[str, Any]]]) -> List[Any]:
-    """提取所有input_ids
-
-    Args:
-        request_datas: 请求数据列表
-
-    Returns:
-        所有input_ids的列表
-    """
-    all_input_ids = []
-    for input_ids, _ in request_datas:
-        if isinstance(input_ids, list):
-            all_input_ids.extend(input_ids)
-        else:
-            all_input_ids.append(input_ids[0])
-    return all_input_ids
-
-
-def _convert_request_datas_format(request_datas: List[Tuple[List[Any], Dict[str, Any]]]) -> Tuple[
-    List[Any], Dict[str, Any]]:
-    """将request.datas格式转换为训练器所需的格式
-    
-    Args:
-        request_datas: 请求数据列表
-        
-    Returns:
-        转换后的(input_ids, input_others)元组
-        
-    Raises:
-        ValueError: 当request_datas为空时
-    """
-    if not request_datas:
-        raise ValueError("request_datas不能为空")
-
-    # 提取所有input_ids
-    all_input_ids = _extract_input_ids(request_datas)
-
-    # 合并input_others
-    merged_input_others = _merge_input_others(request_datas)
-    merged_input_others["positional_inputs"] = ()
-
-    return all_input_ids, merged_input_others
-
-
 def _linear_layer_qconfig_key(block_name: str, submodule_path: str, m: nn.Module) -> str:
-    """与 ``build_layer_qconfigs_from_strategies`` 中键一致：整网绝对路径。
-
-    ``block.named_modules()`` 的 ``submodule_path`` 相对当前 ``block``；``pre_run`` 已为每个
-    ``Linear`` 设置 ``m.name``（全名）。优先 ``m.name``，否则 ``{block_name}.{submodule_path}``。
-    """
     cached = getattr(m, "name", None)
     if isinstance(cached, str) and cached:
         return cached
@@ -193,7 +117,6 @@ def _prepare_block_tlq_training(
     global_lr: float,
     lr_multiplier: float,
 ) -> Tuple[List[TLQOp], List[Dict[str, Any]]]:
-    """取 block 内 TLQ Op 列表并构建 optimizer param groups（训练与快照共用同一 ``ops``）。"""
     tlq_ops = _get_block_tlq_ops(block)
     param_groups = _build_optimizer_param_groups(
         tlq_ops,
@@ -204,14 +127,6 @@ def _prepare_block_tlq_training(
 
 
 def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLinear:
-    """创建fake quantizer
-
-    Args:
-        orig_layer: 原始层
-
-    Returns:
-        fake quantizer实例
-    """
     w_q_scheme: QScheme = orig_layer.weight_qconfig.to_scheme()
     group_size = orig_layer.weight_qconfig.ext.get("group_size", -1)
     scale = torch.tensor(orig_layer.scale).reshape(-1)
@@ -250,14 +165,6 @@ class QuantStrategyConfig(BaseModel):
 
 
 class BlockTrainConfig(BaseModel):
-    """块级量化校准的训练超参（``TrainableLinearQuantProcessorConfig.train_config``）。
-
-    未指定的 ``lr`` 由 ``TrainableLinearQuantBlockTrainer`` 推导
-    （默认 ``lr = 1.0 / iters``，``iters == 0`` 时为 ``5e-3``）。
-    各 ``operations[]`` 项可配置独立 ``lr`` 覆盖该全局值。
-    优化器实际步长为各组 ``lr * lr_multiplier``。
-    """
-
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     iters: int = Field(
@@ -297,7 +204,6 @@ class BlockTrainConfig(BaseModel):
     )
 
     def to_trainer_init_kwargs(self, *, shared_cache_keys: tuple) -> Dict[str, Any]:
-        """组装 ``TrainableLinearQuantBlockTrainer(**kwargs)``（用户字段 + 框架固定默认）。"""
         return {
             "batch_size": 1,
             "iters": self.iters,
@@ -382,12 +288,12 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self.float_output = None
         self.quantized_output = None
         self._global_adapter_configs: List = []
+        self._handler: TLQBlockDataHandler = get_tlq_block_handler(adapter)
 
     def support_distributed(self) -> bool:
         return False
 
     def pre_run(self) -> None:
-        # 全局的准备工作
         for n, m in self.model.named_parameters():
             m.requires_grad_(False)
         for n, m in self.model.named_modules():
@@ -400,7 +306,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         )
 
     def _load_global_adapter_configs(self) -> List:
-        """全模型 adapter 子图配置，``pre_run`` 加载一次，各 block 再按 scope 过滤。"""
         if self.adapter is None or not hasattr(self.adapter, "get_adapter_config_for_subgraph"):
             return []
         raw = self.adapter.get_adapter_config_for_subgraph()
@@ -411,7 +316,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         op_config: TLQOpConfig,
         block_name: str,
     ) -> List:
-        """从 ``pre_run`` 缓存的全量 adapter 中筛出当前 block + Op 启用的子图。"""
         if not hasattr(op_config, "enable_subgraph_type"):
             return []
         return filter_adapter_configs_for_processor(
@@ -421,7 +325,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         )
 
     def _run_forward_cpu_outputs(self, request: BatchProcessRequest) -> None:
-        """Run forward passes one at a time, storing outputs on CPU to minimize NPU memory."""
         outputs = []
         for data in request.datas:
             args, kwargs = data
@@ -444,7 +347,8 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._log_npu_mem("BEFORE_FORWARD")
         self._run_forward_cpu_outputs(request)
         self._log_npu_mem("AFTER_FORWARD")
-        self.float_output = [output[0] for output in request.outputs]
+        self.float_output = [self._handler.extract_hidden_states(out) for out in request.outputs]
+        self._forward_outputs = request.outputs
         request.outputs = None
         gc.collect()
         if hasattr(torch, 'npu'):
@@ -467,26 +371,24 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._log_npu_mem("BEFORE_TRAINING")
         get_logger().info(f"Starting quantization training with {self.train_config.iters} iterations")
 
-        trainer = TrainableLinearQuantBlockTrainer(
-            **self.train_config.to_trainer_init_kwargs(shared_cache_keys=self.shared_cache_keys),
-        )
+        trainer_kwargs = self.train_config.to_trainer_init_kwargs(shared_cache_keys=self.shared_cache_keys)
+        trainer_kwargs["handler"] = self._handler
+        trainer = TrainableLinearQuantBlockTrainer(**trainer_kwargs)
         tlq_ops, optimizer_param_groups = _prepare_block_tlq_training(
             request.module,
             global_lr=trainer.lr,
             lr_multiplier=trainer.lr_multiplier,
         )
 
-        input_ids, input_others = _convert_request_datas_format(request.datas)
-        get_logger().info(f"TLQ training: {len(input_ids)} samples, {len(input_others)} input keys")
+        all_datas = request.datas
+        get_logger().info(f"TLQ training: {len(all_datas)} samples, {len(all_datas[0][1]) if all_datas else 0} kwarg keys")
 
         if self.quantized_output is not None:
-            input_ids = self.quantized_output
             get_logger().debug("Using quantized output as input for next layer")
 
         trainer.train_block(
             block=request.module,
-            input_ids=input_ids,
-            input_others=input_others,
+            all_datas=all_datas,
             float_output=self.float_output,
             device=self.device,
             optimizer_param_groups=optimizer_param_groups,
@@ -502,13 +404,15 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         if self.train_config.enable_quanted_input:
             get_logger().debug("Running forward pass with quantized input...")
             self._run_forward_if_need(request)
-            self.quantized_output = [output[0] for output in request.outputs]
+            self.quantized_output = [self._handler.extract_hidden_states(out) for out in request.outputs]
             request.outputs = [(output_f,) + data[1:] for output_f, data in zip(self.float_output, request.outputs)]
             get_logger().debug(f"Generated {len(self.quantized_output)} quantized outputs")
 
         get_logger().debug("Applying best parameters and unwrapping blocks...")
         with torch.no_grad(), torch.device(device=self.device):
             self._finalize_block_quant(request.name, request.module)
+
+        request.outputs = self._forward_outputs
 
     def post_run(self) -> None:
         for n, m in self.model.named_modules():
@@ -520,7 +424,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         block_name: str,
         block: nn.Module,
     ) -> Dict[str, TrainableLinearQuantWrapper]:
-        """将 block 内 Linear 替换为 ``TrainableLinearQuantWrapper``。"""
         wrappers_by_path: Dict[str, TrainableLinearQuantWrapper] = {}
         quantized_count = 0
         skipped_count = 0
@@ -558,7 +461,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         block: nn.Module,
         wrappers_by_path: Dict[str, TrainableLinearQuantWrapper],
     ) -> None:
-        """按 Op 支持的 subgraph 类型划分 block 子图，创建 TLQ Op 并 bind。"""
         block._tlq_ops = []
         for op_config in self._train_operation_configs:
             op_cls = load_tlq_op_class(op_config)
@@ -583,7 +485,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         )
 
     def build_layer_qconfigs_from_strategies(self) -> Dict[str, LinearQConfig]:
-        """按策略为各 Linear 层分配 ``LinearQConfig``（先匹配策略优先，不在此 dict 的层包装阶段视为无策略）。"""
         qconfigs: Dict[str, LinearQConfig] = {}
 
         supported_layers = [
@@ -629,7 +530,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         block_name: str,
         block: nn.Module,
     ) -> None:
-        """最优参数写回 Op → unwrap（保留 listener）→ unbind（解除监听 + subgraph 融合）→ 替换 FakeQuant IR。"""
         ops = _get_block_tlq_ops(block)
         for op in ops:
             op.load_best_params()
