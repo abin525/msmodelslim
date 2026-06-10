@@ -446,20 +446,17 @@ class NaiveQuantizationApplication:
     ):
         get_logger().info(f"===========ANALYSE MODEL===========")
         from msmodelslim.core.quant_service.modelslim_convert.config_detect import is_modelslim_convert_config
-        from msmodelslim.core.quant_service.modelslim_convert.model_adapter import (
-            ConvertPathModelAdapter,
-            DEFAULT_CONVERT_MODEL_TYPE,
-        )
+        from msmodelslim.model.base import BaseModelAdapter
 
         use_convert_adapter = config_path is not None and is_modelslim_convert_config(config_path)
         if use_convert_adapter:
-            model_adapter = ConvertPathModelAdapter(
+            model_adapter = BaseModelAdapter(
+                model_type=model_type or "convert",
                 model_path=model_path,
-                model_type=model_type or DEFAULT_CONVERT_MODEL_TYPE,
                 trust_remote_code=trust_remote_code,
             )
             get_logger().info(
-                "Using ConvertPathModelAdapter for modelslim_convert (no model code load)."
+                "Using BaseModelAdapter for modelslim_convert (no model code load)."
             )
         else:
             model_adapter = self.model_factory.create(
@@ -475,7 +472,7 @@ class NaiveQuantizationApplication:
             tag=tag
         )
         # 使用量化配置导出基础设施导出配置
-        export_model_type = model_type or DEFAULT_CONVERT_MODEL_TYPE
+        export_model_type = model_type or "convert"
         self.quant_config_export_infra.export_quant_config(
             practice_config,
             export_model_type,

@@ -1,13 +1,5 @@
 apiversion: modelslim_convert
 
-metadata:
-  config_id: Qwen3-8B FP8 to BF16
-  label:
-    w_bit: 16
-    a_bit: 16
-  verified_model_types:
-    - Qwen3-8B
-
 # 权重结构（依据 qwen3-8b-fp8 model.safetensors.index.json 校准）：
 #   - 与 mxfp8 配置相同的 7×36=252 个 FP8_BLOCK linear
 #   - 仅反量化到 FLOAT(bf16)，不走 MXFP8 量化
@@ -23,23 +15,16 @@ spec:
         - "model.layers.*.mlp.up_proj"
         - "model.layers.*.mlp.down_proj"
       target: FLOAT
-      route:
-        - FP8_BLOCK
-        - FLOAT
+      route: auto
 
   save:
     - type: huggingface
       part_file_size: 4
 
   parallel:
-    backend: process
+    multiprocess: true
     workers: 8
     intra_group_workers: 4
-    task_granularity: dependency_group
+    share_cache: true
     shard_cache_size: 1
-    max_inflight_bytes: 17179869184
-    prefetch_tasks: 2
-
-  policy:
-    preserve_all_tensors: true
-    copy_unparsed_tensors: false
+    max_inflight_gb: 16
