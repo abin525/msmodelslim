@@ -65,11 +65,6 @@ class TrainableLinearQuantBlockTrainer:
         return SignSGD
 
     @staticmethod
-    def _clean_input_others(input_others: dict) -> None:
-        """Remove keys not meant for block forward."""
-        input_others.pop("output_attentions", None)
-
-    @staticmethod
     def scale_loss_and_backward(loss):
         scale_loss = loss * 1000
         scale_loss.backward()
@@ -86,41 +81,6 @@ class TrainableLinearQuantBlockTrainer:
     def _save_best_params(tlq_ops: Sequence[TLQOp]) -> None:
         for op in tlq_ops:
             op.save_best_params()
-
-    @torch.no_grad()
-    def sampling_inputs(self, input_ids, input_others, indices, batch_dim=0, share_cache_keys=()):
-        current_input_ids = [input_ids[i] for i in indices]
-        current_input_ids = torch.cat(current_input_ids, dim=batch_dim)
-        current_input_others = {"positional_inputs": input_others["positional_inputs"]}
-        for key in input_others.keys():
-            if "positional_inputs" in key:
-                continue
-            if key not in share_cache_keys and not isinstance(
-                    input_others[key], (str, bool, type(None))
-            ):
-                current_input_others[key] = None
-                if input_others[key] is not None:
-                    if isinstance(input_others[key], list):
-                        if len(input_others[key]) >= max(indices) + 1:
-                            current_input_others[key] = [input_others[key][i] for i in indices]
-                        else:
-                            current_input_others[key] = input_others[key]
-                    else:
-                        current_input_others[key] = input_others[key]
-                    if len(indices) == 1 and isinstance(current_input_others[key], (list, tuple)):
-                        current_input_others[key] = current_input_others[key][0]
-                    elif len(indices) > 1:
-                        try:
-                            current_input_others[key] = torch.cat(current_input_others[key], dim=0)
-                        except (TypeError, RuntimeError):
-                            pass
-                        try:
-                            current_input_others[key] = torch.cat(current_input_others[key], dim=0)
-                        except (TypeError, RuntimeError):
-                            pass
-            else:
-                current_input_others[key] = input_others[key]
-        return current_input_ids, current_input_others
 
     @torch.enable_grad()
     def train_block(
