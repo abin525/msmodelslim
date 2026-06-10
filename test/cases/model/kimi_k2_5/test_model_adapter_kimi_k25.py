@@ -39,9 +39,9 @@ def _init_fake_model(mm_projector=object(), with_heads=True):
 
     class FakeModel:
         def __init__(self):
-            self.vision_tower = object()
+            self.vision_tower = ["vision_tower"]
             self.mm_projector = mm_projector
-            self.language_model = SimpleNamespace(lm_head=object())
+            self.language_model = SimpleNamespace(lm_head=["language_model.lm_head"])
             self.config = SimpleNamespace(text_config=text_config)
 
         def load_state_dict(self, _state_dict, **_kwargs):
@@ -66,7 +66,9 @@ class _FakeSafeOpen:
     def get_tensor(self, name):
         if self.collector is not None:
             self.collector.append(name)
-        return torch.ones((2, 2), dtype=torch.float32) if name.endswith("weight") else torch.ones(2, dtype=torch.float32)
+        return (
+            torch.ones((2, 2), dtype=torch.float32) if name.endswith("weight") else torch.ones(2, dtype=torch.float32)
+        )
 
 
 @pytest.mark.parametrize(
@@ -112,12 +114,14 @@ def test_handle_dataset_given_item_missing_modality_then_raise_unsupported_error
     "tokenizer_factory",
     [
         lambda: (_ for _ in ()).throw(RuntimeError("t")),
-        lambda: object(),
+        object,
     ],
 )
 def test_handle_dataset_given_processor_fails_then_raise_unsupported_error(monkeypatch, tokenizer_factory):
     adapter = _adapter(model_path=Path("."), trust_remote_code=False)
-    monkeypatch.setattr(target.AutoProcessor, "from_pretrained", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("p")))
+    monkeypatch.setattr(
+        target.AutoProcessor, "from_pretrained", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("p"))
+    )
     monkeypatch.setattr(target.AutoTokenizer, "from_pretrained", lambda *args, **kwargs: tokenizer_factory())
     with pytest.raises(UnsupportedError):
         adapter.handle_dataset([], DeviceType.CPU)
@@ -137,7 +141,9 @@ def test_handle_dataset_given_valid_item_when_called_then_return_processed_data(
 
     monkeypatch.setattr(target.AutoProcessor, "from_pretrained", lambda *args, **kwargs: DummyProcessor())
     monkeypatch.setattr(target, "get_valid_read_path", lambda p, **kwargs: p)
-    adapter._collect_inputs_to_device = lambda inputs, device, keys, defaults: {k: inputs[k] for k in keys if k in inputs}
+    adapter._collect_inputs_to_device = lambda inputs, device, keys, defaults: {
+        k: inputs[k] for k in keys if k in inputs
+    }
     out = adapter.handle_dataset([SimpleNamespace(image="a.jpg", text="hello")], DeviceType.CPU)
     assert isinstance(out, list)
     assert len(out) == 1
@@ -159,21 +165,26 @@ def test_enable_kv_cache_given_need_flag_when_called_then_set_use_cache():
 
 
 def test_get_adapter_config_for_subgraph_given_layers_when_called_then_return_configs():
-    adapter = _adapter(config=SimpleNamespace(text_config=SimpleNamespace(
-        num_hidden_layers=3,
-        num_attention_heads=8,
-        num_key_value_heads=4,
-        qk_nope_head_dim=128,
-        v_head_dim=128,
-    )))
+    adapter = _adapter(
+        config=SimpleNamespace(
+            text_config=SimpleNamespace(
+                num_hidden_layers=3,
+                num_attention_heads=8,
+                num_key_value_heads=4,
+                qk_nope_head_dim=128,
+                v_head_dim=128,
+                first_k_dense_replace=3,
+            )
+        )
+    )
 
     out = adapter.get_adapter_config_for_subgraph()
     ov = [cfg for cfg in out if cfg.subgraph_type == "ov"]
     norm = [cfg for cfg in out if cfg.subgraph_type == "norm-linear"]
 
-    assert len(out) == 6
-    assert len(ov) == 2
-    assert len(norm) == 4
+    assert len(out) == 12
+    assert len(ov) == 3
+    assert len(norm) == 6
     assert ov[0].mapping.source == "language_model.model.layers.0.self_attn.kv_b_proj"
     assert ov[0].mapping.targets == ["language_model.model.layers.0.self_attn.o_proj"]
     assert ov[0].fusion.num_attention_heads == 8
@@ -263,7 +274,12 @@ def test_load_decoder_if_not_exist_given_missing_layer_cls_when_called_then_rais
 @pytest.mark.parametrize(
     "inputs, mm_projector, vision_dtype, expected",
     [
-        ({"input_ids": torch.tensor([[1, 2]], dtype=torch.long), "pixel_values": None}, object(), torch.float32, ["language_model.model.layers.0"]),
+        (
+            {"input_ids": torch.tensor([[1, 2]], dtype=torch.long), "pixel_values": None},
+            object(),
+            torch.float32,
+            ["language_model.model.layers.0"],
+        ),
         (
             {
                 "input_ids": torch.tensor([[1, 2]], dtype=torch.long),
@@ -276,24 +292,32 @@ def test_load_decoder_if_not_exist_given_missing_layer_cls_when_called_then_rais
             ["vision_tower", "mm_projector", "language_model.model.layers.0"],
         ),
         (
-            [{
-                "input_ids": torch.tensor([[1, 2]], dtype=torch.long),
-                "attention_mask": None,
-                "pixel_values": torch.ones((1, 3, 2, 2), dtype=torch.float32),
-                "grid_thws": None,
-            }],
+            [
+                {
+                    "input_ids": torch.tensor([[1, 2]], dtype=torch.long),
+                    "attention_mask": None,
+                    "pixel_values": torch.ones((1, 3, 2, 2), dtype=torch.float32),
+                    "grid_thws": None,
+                }
+            ],
             None,
             torch.float16,
             ["vision_tower", "language_model.model.layers.0"],
         ),
         (
-            {"input_ids": torch.tensor([[1]], dtype=torch.long), "pixel_values": torch.ones((1, 3, 2, 2), dtype=torch.float32)},
+            {
+                "input_ids": torch.tensor([[1]], dtype=torch.long),
+                "pixel_values": torch.ones((1, 3, 2, 2), dtype=torch.float32),
+            },
             object(),
             torch.float32,
             ["language_model.model.layers.0"],
         ),
         (
-            {"input_ids": torch.tensor([[1, 2]], dtype=torch.long), "pixel_values": torch.empty((0, 3, 2, 2), dtype=torch.float32)},
+            {
+                "input_ids": torch.tensor([[1, 2]], dtype=torch.long),
+                "pixel_values": torch.empty((0, 3, 2, 2), dtype=torch.float32),
+            },
             object(),
             torch.float32,
             ["language_model.model.layers.0"],
@@ -333,18 +357,24 @@ def test_generate_model_forward_given_decoder_returns_tuple_when_called_then_unw
         def forward(self, hidden_states, **kwargs):
             return (hidden_states + 1,)
 
-    adapter.generate_decoder_layer = lambda model: iter([
-        ("language_model.model.layers.0", TupleLayer()),
-        ("language_model.model.layers.1", nn.Identity()),
-    ])
+    adapter.generate_decoder_layer = lambda model: iter(
+        [
+            ("language_model.model.layers.0", TupleLayer()),
+            ("language_model.model.layers.1", nn.Identity()),
+        ]
+    )
 
     model = SimpleNamespace(
         language_model=SimpleNamespace(model=SimpleNamespace(embed_tokens=nn.Embedding(10, 4))),
-        vision_tower=SimpleNamespace(patch_embed=SimpleNamespace(proj=SimpleNamespace(weight=torch.ones(1, dtype=torch.float32)))),
+        vision_tower=SimpleNamespace(
+            patch_embed=SimpleNamespace(proj=SimpleNamespace(weight=torch.ones(1, dtype=torch.float32)))
+        ),
     )
     monkeypatch.setattr(target, "_prepare_4d_causal_attention_mask", lambda *args, **kwargs: torch.ones((1, 1, 2, 2)))
 
-    gen = adapter.generate_model_forward(model, {"input_ids": torch.tensor([[1, 2]], dtype=torch.long), "pixel_values": None})
+    gen = adapter.generate_model_forward(
+        model, {"input_ids": torch.tensor([[1, 2]], dtype=torch.long), "pixel_values": None}
+    )
     assert next(gen).name == "language_model.model.layers.0"
     assert gen.send((torch.ones((1, 2, 4), dtype=torch.float32),)).name == "language_model.model.layers.1"
 
@@ -399,7 +429,7 @@ def test_generate_model_visit_given_model_when_called_then_yield_vision_mm_and_d
     "mm_projector, config, with_heads, expected_replace_calls, expected_layers",
     [
         (
-            object(),
+            ["mm_projector"],
             SimpleNamespace(
                 text_config=SimpleNamespace(num_hidden_layers=4, num_attention_heads=16, num_key_value_heads=8),
                 vision_config=SimpleNamespace(vt_num_hidden_layers=2),
@@ -470,7 +500,9 @@ def test_init_model_given_load_model_raises_when_called_then_restore_initialize_
     monkeypatch.setattr(target, "get_valid_read_path", lambda p, **kwargs: p)
     original = target.PreTrainedModel._initialize_missing_keys
 
-    monkeypatch.setattr(target.SafeGenerator, "get_model_from_pretrained", lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(
+        target.SafeGenerator, "get_model_from_pretrained", lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("boom"))
+    )
     with pytest.raises(RuntimeError):
         adapter.init_model(DeviceType.CPU)
 
@@ -481,14 +513,18 @@ def test_init_model_given_load_model_raises_when_called_then_restore_initialize_
 
 class TestGetAdapterConfigForSubgraphMoe:
     def test_returns_dense_up_down_when_layer_before_first_k_dense_replace(self):
-        adapter = _adapter(config=SimpleNamespace(text_config=SimpleNamespace(
-            num_hidden_layers=2,
-            num_attention_heads=8,
-            num_key_value_heads=4,
-            qk_nope_head_dim=128,
-            v_head_dim=128,
-            first_k_dense_replace=2,
-        )))
+        adapter = _adapter(
+            config=SimpleNamespace(
+                text_config=SimpleNamespace(
+                    num_hidden_layers=2,
+                    num_attention_heads=8,
+                    num_key_value_heads=4,
+                    qk_nope_head_dim=128,
+                    v_head_dim=128,
+                    first_k_dense_replace=2,
+                )
+            )
+        )
         out = adapter.get_adapter_config_for_subgraph()
         up_down = [cfg for cfg in out if cfg.subgraph_type == "up-down"]
         assert len(up_down) == 2
@@ -499,15 +535,19 @@ class TestGetAdapterConfigForSubgraphMoe:
 
     def test_returns_shared_and_routed_expert_up_down_when_moe_layer_with_num_experts(self):
         n_experts = 3
-        adapter = _adapter(config=SimpleNamespace(text_config=SimpleNamespace(
-            num_hidden_layers=2,
-            num_attention_heads=8,
-            num_key_value_heads=4,
-            qk_nope_head_dim=128,
-            v_head_dim=128,
-            first_k_dense_replace=1,
-            num_experts=n_experts,
-        )))
+        adapter = _adapter(
+            config=SimpleNamespace(
+                text_config=SimpleNamespace(
+                    num_hidden_layers=2,
+                    num_attention_heads=8,
+                    num_key_value_heads=4,
+                    qk_nope_head_dim=128,
+                    v_head_dim=128,
+                    first_k_dense_replace=1,
+                    num_experts=n_experts,
+                )
+            )
+        )
         out = adapter.get_adapter_config_for_subgraph()
         up_down = [cfg for cfg in out if cfg.subgraph_type == "up-down"]
         assert len(up_down) == 1 + 1 + n_experts
@@ -519,16 +559,20 @@ class TestGetAdapterConfigForSubgraphMoe:
 
     def test_returns_shared_and_routed_expert_up_down_when_moe_layer_with_n_routed_experts(self):
         n_routed = 2
-        adapter = _adapter(config=SimpleNamespace(text_config=SimpleNamespace(
-            num_hidden_layers=2,
-            num_attention_heads=8,
-            num_key_value_heads=4,
-            qk_nope_head_dim=128,
-            v_head_dim=128,
-            first_k_dense_replace=1,
-            n_routed_experts=n_routed,
-            n_shared_experts=1,
-        )))
+        adapter = _adapter(
+            config=SimpleNamespace(
+                text_config=SimpleNamespace(
+                    num_hidden_layers=2,
+                    num_attention_heads=8,
+                    num_key_value_heads=4,
+                    qk_nope_head_dim=128,
+                    v_head_dim=128,
+                    first_k_dense_replace=1,
+                    n_routed_experts=n_routed,
+                    n_shared_experts=1,
+                )
+            )
+        )
         out = adapter.get_adapter_config_for_subgraph()
         up_down = [cfg for cfg in out if cfg.subgraph_type == "up-down"]
         assert len(up_down) == 1 + 1 + n_routed
@@ -537,14 +581,18 @@ class TestGetAdapterConfigForSubgraphMoe:
         assert up_down[3].mapping.source == "language_model.model.layers.1.mlp.experts.1.up_proj"
 
     def test_expert_num_defaults_to_zero_when_no_expert_attr(self):
-        adapter = _adapter(config=SimpleNamespace(text_config=SimpleNamespace(
-            num_hidden_layers=2,
-            num_attention_heads=8,
-            num_key_value_heads=4,
-            qk_nope_head_dim=128,
-            v_head_dim=128,
-            first_k_dense_replace=1,
-        )))
+        adapter = _adapter(
+            config=SimpleNamespace(
+                text_config=SimpleNamespace(
+                    num_hidden_layers=2,
+                    num_attention_heads=8,
+                    num_key_value_heads=4,
+                    qk_nope_head_dim=128,
+                    v_head_dim=128,
+                    first_k_dense_replace=1,
+                )
+            )
+        )
         out = adapter.get_adapter_config_for_subgraph()
         up_down = [cfg for cfg in out if cfg.subgraph_type == "up-down"]
         assert len(up_down) == 1 + 1
@@ -552,17 +600,21 @@ class TestGetAdapterConfigForSubgraphMoe:
         assert up_down[1].mapping.source == "language_model.model.layers.1.mlp.shared_experts.up_proj"
 
     def test_prefers_num_experts_over_n_routed_experts_when_both_present(self):
-        adapter = _adapter(config=SimpleNamespace(text_config=SimpleNamespace(
-            num_hidden_layers=2,
-            num_attention_heads=8,
-            num_key_value_heads=4,
-            qk_nope_head_dim=128,
-            v_head_dim=128,
-            first_k_dense_replace=1,
-            num_experts=4,
-            n_routed_experts=2,
-            n_shared_experts=1,
-        )))
+        adapter = _adapter(
+            config=SimpleNamespace(
+                text_config=SimpleNamespace(
+                    num_hidden_layers=2,
+                    num_attention_heads=8,
+                    num_key_value_heads=4,
+                    qk_nope_head_dim=128,
+                    v_head_dim=128,
+                    first_k_dense_replace=1,
+                    num_experts=4,
+                    n_routed_experts=2,
+                    n_shared_experts=1,
+                )
+            )
+        )
         out = adapter.get_adapter_config_for_subgraph()
         up_down = [cfg for cfg in out if cfg.subgraph_type == "up-down"]
         assert len(up_down) == 1 + 1 + 4
@@ -571,37 +623,37 @@ class TestGetAdapterConfigForSubgraphMoe:
         n_layers = 4
         first_k = 1
         n_experts = 3
-        adapter = _adapter(config=SimpleNamespace(text_config=SimpleNamespace(
-            num_hidden_layers=n_layers,
-            num_attention_heads=8,
-            num_key_value_heads=4,
-            qk_nope_head_dim=128,
-            v_head_dim=128,
-            first_k_dense_replace=first_k,
-            num_experts=n_experts,
-        )))
+        adapter = _adapter(
+            config=SimpleNamespace(
+                text_config=SimpleNamespace(
+                    num_hidden_layers=n_layers,
+                    num_attention_heads=8,
+                    num_key_value_heads=4,
+                    qk_nope_head_dim=128,
+                    v_head_dim=128,
+                    first_k_dense_replace=first_k,
+                    num_experts=n_experts,
+                )
+            )
+        )
         out = adapter.get_adapter_config_for_subgraph()
         per_dense = 3 + 1
-        per_moe = 3 + 1 + 1 + n_experts
+        per_moe = 3 + 1 + n_experts
         expected = first_k * per_dense + (n_layers - first_k) * per_moe
         assert len(out) == expected
 
 
 class TestGetLnFuseMap:
     def test_returns_empty_dict_and_ln_fuse_map(self, monkeypatch):
-        from msmodelslim.model.kimi_k2_5 import quarot as quarot_mod
-
         config = SimpleNamespace(text_config=SimpleNamespace(num_hidden_layers=2))
         adapter = _adapter(config=config)
         fake_map = {"k": ["v"]}
-        monkeypatch.setattr(quarot_mod, "get_ln_fuse_map", lambda c, num_hidden_layers=None: fake_map)
+        monkeypatch.setattr(target, "get_ln_fuse_map", lambda c, num_hidden_layers=None: fake_map)
         result_empty, result_map = adapter.get_ln_fuse_map()
         assert result_empty == {}
         assert result_map is fake_map
 
     def test_passes_num_hidden_layers_from_config(self, monkeypatch):
-        from msmodelslim.model.kimi_k2_5 import quarot as quarot_mod
-
         captured = {}
         config = SimpleNamespace(text_config=SimpleNamespace(num_hidden_layers=5))
         adapter = _adapter(config=config)
@@ -610,7 +662,7 @@ class TestGetLnFuseMap:
             captured["num_hidden_layers"] = num_hidden_layers
             return {}
 
-        monkeypatch.setattr(quarot_mod, "get_ln_fuse_map", fake_get_ln_fuse_map)
+        monkeypatch.setattr(target, "get_ln_fuse_map", fake_get_ln_fuse_map)
         adapter.get_ln_fuse_map()
         assert captured["num_hidden_layers"] == 5
 
@@ -625,9 +677,6 @@ class TestGetBakeNames:
 
 class TestGetRotateMap:
     def test_returns_pre_run_and_rot_pairs_values(self, monkeypatch):
-        from msmodelslim.model.kimi_k2_5 import quarot as quarot_mod
-        from msmodelslim.model.interface_hub import QuaRotInterface
-
         config = SimpleNamespace(text_config=SimpleNamespace(num_hidden_layers=2))
         adapter = _adapter(config=config)
 
@@ -639,7 +688,7 @@ class TestGetRotateMap:
         fake_rotate_matrix = {"rot": object()}
 
         monkeypatch.setattr(
-            quarot_mod,
+            target,
             "get_rotate_map",
             lambda c, block_size, num_hidden_layers=None: (fake_pre_run, fake_rot_pairs, fake_rotate_matrix),
         )
@@ -649,8 +698,6 @@ class TestGetRotateMap:
         assert rot_values == [fake_pair_1, fake_pair_2, fake_pair_3]
 
     def test_passes_block_size_and_num_hidden_layers(self, monkeypatch):
-        from msmodelslim.model.kimi_k2_5 import quarot as quarot_mod
-
         captured = {}
         config = SimpleNamespace(text_config=SimpleNamespace(num_hidden_layers=7))
         adapter = _adapter(config=config)
@@ -660,7 +707,7 @@ class TestGetRotateMap:
             captured["num_hidden_layers"] = num_hidden_layers
             return object(), {}, {}
 
-        monkeypatch.setattr(quarot_mod, "get_rotate_map", fake_get_rotate_map)
+        monkeypatch.setattr(target, "get_rotate_map", fake_get_rotate_map)
         adapter.get_rotate_map(block_size=64)
         assert captured["block_size"] == 64
         assert captured["num_hidden_layers"] == 7
