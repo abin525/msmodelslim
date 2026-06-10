@@ -2,22 +2,25 @@
 
 ## Wan2.2 模型介绍
 
-Wan2.2 是阿里巴巴在 Wan 系列上的新一代开源视频基础模型，面向更高质量、更可控的影视级视频生成；在 Wan2.1 的基础上进一步扩充训练数据与能力，并引入面向视频扩散的混合专家（MoE）等设计，在保持开放生态的同时提升生成效率与观感。支持文本到视频（T2V）、图像到视频（I2V）以及文本+图像到视频（TI2V） 等多种模式。
+Wan2.2 是阿里巴巴在 Wan 系列上的新一代开源视频基础模型，面向更高质量、更可控的影视级视频生成；在 Wan2.1
+的基础上进一步扩充训练数据与能力，并引入面向视频扩散的混合专家（MoE）等设计，在保持开放生态的同时提升生成效率与观感。支持文本到视频（T2V）、图像到视频（I2V）以及文本+图像到视频（TI2V）
+等多种模式。
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)。
+- 安装 msModelSlim
+  工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)。
 - 环境安装参考魔乐社区[Wan2.2](https://modelers.cn/models/MindIE/Wan2.2)
 
 ## 支持的模型版本与量化策略
 
-| 模型系列 | 模型版本 | 模型仓库链接 | W8A8 | W8A16 | W4A16 | W4A4 |  时间步量化 | FA3量化 | 异常值抑制量化 | 量化命令                                       |
-|---------|---------|-------------|----|-------|-------|------|--------|---------|-------------|--------------------------------------------|
-| **Wan2.2** | Wan2.2-T2V-A14B | [Wan2.2-T2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) | ✅ |   |       |         |             | ✅ |   | [FA3+W8A8动态量化](#wan22-t2v-fa3w8a8动态量化)     |
-| | Wan2.2-I2V-A14B | [Wan2.2-I2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) | ✅ |   |       |   |             | ✅  |  | [FA3+W8A8动态量化](#wan22-i2v-fa3w8a8动态量化)     |
-| | Wan2.2-TI2V-5B | [Wan2.2-TI2V-5B](https://modelers.cn/models/MindIE/Wan2.2) | ✅ |   |       |   |              | ✅  |  | [FA3+W8A8动态量化](#wan22-ti2v-fa3w8a8动态量化)    |
-| | Wan2.2-T2V-A14B | [Wan2.2-T2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) |  |   |       |     ✅    |             | ✅ |   | [FA3+W4A4动态量化](#wan22-t2v-w4a4f8_mxfp动态量化) |
-| | Wan2.2-I2V-A14B | [Wan2.2-I2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) |  |   |       |  ✅ |             | ✅  |  | [FA3+W4A4动态量化](#wan22-i2v-w4a4f8_mxfp动态量化) |
+| 模型系列       | 模型版本            | 模型仓库链接                                                      | W8A8 | W8A16 | W4A16 | W4A4 | 时间步量化 | FA3量化 | 异常值抑制量化 | 量化命令                                       |
+|------------|-----------------|-------------------------------------------------------------|------|-------|-------|------|-------|-------|---------|--------------------------------------------|
+| **Wan2.2** | Wan2.2-T2V-A14B | [Wan2.2-T2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) | ✅    |       |       |      |       | ✅     |         | [FA3+W8A8动态量化](#wan22-t2v-fa3w8a8动态量化)     |
+|            | Wan2.2-I2V-A14B | [Wan2.2-I2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) | ✅    |       |       |      |       | ✅     |         | [FA3+W8A8动态量化](#wan22-i2v-fa3w8a8动态量化)     |
+|            | Wan2.2-TI2V-5B  | [Wan2.2-TI2V-5B](https://modelers.cn/models/MindIE/Wan2.2)  | ✅    |       |       |      |       | ✅     |         | [FA3+W8A8动态量化](#wan22-ti2v-fa3w8a8动态量化)    |
+|            | Wan2.2-T2V-A14B | [Wan2.2-T2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) |      |       |       | ✅    |       | ✅     |         | [FA3+W4A4动态量化](#wan22-t2v-w4a4f8_mxfp动态量化) |
+|            | Wan2.2-I2V-A14B | [Wan2.2-I2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) |      |       |       | ✅    |       | ✅     |         | [FA3+W4A4动态量化](#wan22-i2v-w4a4f8_mxfp动态量化) |
 
 **说明：**
 
@@ -28,7 +31,8 @@ Wan2.2 是阿里巴巴在 Wan 系列上的新一代开源视频基础模型，�
 
 ## Wan2.2 量化支持
 
-Wan2.2 的 DiT 采用 **双专家**（低噪声 / 高噪声）结构，msModelSlim 对两个专家分别进行逐层量化，输出目录下通常包含 `low_noise_model/`、`high_noise_model/` 子目录。
+Wan2.2 的 DiT 采用 **双专家**（低噪声 / 高噪声）结构，msModelSlim 对两个专家分别进行逐层量化，输出目录下通常包含
+`low_noise_model/`、`high_noise_model/` 子目录。
 
 ### 量化特性
 
@@ -173,7 +177,7 @@ spec:
       enable_dump: False    # 全动态量化示例；静态/离群值抑制请改为 True
       capture_mode: "args"
       dump_data_dir: ""     # 空则使用 save_path；pth 见下文命名规则
-    inference_config:       # 推荐；勿与已废弃的 model_config 同时配置
+    inference_config: # 推荐；勿与已废弃的 model_config 同时配置
       size: "1280*720"
       frame_num: 81
       sample_steps: 40
@@ -199,26 +203,29 @@ spec:
 #### 多模态配置 (multimodal_sd_config)
 
 - **dump_config**
-  - `enable_dump`：是否 load/dump 校准 pth；纯动态量化可设 `False`（仍须为每个专家保留 `calib_data` 的 key）。
-  - `capture_mode`：当前仅支持 `"args"`。
-  - `dump_data_dir`：pth 根目录；为空时使用 `--save_path`。
-  - **pth 命名**（双专家）：`calib_data_<task>_low_noise_model.pth`、`calib_data_<task>_high_noise_model.pth`（例如 `calib_data_t2v-A14B_low_noise_model.pth`）。目录内文件齐全则加载，任一缺失则触发浮点推理 dump。
-- **inference_config**（推荐）：推理参数，字段须与原 Wan2.2 推理仓 CLI 一致，由适配器 Pydantic 校验后桥接到 `model_args`。合法字段以各场景 `*InferenceConfig` 为准。
+    - `enable_dump`：是否 load/dump 校准 pth；纯动态量化可设 `False`（仍须为每个专家保留 `calib_data` 的 key）。
+    - `capture_mode`：当前仅支持 `"args"`。
+    - `dump_data_dir`：pth 根目录；为空时使用 `--save_path`。
+    - **pth 命名**（双专家）：`calib_data_<task>_low_noise_model.pth`、`calib_data_<task>_high_noise_model.pth`（例如
+      `calib_data_t2v-A14B_low_noise_model.pth`）。目录内文件齐全则加载，任一缺失则触发浮点推理 dump。
+- **inference_config**（推荐）：推理参数，字段须与原 Wan2.2 推理仓 CLI 一致，由适配器 Pydantic 校验后桥接到 `model_args`
+  。合法字段以各场景 `*InferenceConfig` 为准。
 - **model_config**（Legacy）：仅 `--model_type Wan2_2` / `Wan2.2` 单体入口使用，**将废弃**；与 `inference_config` 不可同配。
 
-| inference_config 常见字段 | 作用 | 说明 |
-|---------------------------|------|------|
-| size | 生成尺寸 | 如 `"1280*720"`，须在原仓 `SUPPORTED_SIZES` 内 |
-| frame_num | 帧数 | 正整数 |
-| sample_steps | 扩散步数 | 正整数 |
-| task | 任务标识 | 若填写须与当前 `model_type` 绑定（如 T2V 为 `t2v-A14B`） |
-| convert_model_dtype | 权重 dtype 转换 | 布尔 |
-| base_seed | 随机种子 | 可选 |
+| inference_config 常见字段 | 作用          | 说明                                          |
+|-----------------------|-------------|---------------------------------------------|
+| size                  | 生成尺寸        | 如 `"1280*720"`，须在原仓 `SUPPORTED_SIZES` 内     |
+| frame_num             | 帧数          | 正整数                                         |
+| sample_steps          | 扩散步数        | 正整数                                         |
+| task                  | 任务标识        | 若填写须与当前 `model_type` 绑定（如 T2V 为 `t2v-A14B`） |
+| convert_model_dtype   | 权重 dtype 转换 | 布尔                                          |
+| base_seed             | 随机种子        | 可选                                          |
 
 ## FAQ
 
 **如何自定义量化配置？**
-修改 YAML 中 `spec.process` 的处理器链与 `include`/`exclude`；场景相关推理参数放在 `multimodal_sd_config.inference_config`。
+修改 YAML 中 `spec.process` 的处理器链与 `include`/`exclude`；场景相关推理参数放在
+`multimodal_sd_config.inference_config`。
 
 **能否只量化 low_noise_model？**
 不能。双专家须全部完成量化，且 `calib_data` 中须包含 `low_noise_model`、`high_noise_model` 两个 key。
