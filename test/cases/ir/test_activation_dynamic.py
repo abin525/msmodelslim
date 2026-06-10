@@ -23,9 +23,9 @@ import unittest
 
 import torch
 
-from msmodelslim.ir.activation_dynamic import FakeQuantActivationPerToken
+from msmodelslim.ir.activation_dynamic import FakeQuantActivationPerToken, FakeQuantActivationPerBlock
 from msmodelslim.ir.qal import QParam, QScheme, QScope, QDType
-from msmodelslim.ir.const import fp8_e4m3_per_token_sym
+from msmodelslim.ir.const import fp8_e4m3_per_token_sym, mxfp4_per_block_sym
 
 
 class TestFakeQuantActivationPerToken(unittest.TestCase):
@@ -125,6 +125,52 @@ class TestFakeQuantActivationPerToken(unittest.TestCase):
         self.assertEqual(ir_module.x_q_scheme, fp8_e4m3_per_token_sym)
         self.assertEqual(ir_module.x_q_scheme.scope, QScope.PER_TOKEN)
         self.assertEqual(ir_module.x_q_scheme.dtype, QDType.FP8_E4M3)
+        self.assertTrue(ir_module.x_q_scheme.symmetric)
+
+
+class TestFakeQuantActivationPerBlock(unittest.TestCase):
+    """测试 FakeQuantActivationPerBlock（MXFP4 per-block 动态量化）"""
+
+    def setUp(self):
+        self.q_param = QParam(scheme=mxfp4_per_block_sym)
+
+    def test_init(self):
+        ir_module = FakeQuantActivationPerBlock(self.q_param)
+        self.assertEqual(ir_module.x_q_scheme, mxfp4_per_block_sym)
+
+    def test_forward_4d_shape(self):
+        ir_module = FakeQuantActivationPerBlock(self.q_param)
+        x = torch.randn(2, 4, 10, 128)
+        with torch.no_grad():
+            output = ir_module(x)
+        self.assertEqual(output.shape, x.shape)
+
+    def test_forward_preserves_dtype(self):
+        ir_module = FakeQuantActivationPerBlock(self.q_param)
+        x = torch.randn(2, 4, 10, 128, dtype=torch.float32)
+        with torch.no_grad():
+            output = ir_module(x)
+        self.assertEqual(output.dtype, torch.float32)
+
+    def test_forward_invalid_block_size(self):
+        """非 32 倍数的 head_dim 应正常处理（pad/trim）。"""
+        ir_module = FakeQuantActivationPerBlock(self.q_param)
+        x = torch.randn(2, 4, 10, 50)
+        with torch.no_grad():
+            output = ir_module(x)
+        self.assertEqual(output.shape, x.shape)
+
+    def test_forward_produces_finite_output(self):
+        ir_module = FakeQuantActivationPerBlock(self.q_param)
+        x = torch.randn(2, 4, 10, 128)
+        with torch.no_grad():
+            output = ir_module(x)
+        self.assertTrue(torch.isfinite(output).all())
+
+    def test_scheme_property(self):
+        ir_module = FakeQuantActivationPerBlock(self.q_param)
+        self.assertEqual(ir_module.x_q_scheme.scope, QScope.PER_BLOCK)
+        self.assertEqual(ir_module.x_q_scheme.dtype, QDType.MXFP4)
         self.assertTrue(ir_module.x_q_scheme.symmetric)
 
 
