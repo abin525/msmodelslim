@@ -314,10 +314,10 @@ class MindIEFormatSaver(AutoSaverProcessor):
     def on_quarot_extra_info_wrapper(self, prefix: str, module: qir.QuaRotExtraInfoWrapperIR):
         self._raise_ascendv1_saver_recommended("on_quarot_extra_info_wrapper")
 
-    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper): 
-        wrapped_module = module.wrapped_module 
-        self.write_tensor(prefix + ".div.mul_scale", "FLOAT", module.scales) 
-        prefix = prefix + ".linear" 
+    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
+        wrapped_module = module.wrapped_module
+        self.write_tensor(prefix + ".div.mul_scale", "FLOAT", module.scales)
+        prefix = prefix + ".linear"
         self._process_module(prefix, wrapped_module)
 
     def on_w16a16s(self, prefix: str, module: qir.W16A16sLinear):
