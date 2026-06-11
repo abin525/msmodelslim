@@ -1,0 +1,34 @@
+apiversion: modelslim_convert
+metadata:
+  config_id: kimi_k2_5_int4_per_group_to_bf16_full
+  label:
+    src_weight: int4_per_group
+    dst_weight: bf16
+
+spec:
+  defaults:
+    src_format: int4_packed
+    dst_format: huggingface
+    dst_ir: FLOAT
+
+  linears:
+    - match:
+        - "*"
+      target: FLOAT
+      route:
+        - INT4_PACKED
+        - FLOAT
+
+  save:
+    - type: huggingface
+      part_file_size: 4
+
+  parallel:
+    workers: 4
+    max_group_size: 64
+    worker_device: cpu
+
+  policy:
+    detection_mode: strict
+    preserve_all_tensors: true
+    int4_packed_dim: 1
