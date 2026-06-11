@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from msmodelslim.core.convert.config import (
     ConvertConfig,
     ConvertDefaults,
+    ConvertPolicy,
     ConvertRule,
     ModuleRule,
     ParallelConfig,
@@ -97,6 +98,7 @@ class ModelslimConvertServiceConfig(BaseModel):
     save: list[SaveConfig] = Field(default_factory=list)
     parallel: ParallelSpecConfig = Field(default_factory=ParallelSpecConfig)
     defaults: ConvertDefaults = Field(default_factory=ConvertDefaults)
+    policy: ConvertPolicy = Field(default_factory=ConvertPolicy)
 
 
 _SAVE_TYPE_MAP = {
@@ -178,6 +180,14 @@ _SOURCE_IR_BINDINGS: dict[IRKind, tuple[str, dict[str, str]]] = {
     IRKind.FP8_BLOCK: (
         "fp8_block",
         {"weight": "{module}.weight", "weight_scale_inv": "{module}.weight_scale_inv"},
+    ),
+    IRKind.INT4_PACKED: (
+        "int4_packed",
+        {
+            "weight_packed": "{module}.weight_packed",
+            "weight_scale": "{module}.weight_scale",
+            "weight_shape": "{module}.weight_shape",
+        },
     ),
     IRKind.FLOAT: ("bf16", {"weight": "{module}.weight"}),
 }
@@ -273,6 +283,7 @@ def spec_to_convert_config(
         module_rules=module_rules,
         convert_rules=convert_rules,
         parallel=parallel,
+        policy=spec.policy,
     )
 
 
