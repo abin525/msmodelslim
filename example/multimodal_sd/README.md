@@ -43,8 +43,7 @@ Wan2.1 的基础上进一步扩充训练数据与能力，并引入面向视频�
     - 参考 [Wan2.1 readme](https://modelers.cn/models/MindIE/Wan2.1/blob/main/README.md) 安装浮点模型的环境依赖，并确保浮点推理能正常运行
 - Wan2.2相关环境配置参考[MindIE/Wan2.2](https://modelers.cn/models/MindIE/Wan2.2)
     - 参考 [Wan2.2 readme](https://modelers.cn/models/MindIE/Wan2.2/blob/main/README.md) 安装浮点模型的环境依赖，并确保浮点推理能正常运行
--
-Qwen-Image-Edit-2509相关环境配置参考[MindIE/Qwen-Image-Edit-2509](https://modelers.cn/models/MindIE/Qwen-Image-Edit-2509)
+- Qwen-Image-Edit-2509相关环境配置参考[MindIE/Qwen-Image-Edit-2509](https://modelers.cn/models/MindIE/Qwen-Image-Edit-2509)
     - 参考 [Qwen-Image-Edit-2509 readme](https://modelers.cn/models/MindIE/Qwen-Image-Edit-2509/blob/main/README.md)
       安装浮点模型的环境依赖，并确保浮点推理能正常运行
 
