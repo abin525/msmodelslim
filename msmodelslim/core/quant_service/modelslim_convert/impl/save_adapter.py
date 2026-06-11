@@ -19,6 +19,7 @@ from pathlib import Path
 from torch import nn
 
 from msmodelslim.core.convert.protocol import ConvertContext, ISaveProcessorAdapter
+from msmodelslim.core.convert.types import IRKind
 from msmodelslim.format.registry import parse_format_config
 from msmodelslim.model.interface import IModel
 from msmodelslim.model.base import BaseModelAdapter
@@ -42,6 +43,10 @@ def _lazy_init_unsaved_modules(context: ConvertContext, tree: nn.Module) -> None
             n += 1
     if n:
         logger.info("Lazy-loaded %d module(s) before save (passthrough / FLOAT linear)", n)
+
+
+def _uses_int4_packed_source(context: ConvertContext) -> bool:
+    return any(rule.source_ir == IRKind.INT4_PACKED for rule in context.config.module_rules)
 
 
 class SaveProcessorAdapter(ISaveProcessorAdapter):
@@ -71,7 +76,10 @@ class SaveProcessorAdapter(ISaveProcessorAdapter):
         format_cfg = parse_format_config({"type": "compressed_tensors", "part_file_size": 4})
         cfg = QuantSaveProcessorConfig(type="saver", format=format_cfg)
         cfg.set_save_directory(save_dir)
-        _lazy_init_unsaved_modules(context, tree)
+        if _uses_int4_packed_source(context):
+            logger.info("Skip lazy-loading passthrough modules before HF save for INT4_PACKED conversion")
+        else:
+            _lazy_init_unsaved_modules(context, tree)
         saver = QuantSaveProcessor(tree, cfg, adapter)
         saver.pre_run()
         from msmodelslim.core.base.protocol import BatchProcessRequest
