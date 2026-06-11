@@ -33,7 +33,8 @@ __all__ = [
     'BlockDiagGeneralMatrixTrans',
     'SVDSingleTransMatrix',
     'InvSingleTransMatrix',
-    'DiagonalTransMatrix'
+    'DiagonalTransMatrix',
+    'DiagInitMode'
 ]
 
 
@@ -53,7 +54,6 @@ from .flat_quant_manager import FlatQuantLayerManager
 
 from .structure_pair import (
     StructurePair,
-    StructurePairConfig,
     NormLinearPair,
     MLPLinearLinearPair,
     MLPNormLinearPair,
@@ -66,7 +66,8 @@ from .trans_matrix import (
     BlockDiagGeneralMatrixTrans,
     SVDSingleTransMatrix,
     InvSingleTransMatrix,
-    DiagonalTransMatrix
+    DiagonalTransMatrix,
+    DiagInitMode,
 )
 
 from .utils import (

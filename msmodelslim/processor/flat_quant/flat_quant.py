@@ -41,11 +41,8 @@ from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear im
     FlatFakeQuantLinear,
     FlatNormWrapper,
 )
+from msmodelslim.processor.flat_quant.flat_quant_utils.trans_matrix import DiagInitMode
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
-
-import importlib
-
-npu_available = importlib.util.find_spec("torch_npu") is not None
 
 
 class QuantStrategyConfig(BaseModel):
@@ -86,20 +83,21 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     w_groupsize: int = Field(default=-1, init=False, description="校准训练时权重量化的组大小（-1 表示按张量分组）")
     w_asym: bool = Field(default=False, init=False, description="校准训练时权重量化是否为非对称量化")
 
-    epochs: int = Field(default=10, init=False, description="校准训练的总轮数")
+    epochs: int = Field(default=15, init=False, description="校准训练的总轮数")
     nsamples: Optional[int] = Field(default=40, init=False, description="用于校准的样本数量")
     cali_bsz: int = Field(default=4, init=False, description="校准阶段的批次大小")
-    flat_lr: float = Field(default=5e-3, init=False, description="FlatQuant 量化训练的学习率")
-    add_diag: bool = Field(default=True, init=False, description="是否启用对角缩放矩阵，用于全局缩放")
+    flat_lr: float = Field(default=8e-3, init=False, description="FlatQuant 量化训练的学习率")
+    add_diag: bool = Field(default=False, init=False, description="是否启用对角缩放矩阵，用于全局缩放")
     lwc: bool = Field(default=True, init=False, description="是否启用权重校准（训练权重量化参数）")
     lac: bool = Field(default=True, init=False, description="是否启用激活校准（训练激活量化参数）")
-    diag_init: str = Field(default="sq_style", init=False, description="对角缩放矩阵的初始化方式,支持sq_style以及one_style")
+    diag_init: DiagInitMode = Field(default=DiagInitMode.SQ_STYLE, init=False, description="对角缩放矩阵的初始化方式,支持 SQ_STYLE 以及 ONE_STYLE ")
     diag_alpha: float = Field(default=0.3, init=False, description="对角线缩放参数，控制缩放强度")
     warmup: bool = Field(default=False, init=False, description="是否启用训练预热机制，提升稳定性")
     deactive_amp: bool = Field(default=False, init=False, description="是否禁用混合精度训练（用于调试）")
     tran_type: str = Field(default="svd", init=False, description="变换矩阵实现方式：svd 表示基于 SVD 分解")
 
-    tp_max: int = Field(default=4, init=False, description="TP行并行切分卡数，>1时启用分块对角变换矩阵")
+    tp_max: int = Field(default=4, init=False, description="TP行并行切分卡数，>1时可以启用分块对角变换矩阵")
+    use_block_diag: bool = Field(default=True, init=False, description="是否针对LinearLinearPair启用分块对角变换")
     shared_left: bool = Field(default=False, init=False, description="分块对角左变换是否共享参数（所有块共用同一变换矩阵）")
 
     @model_validator(mode='after')
@@ -141,17 +139,16 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     @computed_field
     @property
     def traincast(self) -> Union[AbstractContextManager, Callable[..., Any]]:
+        """获取用于训练的上下文管理器（自动混合精度或无）"""
         if self.deactive_amp:
             return nullcontext
-        
-        # 探测可用设备
-        if hasattr(torch, "npu") and torch.npu.is_available():
-            device_type = "npu"
-        elif hasattr(torch, "cuda") and torch.cuda.is_available():
-            device_type = "cuda"
         else:
-            device_type = "npu" if torch.npu.is_available() else "cuda"
-            return functools.partial(torch.amp.autocast, device_type=device_type, dtype=self.dtype)
+            device_type = "npu" if torch.npu.is_available() else "cpu"
+            return functools.partial(
+                torch.amp.autocast,
+                device_type=device_type,
+                dtype=self.dtype
+            )
 
     model_config = {"arbitrary_types_allowed": True}
 
@@ -182,8 +179,8 @@ class FlatQuantProcessor(AutoSessionProcessor):
         """模型预处理阶段：设置为评估模式，冻结参数，执行全局量化插入并清空缓存"""
         self.model.eval()
         model_config = getattr(self.model, "config", None)
-        if model_config is not None and hasattr(model_config, "_attn_implementation_internal"):
-            model_config._attn_implementation_internal = "eager"
+        # if model_config is not None and hasattr(model_config, "_attn_implementation_internal"):
+        #     model_config._attn_implementation_internal = "eager"
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         """为当前层准备训练：记录原始输出、拷贝层、应用FlatQuant结构并切换至原始模式"""
@@ -241,7 +238,7 @@ class FlatQuantProcessor(AutoSessionProcessor):
                 should_rollback = True
 
             if should_rollback:
-                self.layer_quantizer.rollback_trans(pair_name=name, rollback_clip_factor=self.config.rollback_clip_factor)
+                self.layer_quantizer.rollback_trans(pair_name=name)
 
     @torch.no_grad()
     def set_hook_ir(self, block: torch.nn.Module) -> None:

@@ -19,12 +19,20 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+from enum import Enum
+
 import torch
 import torch.nn as nn
 from msmodelslim.utils.exception import UnexpectedError, UnsupportedError, SchemaValidateError
 from msmodelslim.processor.flat_quant.flat_quant_utils.utils import get_init_weight, get_inverse
 
-TRANS_MATRIX_MAX_SIZE=256
+TRANS_MATRIX_MAX_SIZE = 256
+
+
+class DiagInitMode(Enum):
+    """对角缩放矩阵的初始化方式枚举。"""
+    SQ_STYLE = "sq_style"
+    ONE_STYLE = "one_style"
 
 
 class SingleTransMatrix(nn.Module):
@@ -86,24 +94,17 @@ class SVDSingleTransMatrix(SingleTransMatrix):
 
     def __init__(self, size, direction="right"):
         super().__init__(size, direction)
-        
-        # 左正交矩阵 U（左乘方向）
         self.linear_u = nn.Linear(size, size, bias=False)
         self.linear_u.weight.data = get_init_weight(size).to(self.linear_u.weight)
         self.linear_u = nn.utils.parametrizations.orthogonal(
             self.linear_u, orthogonal_map="cayley", use_trivialization=False
         )
-        
-        # 右正交矩阵 V（右乘方向）
         self.linear_v = nn.Linear(size, size, bias=False)
         self.linear_v.weight.data = get_init_weight(size).to(self.linear_v.weight)
         self.linear_v = nn.utils.parametrizations.orthogonal(
             self.linear_v, orthogonal_map="cayley", use_trivialization=False
         )
-
-        # 对角缩放因子 S（可学习）
-        self.linear_diag = torch.nn.Parameter(torch.ones(size), requires_grad=True)
-    
+        self.linear_diag = torch.nn.Parameter(torch.ones(size), requires_grad=True)    
     def get_diag(self):
         """获取经过激活函数处理后的对角元素（即奇异值），确保为正数。"""
         return self.linear_diag
@@ -275,10 +276,12 @@ class BlockDiagSingleTransMatrix(nn.Module):
             matrix = self.matrix_inv_t if inv_t else self.matrix
             if self.direction == "right":
                 init_shape = inp.shape
+                matrix = matrix.to(inp)
                 inp = inp.reshape(-1, matrix.shape[0])
                 return (inp @ matrix.to(inp)).reshape(init_shape)
             elif self.direction == "left":
                 init_shape = inp.shape
+                matrix = matrix.T.to(inp)
                 inp = inp.reshape(-1, self.total_size, init_shape[-1] // self.total_size)
                 return (matrix.T.to(inp) @ inp).reshape(init_shape)
             else:
@@ -379,3 +382,51 @@ class BlockDiagGeneralMatrixTrans(nn.Module):
     def get_save_params(self):
         """返回需要保存的变换参数（左、右矩阵），支持模型回退模式。"""
         return {**self.left_trans.get_save_params(), **self.right_trans.get_save_params()}
+
+
+class BroadcastMatrixTrans(nn.Module):
+    """
+    专门用于 GQA 场景下 o_proj 输入端的变换适配。
+    它不包含独立参数，而是直接引用 v_proj 侧的 GeneralMatrixTrans (或 BlockDiagGeneralMatrixTrans)，
+    并根据 query_heads 和 kv_heads 的比例关系进行前向逆变换。
+    """
+    def __init__(self, base_trans: nn.Module, num_attention_heads: int, num_kv_heads: int, head_dim: int):
+        super().__init__()
+        self.base_trans = base_trans  # 引用 v_proj 的变换模块
+        self.num_attention_heads = num_attention_heads
+        self.num_kv_heads = num_kv_heads
+        self.head_dim = head_dim
+        self.group_ratio = num_attention_heads // num_kv_heads  # 组内广播倍数（如 64 // 8 = 8）
+
+    def forward(self, inp, inv_t=False):
+        # Reshape into [*, num_kv_heads, group_ratio, head_dim]
+        init_shape = inp.shape
+        inp_reshaped = inp.reshape(*init_shape[:-1], self.num_kv_heads, self.group_ratio, self.head_dim)
+
+        # Move group_ratio axis to the front as batch dimension: [group_ratio, *, num_kv_heads, head_dim]
+        dims = list(range(inp_reshaped.dim()))
+        group_ratio_axis = dims.pop(-2)
+        permute_dims = [group_ratio_axis] + dims
+        inp_permuted = inp_reshaped.permute(*permute_dims)
+
+        # Merge num_kv_heads and head_dim to align with base_trans input: [group_ratio, *, num_kv_heads * head_dim]
+        inp_trans_input = inp_permuted.reshape(*inp_permuted.shape[:-2], self.num_kv_heads * self.head_dim)
+
+        out_trans = self.base_trans(inp_trans_input, inv_t=inv_t)
+
+        # Split back: [group_ratio, *, num_kv_heads, head_dim]
+        out_permuted = out_trans.reshape(*out_trans.shape[:-1], self.num_kv_heads, self.head_dim)
+
+        # Restore original axis order: [*, num_kv_heads, group_ratio, head_dim]
+        inv_dims = list(range(out_permuted.dim()))
+        group_ratio_axis = inv_dims.pop(0)
+        inv_dims.insert(-1, group_ratio_axis)
+        out_reshaped = out_permuted.permute(*inv_dims)
+
+        return out_reshaped.reshape(init_shape)
+
+    def to_eval_mode(self):
+        pass
+
+    def get_save_params(self):
+        return {}

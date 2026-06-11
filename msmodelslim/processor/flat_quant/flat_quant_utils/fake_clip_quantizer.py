@@ -85,7 +85,7 @@ def asym_quant_dequant(x, scale, zero, bits, is_signed=True):
 
 class ActivationQuantizer(torch.nn.Module):
     """激活量化器，支持对称/非对称量化"""
-    def __init__(self, bits, sym=False, lac=False, groupsize=-1, clip_ratio=None, is_signed=True):
+    def __init__(self, bits, sym=False, lac=False, groupsize=-1, clip_ratio=None, per_tensor=False, is_signed=True):
         super().__init__()
         self.bits = bits
         self.q_max, self.q_min = get_qmin_qmax(bits, sym)
@@ -101,7 +101,7 @@ class ActivationQuantizer(torch.nn.Module):
             self.sigmoid = torch.nn.Sigmoid()
             self.clip_factor = torch.nn.Parameter(torch.ones(1) * init_value, requires_grad=True)
         self.enable = True
- 
+
         self.is_signed = is_signed
         self.scale, self.zero = None, None
 

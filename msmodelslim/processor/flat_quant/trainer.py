@@ -22,14 +22,14 @@ import torch
 from typing import List, Dict, Any, Literal, Tuple
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.processor.flat_quant.flat_quant_utils.utils import (
-    get_trainable_parameters, 
-    move_tensors_to_device, 
+    get_trainable_parameters,
+    move_tensors_to_device,
     convert_outputs_to_inputs,
 )
 from msmodelslim.utils.exception import UnexpectedError
 
 class LayerTrainer:
-    """单层训练器, 允许单层量化校准训练."""
+    """Per-layer trainer for quantization calibration."""
     def __init__(self, config):
         """初始化训练器，设置配置和损失函数"""
         self.config = config
@@ -39,7 +39,7 @@ class LayerTrainer:
         """设置优化器和学习率调度器，支持warmup和余弦退火"""
         optimizer = torch.optim.AdamW(trainable_params)
         scheduler_main = torch.optim.lr_scheduler.CosineAnnealingLR(
-            optimizer, 
+            optimizer,
             T_max=self.config.epochs * (nsamples // self.config.cali_bsz),
             eta_min=self.config.flat_lr * 1e-3
         )
@@ -52,7 +52,7 @@ class LayerTrainer:
             scheduler = scheduler_main
         return optimizer, scheduler
 
-    @torch.enable_grad()        
+    @torch.enable_grad()
     def train_layer(self, request, float_output, nsamples):
         """训练单个层的量化参数，通过多次epoch优化损失"""
         device = next(request.module.parameters()).device.type
@@ -74,17 +74,17 @@ class LayerTrainer:
                 epoch_outputs = []
                 for j in range(nsamples // self.config.cali_bsz):
                     index = j * self.config.cali_bsz
-                    
+
                     device_args = []
                     device_kwargs = {}
                     float_out = []
                     for i in range(index, index + self.config.cali_bsz):
                         device_args.append(request.datas[i][0][0])
                         float_out.append(float_output[i])
-                    
+
                     float_out = torch.cat(float_out, dim=0)
-                    device_args = move_tensors_to_device(torch.cat(device_args, dim=0)  , device)
-                    device_kwargs = move_tensors_to_device(request.datas[index][1], device)   
+                    device_args = move_tensors_to_device(torch.cat(device_args, dim=0), device)
+                    device_kwargs = move_tensors_to_device(request.datas[index][1], device)
                     
                     quant_output = request.module(device_args, **device_kwargs)[0]
                     loss = self.loss_fn(quant_output.to(device), float_out.to(device))

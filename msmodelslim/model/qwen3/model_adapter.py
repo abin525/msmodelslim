@@ -71,6 +71,7 @@ class Qwen3ModelAdapter(DefaultModelAdapter,
         mlp_linear_linear_names = ["mlp.down_proj"]
         head_dim = getattr(self.config, "head_dim", self.config.hidden_size // self.config.num_attention_heads)
         num_attention_heads = self.config.num_attention_heads
+        num_key_value_heads = self.config.num_key_value_heads
         structure_configs = [
             {
                 "source": "input_layernorm",
@@ -83,7 +84,9 @@ class Qwen3ModelAdapter(DefaultModelAdapter,
                 "pair_class": AttnLinearLinearPair,
                 "extra_config": {
                     'head_dim': head_dim,
-                    'num_attention_heads': num_attention_heads
+                    'num_attention_heads': num_attention_heads,
+                    'num_key_value_heads': num_key_value_heads,
+                    'is_GQA': True
                 }
             },
             {
