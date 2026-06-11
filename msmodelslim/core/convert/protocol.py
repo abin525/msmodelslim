@@ -168,7 +168,7 @@ class IVirtualModelTreeBuilder(ABC):
 
     输入:
     - preprocess 后目录
-    - module_rules / policy / reader
+    - module_rules / reader
 
     输出:
     - 懒加载的虚拟 ``nn.Module`` 树（ModelFreeLinear / PassthroughModule 等）

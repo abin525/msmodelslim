@@ -13,6 +13,7 @@ CheckpointReader（convert_design.md §7.3 / infra 层）。
 from __future__ import annotations
 
 import json
+import struct
 from pathlib import Path
 from typing import Any
 
@@ -70,13 +71,18 @@ class CheckpointReader(ICheckpointReader):
         meta: dict[str, dict[str, tuple[str, tuple[int, ...]]]] = {}
         for i, shard_name in enumerate(shards, 1):
             shard_path = self.model_path / shard_name
-            shard_meta: dict[str, tuple[str, tuple[int, ...]]] = {}
-            with safe_open(str(shard_path), framework="pt", device="cpu") as f:
-                for key in f.keys():
-                    sl = f.get_slice(key)
-                    dtype = str(sl.get_dtype()) if hasattr(sl, "get_dtype") else "UNKNOWN"
-                    shape = tuple(sl.get_shape()) if hasattr(sl, "get_shape") else ()
-                    shard_meta[key] = (dtype, shape)
+            try:
+                shard_meta: dict[str, tuple[str, tuple[int, ...]]] = {}
+                with safe_open(str(shard_path), framework="pt", device="cpu") as f:
+                    for key in f.keys():
+                        sl = f.get_slice(key)
+                        dtype = str(sl.get_dtype()) if hasattr(sl, "get_dtype") else "UNKNOWN"
+                        shape = tuple(sl.get_shape()) if hasattr(sl, "get_shape") else ()
+                        shard_meta[key] = (dtype, shape)
+            except RuntimeError as exc:
+                if not _is_mmap_memory_error(exc):
+                    raise
+                shard_meta = _read_safetensors_header_metadata(shard_path)
             meta[shard_name] = shard_meta
             logger.info("Shard metadata %d/%d: %s (%d tensors)", i, len(shards), shard_name, len(shard_meta))
         self._shard_meta = meta
@@ -104,8 +110,9 @@ class CheckpointReader(ICheckpointReader):
                 shards_needed.setdefault(shard, set()).add(key)
 
         from safetensors import safe_open
+        from tqdm import tqdm
 
-        for shard_name, wanted in shards_needed.items():
+        for shard_name, wanted in tqdm(shards_needed.items(), desc="enrich shard metadata", leave=False):
             if self._shard_meta and shard_name in self._shard_meta:
                 for key in wanted:
                     if key in self._shard_meta[shard_name]:
@@ -115,13 +122,26 @@ class CheckpointReader(ICheckpointReader):
                             catalog.add(TensorEntry(key=key, shard=entry.shard, dtype=d, shape=s))
                 continue
             shard_path = self.model_path / shard_name
-            with safe_open(str(shard_path), framework="pt", device="cpu") as f:
+            try:
+                with safe_open(str(shard_path), framework="pt", device="cpu") as f:
+                    shard_keys = set(f.keys())
+                    for key in wanted:
+                        if key not in shard_keys:
+                            continue
+                        sl = f.get_slice(key)
+                        d = str(sl.get_dtype()) if hasattr(sl, "get_dtype") else "UNKNOWN"
+                        sh = tuple(sl.get_shape()) if hasattr(sl, "get_shape") else ()
+                        entry = catalog.get(key)
+                        if entry:
+                            catalog.add(TensorEntry(key=key, shard=entry.shard, dtype=d, shape=sh))
+            except RuntimeError as exc:
+                if not _is_mmap_memory_error(exc):
+                    raise
+                shard_meta = _read_safetensors_header_metadata(shard_path)
                 for key in wanted:
-                    if key not in f.keys():
+                    if key not in shard_meta:
                         continue
-                    sl = f.get_slice(key)
-                    d = str(sl.get_dtype()) if hasattr(sl, "get_dtype") else "UNKNOWN"
-                    sh = tuple(sl.get_shape()) if hasattr(sl, "get_shape") else ()
+                    d, sh = shard_meta[key]
                     entry = catalog.get(key)
                     if entry:
                         catalog.add(TensorEntry(key=key, shard=entry.shard, dtype=d, shape=sh))
@@ -160,3 +180,19 @@ class CheckpointReader(ICheckpointReader):
         else:
             self._config = {}
         return self._config
+
+
+def _is_mmap_memory_error(exc: RuntimeError) -> bool:
+    msg = str(exc).lower()
+    return "mmap" in msg and ("cannot allocate memory" in msg or "unable to mmap" in msg)
+
+
+def _read_safetensors_header_metadata(shard_path: Path) -> dict[str, tuple[str, tuple[int, ...]]]:
+    with shard_path.open("rb") as fh:
+        header_size = struct.unpack("<Q", fh.read(8))[0]
+        header = json.loads(fh.read(header_size))
+    return {
+        key: (str(meta.get("dtype", "UNKNOWN")), tuple(meta.get("shape", ())))
+        for key, meta in header.items()
+        if key != "__metadata__"
+    }

@@ -10,6 +10,8 @@ Safetensors shard 级 handle 缓存（convert P0 IO 优化）。
 
 from __future__ import annotations
 
+import json
+import struct
 import threading
 from collections import OrderedDict
 from pathlib import Path
@@ -45,14 +47,19 @@ class ShardHandleCache:
             abs_path = str(shard_path.resolve())
             cache_key = (abs_path, str(device))
 
-            handle, handle_lock = self._get_or_open(
-                cache_key,
-                lambda path=abs_path: safe_open(path, framework="pt", device=device),
-            )
-            load_keys = names if names is not None else list(handle.keys())
-            with handle_lock:
-                for key in load_keys:
-                    out[key] = handle.get_tensor(key)
+            try:
+                handle, handle_lock = self._get_or_open(
+                    cache_key,
+                    lambda path=abs_path: safe_open(path, framework="pt", device=device),
+                )
+                load_keys = names if names is not None else list(handle.keys())
+                with handle_lock:
+                    for key in load_keys:
+                        out[key] = handle.get_tensor(key)
+            except RuntimeError as exc:
+                if not _is_mmap_memory_error(exc):
+                    raise
+                out.update(_load_safetensors_without_mmap(Path(abs_path), names, device=device))
         return out
 
     def _get_or_open(self, cache_key: tuple[str, str], opener: Callable[[], Any]) -> _CacheEntry:
@@ -92,3 +99,68 @@ class ShardHandleCache:
             for handle, _ in self._entries.values():
                 self._close_handle(handle)
             self._entries.clear()
+
+
+def _is_mmap_memory_error(exc: RuntimeError) -> bool:
+    msg = str(exc).lower()
+    return "mmap" in msg and ("cannot allocate memory" in msg or "unable to mmap" in msg)
+
+
+def _load_safetensors_without_mmap(
+    shard_path: Path,
+    names: list[str] | None,
+    device: str = "cpu",
+) -> dict[str, Any]:
+    """Read selected tensors by byte range when safetensors mmap cannot open a large shard."""
+    import torch
+
+    with shard_path.open("rb") as fh:
+        header_size = struct.unpack("<Q", fh.read(8))[0]
+        header = json.loads(fh.read(header_size))
+        tensor_names = names if names is not None else [k for k in header if k != "__metadata__"]
+        base_offset = 8 + header_size
+        out: dict[str, Any] = {}
+        for name in tensor_names:
+            meta = header.get(name)
+            if meta is None:
+                continue
+            dtype = _torch_dtype(meta["dtype"])
+            shape = tuple(meta["shape"])
+            start, end = meta["data_offsets"]
+            fh.seek(base_offset + start)
+            data = bytearray(fh.read(end - start))
+            tensor = torch.frombuffer(data, dtype=dtype).reshape(shape).clone()
+            if str(device) != "cpu":
+                tensor = tensor.to(device)
+            out[name] = tensor
+        return out
+
+
+def _torch_dtype(name: str) -> Any:
+    import torch
+
+    mapping = {
+        "BOOL": torch.bool,
+        "U8": torch.uint8,
+        "I8": torch.int8,
+        "I16": torch.int16,
+        "I32": torch.int32,
+        "I64": torch.int64,
+        "F16": torch.float16,
+        "BF16": torch.bfloat16,
+        "F32": torch.float32,
+        "F64": torch.float64,
+    }
+    optional = {
+        "U16": "uint16",
+        "U32": "uint32",
+        "U64": "uint64",
+        "F8_E4M3": "float8_e4m3fn",
+        "F8_E5M2": "float8_e5m2",
+    }
+    if name in mapping:
+        return mapping[name]
+    attr = optional.get(name)
+    if attr and hasattr(torch, attr):
+        return getattr(torch, attr)
+    raise ValueError(f"Unsupported safetensors dtype for non-mmap load: {name}")
