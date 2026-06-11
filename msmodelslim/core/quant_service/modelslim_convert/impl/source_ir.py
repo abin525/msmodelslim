@@ -14,7 +14,7 @@ import fnmatch
 
 from msmodelslim.core.quant_service.modelslim_convert.virtual_module import ModelFreeModule
 from msmodelslim.core.convert.config import ConvertConfig, ModuleRule
-from msmodelslim.ir.kernels import WEIGHT_SCALE_INV_SUFFIX
+from msmodelslim.ir.kernels import WEIGHT_PACKED_SUFFIX, WEIGHT_SCALE_INV_SUFFIX
 from msmodelslim.core.convert.types import IRKind, SourceIR, TensorRef
 
 
@@ -31,7 +31,7 @@ def infer_source_ir(module: ModelFreeModule, config: ConvertConfig) -> SourceIR:
     keys = set(bindings.keys())
     if "weight_scale_inv" in keys or any(k.endswith("scale_inv") for k in keys):
         return SourceIR(kind=IRKind.FP8_BLOCK, evidence=["weight_scale_inv"])
-    if "weight_packed" in keys:
+    if "weight_packed" in keys or any(ref.key.endswith(WEIGHT_PACKED_SUFFIX) for ref in bindings.values()):
         return SourceIR(kind=IRKind.INT4_PACKED, evidence=["weight_packed"])
     if "weight" in keys and bindings["weight"].dtype and "float8" in bindings["weight"].dtype.lower():
         return SourceIR(kind=IRKind.FP8_BLOCK, evidence=[bindings["weight"].dtype])
