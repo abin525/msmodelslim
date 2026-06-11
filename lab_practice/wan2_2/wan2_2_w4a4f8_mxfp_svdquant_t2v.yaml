@@ -85,13 +85,16 @@ spec:
     - type: "mindie_format_saver"
       part_file_size: 0
 
+  dataset: wan2_2_t2v
+
   # 基础配置
   multimodal_sd_config:
     dump_config:
       capture_mode: "args"
       dump_data_dir: ""          # default is save_path
-    model_config:
-      prompt: "Two anthropomorphic cats in comfy boxing gear and bright gloves fight intensely on a spotlighted stage."
-      # 模型加载参数
+    inference_config:
+      size: "1280*720"
+      frame_num: 81
+      sample_steps: 2
       convert_model_dtype: True
       task: "t2v-A14B"
