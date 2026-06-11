@@ -12,8 +12,20 @@ Add new families as separate modules, e.g. ``fp8_block.py``, ``int4_packed.py``.
 """
 
 from msmodelslim.ir.kernels.fp8_block import WEIGHT_SCALE_INV_SUFFIX, weight_dequant
+from msmodelslim.ir.kernels.int4_packed import (
+    WEIGHT_PACKED_SUFFIX,
+    WEIGHT_SCALE_SUFFIX,
+    WEIGHT_SHAPE_SUFFIX,
+    unpack_from_int32,
+    weight_dequant_per_group,
+)
 
 __all__ = [
     "WEIGHT_SCALE_INV_SUFFIX",
+    "WEIGHT_PACKED_SUFFIX",
+    "WEIGHT_SCALE_SUFFIX",
+    "WEIGHT_SHAPE_SUFFIX",
+    "unpack_from_int32",
     "weight_dequant",
+    "weight_dequant_per_group",
 ]

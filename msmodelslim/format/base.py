@@ -55,7 +55,7 @@ class QuantFormatBase(IFormat):
         self._module_handler_map = self.build_module_handler_map()
 
     def process_module_tensors(self, prefix: str, module: nn.Module) -> None:
-        for name, sub_module in module.named_modules(memo=self.processed_modules, prefix=prefix):
+        for name, sub_module in module.named_modules(prefix=prefix):
             self._process_module_maybe_wrapper_ir(name, sub_module)
 
     def finalize_export(self, model: nn.Module) -> None:
