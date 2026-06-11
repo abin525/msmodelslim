@@ -110,6 +110,23 @@ class ParallelConfig(BaseModel):
     max_group_size: int | None = None
 
 
+class ConvertPolicy(BaseModel):
+    """Optional convert behavior switches that are independent from route selection."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    detection_mode: str = "strict"
+    preserve_all_tensors: bool = True
+    int4_packed_dim: int = 1
+
+    @field_validator("int4_packed_dim", mode="after")
+    @classmethod
+    def _valid_int4_packed_dim(cls, v: int) -> int:
+        if int(v) not in (0, 1):
+            raise ValueError("int4_packed_dim must be 0 or 1")
+        return int(v)
+
+
 class ConvertConfig(BaseModel):
     """
     Top-level convert job configuration loaded from CLI/YAML.
@@ -126,6 +143,7 @@ class ConvertConfig(BaseModel):
     module_rules: list[ModuleRule] = Field(default_factory=list)
     convert_rules: list[ConvertRule] = Field(default_factory=list)
     parallel: ParallelConfig = Field(default_factory=ParallelConfig)
+    policy: ConvertPolicy = Field(default_factory=ConvertPolicy)
 
     @field_validator("model_path", "save_path", mode="after")
     @classmethod

@@ -27,7 +27,12 @@ from msmodelslim.core.quant_service.modelslim_convert.virtual_module import (
 )
 from msmodelslim.core.convert.catalog import TensorCatalog
 from msmodelslim.core.convert.config import ConvertConfig, ModuleRule
-from msmodelslim.ir.kernels import WEIGHT_SCALE_INV_SUFFIX
+from msmodelslim.ir.kernels import (
+    WEIGHT_PACKED_SUFFIX,
+    WEIGHT_SCALE_INV_SUFFIX,
+    WEIGHT_SCALE_SUFFIX,
+    WEIGHT_SHAPE_SUFFIX,
+)
 from msmodelslim.core.convert.protocol import ConvertContext, IVirtualModelTreeBuilder
 from msmodelslim.core.convert.types import IRKind, SourceIR, TensorRef
 from msmodelslim.infra.io.checkpoint_reader import CheckpointReader
@@ -49,20 +54,31 @@ def collect_bound_catalog_keys(tree: nn.Module) -> set[str]:
     return handled
 
 
-def _candidate_module_paths(catalog_keys: set[str], rule_match: str) -> list[str]:
+def _candidate_module_paths(
+    catalog_keys: set[str],
+    rule_match: str,
+    source_ir: IRKind | None = None,
+) -> list[str]:
     """
     从 catalog key 反推 module_path，再用 fnmatch 过滤。
 
-    仅处理 ``*.weight`` 结尾的 key（预处理后 MoE 均为 per-expert 2D weight）。
+    支持 ``*.weight`` 以及 INT4 packed checkpoint 的 ``*.weight_packed``。
     """
     seen: set[str] = set()
     out: list[str] = []
     for key in catalog_keys:
         if key.endswith(WEIGHT_SCALE_INV_SUFFIX):
             continue
-        if not key.endswith(".weight"):
+        if source_ir == IRKind.INT4_PACKED:
+            if not key.endswith(WEIGHT_PACKED_SUFFIX):
+                continue
+            path = key[: -len(WEIGHT_PACKED_SUFFIX)]
+        elif key.endswith(".weight"):
+            path = key[: -len(".weight")]
+        elif key.endswith(WEIGHT_PACKED_SUFFIX):
+            path = key[: -len(WEIGHT_PACKED_SUFFIX)]
+        else:
             continue
-        path = key[: -len(".weight")]
         if path in seen:
             continue
         if fnmatch.fnmatch(path, rule_match):
@@ -75,10 +91,19 @@ def _collect_binding_keys(config: ConvertConfig, catalog_keys: set[str]) -> set[
     """汇总 module_rules 需要 enrich 的 checkpoint tensor key。"""
     keys: set[str] = set()
     for rule in config.module_rules:
-        for path in _candidate_module_paths(catalog_keys, rule.match):
+        for path in _candidate_module_paths(catalog_keys, rule.match, source_ir=rule.source_ir):
             weight_key = f"{path}.weight"
             if weight_key in catalog_keys:
                 keys.add(weight_key)
+            packed_key = path + WEIGHT_PACKED_SUFFIX
+            if packed_key in catalog_keys:
+                keys.add(packed_key)
+            scale_key = path + WEIGHT_SCALE_SUFFIX
+            if scale_key in catalog_keys:
+                keys.add(scale_key)
+            shape_key = path + WEIGHT_SHAPE_SUFFIX
+            if shape_key in catalog_keys:
+                keys.add(shape_key)
             scale_key = path + WEIGHT_SCALE_INV_SUFFIX
             if scale_key in catalog_keys:
                 keys.add(scale_key)
@@ -117,9 +142,61 @@ def _resolve_bindings(
                 ie.dtype,
                 ie.shape,
             )
+    elif not bindings and module_path + WEIGHT_PACKED_SUFFIX in catalog_keys:
+        for logical, suffix in (
+            ("weight_packed", WEIGHT_PACKED_SUFFIX),
+            ("weight_scale", WEIGHT_SCALE_SUFFIX),
+            ("weight_shape", WEIGHT_SHAPE_SUFFIX),
+        ):
+            key = module_path + suffix
+            if key not in catalog_keys:
+                continue
+            entry = catalog.get(key)
+            bindings[logical] = TensorRef(
+                logical,
+                key,
+                entry.shard,
+                entry.dtype,
+                entry.shape,
+                meta=dict(entry.meta),
+            )
     else:
         bindings = {k: _fill_ref(v, catalog) for k, v in bindings.items()}
+        _complete_int4_bindings(module_path, bindings, catalog, catalog_keys)
     return bindings
+
+
+def _complete_int4_bindings(
+    module_path: str,
+    bindings: dict[str, TensorRef],
+    catalog: TensorCatalog,
+    catalog_keys: set[str],
+) -> None:
+    """If a rule binds INT4 packed weight, attach same-prefix scale/shape when present."""
+    if "weight_packed" not in bindings:
+        return
+    for logical, suffix in (
+        ("weight_scale", WEIGHT_SCALE_SUFFIX),
+        ("weight_shape", WEIGHT_SHAPE_SUFFIX),
+    ):
+        if logical in bindings:
+            continue
+        key = module_path + suffix
+        if key not in catalog_keys:
+            continue
+        entry = catalog.get(key)
+        bindings[logical] = TensorRef(
+            logical_name=logical,
+            key=key,
+            shard=entry.shard,
+            dtype=entry.dtype,
+            shape=entry.shape,
+            meta=dict(entry.meta),
+        )
+
+
+def _is_complete_int4_packed_binding(bindings: dict[str, TensorRef]) -> bool:
+    return all(k in bindings for k in ("weight_packed", "weight_scale", "weight_shape"))
 
 
 class VirtualModelTreeBuilder(IVirtualModelTreeBuilder):
@@ -156,15 +233,20 @@ def _install_rule_modules(
     matched_paths: set[str],
     context: ConvertContext,
 ) -> None:
-    candidates = _candidate_module_paths(catalog_keys, rule.match)
+    candidates = _candidate_module_paths(catalog_keys, rule.match, source_ir=rule.source_ir)
     logger.info("module_rule %r (convert=%s) -> %d modules", rule.match, rule.convert, len(candidates))
 
+    skipped = 0
     for module_path in candidates:
         if module_path in matched_paths:
             continue
-        matched_paths.add(module_path)
 
         bindings = _resolve_bindings(module_path, rule, catalog, catalog_keys)
+        if rule.source_ir == IRKind.INT4_PACKED and not _is_complete_int4_packed_binding(bindings):
+            skipped += 1
+            continue
+
+        matched_paths.add(module_path)
         mod = create_model_free_module(
             module_path=module_path,
             tensor_bindings=bindings,
@@ -178,6 +260,8 @@ def _install_rule_modules(
         )
         mod.source_ir = infer_source_ir(mod, context.config)
         set_submodule_by_path(root, module_path, mod)
+    if skipped:
+        logger.info("module_rule %r skipped %d incomplete INT4_PACKED module(s)", rule.match, skipped)
 
 
 def _fill_ref(ref: TensorRef, catalog: TensorCatalog) -> TensorRef:
@@ -257,6 +341,10 @@ def _attach_preserve_all_catalog(
 
     覆盖 ``embed_tokens``、``lm_head``、``norm`` 等非 linears 匹配的 key。
     """
+    if not context.config.policy.preserve_all_tensors:
+        logger.info("Skip attaching non-converted catalog tensors because policy.preserve_all_tensors=false")
+        return
+
     remaining: list[str] = []
     for key in catalog_keys:
         if key in handled:

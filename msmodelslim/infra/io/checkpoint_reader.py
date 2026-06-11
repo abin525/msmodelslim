@@ -104,8 +104,9 @@ class CheckpointReader(ICheckpointReader):
                 shards_needed.setdefault(shard, set()).add(key)
 
         from safetensors import safe_open
+        from tqdm import tqdm
 
-        for shard_name, wanted in shards_needed.items():
+        for shard_name, wanted in tqdm(shards_needed.items(), desc="enrich shard metadata", leave=False):
             if self._shard_meta and shard_name in self._shard_meta:
                 for key in wanted:
                     if key in self._shard_meta[shard_name]:
@@ -116,8 +117,9 @@ class CheckpointReader(ICheckpointReader):
                 continue
             shard_path = self.model_path / shard_name
             with safe_open(str(shard_path), framework="pt", device="cpu") as f:
+                shard_keys = set(f.keys())
                 for key in wanted:
-                    if key not in f.keys():
+                    if key not in shard_keys:
                         continue
                     sl = f.get_slice(key)
                     d = str(sl.get_dtype()) if hasattr(sl, "get_dtype") else "UNKNOWN"
