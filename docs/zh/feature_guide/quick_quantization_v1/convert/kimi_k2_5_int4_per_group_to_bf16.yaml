@@ -1,0 +1,25 @@
+apiversion: modelslim_convert
+
+# 权重结构（Kimi K2.5 INT4 per-group packed checkpoint）：
+#   - 每个已量化 linear 使用三组张量描述：
+#       {module}.weight_packed：int32 packed INT4 权重
+#       {module}.weight_scale：per-group scale，shape 为 (out_features, groups)
+#       {module}.weight_shape：原始 2D 权重 shape，通常为 (out_features, in_features)
+#   - 仅将 linears.match 命中的 INT4_PACKED linear 反量化到 FLOAT(bf16)
+#   - 未命中的权重默认原样保留并写入 HuggingFace 输出目录
+#   - 如需仅验证单层，可将 match 从 "*" 改为 "*layers.5.*"
+spec:
+  linears:
+    - match:
+        - "*"
+      target: FLOAT
+      route:
+        - INT4_PACKED
+        - FLOAT
+
+  save:
+    - type: huggingface
+      part_file_size: 4
+
+  parallel:
+    workers: 4
