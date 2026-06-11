@@ -34,6 +34,7 @@ toc_depth: 3
 | 源 IR | 目标 IR | 说明 | 有损/无损 |
 |-------|---------|------|-----------|
 | `FP8_BLOCK` | `FLOAT` | FP8 block 权重反量化为 BF16 | 无损 |
+| `INT4_PACKED` | `FLOAT` | INT4 per-group packed 权重反量化为 BF16 | 无损 |
 | `FLOAT` | `W8A8_MXFP8` | BF16/FP16 浮点权重离线 MXFP8 量化 | 有损 |
 
 配置 `route: auto` 时，工具会根据 checkpoint 中张量 dtype 与 `weight_scale_inv` 等字段**自动推断源 IR**，并在 IR 图上选择最短转换路径。例如 FP8 block 权重转 MXFP8 时，实际路径为 `FP8_BLOCK → FLOAT → W8A8_MXFP8`。
@@ -43,11 +44,12 @@ toc_depth: 3
 - 目标 IR 为 **`W8A8_MXFP8`** 时，须使用 **`ascend_v1`** 保存（昇腾 NPU 部署路径）。
 - 目标 IR 为 **`FLOAT`**（如 FP8 反量化到 BF16）时，可使用 **`huggingface`** / **`compressed_tensors`** 保存，供 HuggingFace 生态推理。
 
-文档目录下提供了 Qwen3-8B 的参考配置，可直接复用或按需修改：
+文档目录下提供了以下参考配置，可直接复用或按需修改：
 
 - [qwen3_8b_bf16_to_mxfp8.yaml](./qwen3_8b_bf16_to_mxfp8.yaml)：BF16 → W8A8_MXFP8
 - [qwen3_8b_fp8_to_mxfp8.yaml](./qwen3_8b_fp8_to_mxfp8.yaml)：FP8 block → W8A8_MXFP8
 - [qwen3_8b_fp8_to_bf16.yaml](./qwen3_8b_fp8_to_bf16.yaml)：FP8 block → BF16（HF 格式）
+- [kimi_k2_5_int4_per_group_to_bf16.yaml](./kimi_k2_5_int4_per_group_to_bf16.yaml)：INT4 per-group packed → BF16（HF 格式）
 
 ## 使用前准备
 
@@ -143,6 +145,23 @@ msmodelslim quant \
 
 配置文件见 [qwen3_8b_fp8_to_mxfp8.yaml](./qwen3_8b_fp8_to_mxfp8.yaml)。
 
+#### 示例 4：INT4 per-group packed 权重反量化为 BF16（HF 格式）
+
+将 Kimi K2.5 INT4 per-group packed checkpoint 中的线性层反量化为 BF16，并以 HuggingFace 格式落盘：
+
+```bash
+msmodelslim quant \
+  --model_path ${MODEL_PATH} \
+  --save_path ${SAVE_PATH} \
+  --config_path ./kimi_k2_5_int4_per_group_to_bf16.yaml
+```
+
+其中：
+
+- `${MODEL_PATH}` 为含 INT4 packed 权重（`.weight_packed` + `.weight_scale` + `.weight_shape`）的源目录。
+- `${SAVE_PATH}` 为输出目录。
+- 配置文件见 [kimi_k2_5_int4_per_group_to_bf16.yaml](./kimi_k2_5_int4_per_group_to_bf16.yaml)。
+
 ### 输出说明
 
 输出目录取决于 YAML 中 `save.type`：
@@ -218,6 +237,7 @@ spec:
 **源 IR 推断规则**（`route: auto` 时）：
 
 - checkpoint 中存在 `weight_scale_inv` 或 weight dtype 为 float8 → 源 IR 为 `FP8_BLOCK`
+- 显式配置 `route: [INT4_PACKED, FLOAT]`，并存在 `.weight_packed` / `.weight_scale` / `.weight_shape` → 源 IR 为 `INT4_PACKED`
 - 仅存在 BF16/FP16 的 `.weight` → 源 IR 为 `FLOAT`
 
 #### save - 落盘格式
