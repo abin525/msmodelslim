@@ -64,7 +64,7 @@ $$\text{Output} = X_{q\_dq} \cdot W_{q\_dq}^T + \text{bias}$$
 
 | 产品系列                               | 支持 |
 |------------------------------------|----|
-| Atlas A5 训练系列产品/Atlas A5 推理系列产品    | ✓  |
+| Atlas 350 加速卡    | ✓  |
 | Atlas A3 训练系列产品/Atlas A3 推理系列产品    | ✗  |
 | Atlas A2 训练系列产品/Atlas 800I A2 推理产品 | ✗  |
 | Atlas 推理系列产品                       | ✗  |
