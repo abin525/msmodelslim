@@ -87,7 +87,7 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
     nsamples: Optional[int] = Field(default=40, init=False, description="用于校准的样本数量")
     cali_bsz: int = Field(default=4, init=False, description="校准阶段的批次大小")
     flat_lr: float = Field(default=8e-3, init=False, description="FlatQuant 量化训练的学习率")
-    add_diag: bool = Field(default=False, init=False, description="是否启用对角缩放矩阵，用于全局缩放")
+    add_diag: bool = Field(default=True, init=False, description="是否启用对角缩放矩阵，用于全局缩放")
     lwc: bool = Field(default=True, init=False, description="是否启用权重校准（训练权重量化参数）")
     lac: bool = Field(default=True, init=False, description="是否启用激活校准（训练激活量化参数）")
     diag_init: DiagInitMode = Field(default=DiagInitMode.SQ_STYLE, init=False, description="对角缩放矩阵的初始化方式,支持 SQ_STYLE 以及 ONE_STYLE ")
@@ -179,8 +179,6 @@ class FlatQuantProcessor(AutoSessionProcessor):
         """模型预处理阶段：设置为评估模式，冻结参数，执行全局量化插入并清空缓存"""
         self.model.eval()
         model_config = getattr(self.model, "config", None)
-        # if model_config is not None and hasattr(model_config, "_attn_implementation_internal"):
-        #     model_config._attn_implementation_internal = "eager"
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         """为当前层准备训练：记录原始输出、拷贝层、应用FlatQuant结构并切换至原始模式"""
