@@ -101,7 +101,7 @@ class ActivationQuantizer(torch.nn.Module):
             self.sigmoid = torch.nn.Sigmoid()
             self.clip_factor = torch.nn.Parameter(torch.ones(1) * init_value, requires_grad=True)
         self.enable = True
- 
+
         self.is_signed = is_signed
         self.scale, self.zero = None, None
 

@@ -59,7 +59,7 @@ class FlatQuantLayerManager:
                     targets = []
                     source_clean_name = remove_after_substring(name, config["source"])
                     for target_name in config["targets"]:
-                        # 此处用 tatget_name 对 source_clean_name 进行替换，是考虑到前缀可能存在
+                        # Replace source with target_name in source_clean_name to account for potential prefix
                         targets.append(source_clean_name.replace(config["source"], target_name))
                     kwargs = config.get('extra_config', {})
                     self.register_structure_pair(
@@ -85,7 +85,7 @@ class FlatQuantLayerManager:
     def rollback_trans(self, pair_name: str = "") -> None:
         """回退已应用的变换矩阵（trans），恢复原始状态。"""
         self._call_method_on_pairs(
-            method_name="rollback_trans", 
+            method_name="rollback_trans",
             pair_name=pair_name
         )
 

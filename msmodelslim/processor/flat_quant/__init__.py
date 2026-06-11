@@ -19,12 +19,12 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 __all__ = [
-    'FlatQuantProcessorConfig', 
+    'FlatQuantProcessorConfig',
     'FlatQuantProcessor',
     "QuantStrategyConfig",
     'FlatQuantInterface',
-    "LayerTrainer"
-    ]
+    "LayerTrainer",
+]
 
 
 from .trainer import LayerTrainer

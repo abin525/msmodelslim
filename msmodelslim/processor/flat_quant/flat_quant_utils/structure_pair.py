@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 import torch
 import functools
 from torch import nn
-from typing import Union, Callable, List, Dict, Any
+from typing import Union, Callable, List, Any
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError, UnsupportedError
 
@@ -40,7 +40,13 @@ from msmodelslim.processor.flat_quant.flat_quant_utils.flat_fake_quant_linear im
     FlatFakeQuantLinear,
 )
 
-from msmodelslim.processor.flat_quant.flat_quant_utils.trans_matrix import GeneralMatrixTrans
+from msmodelslim.processor.flat_quant.flat_quant_utils.trans_matrix import (
+    GeneralMatrixTrans,
+    BlockDiagGeneralMatrixTrans,
+    BroadcastMatrixTrans,
+    DiagInitMode,
+    TRANS_MATRIX_MAX_SIZE
+)
 
 
 class StructurePair(nn.Module):
@@ -106,6 +112,23 @@ class StructurePair(nn.Module):
         """
         pass
 
+    def rollback_clip_factor(self) -> None:
+        """
+        回退旋转之后，是否将可学习权重/激活裁剪(lwc/lac)也一并回退
+        """
+        if not self.config.rollback_clip_factor:
+            return
+
+        for module_name in self.target_modules:
+            module = get_module_by_name(self.model, module_name, prefix=self.prefix_name)
+            if module.act_quantizer.lac:
+                module.act_quantizer.clip_factor = None
+                module.act_quantizer.lac = False
+            if module.weight_quantizer.lwc:
+                module.weight_quantizer.clip_factor_w_max = None
+                module.weight_quantizer.clip_factor_w_min = None
+                module.weight_quantizer.lwc = False
+
     def change_mode(self, mod: ForwardMode) -> None:
         """
         统一切换模块运行模式（ORG/EVAL/CALIB），影响量化行为。
@@ -124,11 +147,14 @@ class StructurePair(nn.Module):
             mod=mod,
         )
 
+        if self.linear_trans is None:
+            return
+
         if mod == ForwardMode.EVAL:
             self._reparameterize_act_diag_scale()
             self.linear_trans.to_eval_mode()
         elif mod == ForwardMode.CALIB:
-            if self.config.diag_init == "sq_style":
+            if self.config.diag_init == DiagInitMode.SQ_STYLE:
                 self._init_diag_scale(diag_alpha=self.config.diag_alpha)
 
     def _call_method_on_modules(
@@ -159,17 +185,21 @@ class StructurePair(nn.Module):
                 target_method = method
             target_method(*args, **kwargs)
 
-    def _create_trans(self) -> None:
-        """
-        根据前置模块形状创建变换矩阵（trans），用于量化插件。
-        """
+    def _get_trans_dims(self):
+        """获取变换矩阵的左、右维度。子类可重写以提供自定义维度（如注意力头维度）。"""
         pre_linear_module = self._get_pre_linear_module()
-        pre_dim_left, pre_dim_right = get_decompose_dim(pre_linear_module.weight.shape[0])
+        total_dim = pre_linear_module.weight.shape[0]
+        left_size, right_size = get_decompose_dim(total_dim)
+        return left_size, right_size
+
+    def _create_trans(self) -> None:
+        """根据前置模块形状创建变换矩阵（trans）"""
+        left_size, right_size = self._get_trans_dims()
+
         self.linear_trans = GeneralMatrixTrans(
-            pre_dim_left,
-            pre_dim_right,
+            left_size,
+            right_size,
             add_diag=self.config.add_diag,
-            diag_relu=self.config.diag_relu,
             tran_type=self.config.tran_type,
         )
 
@@ -180,7 +210,7 @@ class StructurePair(nn.Module):
         for linear_name in self.target_modules:
             linear = get_module_by_name(self.model, linear_name, prefix=self.prefix_name)
             flat_linear = FlatFakeQuantLinear(self.config, linear)
-            if self.config.diag_init == "sq_style":
+            if self.config.diag_init == DiagInitMode.SQ_STYLE:
                 self._register_forward_hook(flat_linear, linear_name)
             set_module_by_name(self.model, linear_name, flat_linear, prefix=self.prefix_name)
 
@@ -224,7 +254,7 @@ class StructurePair(nn.Module):
             elif weight.dim() == 1:
                 weight = weight.to(torch.float32) * self.linear_trans.diag_trans.diag_scale.data.to(torch.float32)
             else:
-                raise UnexpectedError(f"Unsupported weight dimension: {weight.dim()}")
+                raise UnsupportedError(f"Unsupported weight dimension: {weight.dim()}. Only 1D and 2D weight tensors are supported.")
             pre_linear_module.weight.data = weight.to(ori_dtype)
 
     def _init_diag_scale(self, diag_alpha: float = 0.5) -> None:
@@ -303,6 +333,7 @@ class NormLinearPair(StructurePair):
             method="set_trans",
             weight_in_trans=self.linear_trans,
             save_trans=self.linear_trans,
+            override=False
         )
         self.norm_module = self._get_pre_linear_module()
 
@@ -317,12 +348,15 @@ class NormLinearPair(StructurePair):
             mod=mod,
         )
         self.norm_module.change_mode(mod)
-
+        
+        if self.linear_trans is None:
+            return
+        
         if mod == ForwardMode.EVAL:
             self._reparameterize_act_diag_scale()
             self.linear_trans.to_eval_mode()
         elif mod == ForwardMode.CALIB:
-            if self.config.diag_init == "sq_style":
+            if self.config.diag_init == DiagInitMode.SQ_STYLE:
                 self._init_diag_scale(diag_alpha=self.config.diag_alpha)
 
     def rollback_trans(self, pair_name: str) -> None:
@@ -340,7 +374,11 @@ class NormLinearPair(StructurePair):
             method="set_trans",
             weight_in_trans=None,
             save_trans=None,
+            override=True
         )
+
+        self.linear_trans = None
+        self.rollback_clip_factor()
 
 
 class AttnNormLinearPair(NormLinearPair):
@@ -367,10 +405,10 @@ class AttnLinearLinearPair(StructurePair):
     """
     注意力模块中前一个 Linear 与后一个 Linear 之间的结构对，
     支持变换插入。无 diag，相关操作去除。
+    当 tp_max 指定时，使用分块对角变换矩阵以兼容 TP 行并行切分。
     """
 
     _name = "attn.linear_linear"
-
 
     def __init__(
         self,
@@ -381,36 +419,42 @@ class AttnLinearLinearPair(StructurePair):
         model: nn.Module,
         head_dim: int = None,
         num_attention_heads: int = None,
+        num_key_value_heads: int = None,
+        is_GQA: bool = True
     ) -> None:
         super().__init__(pre_linear_name, post_linear_name, prefix_name, model)
         self.config = config
         self.head_dim = head_dim
         self.num_attention_heads = num_attention_heads
+        self.num_key_value_heads = num_key_value_heads
+        self.is_GQA = is_GQA
 
-    def _create_trans(self) -> None:
-        """
-        根据注意力头维度创建变换矩阵，支持分头处理。
-        """
-        if self.head_dim is None or self.num_attention_heads is None:
-            raise SchemaValidateError("head_dim and num_attention_heads must not be empty. Please check that they are correctly assigned in the model adapter.")
-        
-        self.linear_trans = GeneralMatrixTrans(
-            self.num_attention_heads,
-            self.head_dim,
-            add_diag=False,
-            diag_relu=self.config.diag_relu,
-            tran_type=self.config.tran_type,
-        )
+    def _if_use_gqa_fusingable_trans(self):
+        """判断是否可以使用可融合变换，Attention GQA 结构可以使用 num_key_value_heads × head_dim 形状的变换，可以融合进入权重"""
+        if self.is_GQA and self.config.use_block_diag:
+            if self.num_key_value_heads is None or self.head_dim is None:
+                raise UnexpectedError(
+                    "Fusable AttnLinearLinearPair requires both num_key_value_heads and head_dim to be specified. "
+                    "Please verify that these parameters are correctly assigned in the model adapter."
+                )
+        return self.is_GQA and self.config.use_block_diag
+
+    def _get_trans_dims(self):
+        """注意力头维度分解：Attention GQA 结构使用 num_key_value_heads × head_dim，可以融合。"""
+        if self._if_use_gqa_fusingable_trans():
+            return self.num_key_value_heads, self.head_dim
+        else:
+            return self.num_attention_heads, self.head_dim
 
     def _reparameterize_act_diag_scale(self) -> None:
         """
-        忽略对角缩放重参数化（因无对角变换）。
+        忽略对角缩放重参数化（因可直接随权重融合）。
         """
         pass
 
     def _init_diag_scale(self, diag_alpha: float = 0.5) -> None:
         """
-        忽略对角缩放初始化（因无对角变换）。
+        TODO: VO-Trans可以添加Smooth，smooth的初始化也可以使用 sq_style
         """
         pass
 
@@ -422,18 +466,28 @@ class AttnLinearLinearPair(StructurePair):
 
         pre_linear_module = self._get_pre_linear_module()
         pre_linear_module.set_trans(
-            weight_in_trans=pre_linear_module.weight_in_trans,
-            act_in_trans=pre_linear_module.act_in_trans,
-            save_trans=pre_linear_module.save_trans,
-            weight_out_trans=self.linear_trans.right_trans,
+            weight_out_trans=self.linear_trans,
+            override=False
         )
+
+        # GQA: use fusable transformation with broadcast
+        if self._if_use_gqa_fusingable_trans():
+            weight_in_trans = BroadcastMatrixTrans(
+                base_trans=self.linear_trans,
+                num_attention_heads=self.num_attention_heads,
+                num_kv_heads=self.num_key_value_heads,
+                head_dim=self.head_dim
+            )
+        else:
+            weight_in_trans = self.linear_trans
 
         self._call_method_on_modules(
             module_names=self.target_modules,
             method="set_trans",
-            weight_in_trans=self.linear_trans,
-            act_in_trans=self.linear_trans.left_trans,
-            save_trans=self.linear_trans.left_trans,
+            weight_in_trans=weight_in_trans,
+            act_in_trans=None,
+            save_trans=None,
+            override=True
         )
 
     def rollback_trans(self, pair_name: str) -> None:
@@ -442,12 +496,14 @@ class AttnLinearLinearPair(StructurePair):
         """
         if not self.contain(pair_name):
             return
+
         pre_linear_module = self._get_pre_linear_module()
         pre_linear_module.set_trans(
             weight_in_trans=pre_linear_module.weight_in_trans,
             act_in_trans=pre_linear_module.act_in_trans,
             save_trans=pre_linear_module.save_trans,
             weight_out_trans=None,
+            override=True
         )
 
         self._call_method_on_modules(
@@ -456,7 +512,10 @@ class AttnLinearLinearPair(StructurePair):
             weight_in_trans=None,
             act_in_trans=None,
             save_trans=None,
+            override=True
         )
+        self.linear_trans = None
+        self.rollback_clip_factor()
 
 
 class MLPNormLinearPair(NormLinearPair):
@@ -466,7 +525,6 @@ class MLPNormLinearPair(NormLinearPair):
 
     _register = True
     _name = "mlp.norm_linear"
-
 
     def __init__(
         self,
@@ -483,10 +541,10 @@ class MLPNormLinearPair(NormLinearPair):
 class MLPLinearLinearPair(StructurePair):
     """
     MLP 模块中前一个 Linear 与后一个 Linear 之间的结构对，用于量化变换。
+    当 tp_max 指定时，使用分块对角变换矩阵以兼容 TP 行并行切分。
     """
 
     _name = "mlp.linear_linear"
-
 
     def __init__(
         self,
@@ -498,6 +556,61 @@ class MLPLinearLinearPair(StructurePair):
     ) -> None:
         super().__init__(pre_linear_name, post_linear_name, prefix_name, model)
         self.config = config
+
+    def _if_use_block_diag_trans(self):
+        """判断是否可以使用可分块对角变换"""
+        if self.config.use_block_diag and (self.config.tp_max is None or self.config.tp_max <= 1):
+            raise UnexpectedError(
+                f"Block-diagonal transformation requires config.tp_max > 1 for MLPLinearLinearPair, "
+                f"but got tp_max={self.config.tp_max}. Please specify a valid tp_max value."
+            )
+        return self.config.use_block_diag and self.config.tp_max is not None and self.config.tp_max > 1
+
+    def _get_trans_dims(self):
+        """由于变换是在线变换，推理时无法适配 TP 场景权重按行切，激活按列切特性，MLP Linear-Linear Pair可以使用分块对角矩阵替代常规旋转矩阵。"""
+        pre_linear_module = self._get_pre_linear_module()
+        total_dim = pre_linear_module.weight.shape[0]
+        if self._if_use_block_diag_trans():
+            per_card_dim = total_dim // self.config.tp_max
+            left_size, right_size = get_decompose_dim(per_card_dim)
+
+            if self.config.tp_max * left_size > TRANS_MATRIX_MAX_SIZE or right_size > TRANS_MATRIX_MAX_SIZE:
+                # Recompute dimensions if default decomposition exceeds TRANS_MATRIX_MAX_SIZE
+                left_size = TRANS_MATRIX_MAX_SIZE // self.config.tp_max
+                right_size = per_card_dim // left_size
+                if per_card_dim % TRANS_MATRIX_MAX_SIZE != 0 or TRANS_MATRIX_MAX_SIZE % self.config.tp_max != 0 or right_size > TRANS_MATRIX_MAX_SIZE:
+                    raise UnsupportedError(
+                        f"FlatTrans cannot be applied to {self._name} in TP scenarios. "
+                        f"In TP mode, TP_MAX * left_size or TP_MAX * right_size must not exceed "
+                        f"TRANS_MATRIX_MAX_SIZE ({TRANS_MATRIX_MAX_SIZE}). "
+                        f"Please consider reducing tp_max or falling back this layer's FlatTrans configuration."
+                    )
+            return left_size, right_size
+        else:
+            return super()._get_trans_dims()
+
+    def _create_trans(self) -> None:
+        """
+        创建变换矩阵。当 tp_max 指定时，使用分块对角变换以兼容 TP 行并行切分；
+        否则使用常规 GeneralMatrixTrans。
+        """
+        left_size, right_size = self._get_trans_dims()
+        if self._if_use_block_diag_trans():
+            self.linear_trans = BlockDiagGeneralMatrixTrans(
+                left_block_size=left_size,
+                num_blocks=self.config.tp_max,
+                right_size=right_size,
+                shared_left=self.config.shared_left,
+                add_diag=self.config.add_diag,
+                tran_type=self.config.tran_type,
+            )
+        else:
+            self.linear_trans = GeneralMatrixTrans(
+                left_size,
+                right_size,
+                add_diag=self.config.add_diag,
+                tran_type=self.config.tran_type,
+            )
 
     def wrap_linear(self) -> None:
         """
@@ -527,3 +640,5 @@ class MLPLinearLinearPair(StructurePair):
             act_in_trans=None,
             save_trans=None,
         )
+        self.linear_trans = None
+        self.rollback_clip_factor()

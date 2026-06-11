@@ -29,9 +29,12 @@ __all__ = [
     'asym_quant',
     'asym_dequant',
     'GeneralMatrixTrans',
+    'BlockDiagSingleTransMatrix',
+    'BlockDiagGeneralMatrixTrans',
     'SVDSingleTransMatrix',
     'InvSingleTransMatrix',
-    'DiagonalTransMatrix'
+    'DiagonalTransMatrix',
+    'DiagInitMode'
 ]
 
 
@@ -59,9 +62,12 @@ from .structure_pair import (
 )
 from .trans_matrix import (
     GeneralMatrixTrans,
+    BlockDiagSingleTransMatrix,
+    BlockDiagGeneralMatrixTrans,
     SVDSingleTransMatrix,
     InvSingleTransMatrix,
-    DiagonalTransMatrix
+    DiagonalTransMatrix,
+    DiagInitMode,
 )
 
 from .utils import (

@@ -70,7 +70,7 @@ class Qwen3ModelAdapter(  # pylint: disable=too-many-ancestors
     FlatQuantInterface,
     AWQInterface,
 ):
-    def get_flatquant_subgraph(self) -> List[Dict[str, object]]:  # pylint: disable=arguments-differ
+    def get_flatquant_subgraph(self) ->  List[Dict[str, object]]:
         """分析Qwen模型结构并注册所有相关的结构对。"""
         attn_norm_linear_names = ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj"]
         attn_linear_linear_names = ["self_attn.o_proj"]
@@ -78,16 +78,34 @@ class Qwen3ModelAdapter(  # pylint: disable=too-many-ancestors
         mlp_linear_linear_names = ["mlp.down_proj"]
         head_dim = getattr(self.config, "head_dim", self.config.hidden_size // self.config.num_attention_heads)
         num_attention_heads = self.config.num_attention_heads
+        num_key_value_heads = self.config.num_key_value_heads
         structure_configs = [
-            {"source": "input_layernorm", "targets": attn_norm_linear_names, "pair_class": AttnNormLinearPair},
+            {
+                "source": "input_layernorm",
+                "targets": attn_norm_linear_names,
+                "pair_class": AttnNormLinearPair
+            },
             {
                 "source": "self_attn.v_proj",
                 "targets": attn_linear_linear_names,
                 "pair_class": AttnLinearLinearPair,
-                "extra_config": {'head_dim': head_dim, 'num_attention_heads': num_attention_heads},
+                "extra_config": {
+                    'head_dim': head_dim,
+                    'num_attention_heads': num_attention_heads,
+                    'num_key_value_heads': num_key_value_heads,
+                    'is_GQA': True
+                }
             },
-            {"source": "post_attention_layernorm", "targets": mlp_norm_linear_names, "pair_class": MLPNormLinearPair},
-            {"source": "mlp.up_proj", "targets": mlp_linear_linear_names, "pair_class": MLPLinearLinearPair},
+            {
+                "source": "post_attention_layernorm",
+                "targets": mlp_norm_linear_names,
+                "pair_class": MLPNormLinearPair
+            },
+            {
+                "source": "mlp.up_proj",
+                "targets": mlp_linear_linear_names,
+                "pair_class": MLPLinearLinearPair
+            }
         ]
         return structure_configs
 

@@ -24,5 +24,5 @@ from abc import abstractmethod
 
 class FlatQuantInterface:
     @abstractmethod
-    def get_flatquant_subgraph() ->  List[Dict[str, object]]: 
+    def get_flatquant_subgraph(self) -> List[Dict[str, object]]:
         ...

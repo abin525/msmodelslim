@@ -117,16 +117,23 @@ class FlatFakeQuantLinear(nn.Module):
 
     def set_trans(
         self,
-        weight_in_trans: Optional[Any] = None,
-        weight_out_trans: Optional[Any] = None,
-        act_in_trans: Optional[Any] = None,
-        save_trans: Optional[Any] = None,
+        weight_in_trans: Any | None = None,
+        weight_out_trans: Any | None = None,
+        act_in_trans: Any | None = None,
+        save_trans: Any | None = None,
+        override: bool = True
     ) -> None:
         """设置量化自适应变换矩阵，用于处理权重与激活的变换"""
-        self.weight_in_trans = weight_in_trans
-        self.weight_out_trans = weight_out_trans
-        self.act_in_trans = act_in_trans
-        self.save_trans = save_trans
+        if override:
+            self.weight_in_trans = weight_in_trans
+            self.weight_out_trans = weight_out_trans
+            self.act_in_trans = act_in_trans
+            self.save_trans = save_trans
+        else:
+            self.weight_in_trans = weight_in_trans if weight_in_trans is not None else self.weight_in_trans
+            self.weight_out_trans = weight_out_trans if weight_out_trans is not None else self.weight_out_trans
+            self.act_in_trans = act_in_trans if act_in_trans is not None else self.act_in_trans
+            self.save_trans = save_trans if save_trans is not None else self.save_trans
 
     def fake_quant_weight(self) -> None:
         """对权重应用伪量化（原地操作），用于校准阶段"""
