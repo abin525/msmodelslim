@@ -77,7 +77,7 @@ class SVDResidualWrapper(WrapperIR):
         # 主通路：残差权重进行线性变换
         residual_out = self.wrapped_module(x)
 
-        # 旁路（低秩路径）：x -> V^T -> U*S
+        # 旁路（低秩路径）：x -> F.linear(x, V^T) = x@V -> F.linear(x@V, U*S) = (x@V)@(U*S)^T
         lowrank_hidden = F.linear(x, self.svd_lowrank_l1, bias=None)
         lowrank_out = F.linear(lowrank_hidden, self.svd_lowrank_l2, bias=None)
 
@@ -89,8 +89,7 @@ class SVDResidualHookIR(HookIR):
     """
     SVD残差钩子IR：将hook信息转换为SVDResidualWrapper
 
-    该类实现了HookIR抽象基类，用于在模型前向传播时
-    将Linear层包装为SVDResidualWrapper。
+    该类实现了HookIR抽象基类，用于在模型前向传播时将Linear层包装为SVDResidualWrapper。
     """
 
     def __init__(self, svd_lowrank_l1: torch.Tensor, svd_lowrank_l2: torch.Tensor):
@@ -98,8 +97,8 @@ class SVDResidualHookIR(HookIR):
         初始化SVDResidualHookIR
 
         Args:
-            svd_lowrank_l1: SVD分解的左矩阵 (U * S)
-            svd_lowrank_l2: SVD分解的右矩阵 (V^T)
+            svd_lowrank_l1: SVD分解的l1矩阵 (V^T)，形状 [rank, in_dim]
+            svd_lowrank_l2: SVD分解的l2矩阵 (U * S)，形状 [out_dim, rank]
         """
         super().__init__()
         self.svd_lowrank_l1 = svd_lowrank_l1
