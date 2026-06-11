@@ -30,6 +30,17 @@ class TLQBlockDataHandler(ABC):
         """
         ...
 
+    def extract_input_hidden_states(self, block_input: BlockInput) -> torch.Tensor:
+        """从 block 输入中提取主 tensor（通常是 hidden states）。
+
+        Args:
+            block_input: block 的输入 ``(args, kwargs)``
+
+        Returns:
+            主输入 tensor
+        """
+        ...
+
     def batch_inputs(
         self,
         samples: List[BlockInput],
@@ -65,8 +76,13 @@ class TLQBlockDataHandler(ABC):
 class DefaultTLQBlockDataHandler(TLQBlockDataHandler):
     """默认 block 数据格式处理器。
 
-    假设 block forward 返回单个 Tensor，或 tuple/list 且第一个元素是 hidden states。
+    假设：
+    - ``args[0]`` 是主输入 tensor
+    - block forward 返回单个 Tensor，或 tuple/list 且第一个元素是 hidden states
     """
+
+    def extract_input_hidden_states(self, block_input: BlockInput) -> torch.Tensor:
+        return block_input[0][0]
 
     def extract_hidden_states(self, block_output: Any) -> torch.Tensor:
         if isinstance(block_output, (tuple, list)):

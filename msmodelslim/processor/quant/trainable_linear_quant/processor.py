@@ -56,8 +56,6 @@ from .data_handler import get_tlq_block_handler, TLQBlockDataHandler, BlockInput
 
 SUPPORTED_LAYER_TYPES = (torch.nn.Linear,)
 
-_SHARED_CACHE_KEYS = ("position_ids", "cache_position", "position_embeddings", "freqs")
-
 
 def _linear_layer_qconfig_key(block_name: str, submodule_path: str, m: nn.Module) -> str:
     cached = getattr(m, "name", None)
@@ -203,23 +201,18 @@ class BlockTrainConfig(BaseModel):
         ),
     )
 
-    def to_trainer_init_kwargs(self, *, shared_cache_keys: tuple) -> Dict[str, Any]:
+    def to_trainer_init_kwargs(self) -> Dict[str, Any]:
         return {
             "batch_size": 1,
             "iters": self.iters,
             "enable_quanted_input": self.enable_quanted_input,
             "enable_ema_loss": True,
             "lr": self.lr,
-            "sampler": "rand",
-            "seqlen": 2048,
             "gradient_accumulate_steps": self.gradient_accumulate_steps,
-            "batch_dim": 0,
             "amp": False,
             "amp_dtype": torch.float16,
             "not_use_best_mse": self.not_use_best_mse,
             "dynamic_max_gap": -1,
-            "infer_bs_coeff": 1,
-            "shared_cache_keys": shared_cache_keys,
             "lr_scheduler": None,
         }
 
@@ -282,7 +275,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._train_operation_configs = list(config.operations)
 
         self.device = torch.device("cpu")
-        self.shared_cache_keys = _SHARED_CACHE_KEYS
         self.layer_qconfigs = self.build_layer_qconfigs_from_strategies()
 
         self.float_output = None
@@ -347,7 +339,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._log_npu_mem("BEFORE_FORWARD")
         self._run_forward_cpu_outputs(request)
         self._log_npu_mem("AFTER_FORWARD")
-        self.float_output = [self._handler.extract_hidden_states(out) for out in request.outputs]
+        self.float_output = request.outputs
         self._forward_outputs = request.outputs
         request.outputs = None
         gc.collect()
@@ -371,7 +363,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._log_npu_mem("BEFORE_TRAINING")
         get_logger().info(f"Starting quantization training with {self.train_config.iters} iterations")
 
-        trainer_kwargs = self.train_config.to_trainer_init_kwargs(shared_cache_keys=self.shared_cache_keys)
+        trainer_kwargs = self.train_config.to_trainer_init_kwargs()
         trainer_kwargs["handler"] = self._handler
         trainer = TrainableLinearQuantBlockTrainer(**trainer_kwargs)
         tlq_ops, optimizer_param_groups = _prepare_block_tlq_training(
@@ -404,8 +396,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         if self.train_config.enable_quanted_input:
             get_logger().debug("Running forward pass with quantized input...")
             self._run_forward_if_need(request)
-            self.quantized_output = [self._handler.extract_hidden_states(out) for out in request.outputs]
-            request.outputs = [(output_f,) + data[1:] for output_f, data in zip(self.float_output, request.outputs)]
+            self.quantized_output = request.outputs
             get_logger().debug(f"Generated {len(self.quantized_output)} quantized outputs")
 
         get_logger().debug("Applying best parameters and unwrapping blocks...")
