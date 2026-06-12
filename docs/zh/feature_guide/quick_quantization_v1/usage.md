@@ -339,7 +339,7 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 | Float Sparse | 量化 | [Float Sparse 配置示例](../../quantization_algorithms/quantization_algorithms/float_sparse.md#yaml配置示例) | [Float Sparse 配置字段详解](../../quantization_algorithms/quantization_algorithms/float_sparse.md#yaml配置字段详解) |
 | AutoRound | 量化 | [AutoRound 配置示例](../../quantization_algorithms/quantization_algorithms/autoround.md#yaml配置示例) | [AutoRound 配置字段详解](../../quantization_algorithms/quantization_algorithms/autoround.md#yaml配置字段详解) |
 | LAOS (W4A4方案) | 综合方案 | [LAOS 配置示例](../../quantization_algorithms/quantization_algorithms/laos.md#yaml配置示例) | [LAOS 配置字段详解](../../quantization_algorithms/quantization_algorithms/laos.md#yaml配置字段详解) |
- | SVDQuant (W4A4方案) | 综合方案 | [SVDQuant 配置示例](../../quantization_algorithms/quantization_algorithms/svdquant.md#yaml配置示例) | [SVDQuant 配置字段详解](../../quantization_algorithms/quantization_algorithms/svdquant.md#svdquant-yaml字段详解) |
+ | SVDQuant (W4A4方案) | 综合方案 | [SVDQuant 配置示例](../../quantization_algorithms/quantization_algorithms/svdquant.md#yaml配置示例) | [SVDQuant 配置字段详解](../../quantization_algorithms/quantization_algorithms/svdquant.md#YAML配置字段详解) |
 
 #### save - 保存器配置字段
 
