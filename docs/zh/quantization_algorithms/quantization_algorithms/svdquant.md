@@ -160,11 +160,11 @@ $$
 
 SVDQuant 的三阶段流水线由三个 Processor 依次协作完成：
 
-1. **离群值迁移**：基于校准数据收集激活统计信息，计算缩放因子，将激活离群值迁移到权重中（以 Iterative Smooth 为例，计算每通道缩放因子 $s$，对权重乘以 $s$、对输入除以 $s$）。详见 [Iterative Smooth 算法说明](../outlier_suppression_algorithms/iterative_smooth.md)。
+1. **离群值迁移**：基于校准数据收集激活统计信息，计算缩放因子，将激活离群值迁移到权重中（以 Iterative Smooth 为例，计算每通道缩放因子 $s$，对权重乘以 $s$、对输入除以 $s$）。详见 《[Iterative Smooth 算法说明](../outlier_suppression_algorithms/iterative_smooth.md)》。
 
 2. **低秩残差分解**（`svd_res`）：对迁移后的权重执行 SVD 低秩分解 $W \approx (U \cdot S) \cdot V^\top$，将权重替换为残差 $R = W - (U \cdot S) \cdot V^\top$，低秩分量 $V^\top$ 和 $U \cdot S$ 以参数形式保留。前向时双通路并行：残差主通路计算 $x R^\top + b$，低秩旁路计算 $(x V)(U \cdot S)^\top$，两者相加等价于原始线性变换。
 
-3. **残差量化**（`linear_quant`）：对残差权重和激活进行低比特量化。详见 [线性量化算法说明](linear_quant.md)。
+3. **残差量化**（`linear_quant`）：对残差权重和激活进行低比特量化。详见 《[线性量化算法说明](linear_quant.md)》。
 
 ## 适用要求
 
