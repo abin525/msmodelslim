@@ -12,6 +12,7 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
 - **[HunYuan](./HunYuan/)** - HunYuan 系列模型量化说明
 - **[InternLM2](./InternLM2/)** - InternLM2 系列模型量化说明
 - **[Llama](./Llama/)** - LLaMA 系列模型量化说明
+- **[MiniMax-M2](./MiniMax-M2/)** - MiniMax-M2 系列模型量化说明
 - **[Qwen](./Qwen/)** - Qwen 系列模型量化说明
 - **[Qwen3_5](./Qwen3_5/)** - Qwen3.5 系列模型量化说明
 - **[Qwen3-MOE](./Qwen3-MOE/)** - Qwen3-MOE 系列模型量化说明
@@ -32,6 +33,7 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
   - Qwen3-Omni 系列模型
   - GLM-4.6V 模型
   - Kimi-K2.5 模型
+  - Kimi-K2.6 模型
   - InternVL3.5 系列模型
   - InternVL3.5-MoE 系列模型
 

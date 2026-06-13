@@ -49,6 +49,7 @@ nav:
       - 自动调优策略:
           - Standing High: "zh/quantization_algorithms/auto_tuning_strategies/standing_high.md"
           - Standing High With Experience: "zh/quantization_algorithms/auto_tuning_strategies/standing_high_with_experience.md"
+          - Binary Fallback: "zh/quantization_algorithms/auto_tuning_strategies/binary_fallback.md"
       - 敏感层分析算法:
           - Std: "zh/quantization_algorithms/sensitive_layer_analysis/std.md"
           - Quantile: "zh/quantization_algorithms/sensitive_layer_analysis/quantile.md"
@@ -83,6 +84,7 @@ nav:
       - AscendV1 格式说明: "zh/quantization_formats/ascendv1.md"
       - compressed-tensors 格式说明: "zh/quantization_formats/compressed_tensors.md"
   - 五、开发者指南:
+      - 架构说明: "zh/developer_guide/architecture.md"
       - LLM大模型接入指南: "zh/developer_guide/integrating_models.md"
       - 多模态理解模型接入: "zh/developer_guide/integrating_multimodal_understanding_model.md"
       - 量化格式接入指南: "zh/developer_guide/iformat_integration_guide.md"
