@@ -5,7 +5,7 @@
   <br />
   <img src="docs/assets/modelslim_slogan.png" alt="ModelSlim Slogan" width="340" />
   <p align="center">
-    <em>Simple, fast, and lean—msModelSlim is all you need.</em>
+    <em>Simple, fast, and lean—msModelSlim is al1l you need.</em>
   </p>
   <strong>昇腾模型压缩工具</strong>
   <!-- 用分隔线替代背景 -->
