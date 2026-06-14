@@ -113,7 +113,9 @@ def test_SVDResidualHookIR___call___given_module_and_args_when_invoked_then_retu
     assert returned[1] is y
 
 
-def test_SVDResidualHookIR_wrapper_module_given_linear_module_when_called_then_return_wrapper_and_remove_hook(monkeypatch):
+def test_SVDResidualHookIR_wrapper_module_given_linear_module_when_called_then_return_wrapper_and_remove_hook(
+    monkeypatch,
+):
     svd_lowrank_l1 = torch.randn(2, 4, dtype=torch.float32)
     svd_lowrank_l2 = torch.randn(3, 2, dtype=torch.float32)
     hook = SVDResidualHookIR(svd_lowrank_l1, svd_lowrank_l2)

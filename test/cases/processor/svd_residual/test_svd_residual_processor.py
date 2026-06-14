@@ -1,4 +1,4 @@
-import os
+# pylint: disable=redefined-outer-name
 from typing import List
 
 import pytest
@@ -67,7 +67,9 @@ def test_SVDResidualProcessorConfig_given_default_when_created_then_has_expected
     assert cfg.exclude == []
 
 
-def test__warning_unmatched_pattern_given_config_set_with_extra_keys_when_not_only_wildcard_then_log_warning(monkeypatch):
+def test__warning_unmatched_pattern_given_config_set_with_extra_keys_when_not_only_wildcard_then_log_warning(
+    monkeypatch,
+):
     class DummyConfigSet:
         def unmatched_keys(self):
             return {"*", "foo", "bar"}
@@ -93,7 +95,7 @@ def test__warning_unmatched_pattern_given_only_wildcard_unmatched_when_called_th
 
     monkeypatch.setattr(processor_mod, "get_logger", lambda: dummy_logger)
     _warning_unmatched_pattern("exclude", DummyConfigSet())
-    assert dummy_logger.messages == []
+    assert not dummy_logger.messages
 
 
 def test_SVDResidualProcessor_is_data_free_given_any_model_when_called_then_return_true(simple_model):
@@ -102,7 +104,9 @@ def test_SVDResidualProcessor_is_data_free_given_any_model_when_called_then_retu
     assert proc.is_data_free() is True
 
 
-def test_SVDResidualProcessor_post_run_given_processor_when_called_then_delegate_to_warning_helper(monkeypatch, processor_all):
+def test_SVDResidualProcessor_post_run_given_processor_when_called_then_delegate_to_warning_helper(
+    monkeypatch, processor_all
+):
     called_args = []
 
     from msmodelslim.processor.svd_residual import processor as processor_mod
@@ -133,7 +137,9 @@ def test_process_given_batch_request_when_valid_then_decompose_called_once(monke
     assert called["module"] is simple_model
 
 
-def test_process_given_batch_request_when_invalid_name_then_decompose_still_called(monkeypatch, processor_all, simple_model):
+def test_process_given_batch_request_when_invalid_name_then_decompose_still_called(
+    monkeypatch, processor_all, simple_model
+):
     called = {}
 
     def fake_decompose(prefix, module):
@@ -159,7 +165,9 @@ def test_postprocess_given_batch_request_when_called_then_set_hook_ir_invoked(mo
     assert called["block"] is simple_model
 
 
-def test_postprocess_given_batch_request_when_module_is_submodule_then_set_hook_ir_receives_submodule(monkeypatch, processor_all, simple_model):
+def test_postprocess_given_batch_request_when_module_is_submodule_then_set_hook_ir_receives_submodule(
+    monkeypatch, processor_all, simple_model
+):
     called = {}
 
     def fake_set_hook_ir(block):
@@ -201,7 +209,9 @@ def test__should_process_module_given_linear_in_include_and_not_in_exclude_when_
     assert result is True
 
 
-def test_decompose_given_matching_include_when_linear_layers_then_residual_and_svd_params_registered(processor_all, simple_model):
+def test_decompose_given_matching_include_when_linear_layers_then_residual_and_svd_params_registered(
+    processor_all, simple_model
+):
     torch.manual_seed(DEFAULT_SEED)
     model_copy = SimpleModel()
     original_weights = {
@@ -231,7 +241,9 @@ def test_decompose_given_matching_include_when_linear_layers_then_residual_and_s
         assert left.shape[1] == linear.weight.shape[1]
 
 
-def test_decompose_given_exclude_pattern_when_second_linear_excluded_then_only_first_is_modified(processor_custom, simple_model):
+def test_decompose_given_exclude_pattern_when_second_linear_excluded_then_only_first_is_modified(
+    processor_custom, simple_model
+):
     model_copy = SimpleModel()
     original_l1 = model_copy.linear1.weight.detach().clone()
     original_l2 = model_copy.linear2.weight.detach().clone()
@@ -285,7 +297,9 @@ def test__decompose_linear_layer_given_second_call_when_params_exist_then_update
     assert not torch.allclose(right2.data, data_right1)
 
 
-def test__perform_svd_decomposition_given_valid_rank_when_called_then_shapes_and_reconstruction_are_reasonable(processor_all):
+def test__perform_svd_decomposition_given_valid_rank_when_called_then_shapes_and_reconstruction_are_reasonable(
+    processor_all,
+):
     weight = torch.randn(4, 6, dtype=torch.float32)
     processor_all.config.rank = 3
     left, right = processor_all._perform_svd_decomposition(weight)
@@ -373,7 +387,9 @@ def test_set_hook_ir_given_linear_without_svd_params_when_called_then_hook_not_r
     assert len(linear._forward_pre_hooks) == 0
 
 
-def test__register_hook_for_linear_given_svd_params_present_when_called_then_register_pre_hook(monkeypatch, processor_all):
+def test__register_hook_for_linear_given_svd_params_present_when_called_then_register_pre_hook(
+    monkeypatch, processor_all
+):
     class FakeHookIR:
         def __init__(self, left, right):
             self.left = left
@@ -421,7 +437,9 @@ def test__register_hook_for_linear_given_no_svd_params_when_called_then_not_regi
     assert len(linear._forward_pre_hooks) == 0
 
 
-def test_SVDResidualProcessor_is_data_free_given_multiple_calls_when_invoked_repeatedly_then_consistently_true(simple_model):
+def test_SVDResidualProcessor_is_data_free_given_multiple_calls_when_invoked_repeatedly_then_consistently_true(
+    simple_model,
+):
     cfg = SVDResidualProcessorConfig(rank=1)
     proc = SVDResidualProcessor(model=simple_model, config=cfg, adapter=None)
     for _ in range(5):
@@ -441,7 +459,9 @@ def test_decompose_given_no_matching_include_when_pattern_mismatch_then_no_linea
     assert not hasattr(model_copy.linear2, SVD_LOWRANK_L1_PARAM_NAME)
 
 
-def test_set_hook_ir_given_nested_modules_when_called_then_recursively_register_on_all_linear(monkeypatch, processor_all):
+def test_set_hook_ir_given_nested_modules_when_called_then_recursively_register_on_all_linear(
+    monkeypatch, processor_all
+):
     class FakeHookIR:
         instances: List["FakeHookIR"] = []
 

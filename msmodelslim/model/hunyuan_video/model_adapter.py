@@ -149,9 +149,7 @@ class HunyuanVideoModelAdapter(
         if isinstance(dataset, list) and dataset and isinstance(dataset[0], VlmCalibSample):
             return self.validate_calib_samples(dataset)
         if not isinstance(dataset, list):
-            raise SchemaValidateError(
-                f"handle_dataset expects dataset to be a list, got {type(dataset).__name__}"
-            )
+            raise SchemaValidateError("handle_dataset expects dataset to be a list, got %s" % type(dataset).__name__)
         return dataset
 
     def init_model(self, device: DeviceType = DeviceType.NPU) -> Dict[str, nn.Module]:

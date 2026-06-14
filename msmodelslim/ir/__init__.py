@@ -63,7 +63,6 @@ __all__ = [
     "NonFusionSmoothQuantWrapper",
     "SVDResidualWrapper",
     "SVDResidualHookIR",
-
     "int8_per_tensor_sym",
     "int8_per_channel_sym",
     "int8_per_channel_asym",

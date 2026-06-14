@@ -53,7 +53,9 @@ def _warning_unmatched_pattern(name: str, config_set: ConfigSet) -> None:
     unmatched_keys = [key for key in config_set.unmatched_keys() if key != "*"]
     if unmatched_keys:
         get_logger().warning(
-            f"These {name} patterns are not matched any module, please ensure this is as expected: {unmatched_keys}"
+            "These %s patterns are not matched any module, please ensure this is as expected: %s",
+            name,
+            unmatched_keys,
         )
 
 

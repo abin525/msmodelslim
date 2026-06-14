@@ -35,7 +35,12 @@ if TYPE_CHECKING:
     from .base_model_adapter import Wan2_2BaseModelAdapter
 
 
-class Wan2_2ExpertSubAdapter(BaseModelAdapter, OnlineQuaRotInterface, FA3QuantAdapterInterface, IterSmoothInterface,):
+class Wan2_2ExpertSubAdapter(
+    BaseModelAdapter,
+    OnlineQuaRotInterface,
+    FA3QuantAdapterInterface,
+    IterSmoothInterface,
+):
     """
     Wan2.2 内部 expert 子适配器（不注册 model_type）。
 
@@ -43,6 +48,7 @@ class Wan2_2ExpertSubAdapter(BaseModelAdapter, OnlineQuaRotInterface, FA3QuantAd
     本类通过 parent 委托 generate_model_forward / generate_model_visit 等默认实现。
     """
 
+    # pylint: disable=super-init-not-called
     def __init__(self, parent: "Wan2_2BaseModelAdapter", expert_name: str):
         self._parent = parent
         self.expert_name = expert_name

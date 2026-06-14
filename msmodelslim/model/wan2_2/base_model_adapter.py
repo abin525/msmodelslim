@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-# pylint: disable=logging-fstring-interpolation,too-many-ancestors,consider-merging-isinstance,consider-using-from-import,attribute-defined-outside-init,invalid-envvar-default,simplifiable-if-expression,logging-not-lazy
+# pylint: disable=logging-fstring-interpolation,too-many-ancestors,consider-merging-isinstance,consider-using-from-import,attribute-defined-outside-init,invalid-envvar-default,simplifiable-if-expression,logging-not-lazy,too-many-lines,arguments-differ
 
 import logging
 import os
@@ -133,7 +133,7 @@ class Wan2_2BaseModelAdapter(
             return self.validate_calib_samples(dataset)
         if not isinstance(dataset, list):
             raise SchemaValidateError(
-                f"handle_dataset expects dataset to be a list, got {type(dataset).__name__}"
+                "handle_dataset expects dataset to be a list, got %s" % type(dataset).__name__
             )
         return dataset
 
@@ -384,6 +384,7 @@ class Wan2_2BaseModelAdapter(
                 return self._quantization_context_with_no_sync(
                     self.low_noise_model, self.high_noise_model)
         """
+
         import torch.cuda.amp as amp
         # 遍历所有子模块，将非blocks部分移至npu
         for m in dit_models:

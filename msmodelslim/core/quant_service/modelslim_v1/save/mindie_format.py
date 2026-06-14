@@ -189,6 +189,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
         self.group_size = None
         self.fa_quant_states = {}
         self._desc_transform = None
+        self.desc_quant = ""
 
     def support_distributed(self) -> bool:
         return True
@@ -516,7 +517,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
         for name, param in module.named_parameters(recurse=False, prefix=prefix):
             self.write_tensor(name, "FLOAT", param)
 
-        self.desc_quant = ""
+        self.desc_quant = ""  # pylint: disable=attribute-defined-outside-init
 
         def svd_desc_transform(desc):
             if desc != "FLOAT":
@@ -524,7 +525,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
                     desc = desc.replace("_DYNAMIC", "_SVD_DYNAMIC")
                 else:
                     desc += "_SVD"
-                self.desc_quant = desc
+                self.desc_quant = desc  # pylint: disable=attribute-defined-outside-init
             return desc
 
         prev_transform = self._desc_transform
@@ -535,6 +536,6 @@ class MindIEFormatSaver(AutoSaverProcessor):
             self._desc_transform = prev_transform
 
         if self.desc_quant:
-            if ValidJsonExt.JSON_APPEND not in self.json_append.keys():
+            if ValidJsonExt.JSON_APPEND not in self.json_append:
                 self.json_append[ValidJsonExt.JSON_APPEND] = dict()
             self.json_append[ValidJsonExt.JSON_APPEND]["model_quant_type"] = self.desc_quant

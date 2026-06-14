@@ -19,7 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 __all__ = [
     "AdaptRotationProcessor",
     "AdaptRotationProcessorConfig",
@@ -54,7 +53,7 @@ __all__ = [
     "FloatSparseProcessor",
     "QuaRotProcessorConfig",
     "QuaRotProcessor",
-    'FlatQuantProcessorConfig', 
+    'FlatQuantProcessorConfig',
     'FlatQuantProcessor',
     "AWQProcessorConfig",
     "AWQProcessor",
@@ -84,7 +83,7 @@ from .base import AutoProcessorConfig
 from .container.group import GroupProcessorConfig, GroupProcessor
 from .memory.load import LoadProcessorConfig, LoadProcessor
 from .quant.attention import DynamicCacheProcessorConfig, DynamicCacheQuantProcessor
-from .quant.autoround import AutoProcessorConfig, AutoroundQuantProcessor
+from .quant.autoround import AutoroundQuantProcessor
 from .quant.fa3 import FA3QuantProcessorConfig, FA3QuantProcessor
 from .quant.linear import LinearProcessorConfig, LinearQuantProcessor
 from .quarot import QuaRotProcessor, QuaRotProcessorConfig
