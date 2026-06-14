@@ -122,7 +122,9 @@ class Wan2_2BaseModelAdapter(
     ) -> List[Any]:
         """
         dump 前仅做场景校验，不做模型 forward。
-        若 dataset 已是处理后的 tensor 数据（非 VlmCalibSample），直接透传。
+        支持两种输入：
+        - List[VlmCalibSample]：原始校准样本，走 validate_calib_samples 校验
+        - List[List[...]]：prepare_calib_data 已处理的 tensor 数据列表，透传
         """
         _ = device
         if dataset is None:

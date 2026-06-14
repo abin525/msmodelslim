@@ -134,7 +134,7 @@ class HunyuanVideoModelAdapter(
         self,
         dataset: Any,
         device: DeviceType = DeviceType.NPU,
-     ) -> List[Any]:
+    ) -> List[Any]:
         """
         dump 前仅做场景校验，不做模型 forward。
         支持两种输入：
