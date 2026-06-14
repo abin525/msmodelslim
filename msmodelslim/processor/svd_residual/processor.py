@@ -30,6 +30,7 @@ from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
+from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
 
 # 常量定义
@@ -202,6 +203,14 @@ class SVDResidualProcessor(AutoSessionProcessor):
         # 转换为Float32以确保SVD计算的稳定性
         weight_float = weight.float()
         rank = self.config.rank
+
+        max_rank = min(weight_float.shape[0], weight_float.shape[1])
+        if rank > max_rank:
+            raise SchemaValidateError(
+                "rank (%s) must not exceed min(out_features, in_features) = %s "
+                "for weight shape %s" % (rank, max_rank, list(weight_float.shape)),
+                action="Please set rank <= %s" % max_rank,
+            )
 
         # 使用svd_lowrank进行低秩分解（适合大矩阵）
         # 返回值：U [out_dim, rank], S [rank], V [in_dim, rank]
