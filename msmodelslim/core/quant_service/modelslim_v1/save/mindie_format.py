@@ -28,7 +28,6 @@ import torch
 import torch.distributed as dist
 from pydantic import Field, AfterValidator
 from torch import nn
-from unittest.mock import patch
 
 import msmodelslim.ir as qir
 from msmodelslim.ir.qal.qregistry import QABCRegistry
@@ -189,6 +188,7 @@ class MindIEFormatSaver(AutoSaverProcessor):
         self.shared_modules_slice: Optional[List[str]] = None
         self.group_size = None
         self.fa_quant_states = {}
+        self._desc_transform = None
 
     def support_distributed(self) -> bool:
         return True
@@ -250,6 +250,8 @@ class MindIEFormatSaver(AutoSaverProcessor):
         return os.path.join(self.config.save_directory, f"rank_{dist.get_rank()}")
 
     def write_tensor(self, prefix: str, desc: str, tensor: torch.Tensor):
+        if self._desc_transform is not None:
+            desc = self._desc_transform(desc)
         self.json_writer.write(prefix, desc)
         self.safetensors_writer.write(prefix, tensor)
 
@@ -513,23 +515,24 @@ class MindIEFormatSaver(AutoSaverProcessor):
         wrapped_module = module.wrapped_module
         for name, param in module.named_parameters(recurse=False, prefix=prefix):
             self.write_tensor(name, "FLOAT", param)
-        original_write_tensor = self.write_tensor
+
         self.desc_quant = ""
 
-        def svd_write_tensor(prefix: str, desc: str, tensor: torch.Tensor):
-            # 对非 FLOAT 类型（量化权重）追加 SVD 标记
-            if desc == "FLOAT":
-                pass
-            else:
+        def svd_desc_transform(desc):
+            if desc != "FLOAT":
                 if desc.endswith("_DYNAMIC"):
                     desc = desc.replace("_DYNAMIC", "_SVD_DYNAMIC")
                 else:
                     desc += "_SVD"
                 self.desc_quant = desc
-            original_write_tensor(prefix, desc, tensor)
+            return desc
 
-        with patch.object(self, "write_tensor", wraps=svd_write_tensor):
+        prev_transform = self._desc_transform
+        self._desc_transform = svd_desc_transform
+        try:
             self._process_module(prefix, wrapped_module)
+        finally:
+            self._desc_transform = prev_transform
 
         if self.desc_quant:
             if ValidJsonExt.JSON_APPEND not in self.json_append.keys():

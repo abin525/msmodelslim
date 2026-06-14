@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from torch import nn
 
+from msmodelslim.model.base import BaseModelAdapter
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface
 from msmodelslim.processor.quarot import OnlineQuaRotInterface
 from ..interface_hub import (
@@ -34,7 +35,7 @@ if TYPE_CHECKING:
     from .base_model_adapter import Wan2_2BaseModelAdapter
 
 
-class Wan2_2ExpertSubAdapter(OnlineQuaRotInterface, FA3QuantAdapterInterface, IterSmoothInterface):
+class Wan2_2ExpertSubAdapter(BaseModelAdapter, OnlineQuaRotInterface, FA3QuantAdapterInterface, IterSmoothInterface,):
     """
     Wan2.2 内部 expert 子适配器（不注册 model_type）。
 
