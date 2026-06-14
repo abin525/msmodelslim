@@ -386,6 +386,7 @@ class Wan2_2BaseModelAdapter(
         """
 
         import torch.cuda.amp as amp
+
         # 遍历所有子模块，将非blocks部分移至npu
         for m in dit_models:
             if m is None:
