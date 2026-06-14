@@ -862,7 +862,10 @@ class Wan2_2BaseModelAdapter(
             if rope_apply is None:
                 raise ImportError(f"Could not find rope_apply in {original_forward.__module__}")
 
-            # 解析 attention 实现：优先使用模块自身的 self.attention（新版本），否则回退到旧版函数
+            # Wan2.2 attention 存在两个不兼容版本，需按优先级探测：
+            #   - 新版（commit 38fb8eb）：attention 抽取为 WanSelfAttention 实例方法 self.attention()
+            #   - 旧版：attention 为独立函数，位于 wan.modules.attention.attention()
+            # 探测策略：优先使用 self.attention（新版），若不存在则回退导入旧版函数。
             use_method_attention = False
             attention_fn = None
             if hasattr(module, "attention") and callable(getattr(module, "attention")):
