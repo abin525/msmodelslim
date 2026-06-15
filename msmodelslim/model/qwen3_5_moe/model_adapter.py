@@ -39,7 +39,7 @@ from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInt
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.graph import AdapterConfig, MappingConfig
 from msmodelslim.model.common.layer_wise_forward import generated_decoder_layer_visit_func
-from msmodelslim.model.interface_hub import IterSmoothInterface, FlexSmoothQuantInterface, ModelSlimPipelineInterfaceV1
+from msmodelslim.model.interface_hub import IterSmoothInterface, FlexSmoothQuantInterface, ModelSlimPipelineInterfaceV1, QuaRotInterface
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
@@ -78,7 +78,7 @@ def default_dtype(dtype):
 
 @logger_setter()
 class Qwen3_5ModelAdapter(  # pylint: disable=too-many-ancestors
-    VLMBaseModelAdapter, ModelInfoInterface, ModelSlimPipelineInterfaceV1, IterSmoothInterface, FlexSmoothQuantInterface
+    VLMBaseModelAdapter, ModelInfoInterface, ModelSlimPipelineInterfaceV1, IterSmoothInterface, FlexSmoothQuantInterface, QuaRotInterface
 ):
     """
     V1 Framework adapter for Qwen3-VL-MoE models.
@@ -790,3 +790,228 @@ class Qwen3_5ModelAdapter(  # pylint: disable=too-many-ancestors
             'past_key_values': None,
         }
         return pre_hidden_states, kwargs
+
+    def get_ln_fuse_map(self):
+            """
+            Get LayerNorm-Linear fusion mapping for QuaRot.
+
+            For Qwen3.5-MoE, LayerNorm (RMSNorm) fusion is applied to text decoder layers:
+            - input_layernorm → QKV projections
+            - post_attention_layernorm → MLP gate_proj, up_proj, and router
+            - Final norm → lm_head
+
+            Visual components (merger, deepstack_merger) do NOT have LayerNorm fusion
+            because they use LayerNorm within the vision encoder (before the output projection).
+            The visual output projections are directly rotated (left rotation with R^T).
+
+            Returns:
+                Tuple of (pre_run_fused_ln, fused_map)
+                - pre_run_fused_ln: Empty dict (no pre-run fusion)
+                - fused_map: Dict mapping RMSNorm names to Linear layer names
+            """
+            return {}, _qwen3_5_moe_get_ln_fuse_map(self.config.text_config)
+    
+    def get_bake_names(self):
+        """
+        Get bake mean names for QuaRot.
+
+        Qwen3.5-MoE uses RMSNorm, so no bake mean is needed.
+
+        Returns:
+            Tuple of (pre_run_bake_names, bake_names)
+        """
+        return [], []
+    
+    def get_rotate_map(self, block_size):
+        """
+        Get rotation mapping for QuaRot on Qwen3.5-MoE.
+
+        Strategy:
+        ---------
+        We rotate the entire residual stream (text + fused visual features) using a global
+        rotation matrix R. This requires careful handling of:
+
+        1. Text embeddings: Right rotation (W_new = W_old @ R)
+           - Output will be in rotated space
+
+        2. Visual outputs: Left rotation (W_new = R^T @ W_old)
+           - Ensures visual features enter the same rotated space as text
+           - Includes: merger.linear_fc2 and deepstack_merger_list[*].linear_fc2
+
+        3. Text decoder layers: Mixed rotations
+           - Attention: QKV inputs rotated, O output rotated
+           - MLP: Inputs rotated, outputs rotated
+           - Maintains mathematical equivalence despite rotation
+
+        Note on Visual Rotation:
+        ------------------------
+        Visual features are fused into the residual stream via masked_scatter.
+        To maintain equivalence after fusion, visual outputs MUST be pre-rotated
+        using left rotation (R^T @ W) before entering the stream.
+
+        Args:
+            block_size: Block size for Hadamard rotation
+
+        Returns:
+            Tuple of (pre_run_pairs, rotate_pairs):
+            - pre_run_pairs: List containing embedding + visual rotations
+            - rotate_pairs: List of RotatePairs for decoder layers
+        """
+        pre_run, rot_pairs = _qwen3_5_moe_get_rotate_map(self.config, block_size)
+
+        return [pre_run], list(rot_pairs.values())
+
+
+def _qwen3_5_moe_get_ln_fuse_map(config):
+    """
+    Get LayerNorm-Linear fusion mapping for Qwen3.5-MoE text decoder.
+
+    Args:
+        config: Text config (config.text_config)
+
+    Returns:
+        Dict mapping LayerNorm names to Linear layer names
+    """
+    ln_linear_map = {}
+
+    for layer_idx, layer_type in zip(range(config.num_hidden_layers), config.layer_types):
+        # Attention: input_layernorm → QKV projections
+
+        if "full_attention" in layer_type:
+            ln_linear_map[f"model.language_model.layers.{layer_idx}.input_layernorm"] = [
+                f"model.language_model.layers.{layer_idx}.self_attn.q_proj",
+                f"model.language_model.layers.{layer_idx}.self_attn.k_proj",
+                f"model.language_model.layers{layer_idx}.self_attn.v_proj",
+            ]
+        elif "linear_attention" in layer_type:
+            ln_linear_map[f"model.language_model.layers.{layer_idx}.input_layernorm"] = [
+                f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_qkv",
+                f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_z",
+                f"model.language_model.layers{layer_idx}.linear_attn.in_proj_b",
+                f"model.language_model.layers{layer_idx}.linear_attn.in_proj_a",
+            ]
+
+        # MoE experts: poist_attention_layernorm -> gate_proj + up+proj for all experts
+        ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] = [
+            f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.{proj}" 
+            for proj in ["gate_proj", "up_proj"]
+            for i in range(config.num_experts)
+        ]
+
+        ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] += [
+            f"model.language_model.layers.{layer_idx}.mlp.shared_expert.gate_proj",
+            f"model.language_model.layers.{layer_idx}.mlp.shared_expert.up_proj",   
+        ]
+
+        # Expert gate (router)
+        ln_linear_map[f"model.language_model.layers.{layer_idx}.post_attention_layernorm"] += [
+            f"model.language_model.layers.{layer_idx}.mlp.gate",
+            f"model.language_model.layers.{layer_idx}.mlp.shared_expert_gate",   
+        ]
+
+    # Final norm → lm_head
+    ln_linear_map["model.language_model.norm"] = ["lm_head"]
+
+    return ln_linear_map
+
+
+def _qwen3_5_moe_get_rotate_map(config, block_size):
+        """
+        Get rotation mapping for Qwen3.5-MoE model (text decoder + visual projections).
+
+        Mathematical Framework:
+        ----------------------
+        We apply a global rotation R to the residual stream (hidden states).
+        - Text embeddings: W_new = W_old @ R (right rotation)
+        - Visual outputs: W_new = R^T @ W_old (left rotation)
+        Reason: For nn.Linear with weight [out, in] and forward y = x @ W.T,
+                to achieve y' = y @ R, we need W'^T = W.T @ R, i.e., W' = R^T @ W
+        - Text layers: Various combinations of left/right rotations to maintain equivalence
+
+        Components:
+        -----------
+        - Text embedding rotation (model.language_model.embed_tokens): right_rot
+        - Visual output projection rotation (model.visual.merger.linear_fc2): left_rot
+        - Text decoder layer rotations (QKV, O, MoE experts, etc.): mixed
+
+        Args:
+            config: Full model config (Qwen3.5MoeConfig, contains text_config and vision_config)
+            block_size: Block size for rotation
+
+        Returns:
+            Tuple of (pre_run, rot_pairs) where:
+            - pre_run: RotatePair for embedding and visual outputs (applied in pre-run phase)
+            - rot_pairs: Dict of RotatePairs for decoder layers (applied in main phase)
+        """
+        # Create rotation matrices
+        rot = QuaRotInterface.get_rotate_command(
+            size=config.text_config.hidden_size,
+            mode=QuaRotInterface.QuaRotMode.HADAMARD,
+            block_size=block_size,
+        )
+
+        # Pre-run phase: Rotate embedding layer AND visual output projections
+        left_rot = {}
+        right_rot = {}
+
+        # 1. Rotate text embedding layer (output will be rotated)
+        # W_new = W_old @ R (right rotation for embedding output)
+        right_rot[f"model.language_model.embed_tokens"] = rot
+
+        # 2. Rotate visual merger output projection (to match rotated text embeddings)
+        # visual.merger.linear_fc2 has weight shape [out_features=4096, in_features=4608]
+        # Forward: y = x @ W.T, we want y' = y @ R = x @ W.T @ R
+        # So: W'^T = W.T @ R, i.e., W' = R^T @ W (left rotation with R^T)
+        left_rot[f"model.visual.merger.linear_fc2"] = rot
+
+        # 3. Rotate deepstack visual merger output projections
+        # These provide visual features to intermediate text decoder layers
+        # Same logic as merger.linear_fc2: left rotation with R^T
+        if hasattr(config, 'vision_config') and hasattr(config.vision_config, 'deepstack_visual_indexes'):
+            num_deepstack_layers = len(config.vision_config.deepstack_visual_indexes)
+            for i in range(num_deepstack_layers):
+                left_rot[f"model.visual.deepstack_merger_list.{i}.linear_fc2"] = rot
+
+        pre_run = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
+
+        rot_pairs = {}
+
+        # Main rotation phase
+        left_rot = {}
+        right_rot = {}
+        # Add lm_head rotation (visual features will be rotated to match)
+        right_rot[f"lm_head"] = rot
+
+        for layer_idx, layer_type in zip(range(config.text_config.num_hidden_layers), config.text_config.layer_types):
+            # Attention: QKV right rotation, O left rotation
+
+            if "full_attention" in layer_type:
+                right_rot[f"model.language_model.layers.{layer_idx}.self_attn.q_proj"] = rot
+                right_rot[f"model.language_model.layers.{layer_idx}.self_attn.k_proj"] = rot
+                right_rot[f"model.language_model.layers.{layer_idx}.self_attn.v_proj"] = rot
+                left_rot[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"] = rot
+            elif "linear_attention" in layer_type:
+                right_rot[f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_qkv"] = rot
+                right_rot[f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_z"] = rot
+                right_rot[f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_b"] = rot
+                right_rot[f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_a"] = rot
+                left_rot[f"model.language_model.layers.{layer_idx}.linear_attn.out_proj"] = rot
+
+            # MoE experts rotation
+            # Also safe: contained within each layer
+            for i in range(config.text_config.num_experts):
+                right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
+                right_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
+                left_rot[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
+
+            right_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert.gate_proj"] = rot
+            right_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert.up_proj"] = rot
+            left_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert.down_proj"] = rot
+
+            # Expert gate (router)
+            right_rot[f"model.language_model.layers.{layer_idx}.mlp.gate"] = rot
+            right_rot[f"model.language_model.layers.{layer_idx}.mlp.shared_expert_gate"] = rot
+
+        rot_pairs['rot'] = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
+
+        return pre_run, rot_pairs

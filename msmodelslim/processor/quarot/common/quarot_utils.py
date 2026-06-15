@@ -164,13 +164,22 @@ def rotate_weight(weight: torch.Tensor,
 def fuse_ln_linear(layernorms: List[torch.nn.Module], linear_layers: List[torch.nn.Linear]) -> None:
     ln_data = []
     ln_bias_data = []
+
+    # Qwen3_5MoeRMSNorm: output = output * (1.0 + self.weight.float())
+    is_offset = "Qwen3_5MoeRMSNorm" in layernorms[0].__class__.__name__
     for ln in layernorms:
         if hasattr(ln, 'bias'):
             ln_bias_data.append(ln.bias.data)
         if ln.weight.dim() != 1:
             raise UnsupportedError("layernorm type is not supported! quarot rotate only support RMSNorm!",
                                 action="Please check the model's layernorm type!")
-        ln_data.append(ln.weight.data)
+        
+        if is_offset:
+            effective_weight = 1.0 + ln.weight.data.float()
+            ln_data.append(effective_weight)
+        else:
+            ln_data.append(ln.weight.data)
+
     ln_weight = torch.concat(ln_data, dim=0) if len(ln_data) > 1 else ln_data[0]
     ln_weight = ln_weight.to(dtype=GLOBAL_DTYPE)
     ln_bias = torch.concat(ln_bias_data, dim=0).to(dtype=GLOBAL_DTYPE) if len(ln_bias_data) > 1 else None
@@ -188,8 +197,9 @@ def fuse_ln_linear(layernorms: List[torch.nn.Module], linear_layers: List[torch.
             linear.bias.data = linear.bias.data + torch.matmul(current_weight, 
                                                                 ln_bias.to(device=current_weight.device))
             linear.bias.data = linear.bias.data.to(linear_dtype)
+    fill_value = 0.0 if is_offset else 1.0
     for ln in layernorms:
-        ln.weight.data.fill_(1.0)
+        ln.weight.data.fill_(fill_value)
         if hasattr(ln, 'bias'):
             ln.bias.data.fill_(0.0)
 
