@@ -11,6 +11,7 @@ metadata:
     a_bit: 4
     is_sparse: False
     fa_quant: True
+    fa_bit: 4
 
 w4a4_include: &w4a4_include
   - "*"
