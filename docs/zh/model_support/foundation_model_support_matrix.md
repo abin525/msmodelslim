@@ -837,7 +837,7 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
       <th>w8a8s(稀疏量化)<sup>1</sup></th>
       <th>w4a8</th>
       <th>w4a4c8</th>
-            <th>w4a4(w4a4f4)</th>
+            <th>w4a4f4</th>
     </tr>
   </thead>
   <tbody>
