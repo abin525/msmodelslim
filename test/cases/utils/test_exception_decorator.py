@@ -19,7 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 """
 msmodelslim.utils.exception_decorator 模块的单元测试（pytest 版）
 """
@@ -33,9 +32,7 @@ from multiprocessing.reduction import ForkingPickler
 
 import pytest
 
-from msmodelslim.utils.exception import (
-    UnexpectedError, ModelslimError, ConfigError, VersionError
-)
+from msmodelslim.utils.exception import UnexpectedError, ModelslimError, ConfigError, VersionError
 
 
 def _pickle_sample_fn():
@@ -77,9 +74,9 @@ def exception_decorator_mod(monkeypatch):
 def test_exception_handler_when_catch_specified_exception_then_convert_to_modelslim_error(exception_decorator_mod):
     """当捕获指定异常时，应转换为msModelSlim异常"""
 
-    @exception_decorator_mod.exception_handler("配置文件格式错误", ms_err_cls=ConfigError,
-                                               err_cls=ValueError,
-                                               action="请检查配置文件格式")
+    @exception_decorator_mod.exception_handler(
+        "配置文件格式错误", ms_err_cls=ConfigError, err_cls=ValueError, action="请检查配置文件格式"
+    )
     def test_function():
         raise ValueError("invalid literal for int() with base 10: 'abc'")
 
@@ -90,13 +87,13 @@ def test_exception_handler_when_catch_specified_exception_then_convert_to_models
 
 
 def test_exception_handler_when_catch_exception_with_keyword_then_convert_only_if_keyword_matches(
-        exception_decorator_mod):
+    exception_decorator_mod,
+):
     """使用关键字过滤时，仅匹配关键字的异常会被转换"""
 
-    @exception_decorator_mod.exception_handler("文件不存在", ms_err_cls=ConfigError,
-                                               err_cls=FileNotFoundError,
-                                               keyword="No such file",
-                                               action="请检查文件路径")
+    @exception_decorator_mod.exception_handler(
+        "文件不存在", ms_err_cls=ConfigError, err_cls=FileNotFoundError, keyword="No such file", action="请检查文件路径"
+    )
     def test_function(file_path):
         if "missing" in file_path:
             raise FileNotFoundError("No such file or directory: 'missing.txt'")
@@ -209,13 +206,14 @@ def test_exception_catcher_when_exception_occurs_then_preserve_original_context(
 
 
 def test_exception_handler_context_when_catch_specified_exception_then_convert_to_modelslim_error(
-        exception_decorator_mod):
+    exception_decorator_mod,
+):
     """上下文用法：捕获指定异常并转换为msModelSlim异常"""
 
     with pytest.raises(ConfigError) as exc:
-        with exception_decorator_mod.exception_handler("配置文件格式错误", ms_err_cls=ConfigError,
-                                                      err_cls=ValueError,
-                                                      action="请检查配置文件格式"):
+        with exception_decorator_mod.exception_handler(
+            "配置文件格式错误", ms_err_cls=ConfigError, err_cls=ValueError, action="请检查配置文件格式"
+        ):
             raise ValueError("invalid literal for int() with base 10: 'abc'")
     assert "配置文件格式错误" in str(exc.value)
     assert "请检查配置文件格式" in str(exc.value)
@@ -226,18 +224,24 @@ def test_exception_handler_context_when_keyword_used_then_convert_only_if_matche
 
     # 匹配关键字，转为 ConfigError
     with pytest.raises(ConfigError):
-        with exception_decorator_mod.exception_handler("文件不存在", ms_err_cls=ConfigError,
-                                                      err_cls=FileNotFoundError,
-                                                      keyword="No such file",
-                                                      action="请检查文件路径"):
+        with exception_decorator_mod.exception_handler(
+            "文件不存在",
+            ms_err_cls=ConfigError,
+            err_cls=FileNotFoundError,
+            keyword="No such file",
+            action="请检查文件路径",
+        ):
             raise FileNotFoundError("No such file or directory: 'missing.txt'")
 
     # 不匹配关键字，原异常透传
     with pytest.raises(FileNotFoundError):
-        with exception_decorator_mod.exception_handler("文件不存在", ms_err_cls=ConfigError,
-                                                      err_cls=FileNotFoundError,
-                                                      keyword="No such file",
-                                                      action="请检查文件路径"):
+        with exception_decorator_mod.exception_handler(
+            "文件不存在",
+            ms_err_cls=ConfigError,
+            err_cls=FileNotFoundError,
+            keyword="No such file",
+            action="请检查文件路径",
+        ):
             raise FileNotFoundError("Permission denied: 'readonly.txt'")
 
 
@@ -259,8 +263,7 @@ def test_exception_handler_context_when_other_exception_occurs_then_pass_through
             raise TypeError("类型错误")
 
 
-def test_exception_handler_context_when_no_set_args_then_use_original_exception_message(
-        exception_decorator_mod):
+def test_exception_handler_context_when_no_set_args_then_use_original_exception_message(exception_decorator_mod):
     """上下文用法：未设置自定义消息时应使用原始异常消息"""
 
     with pytest.raises(ConfigError) as exc:
@@ -288,9 +291,7 @@ def _forking_pickle_roundtrip(obj):
 def test_exception_handler_decorated_function_is_picklable(exception_decorator_mod):
     """装饰后的函数应可被 mp.spawn 使用的 ForkingPickler 序列化"""
 
-    decorated = exception_decorator_mod.exception_handler(
-        err_cls=ValueError, ms_err_cls=ConfigError
-    )(_pickle_sample_fn)
+    decorated = exception_decorator_mod.exception_handler(err_cls=ValueError, ms_err_cls=ConfigError)(_pickle_sample_fn)
 
     restored = _forking_pickle_roundtrip(decorated)
     assert restored() == "ok"
