@@ -306,9 +306,9 @@ def test_exception_handler_decorated_function_is_picklable(exception_decorator_m
 def test_exception_handler_function_with_default_args_is_picklable(exception_decorator_mod):
     """模块级带默认参数的函数装饰后应可 pickle（贴近 adapter 方法签名）"""
 
-    decorated = exception_decorator_mod.exception_handler(
-        err_cls=ValueError, ms_err_cls=ConfigError
-    )(_pickle_fn_with_defaults)
+    decorated = exception_decorator_mod.exception_handler(err_cls=ValueError, ms_err_cls=ConfigError)(
+        _pickle_fn_with_defaults
+    )
 
     restored = _forking_pickle_roundtrip(decorated)
     assert restored(5) == 15
@@ -318,9 +318,9 @@ def test_exception_handler_function_with_default_args_is_picklable(exception_dec
 def test_exception_handler_decorated_lambda_is_not_picklable(exception_decorator_mod):
     """lambda 非 base_loader 装饰路径，标准 pickle 不支持"""
 
-    decorated = exception_decorator_mod.exception_handler(
-        err_cls=ValueError, ms_err_cls=ConfigError
-    )(lambda: "lambda_ok")
+    decorated = exception_decorator_mod.exception_handler(err_cls=ValueError, ms_err_cls=ConfigError)(
+        lambda: "lambda_ok"
+    )
 
     with pytest.raises((TypeError, pickle.PicklingError, AttributeError)):
         _forking_pickle_roundtrip(decorated)
