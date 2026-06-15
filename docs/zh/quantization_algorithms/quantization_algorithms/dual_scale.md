@@ -40,7 +40,7 @@ $$W_{dualscaled\_q\_dq} = \text{dequantize}(W_{quantized}, S_{inner\_w})$$
 乘以模型初始化时固化的外层权重尺度 `weight_dual_scale` ($S_{dual\_w}$):
 $$W_{q\_dq} = W_{dualscaled\_q\_dq} \times S_{dual\_w}$$
 
-#### 3. 矩阵乘法矩阵 (Linear Inverted)
+### 3. 矩阵乘法矩阵 (Linear Inverted)
 
 $$\text{Output} = X_{q\_dq} \cdot W_{q\_dq}^T + \text{bias}$$
 
