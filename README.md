@@ -26,13 +26,13 @@
 
 ### 🗓️ 2026年6月
 
+- msModelSlim 支持 DeepSeek-V4-Pro W8A8/W4A8 量化
 - msModelSlim 支持 InternVL3_5-38B W8A8 量化
 - msModelSlim 支持 InternVL3_5-241B-A28B W8A8 量化
 - msModelSlim 支持 Kimi-K2.6 W4A8 量化
 
 ### 🗓️ 2026年4月
 
-- msModelSlim 支持 DeepSeek-V4-Pro W8A8/W4A8 量化
 - msModelSlim 支持 DeepSeek-V4-Flash W8A8 量化
 - msModelSlim 支持 Kimi-K2.5 W4A8 量化
 
