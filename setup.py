@@ -35,17 +35,24 @@ def _ensure_data_symlinks():
     for d in ('config', 'lab_practice', 'lab_calib'):
         link = os.path.join(ms_dir, d)
         target = os.path.join(pkg_dir, d)
+
+        # 已是最新符号链接则跳过
+        if os.path.islink(link) and os.readlink(link) == os.path.relpath(target, ms_dir):
+            continue
+
+        # 清理旧的符号链接或 copytree 残留目录
+        if os.path.islink(link):
+            os.unlink(link)
+        elif os.path.exists(link):
+            shutil.rmtree(link)
+
+        # 优先创建符号链接（Windows 也尝试，可能因权限失败）
         try:
-            if os.path.islink(link):
-                if os.readlink(link) != os.path.relpath(target, ms_dir):
-                    os.unlink(link)
-                    os.symlink(os.path.relpath(target, ms_dir), link)
-            elif not os.path.exists(link):
-                os.symlink(os.path.relpath(target, ms_dir), link)
+            os.symlink(os.path.relpath(target, ms_dir), link)
         except OSError:
-            # Windows 可能无符号链接权限，降级为目录拷贝
-            if os.path.exists(target) and not os.path.exists(link):
+            if os.path.exists(target):
                 shutil.copytree(target, link)
+                logging.warning("Failed to create symlink for '%s', using directory copy instead.", d)
 
 
 class _DevelopWithSymlinks(_develop):
