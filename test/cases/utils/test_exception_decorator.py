@@ -17,10 +17,8 @@ EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
 MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
-"""
 
-"""
-msmodelslim.utils.exception_decorator 模块的单元测试（pytest 版）
+msmodelslim.utils.exception_decorator 模块的单元测试（pytest 版）。
 """
 
 import importlib
@@ -33,6 +31,8 @@ from multiprocessing.reduction import ForkingPickler
 import pytest
 
 from msmodelslim.utils.exception import UnexpectedError, ModelslimError, ConfigError, VersionError
+
+# pylint: disable=redefined-outer-name
 
 
 def _pickle_sample_fn():
@@ -149,7 +149,7 @@ def test_exception_handler_when_use_default_parameters_then_work_correctly(excep
 
     @exception_decorator_mod.exception_handler()
     def test_function():
-        raise Exception("测试异常")
+        raise RuntimeError("测试异常")
 
     with pytest.raises(ModelslimError) as exc:
         test_function()
@@ -277,7 +277,7 @@ def test_exception_handler_context_when_use_default_parameters_then_work_correct
 
     with pytest.raises(ModelslimError) as exc:
         with exception_decorator_mod.exception_handler():
-            raise Exception("测试异常")
+            raise RuntimeError("测试异常")
     assert "测试异常" in str(exc.value)
 
 
