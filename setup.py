@@ -53,9 +53,9 @@ def _ensure_data_symlinks():
             if os.path.exists(target):
                 shutil.copytree(target, link)
                 logging.warning("Failed to create symlink for '%s', using directory copy instead. "
-                                "Config changes must be made in the source directory (%s), "
-                                "not in the copied directory under msmodelslim/.",
-                                d, target)
+                                "Debug by modifying files under msmodelslim/%s/, but sync changes "
+                                "back to %s before committing.",
+                                d, d, target)
 
 
 class _DevelopWithSymlinks(_develop):
