@@ -25,14 +25,29 @@ msmodelslim.utils.exception_decorator 模块的单元测试（pytest 版）
 """
 
 import importlib
+import io
+import pickle
 import sys
 import types
+from multiprocessing.reduction import ForkingPickler
 
 import pytest
 
 from msmodelslim.utils.exception import (
-    UnexpectedError, ModelslimError, ConfigError
+    UnexpectedError, ModelslimError, ConfigError, VersionError
 )
+
+
+def _pickle_sample_fn():
+    return "ok"
+
+
+class _PickleDummyAdapter:
+    def init_model(self):
+        return "model"
+
+    def load_weights(self):
+        return "weights"
 
 
 @pytest.fixture()
@@ -261,3 +276,39 @@ def test_exception_handler_context_when_use_default_parameters_then_work_correct
         with exception_decorator_mod.exception_handler():
             raise Exception("测试异常")
     assert "测试异常" in str(exc.value)
+
+
+def _forking_pickle_roundtrip(obj):
+    buf = io.BytesIO()
+    ForkingPickler(buf, pickle.HIGHEST_PROTOCOL).dump(obj)
+    buf.seek(0)
+    return pickle.load(buf)  # nosec B301
+
+
+def test_exception_handler_decorated_function_is_picklable(exception_decorator_mod):
+    """装饰后的函数应可被 mp.spawn 使用的 ForkingPickler 序列化"""
+
+    decorated = exception_decorator_mod.exception_handler(
+        err_cls=ValueError, ms_err_cls=ConfigError
+    )(_pickle_sample_fn)
+
+    restored = _forking_pickle_roundtrip(decorated)
+    assert restored() == "ok"
+
+
+def test_exception_handler_dynamic_setattr_on_instance_is_picklable(exception_decorator_mod):
+    """模拟 base_loader 对实例方法 setattr 后，实例应可被序列化"""
+
+    adapter = _PickleDummyAdapter()
+    handler = exception_decorator_mod.exception_handler(
+        err_cls=Exception,
+        ms_err_cls=VersionError,
+        action="transformers==4.51.0",
+    )
+    for attr_name in ("init_model", "load_weights"):
+        decorated = handler(getattr(adapter, attr_name))
+        setattr(adapter, attr_name, decorated)
+
+    restored = _forking_pickle_roundtrip(adapter)
+    assert restored.init_model() == "model"
+    assert restored.load_weights() == "weights"
