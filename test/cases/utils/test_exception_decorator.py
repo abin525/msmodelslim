@@ -297,7 +297,7 @@ def test_exception_handler_decorated_function_is_picklable(exception_decorator_m
     assert restored() == "ok"
 
 
-def test_exception_handler_dynamic_setattr_on_instance_is_picklable(exception_decorator_mod):
+def test_exception_handler_setattr_on_instance_is_picklable(exception_decorator_mod):
     """模拟 base_loader 对实例方法 setattr 后，实例应可被序列化"""
 
     adapter = _PickleDummyAdapter()

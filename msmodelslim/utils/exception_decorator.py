@@ -19,12 +19,17 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+from __future__ import annotations
+
 import traceback
 import types
 from functools import wraps
-from typing import Any, Callable, Optional, Tuple
+from typing import TYPE_CHECKING, Tuple
 
 from typing_extensions import Type
+
+if TYPE_CHECKING:
+    from typing import Any, Callable, Optional
 
 from msmodelslim.utils.config import msmodelslim_config
 from msmodelslim.utils.exception import UnexpectedError, ModelslimError
@@ -52,8 +57,8 @@ def get_action_report() -> str:
 def _rebuild_exception_handler_callable(
     func: Callable[..., Any],
     receiver: Optional[Any],
-    handler: '_ExceptionHandler',
-) -> '_ExceptionHandlerCallable':
+    handler: _ExceptionHandler,
+) -> _ExceptionHandlerCallable:
     if receiver is not None:
         return _ExceptionHandlerCallable(types.MethodType(func, receiver), handler)
     return _ExceptionHandlerCallable(func, handler)
@@ -62,7 +67,7 @@ def _rebuild_exception_handler_callable(
 class _ExceptionHandlerCallable:
     """Picklable decorator result; replaces the former nested local wrapper."""
 
-    def __init__(self, func: Callable[..., Any], handler: '_ExceptionHandler'):
+    def __init__(self, func: Callable[..., Any], handler: _ExceptionHandler):
         self._handler = handler
         if isinstance(func, types.MethodType):
             # Store unbound function + receiver explicitly; bound methods are awkward to pickle
