@@ -348,7 +348,9 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        self._set_quant_type("W8A8")
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
+            self.json_append[ValidJsonExt.JSON_APPEND] = dict()
+        self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8"
 
     @save_this_rank_only()
     def on_w8a8_dynamic_per_channel(self, prefix: str, module: qir.W8A8DynamicPerChannelFakeQuantLinear):
@@ -362,7 +364,9 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        self._set_quant_type("W8A8_DYNAMIC")
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
+            self.json_append[ValidJsonExt.JSON_APPEND] = dict()
+        self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8_DYNAMIC"
 
     @save_this_rank_only()
     def on_w8a8_mx_dynamic_per_block(self, prefix: str, module: qir.W8A8MXDynamicPerBlockFakeQuantLinear):
@@ -381,7 +385,9 @@ class MindIEFormatSaver(AutoSaverProcessor):
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
 
-        self._set_quant_type("W8A8_MXFP8")
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
+            self.json_append[ValidJsonExt.JSON_APPEND] = dict()
+        self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W8A8_MXFP8"
 
     @save_this_rank_only()
     def on_w4a4_mx_dynamic_per_block(self, prefix: str, module: qir.W4A4MXDynamicPerBlockFakeQuantLinear):
@@ -399,7 +405,9 @@ class MindIEFormatSaver(AutoSaverProcessor):
             )
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
-        self._set_quant_type("W4A4_MXFP4")
+        if ValidJsonExt.JSON_APPEND not in self.json_append:
+            self.json_append[ValidJsonExt.JSON_APPEND] = dict()
+        self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W4A4_MXFP4"
 
     def on_w4a4_mx_dynamic_dual_scale(self, prefix: str, module: qir.W4A4MXDynamicDualScaleFakeQuantLinear):
         with torch.device(module.weight.device):
@@ -420,25 +428,10 @@ class MindIEFormatSaver(AutoSaverProcessor):
             )
             if module.bias is not None:
                 self.write_tensor(prefix + ".bias", "FLOAT", module.bias.to(torch.float32))
-        self._set_quant_type("W4A4_MXFP4_DUALSCALE")
 
-    @staticmethod
-    def _prioritize_quant_type(current: Optional[str], candidate: str) -> str:
-        """选择优先级更高的 model_quant_type。W4A4 > W8A8 混合场景下以 W4A4 为准。"""
-        _PRIORITY = ["W4A4_MXFP4", "W4A4_MXFP4_DUALSCALE", "W8A8_MXFP8", "W8A8_DYNAMIC", "W8A8"]
-        if current is None:
-            return candidate
-        cur_idx = _PRIORITY.index(current) if current in _PRIORITY else len(_PRIORITY)
-        cand_idx = _PRIORITY.index(candidate) if candidate in _PRIORITY else len(_PRIORITY)
-        return candidate if cand_idx < cur_idx else current
-
-    def _set_quant_type(self, quant_type: str):
         if ValidJsonExt.JSON_APPEND not in self.json_append:
             self.json_append[ValidJsonExt.JSON_APPEND] = dict()
-        current = self.json_append[ValidJsonExt.JSON_APPEND].get('model_quant_type')
-        self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = self._prioritize_quant_type(
-            current, quant_type
-        )
+        self.json_append[ValidJsonExt.JSON_APPEND]['model_quant_type'] = "W4A4_MXFP4_DUALSCALE"
 
     def on_online_rotation_wrapper(self, prefix: str, module: qir.OnlineRotationWrapper):
         """
