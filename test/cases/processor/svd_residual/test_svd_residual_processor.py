@@ -20,8 +20,8 @@ class DummyLogger:
     def __init__(self):
         self.messages: List[str] = []
 
-    def warning(self, msg: str) -> None:
-        self.messages.append(msg)
+    def warning(self, msg: str, *args) -> None:
+        self.messages.append(msg % args if args else msg)
 
 
 class SimpleModel(nn.Module):
