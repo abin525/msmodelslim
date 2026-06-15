@@ -1,4 +1,4 @@
-# 提交前请阅读 [CONTRIBUTING.md](https://gitcode.com/Ascend/msmodelslim/blob/master/docs/zh/appendix/CONTRIBUTING.md)，开发者文档：[模型接入指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/developer_guide/integrating_models/)
+# 提交前请阅读 [CONTRIBUTING.md](https://gitcode.com/Ascend/msmodelslim/blob/master/docs/zh/appendix/CONTRIBUTING.md)
 
 **PR 标题前缀：** `[Feature]` | `[Bugfix]` | `[Doc]` | `[Test]`（与 CONTRIBUTING 一致）
 
