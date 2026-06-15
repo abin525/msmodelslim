@@ -39,9 +39,15 @@ def _pickle_sample_fn():
     return "ok"
 
 
+def _pickle_fn_with_defaults(x, y=10):
+    return x + y
+
+
 class _PickleDummyAdapter:
-    def init_model(self):
-        return "model"
+    def init_model(self, device=None):
+        if device is None:
+            return "model"
+        return f"model-{device}"
 
     def load_weights(self):
         return "weights"
@@ -297,6 +303,29 @@ def test_exception_handler_decorated_function_is_picklable(exception_decorator_m
     assert restored() == "ok"
 
 
+def test_exception_handler_function_with_default_args_is_picklable(exception_decorator_mod):
+    """模块级带默认参数的函数装饰后应可 pickle（贴近 adapter 方法签名）"""
+
+    decorated = exception_decorator_mod.exception_handler(
+        err_cls=ValueError, ms_err_cls=ConfigError
+    )(_pickle_fn_with_defaults)
+
+    restored = _forking_pickle_roundtrip(decorated)
+    assert restored(5) == 15
+    assert restored(5, y=20) == 25
+
+
+def test_exception_handler_decorated_lambda_is_not_picklable(exception_decorator_mod):
+    """lambda 非 base_loader 装饰路径，标准 pickle 不支持"""
+
+    decorated = exception_decorator_mod.exception_handler(
+        err_cls=ValueError, ms_err_cls=ConfigError
+    )(lambda: "lambda_ok")
+
+    with pytest.raises((TypeError, pickle.PicklingError, AttributeError)):
+        _forking_pickle_roundtrip(decorated)
+
+
 def test_exception_handler_setattr_on_instance_is_picklable(exception_decorator_mod):
     """模拟 base_loader 对实例方法 setattr 后，实例应可被序列化"""
 
@@ -312,4 +341,5 @@ def test_exception_handler_setattr_on_instance_is_picklable(exception_decorator_
 
     restored = _forking_pickle_roundtrip(adapter)
     assert restored.init_model() == "model"
+    assert restored.init_model(device="npu") == "model-npu"
     assert restored.load_weights() == "weights"
