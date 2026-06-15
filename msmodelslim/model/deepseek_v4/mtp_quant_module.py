@@ -22,11 +22,9 @@ See the Mulan PSL v2 for more details.
 import os
 
 import torch
-import torch.nn as nn
+from torch import nn
 from safetensors import safe_open
-from safetensors.torch import load_file
 
-from ascend_utils.common.security.path import get_valid_read_path
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.security import json_safe_load
 from msmodelslim.utils.exception import UnexpectedError
@@ -47,7 +45,7 @@ def remove_zero_and_shift(matrix):
     # Step 2: 构造掩码，标记要保留的元素（排除每行的第一个 0）
     # 生成一个 [n, m] 的坐标矩阵，标记每列是否等于 zero_pos
     col_indices = torch.arange(m, device=matrix.device).expand(n, -1)  # [n, m]
-    mask = (col_indices != zero_pos.unsqueeze(1))  # [n, m]
+    mask = col_indices != zero_pos.unsqueeze(1)  # [n, m]
 
     # Step 3: 用掩码筛选元素（自动展平，需要重新调整形状）
     filtered = matrix[mask].view(n, m - 1)  # [n, m-1]
@@ -61,9 +59,7 @@ def remove_zero_and_shift(matrix):
 class SharedHead(nn.Module):
     def __init__(self, config):
         super().__init__()
-        self.norm = NewModelRMSNorm(
-            config.dim, eps=1e-06
-        )
+        self.norm = NewModelRMSNorm(config.dim, eps=1e-06)
         self.head = nn.Linear(config.dim, config.vocab_size, bias=False)
 
     def forward(self, hidden_states):
@@ -92,9 +88,7 @@ class NewModelRMSNorm(nn.Module):
 class NewModelEmbedding(nn.Module):
     def __init__(self, vocab_size, hidden_size):
         super().__init__()
-        self.tok_emb = nn.Embedding(
-            vocab_size, hidden_size
-        )
+        self.tok_emb = nn.Embedding(vocab_size, hidden_size)
 
     def forward(self, input_ids):
         return self.tok_emb(input_ids)
@@ -103,31 +97,15 @@ class NewModelEmbedding(nn.Module):
 class MTPLayer(nn.Module):
     def __init__(self, config):
         super().__init__()
-        self.enorm = NewModelRMSNorm(
-            config.dim, eps=1e-06
-        )
-        self.hnorm = NewModelRMSNorm(
-            config.dim, eps=1e-06
-        )
-        self.e_proj = nn.Linear(
-            config.dim,
-            config.dim,
-            bias=False
-        )
-        self.h_proj = nn.Linear(
-            config.dim,
-            config.dim,
-            bias=False
-        )
+        self.enorm = NewModelRMSNorm(config.dim, eps=1e-06)
+        self.hnorm = NewModelRMSNorm(config.dim, eps=1e-06)
+        self.e_proj = nn.Linear(config.dim, config.dim, bias=False)
+        self.h_proj = nn.Linear(config.dim, config.dim, bias=False)
 
         self.head = nn.Linear(config.dim, config.vocab_size, bias=False)
-        self.norm = NewModelRMSNorm(
-            config.dim, eps=1e-06
-        )
+        self.norm = NewModelRMSNorm(config.dim, eps=1e-06)
 
-        self.emb = NewModelEmbedding(
-            config.vocab_size, config.dim
-        )
+        self.emb = NewModelEmbedding(config.vocab_size, config.dim)
 
         hc_mult = config.hc_mult
         hc_dim = hc_mult * config.dim
@@ -147,8 +125,8 @@ def get_shared_weight(model_path, key):
 
     weight_path = os.path.join(model_path, index_data["weight_map"][key])
     with safe_open(weight_path, framework='pt', device='cpu') as f:
-        weight = f.get_tensor(key)   
-    
+        weight = f.get_tensor(key)
+
     return weight
 
 
