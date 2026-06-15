@@ -71,8 +71,8 @@ from ascend_utils.common.security.pytorch import safe_torch_load
 from msmodelslim.pytorch.quant.ptq_tools import Calibrator, QuantConfig
 
 pipe = StableDiffusion3Pipeline.from_pretrained(
-    "/stable-diffusion-3-medium-diffusers/", 
-    torch_dtype=torch.float16, 
+    "/stable-diffusion-3-medium-diffusers/",
+    torch_dtype=torch.float16,
     local_files_only=True
     ).to("npu") #模型路径
 pipe.set_progress_bar_config(disable=True)
@@ -120,7 +120,7 @@ class Listener(torch.nn.Module):
         super(Listener, self).__init__()
         self.module = module
         self.inputs = []
-    
+
     def forward(self, *args, **kwargs):
         sample = {}
         for k in kwargs:
@@ -132,8 +132,8 @@ class Listener(torch.nn.Module):
         return self.module(*args, **kwargs)
 
 pipe = StableDiffusion3Pipeline.from_pretrained(
-    "path_to_stable-diffusion-3-medium-diffusers", 
-    torch_dtype=torch.float16, 
+    "path_to_stable-diffusion-3-medium-diffusers",
+    torch_dtype=torch.float16,
     local_files_only=True
     )
 pipe.to("npu")  # 使用gpu时则为pipe.to("cuda")
@@ -172,7 +172,7 @@ ONNX模型的量化可以采用不同的模式，包括Label-Free和Data-Free模
 
 - Label-Free模式
     在Label-Free模式下，量化过程需要少量的数据集来校准量化因子。这种模式允许量化工具根据实际数据分布调整量化参数，从而提高量化后的模型精度。当前以Label-Free模式（以post_training_quant接口为例）为例演示量化步骤。
-    
+
 ### 使用前准备
 
 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../getting_started/install_guide.md)。
@@ -216,7 +216,7 @@ shut_down_structures参数指定需关闭优化的图结构。同时，在图优
 如下命令如果使用非root用户安装，需要在安装命令后加上--user，例如：pip3 install onnx --user。
 
 ```bash
-pip3 install numpy              #Python版本为3.7.5至3.8时（包含3.7.5版本），numpy版本大于等于1.21.6；Python版本为3.8及以上时， numpy版本需大于等于1.23.0
+pip3 install numpy              #Python版本为3.8及以上时， numpy版本需大于等于1.23.0
 pip3 install onnx               #部分版本存在安全漏洞，建议使用 >=1.16.2版本
 pip3 install onnxruntime        #需大于等于1.14.1版本
 pip3 install torch==2.1.0       #支持2.1.0，须为CPU版本的torch
@@ -610,7 +610,7 @@ save_onnx_name='./resnet50.onnx'
 dummy_input = torch.ones([args.batch_size, 3, 224, 224]).type(torch.float32)
 saved_ckpt = args.quant_ckpt
 input_names=['input1']
-save_qsin_qat_model(model, save_onnx_name, dummy_input, saved_ckpt, input_names)  
+save_qsin_qat_model(model, save_onnx_name, dummy_input, saved_ckpt, input_names)
 ```
 
 6.执行量化脚本，获取量化后的onnx模型。
