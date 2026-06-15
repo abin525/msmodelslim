@@ -18,47 +18,47 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-import json
+
 import os.path
-from collections import defaultdict
-from functools import lru_cache
-from typing import List, Any, Generator, Optional, Tuple, Dict, Union
+from typing import List, Any, Generator, Optional, Tuple, Dict
 from unittest.mock import patch
 
 import torch
 import torch.distributed as dist
-from safetensors import safe_open
 from torch import nn
-from tqdm import tqdm
 
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
-from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
-from msmodelslim.model.deepseek_v3.quarot import get_ln_fuse_map, get_rotate_map
+from msmodelslim.core.graph import AdapterConfig, MappingConfig
 from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
-from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_32G
+from msmodelslim.utils.security import json_safe_load
 from .convert_fp8_to_bf16 import auto_dequant_state_dict
 from .model import Transformer, ModelArgs, Block
 from .mtp_quant_module import get_mtp_layer, wrap_mtp_decoder, remove_zero_and_shift
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, TransformersForwardBreak
 from ..common.transformers import TransformersModel
 from ..common.weight_helper import get_state_dict
-from ..interface_hub import ModelSlimPipelineInterfaceV1, FlexSmoothQuantInterface, IterSmoothInterface, \
-    AscendV1SaveInterface
+from ..interface_hub import (
+    ModelSlimPipelineInterfaceV1,
+    FlexSmoothQuantInterface,
+    IterSmoothInterface,
+    AscendV1SaveInterface,
+)
 
 
 @logger_setter("msmodelslim.model.deepseek_v4")
-class DeepSeekV4ModelAdapter(TransformersModel,
-                              ModelInfoInterface,
-                              ModelSlimPipelineInterfaceV1,
-                              IterSmoothInterface,
-                              FlexSmoothQuantInterface,
-                              QuaRotInterface,
-                              AscendV1SaveInterface
-                              ):
+class DeepSeekV4ModelAdapter(  # pylint: disable=too-many-ancestors
+    TransformersModel,
+    ModelInfoInterface,
+    ModelSlimPipelineInterfaceV1,
+    IterSmoothInterface,
+    FlexSmoothQuantInterface,
+    QuaRotInterface,
+    AscendV1SaveInterface,
+):
     def get_model_pedigree(self) -> str:
         return 'deepseek_v4'
 
@@ -72,7 +72,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         torch.set_default_dtype(torch.bfloat16)
         n_mtp = getattr(self.config, 'n_mtp_layers', 0)
         total = self.config.num_hidden_layers + n_mtp
-        get_logger().info(f"Model with {self.config.num_hidden_layers} layers + {n_mtp} MTP = {total} total")
+        get_logger().info("Model with %s layers + %s MTP = %s total", self.config.num_hidden_layers, n_mtp, total)
 
         origin = self.config.num_hidden_layers
 
@@ -86,7 +86,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         auto_dequant_state_dict("", state_dict, str(self.model_path))
         model.load_state_dict(state_dict)
         model.eval()
-        get_logger().info(f"Create model with {self.config.num_hidden_layers} layers successfully at first")
+        get_logger().info("Create model with %s layers successfully at first", self.config.num_hidden_layers)
         return model
 
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
@@ -98,14 +98,17 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
         def break_hook(module: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
             nonlocal first_block_input
-            first_block_input = (hook_args, hook_kwargs,)
+            first_block_input = (
+                hook_args,
+                hook_kwargs,
+            )
             raise TransformersForwardBreak()
 
         remove_handler = model.layers[0].register_forward_pre_hook(break_hook, with_kwargs=True, prepend=True)
 
         # 执行一次前向传播以获取输入
         try:
-            if isinstance(inputs, list) or isinstance(inputs, tuple):
+            if isinstance(inputs, (list, tuple)):
                 model(inputs[0])
             elif isinstance(inputs, dict):
                 model(**inputs)
@@ -135,11 +138,9 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             h = yield ProcessRequest(name, block, args, kwargs)
             args = (h, start_pos, input_ids)
 
-    def mtp_preprocess(self,
-                       model: nn.Module,
-                       mtp_decoder: nn.Module,
-                       args: Tuple[Any, Any],
-                       kwargs: Dict[str, Any]) -> Tuple[Tuple[Any, Any], Dict[str, Any]]:
+    def mtp_preprocess(
+        self, model: nn.Module, mtp_decoder: nn.Module, args: Tuple[Any, Any], kwargs: Dict[str, Any]
+    ) -> Tuple[Tuple[Any, Any], Dict[str, Any]]:
         def wrap_device(module: nn.Module):
             def auto_module(arg):
                 module.to('npu')
@@ -159,12 +160,15 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         ####################### MTP LAYER ######################
         # input_ids = inputs['input_ids'] if isinstance(inputs, dict) else inputs[0]
         input_ids_mtp = remove_zero_and_shift(input_ids)
-        position_ids = torch.arange(
-            0,
-            input_ids_mtp.shape[-1],
-            dtype=torch.long,
-            device=input_ids.device,
-        ) + 1
+        position_ids = (
+            torch.arange(
+                0,
+                input_ids_mtp.shape[-1],
+                dtype=torch.long,
+                device=input_ids.device,
+            )
+            + 1
+        )
         position_ids = position_ids.unsqueeze(0)
         input_ids_mtp[:, -1] = logits.argmax(dim=1)
 
@@ -180,9 +184,9 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         hidden_states_mtp = torch.add(input_embeds_mtp, hidden_states_mtp)
         # hidden_states_mtp = wrap_device(mtp_decoder.norm)(hidden_states_mtp)
         hc_mult = mtp_decoder.hc_head_base.shape[0]
-        hidden_states_mtp = hidden_states_mtp.unsqueeze(2).repeat(1, 1, hc_mult, 1) # [b, s, hc_mult, d]
+        hidden_states_mtp = hidden_states_mtp.unsqueeze(2).repeat(1, 1, hc_mult, 1)  # [b, s, hc_mult, d]
 
-        return (hidden_states_mtp, start_pos+1, input_ids), kwargs
+        return (hidden_states_mtp, start_pos + 1, input_ids), kwargs
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
@@ -192,86 +196,99 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         expert_start, expert_end, _ = self._get_local_expert_range()
 
         for prefix, layer_or_mtp_idx, ratio, is_mtp in self._iter_layers_and_mtp():
-            #============================ MOE =========================
+            # ============================ MOE =========================
             # Shared Experts
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="up-down",
-                    mapping=MappingConfig(
-                        source=f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w3",
-                        targets=[f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w2"]
-                    )
-                )
-            ])
-
-            # Routed Experts (only local experts for EP)
-            for expert in range(expert_start, expert_end):
-                adapter_config.extend([
+            adapter_config.extend(
+                [
                     AdapterConfig(
                         subgraph_type="up-down",
                         mapping=MappingConfig(
-                            source=f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{expert}.w3",
-                            targets=[f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{expert}.w2"]
-                        )
+                            source=f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w3",
+                            targets=[f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w2"],
+                        ),
                     )
-                ])
+                ]
+            )
+
+            # Routed Experts (only local experts for EP)
+            for expert in range(expert_start, expert_end):
+                adapter_config.extend(
+                    [
+                        AdapterConfig(
+                            subgraph_type="up-down",
+                            mapping=MappingConfig(
+                                source=f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{expert}.w3",
+                                targets=[f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{expert}.w2"],
+                            ),
+                        )
+                    ]
+                )
 
             # ======================== Attention ========================
             # Linear-Linear
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="linear-linear",
-                    mapping=MappingConfig(
-                        source=f"{prefix}.{layer_or_mtp_idx}.attn.wo_a",
-                        targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wo_b"]
+            adapter_config.extend(
+                [
+                    AdapterConfig(
+                        subgraph_type="linear-linear",
+                        mapping=MappingConfig(
+                            source=f"{prefix}.{layer_or_mtp_idx}.attn.wo_a",
+                            targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wo_b"],
+                        ),
                     )
-                )
-            ])
+                ]
+            )
 
             # Norm-Linear by ratio
             if ratio <= 1:
                 input_norm_mapping_config = MappingConfig(
                     source=f"{prefix}.{layer_or_mtp_idx}.attn_norm",
-                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.wkv"]
+                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a", f"{prefix}.{layer_or_mtp_idx}.attn.wkv"],
                 )
                 qa_norm_mapping_config = MappingConfig(
                     source=f"{prefix}.{layer_or_mtp_idx}.attn.q_norm",
-                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b"]
+                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b"],
                 )
             elif ratio == 4:
                 input_norm_mapping_config = MappingConfig(
                     source=f"{prefix}.{layer_or_mtp_idx}.attn_norm",
-                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.indexer.weights_proj",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wgate",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wkv"]
+                    targets=[
+                        f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
+                        f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
+                        f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate",
+                        f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv",
+                        f"{prefix}.{layer_or_mtp_idx}.attn.indexer.weights_proj",
+                        f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wgate",
+                        f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wkv",
+                    ],
                 )
                 qa_norm_mapping_config = MappingConfig(
                     source=f"{prefix}.{layer_or_mtp_idx}.attn.q_norm",
-                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.indexer.wq_b"]
+                    targets=[
+                        f"{prefix}.{layer_or_mtp_idx}.attn.wq_b",
+                        f"{prefix}.{layer_or_mtp_idx}.attn.indexer.wq_b",
+                    ],
                 )
             else:
                 input_norm_mapping_config = MappingConfig(
                     source=f"{prefix}.{layer_or_mtp_idx}.attn_norm",
-                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate",
-                            f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv"]
+                    targets=[
+                        f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
+                        f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
+                        f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate",
+                        f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv",
+                    ],
                 )
                 qa_norm_mapping_config = MappingConfig(
                     source=f"{prefix}.{layer_or_mtp_idx}.attn.q_norm",
-                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b"]
+                    targets=[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b"],
                 )
 
-            adapter_config.extend([
-                AdapterConfig(subgraph_type="norm-linear", mapping=input_norm_mapping_config),
-                AdapterConfig(subgraph_type="norm-linear", mapping=qa_norm_mapping_config),
-            ])
+            adapter_config.extend(
+                [
+                    AdapterConfig(subgraph_type="norm-linear", mapping=input_norm_mapping_config),
+                    AdapterConfig(subgraph_type="norm-linear", mapping=qa_norm_mapping_config),
+                ]
+            )
 
         return adapter_config
 
@@ -283,7 +300,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             # these initializations is not necessary because we will load it from the state_dict
             # and these initializations will cost too much time because the DeepSeekV3's decoder layer is too large
             with patch.object(nn.Linear, 'reset_parameters', lambda _self: None):
-                get_logger().info(f'Creating decoder layer {idx}')
+                get_logger().info('Creating decoder layer %s', idx)
                 module_list: nn.ModuleList = model.layers
                 template_module = module_list[0]
                 decoder = template_module.__class__(layer_id=idx, args=self.config)
@@ -293,7 +310,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 decoder.load_state_dict(state_dict)
                 decoder.eval()
                 module_list.append(decoder)
-                get_logger().info(f'Create decoder layer {idx} successfully')
+                get_logger().info('Create decoder layer %s successfully', idx)
         return decoder
 
     def load_mtp_decoder_if_not_exist(self, model: nn.Module, layer_prefix: str, mtp_idx: int):
@@ -301,7 +318,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             mtp_block = model.mtp[mtp_idx]
         except (IndexError, AttributeError):
             with patch.object(nn.Linear, 'reset_parameters', lambda _self: None):
-                get_logger().info(f'Creating MTP decoder layer {mtp_idx}')
+                get_logger().info('Creating MTP decoder layer %s', mtp_idx)
                 layer_id = self.config.num_hidden_layers + mtp_idx
                 mtp_block = Block(layer_id, self.config)
 
@@ -318,7 +335,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
 
                 mtp_block.eval()
                 model.mtp.append(mtp_block)
-                get_logger().info(f'Create MTP decoder layer {mtp_idx} successfully')
+                get_logger().info('Create MTP decoder layer %s successfully', mtp_idx)
         return mtp_block
 
     def generate_decoder_layer(self, model: nn.Module):
@@ -372,20 +389,14 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             yield "mtp", mtp_idx, 1, True
 
     def get_ln_fuse_map(self):
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
-        elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
-            expert_num = self.config.n_routed_experts
-
         pre_ln_linear_map = {}
-        #=========================== GLOBAL ==============================
+        # =========================== GLOBAL ==============================
         pre_ln_linear_map['norm'] = ['head']
 
         expert_start, expert_end, _ = self._get_local_expert_range()
         ln_linear_map = {}
         for prefix, layer_or_mtp_idx, ratio, is_mtp in self._iter_layers_and_mtp():
-
-            #============================ MOE =========================
+            # ============================ MOE =========================
             # Only include local experts for EP mode
             ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.ffn_norm"] = [
                 f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{i}.{proj}"
@@ -394,15 +405,12 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             ]
             # shared experts
             ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.ffn_norm"] += [
-                f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.{proj}"
-                for proj in ["w1", "w3"]
+                f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.{proj}" for proj in ["w1", "w3"]
             ]
             # expert gate
-            ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.ffn_norm"] += [
-                f"{prefix}.{layer_or_mtp_idx}.ffn.gate"
-            ]
+            ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.ffn_norm"] += [f"{prefix}.{layer_or_mtp_idx}.ffn.gate"]
 
-            #============================ Attention =========================
+            # ============================ Attention =========================
             # 根据层类型添加不同的Attention配置
             if ratio <= 1:
                 ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn_norm"] = [
@@ -416,27 +424,28 @@ class DeepSeekV4ModelAdapter(TransformersModel,
                 ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn_norm"] = [
                     f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
                     f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
-                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate", # 2,3,...
-                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv", # 2,3,...
-                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.weights_proj", # 2,4,...
-                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wgate", # 2,4,...
-                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wkv", # 2,4,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate",  # 2,3,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv",  # 2,3,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.weights_proj",  # 2,4,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wgate",  # 2,4,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.compressor.wkv",  # 2,4,...
                 ]
                 ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn.q_norm"] = [
                     f"{prefix}.{layer_or_mtp_idx}.attn.wq_b",
-                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.wq_b",] # 2,4,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.indexer.wq_b",
+                ]  # 2,4,...
             else:
                 ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn_norm"] = [
                     f"{prefix}.{layer_or_mtp_idx}.attn.wq_a",
                     f"{prefix}.{layer_or_mtp_idx}.attn.wkv",
-                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate", # 2,3,...
-                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv", # 2,3,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wgate",  # 2,3,...
+                    f"{prefix}.{layer_or_mtp_idx}.attn.compressor.wkv",  # 2,3,...
                 ]
                 ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.attn.q_norm"] = [
                     f"{prefix}.{layer_or_mtp_idx}.attn.wq_b",
                 ]
 
-            #============================ MTP 专有结构 =========================
+            # ============================ MTP 专有结构 =========================
             if is_mtp:
                 ln_linear_map[f"{prefix}.{layer_or_mtp_idx}.enorm"] = [
                     f"{prefix}.{layer_or_mtp_idx}.e_proj",
@@ -454,11 +463,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         return [], []
 
     def get_rotate_map(self, block_size):
-        if hasattr(self.config, 'num_experts'):
-            expert_num = self.config.num_experts
-        elif hasattr(self.config, 'n_routed_experts') and hasattr(self.config, 'n_shared_experts'):
-            expert_num = self.config.n_routed_experts
-
         expert_start, expert_end, _ = self._get_local_expert_range()
         rot_pairs = {}
 
@@ -471,17 +475,16 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         # ============================= GLOBAL ==============================
         pre_left_rot = {}
         pre_right_rot = {}
-        pre_right_rot[f'embed'] = rot
-        pre_right_rot[f'hc_head_fn'] = rot
-        pre_right_rot[f'head'] = rot
+        pre_right_rot['embed'] = rot
+        pre_right_rot['hc_head_fn'] = rot
+        pre_right_rot['head'] = rot
         pre_run = QuaRotInterface.RotatePair(left_rot=pre_left_rot, right_rot=pre_right_rot)
 
         left_rot = {}
         right_rot = {}
-        #================================== 主模型 ==============================
+        # ================================== 主模型 ==============================
         for prefix, layer_or_mtp_idx, ratio, is_mtp in self._iter_layers_and_mtp():
-
-            #============================ MOE =========================
+            # ============================ MOE =========================
             for i in range(expert_start, expert_end):
                 left_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.experts.{i}.w2"] = rot
             left_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w2"] = rot
@@ -494,7 +497,7 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             right_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.shared_experts.w3"] = rot
             right_rot[f"{prefix}.{layer_or_mtp_idx}.ffn.gate"] = rot
 
-            #============================ Attention =========================
+            # ============================ Attention =========================
             left_rot[f"{prefix}.{layer_or_mtp_idx}.attn.wo_b"] = rot
             right_rot[f"{prefix}.{layer_or_mtp_idx}.hc_attn_fn"] = rot
             if ratio <= 1:
@@ -535,7 +538,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         left_rot_b_proj = {}
         right_rot_b_proj = {}
         for prefix, layer_or_mtp_idx, ratio, is_mtp in self._iter_layers_and_mtp():
-
             # =============================== Attention =========================
             left_rot_b_proj[f"{prefix}.{layer_or_mtp_idx}.attn.wq_a"] = rot_b_proj
             if ratio <= 1:
@@ -546,9 +548,11 @@ class DeepSeekV4ModelAdapter(TransformersModel,
             else:
                 right_rot_b_proj[f"{prefix}.{layer_or_mtp_idx}.attn.wq_b"] = rot_b_proj
         rot_pairs["rot_b_proj"] = QuaRotInterface.RotatePair(left_rot=left_rot_b_proj, right_rot=right_rot_b_proj)
-        return [pre_run], [pair for pair in rot_pairs.values()]
+        return [pre_run], list(rot_pairs.values())
 
-    def ascendv1_save_module_preprocess(self, prefix: str, module: nn.Module, model: nn.Module) -> Tuple[str, nn.Module]:
+    def ascendv1_save_module_preprocess(
+        self, prefix: str, module: nn.Module, model: nn.Module
+    ) -> Tuple[str, nn.Module]:
         return prefix, module
 
     def _load_config(self, trust_remote_code=False) -> object:
@@ -558,7 +562,6 @@ class DeepSeekV4ModelAdapter(TransformersModel,
         for arg_name, mapping_name in args_mapping.items():
             setattr(args, arg_name, config_data[mapping_name])
 
-        
         # args.num_hidden_layers = 4
         # args.compress_ratios = [128,128, 4, 128, 0]
         # args.compress_ratios [0, 0, 4, 128, 0] -> [1, 1, 4, 128, 1]

@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import os
 from collections import defaultdict
 from functools import lru_cache
@@ -29,7 +30,7 @@ from safetensors import safe_open
 from tqdm import tqdm
 
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_512G
-from msmodelslim.utils.logging import get_logger
+
 
 @lru_cache(maxsize=1)
 def get_weight_map(model_path: Union[str, Path]):
@@ -38,7 +39,10 @@ def get_weight_map(model_path: Union[str, Path]):
     weight_map = model_index['weight_map']
     return weight_map
 
-def get_state_dict(model_path: Union[str, Path], module: nn.Module, prefix: str = "", exclude: List[str] = []):
+
+def get_state_dict(model_path: Union[str, Path], module: nn.Module, prefix: str = "", exclude: List[str] = None):
+    if exclude is None:
+        exclude = []
     weight_map = get_weight_map(model_path)
     names = map(lambda x: x[0], module.named_parameters())
 
