@@ -25,7 +25,7 @@ from functools import wraps
 from logging import Logger
 from contextlib import contextmanager
 from typing_extensions import Any, Callable, Type, Union
-import torch.distributed as dist
+# import torch.distributed as dist
 
 from msmodelslim.utils.exception import SchemaValidateError, ToDoError
 
@@ -42,6 +42,7 @@ class DistributedFilter(logging.Filter):
     def filter(self, record):
         # DEBUG 级别显示所有 rank，其他级别只显示 rank 0
         # 避免torch在顶层自动注册 ，从而触发CANN环境检查
+        import torch.distributed as dist
 
         if record.levelno == logging.DEBUG:
             return True
