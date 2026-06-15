@@ -13,7 +13,7 @@ Wan2.2 是阿里巴巴在 Wan 系列上的新一代开源视频基础模型，�
 
 | 模型系列 | 模型版本 | 模型仓库链接 | W8A8 | W8A16 | W4A16 | W4A4 | 时间步量化 | FA3量化 | 异常值抑制量化 | 量化命令 |
 |---------|---------|-------------|-----|-------|-------|------|-----------|---------|-------------|----------|
-| **Wan2.2** | Wan2.2-T2V-A14B | [Wan2.2-T2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) | ✅ |   |   |   |   | ✅ |   | [FA3+W8A8动态量化](#wan22-t2v-fa3w8a8动态量化) |
+| **Wan2.2** | Wan2.2-T2V-A14B | [Wan2.2-T2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) | ✅ |   |   | ✅ |   | ✅ |   | [FA3+W8A8动态量化](#wan22-t2v-fa3w8a8动态量化) / [FA3+W4A4F4混合量化](#wan22-t2v-fa3w4a4f4混合量化) |
 | | Wan2.2-I2V-A14B | [Wan2.2-I2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) | ✅ |   |   |   |   | ✅  |  | [FA3+W8A8动态量化](#wan22-i2v-fa3w8a8动态量化) |
 | | Wan2.2-TI2V-5B | [Wan2.2-TI2V-5B](https://modelers.cn/models/MindIE/Wan2.2) | ✅ |   |   |   |   | ✅  |  | [FA3+W8A8动态量化](#wan22-ti2v-fa3w8a8动态量化) |
 
@@ -35,7 +35,7 @@ Wan2.2 的 DiT 采用 **双专家**（低噪声 / 高噪声）结构，msModelSl
 
 ## 量化命令
 
-当前适配 Wan2.2 FA3+W8A8（MXFP8）动态量化，请通过如下命令切换魔乐社区 MindIE Wan2.2 推理仓版本：
+当前适配 Wan2.2 FA3+W8A8（MXFP8）动态量化和 FA3+W4A4F4（MXFP4）混合量化，请通过如下命令切换魔乐社区 MindIE Wan2.2 推理仓版本：
 
 ```bash
 git checkout 521cee68abc4d1b8bde30b6a26855e34f23a0073
@@ -54,6 +54,22 @@ msmodelslim quant \
     --device npu \
     --model_type Wan2.2-T2V-A14B \
     --quant_type w8a8f8 \
+    --trust_remote_code True
+```
+
+### <span id="wan22-t2v-fa3w4a4f4混合量化">Wan2.2-T2V-A14B FA3+W4A4F4混合量化</span>
+
+#### 使用quant_type参数进行一键量化
+
+W4A4(MXFP4)+W8A8(MXFP8)混合量化，FA3(MXFP4)。首5层W8A8，其余层W4A4。
+
+```bash
+msmodelslim quant \
+    --model_path /path/to/wan2_2_t2v_float_weights \
+    --save_path /path/to/wan2_2_t2v_quantized_weights \
+    --device npu \
+    --model_type Wan2.2-T2V-A14B \
+    --quant_type w4a4f4 \
     --trust_remote_code True
 ```
 
