@@ -33,6 +33,8 @@ git commit -m "your message"
 
 若检查通过，提交成功；若失败，提交被拦截。
 
+---
+
 ## 检查项（参考）
 
 以下表格列出 pre-commit 会检查的内容，失败时根据提示修复。
@@ -59,25 +61,35 @@ git commit -m "your message"
 | bandit | 安全漏洞扫描（如硬编码密码、危险函数） |
 | typos | 拼写检查（覆盖所有源文件，包括 Python 代码） |
 
+---
+
 ## 白名单配置
 
-当检查工具误报某词汇为拼写错误时，可将其加入白名单。白名单变更必须随 PR 提交，并在 PR 描述中说明原因。
+当检查工具误报某词汇为拼写错误时，可将其加入白名单。
 
-- **typos** 白名单：编辑 `pre-commit/typos.toml`
-- **codespell** 白名单：在 `.pre-commit-config.yaml` 中找到 `codespell` 钩子的 `-L` 参数，追加误报词汇
+> 注意：白名单变更必须随 PR 提交，并在 PR 描述中说明原因。
+
+- typos 白名单：编辑 pre-commit/typos.toml
+- codespell 白名单：在 .pre-commit-config.yaml 中找到 codespell 钩子的 -L 参数，追加误报词汇
+
+---
 
 ## 常见问题
 
-**钩子自动修改文件后提交仍然失败**
-重新 `git add` 修改后的文件再提交。
+### 钩子自动修改文件后提交仍然失败
 
-**修改 `mkdocs.yml` 时 YAML 校验误报**
-因 `pymdownx` 使用了 `!!python/name` 等非标准标签。可临时跳过 YAML 校验（不要用 `--no-verify` 跳过全部检查）：
+重新 git add 修改后的文件，再执行 git commit。
+
+### 修改 mkdocs.yml 时 YAML 校验误报
+
+因 pymdownx 使用了 !!python/name 等非标准标签。可临时跳过 YAML 校验（不要用 --no-verify 跳过全部检查）：
 
 SKIP=check-yaml git commit -m "your message"
 
-**误报拼写错误**
-按“白名单配置”章节处理，将词汇加入对应白名单。
+### 误报拼写错误
 
-**首次运行较慢**
+按「白名单配置」章节处理，将词汇加入对应白名单。
+
+### 首次运行较慢
+
 pre-commit 会下载各钩子环境（如 Ruff、Pylint 等），后续运行会使用缓存。
