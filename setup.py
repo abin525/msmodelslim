@@ -52,10 +52,14 @@ def _ensure_data_symlinks():
         except OSError:
             if os.path.exists(target):
                 shutil.copytree(target, link)
-                logging.warning("Failed to create symlink for '%s', using directory copy instead. "
-                                "Debug by modifying files under msmodelslim/%s/, but sync changes "
-                                "back to %s before committing.",
-                                d, d, target)
+                logging.warning(
+                    "Failed to create symlink for '%s', using directory copy instead. "
+                    "Debug by modifying files under msmodelslim/%s/, but sync changes "
+                    "back to %s before committing.",
+                    d,
+                    d,
+                    target,
+                )
 
 
 class _DevelopWithSymlinks(_develop):
@@ -68,7 +72,7 @@ config = ConfigParser()
 config.read('./config/config.ini')
 
 abs_path = os.path.dirname(os.path.realpath(__file__))
-with open(os.path.join(abs_path, "requirements.txt")) as f:
+with open(os.path.join(abs_path, "requirements.txt"), encoding='utf-8') as f:
     required = f.read().splitlines()
 
 model_adapter_plugins = []
@@ -79,7 +83,7 @@ for group, models in config.items("ModelAdapter"):
     if group in entry_section:
         entry_point = entry_section[group]
     else:
-        logging.warning(f"ModelAdapter group '{group}' has no entry point defined in ModelAdapterEntryPoints")
+        logging.warning("ModelAdapter group '%s' has no entry point defined in ModelAdapterEntryPoints", group)
         continue
 
     for model in model_list:
@@ -111,8 +115,13 @@ setup(
     long_description_content_type='text/markdown',
     url=config.get('URL', 'repository_url'),
     cmdclass={'develop': _DevelopWithSymlinks},
-    packages=find_packages(exclude=['precision_tool', 'security', ]) + ['msmodelslim.config', 'msmodelslim.lab_calib',
-                                                                        'msmodelslim.lab_practice'],
+    packages=find_packages(
+        exclude=[
+            'precision_tool',
+            'security',
+        ]
+    )
+    + ['msmodelslim.config', 'msmodelslim.lab_calib', 'msmodelslim.lab_practice'],
     package_dir={
         'msmodelslim': 'msmodelslim',
         'msmodelslim.config': 'config',
@@ -144,9 +153,7 @@ setup(
     python_requires='>=3.7',
     install_requires=required,
     entry_points={
-        'console_scripts': [
-            'msmodelslim=msmodelslim.cli.__main__:main'
-        ],
+        'console_scripts': ['msmodelslim=msmodelslim.cli.__main__:main'],
         "msmodelslim.model_adapter.plugins": model_adapter_plugins,
         **plugin_entry_points,  # 从 config.ini 读取的插件配置（含 quant_service、tuning_strategy、evaluation 等）
     },
