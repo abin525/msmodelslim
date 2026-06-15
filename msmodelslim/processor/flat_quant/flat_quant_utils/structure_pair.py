@@ -431,13 +431,13 @@ class AttnLinearLinearPair(StructurePair):
 
     def _if_use_gqa_fusingable_trans(self):
         """判断是否可以使用可融合变换，Attention GQA 结构可以使用 num_key_value_heads × head_dim 形状的变换，可以融合进入权重"""
-        if self.is_GQA and self.config.use_block_diag:
+        if self.is_GQA:
             if self.num_key_value_heads is None or self.head_dim is None:
                 raise UnexpectedError(
                     "Fusable AttnLinearLinearPair requires both num_key_value_heads and head_dim to be specified. "
                     "Please verify that these parameters are correctly assigned in the model adapter."
                 )
-        return self.is_GQA and self.config.use_block_diag
+        return self.is_GQA
 
     def _get_trans_dims(self):
         """注意力头维度分解：Attention GQA 结构使用 num_key_value_heads × head_dim，可以融合。"""
