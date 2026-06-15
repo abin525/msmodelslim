@@ -20,15 +20,20 @@ pre-commit install
 
 此后每次 `git commit` 会自动触发检查。
 
-### 3. 提交前全量检查（推荐）
+### 3. 提交前检查
 
-pre-commit run --all-files
+先 `git add` 暂存待提交文件，再执行如下命令：
 
-若未通过，根据提示修复问题后再次运行，直至全部通过。
+pre-commit run
+
+该命令仅检查**已暂存**的文件，与 `git commit` 时自动触发的范围一致。若未通过，根据提示修复后重新 `git add` 并再次运行。
+
+若只想检查尚未暂存的指定文件，可使用如下命令：
+
+pre-commit run --files <文件路径>
 
 ### 4. 正常提交
 
-git add <修改的文件>
 git commit -m "your message"
 
 若检查通过，提交成功；若失败，提交被拦截。
@@ -93,3 +98,7 @@ SKIP=check-yaml git commit -m "your message"
 ### 首次运行较慢
 
 pre-commit 会下载各钩子环境（如 Ruff、Pylint 等），后续运行会使用缓存。
+
+### 何时使用全量检查
+
+首次安装钩子后，或需排查历史遗留问题时，可执行 `pre-commit run --all-files` 扫描整个仓库。日常提交无需全量检查。

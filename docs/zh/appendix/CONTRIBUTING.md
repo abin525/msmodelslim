@@ -29,7 +29,7 @@
 
 参考开发者文档 [《LLM 大模型接入指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/developer_guide/integrating_models/)
 
-参考开发者文档 [《编码规范》](../developer_guide/coding_standards.md)
+参考开发者文档 [《编码规范》](../developer_guide/coding_standards.md)。
 
 提交代码前须在本地通过 pre-commit 检查（首次开发请执行 `pre-commit install`，详见[《编码规范》](../developer_guide/coding_standards.md)）。
 
@@ -122,7 +122,7 @@ git push --force-with-lease origin your-branch-name
 
 ### 单元测试指南
 
-如果您需要运行 msModelSlim 单元测试，请参阅详细的[开发者测试指南](../developer_guide/testing_guide.md)。该指南涵盖了：
+如果您需要运行 msModelSlim 单元测试，请参阅详细的[《开发者测试指南》](../developer_guide/testing_guide.md)。该指南涵盖了：
 
 - 准备环境与安装依赖
 - 运行 modelslim_v1 模块测试
