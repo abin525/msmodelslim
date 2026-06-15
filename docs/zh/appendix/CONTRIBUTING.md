@@ -27,11 +27,11 @@
 
 遵循我们的 Pull Request [模板与规范](https://gitcode.com/Ascend/msmodelslim/blob/master/.gitcode/PULL_REQUEST_TEMPLATE.md)
 
-参考开发者文档 [模型接入指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/developer_guide/integrating_models/)
+参考开发者文档 [《LLM 大模型接入指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/developer_guide/integrating_models/)
 
-参考开发者文档 [编码规范](../developer_guide/coding_standards.md)
+参考开发者文档 [《编码规范》](../developer_guide/coding_standards.md)
 
-提交代码前须在本地通过 pre-commit 检查（首次开发请执行 `pre-commit install`，详见[编码规范](../developer_guide/coding_standards.md)）
+提交代码前须在本地通过 pre-commit 检查（首次开发请执行 `pre-commit install`，详见[《编码规范》](../developer_guide/coding_standards.md)）。
 
 对涉及用户端功能的改动，请同步更新对应的用户和开发者文档
 
