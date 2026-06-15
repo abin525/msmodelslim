@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import os
 from pathlib import Path
 
@@ -39,7 +40,6 @@ from msmodelslim.core.context import ContextFactory
 def get_practice_dir():
     cur_dir = os.path.dirname(os.path.abspath(__file__))
     lab_practice_dir = os.path.abspath(os.path.join(cur_dir, '../../lab_practice'))
-    lab_practice_dir = os.path.realpath(lab_practice_dir)
     lab_practice_dir = get_valid_read_path(lab_practice_dir, is_dir=True)
     return Path(lab_practice_dir)
 
@@ -47,7 +47,6 @@ def get_practice_dir():
 def get_dataset_dir():
     cur_dir = os.path.dirname(os.path.abspath(__file__))
     lab_calib_dir = os.path.abspath(os.path.join(cur_dir, '../../lab_calib'))
-    lab_calib_dir = os.path.realpath(lab_calib_dir)
     lab_calib_dir = get_valid_read_path(lab_calib_dir, is_dir=True)
     return Path(lab_calib_dir)
 
@@ -82,7 +81,7 @@ def main(args):
 
     # 创建YAML量化配置导出器
     quant_config_exporter = YamlQuantConfigExporter()
-    
+
     app = NaiveQuantizationApplication(
         practice_manager=practice_manager,
         quant_service=quant_service,
@@ -99,5 +98,5 @@ def main(args):
         quant_type=args.quant_type,
         config_path=args.config_path,
         trust_remote_code=args.trust_remote_code,
-        tag=getattr(args, 'tag', None)
+        tag=getattr(args, 'tag', None),
     )
