@@ -46,6 +46,10 @@ def hc_split_sinkhorn(
     sinkhorn_iters: int = 20,
     eps: float = 1e-6,
 ):
+    # Ensure all tensors are on the same device
+    device = mixes.device
+    hc_scale = hc_scale.to(device)
+    hc_base = hc_base.to(device)
     b, s, _ = mixes.size()
     # get pre
     mixes_pre = mixes[:, :, :hc_mult]
@@ -76,6 +80,8 @@ def sparse_attn(
     q: torch.Tensor, kv: torch.Tensor, attn_sink: torch.Tensor, topk_idxs: torch.Tensor, softmax_scale: float
 ) -> torch.Tensor:
     b, m, h, d = q.shape
+    device = q.device
+    topk_idxs = topk_idxs.to(device)
 
     # Prepare indices: clamp -1 to 0 for gathering, but keep mask
     mask = topk_idxs == -1
@@ -585,11 +591,15 @@ class Indexer(torch.nn.Module):
         index_score = torch.einsum("bshd,btd->bsht", q, self.kv_cache[:bsz, : end_pos // ratio])
         index_score = (index_score.relu_() * weights.unsqueeze(-1)).sum(dim=2)
         if start_pos == 0:
-            mask = torch.arange(seqlen // ratio).repeat(seqlen, 1) >= torch.arange(1, seqlen + 1).unsqueeze(1) // ratio
+            device = index_score.device
+            mask = (
+                torch.arange(seqlen // ratio, device=device).repeat(seqlen, 1)
+                >= torch.arange(1, seqlen + 1, device=device).unsqueeze(1) // ratio
+            )
             index_score += torch.where(mask, float("-inf"), 0)
         topk_idxs = index_score.topk(min(self.index_topk, end_pos // ratio), dim=-1)[1]
         if start_pos == 0:
-            mask = topk_idxs >= torch.arange(1, seqlen + 1).unsqueeze(1) // ratio
+            mask = topk_idxs >= torch.arange(1, seqlen + 1, device=topk_idxs.device).unsqueeze(1) // ratio
             topk_idxs = torch.where(mask, -1, topk_idxs + offset)
         else:
             topk_idxs += offset
@@ -979,6 +989,10 @@ class Block(nn.Module):
 
     def hc_pre(self, x: torch.Tensor, hc_fn: torch.Tensor, hc_scale: torch.Tensor, hc_base: torch.Tensor):
         # x: [b,s,hc,d], hc_fn: [mix_hc,hc*d], hc_scale: [3], hc_base: [mix_hc], y: [b,s,hc,d]
+        device = x.device
+        hc_fn = hc_fn.to(device)
+        hc_scale = hc_scale.to(device)
+        hc_base = hc_base.to(device)
         shape, dtype = x.size(), x.dtype
         x = x.flatten(2).float()
         rsqrt = torch.rsqrt(x.square().mean(-1, keepdim=True) + self.norm_eps)
@@ -1062,6 +1076,10 @@ class Transformer(nn.Module):
         self.head = nn.Linear(args.dim, args.vocab_size, bias=False, dtype=torch.float32)
 
     def hc_head(self, x: torch.Tensor, hc_fn: torch.Tensor, hc_scale: torch.Tensor, hc_base: torch.Tensor):
+        device = x.device
+        hc_fn = hc_fn.to(device)
+        hc_scale = hc_scale.to(device)
+        hc_base = hc_base.to(device)
         shape, dtype = x.size(), x.dtype
         x = x.flatten(2).float()
         rsqrt = torch.rsqrt(x.square().mean(-1, keepdim=True) + self.norm_eps)
