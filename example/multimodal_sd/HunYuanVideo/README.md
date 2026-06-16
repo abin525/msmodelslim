@@ -195,9 +195,9 @@ msmodelslim quant \
 
 完整 lab 配置见 [`lab_practice/hunyuan_video/hunyuan_video_w8a8f8_mxfp.yaml`](../../../lab_practice/hunyuan_video/hunyuan_video_w8a8f8_mxfp.yaml)。
 
-## 配置文件说明
+##### 配置文件说明
 
-### 基础配置结构
+###### 基础配置结构
 
 ```yaml
 apiversion: multimodal_sd_modelslim_v1
@@ -249,20 +249,20 @@ spec:
       infer_steps: 50
 ```
 
-### 关键配置参数
+**关键配置参数**
 
-#### 量化配置 (process)
+**量化配置 (process)**
 
 - **linear_quant**：DiT 线性层 W8A8（MXFP8 per-block）；示例排除 `*mod*` 调制层。
 - **online_quarot**：全图注意力在线旋转。
 - **fa3_quant**：注意力 FA3 动态 FP8 量化。
 
-#### 校准数据集 (dataset)
+**校准数据集 (dataset)**
 
 - **作用**：指定 `index.json` / `index.jsonl` 或目录路径；短名称 `hunyuanvideo` 在 [`lab_calib`](../../../lab_calib) 下解析。
 - **格式**：每条须含非空 `text`（校准 prompt）；**不提供** `image`（HunyuanVideo-T2V 为纯文本生成）。
 
-#### 多模态配置 (multimodal_sd_config)
+**多模态配置 (multimodal_sd_config)**
 
 - **dump_config**
   - `enable_dump`：是否 load/dump 校准数据；纯动态量化可设 `False`。
