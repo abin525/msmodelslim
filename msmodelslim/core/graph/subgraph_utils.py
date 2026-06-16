@@ -60,7 +60,7 @@ def smooth_source_module(subgraph: Subgraph) -> Optional[nn.Module]:
         return subgraph.v_proj
     if isinstance(subgraph, UpDownSubgraph):
         return subgraph.up_proj
-    if isinstance(subgraph, LinearSubgraph):
+    if isinstance(subgraph, (LinearSubgraph, NonFusionSubgraph)):
         return None
     raise UnsupportedError(f"smooth_source_module unsupported for {type(subgraph).__name__}")
 
