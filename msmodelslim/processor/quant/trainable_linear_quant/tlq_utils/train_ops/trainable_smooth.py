@@ -15,8 +15,9 @@ import torch
 from pydantic import Field, field_validator
 from torch import nn
 
-from msmodelslim.core.graph.subgraph_type import OVSubgraph, Subgraph
+from msmodelslim.core.graph.subgraph_type import NonFusionSubgraph, OVSubgraph, Subgraph
 from msmodelslim.core.graph.subgraph_utils import smooth_source_module
+from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
 from msmodelslim.processor.anti_outlier.common.scale_computation import (
     prepare_mqga_parameters,
     reduce_scales_for_mqga_mean,
@@ -37,6 +38,7 @@ SMOOTH_SUPPORTED_SUBGRAPH_TYPES = (
     "linear-linear",
     "ov",
     "up-down",
+    "non-fusion",
 )
 
 
@@ -73,7 +75,7 @@ class TrainableSmoothOpConfig(TLQOpConfig):
 
 
 class TrainableSmoothOp(TLQOp):
-    """可训练 Smooth：训练期在子图 target 上 W/s + X×s；finalize 在子图 source 上 act 迁移。"""
+    """可训练 Smooth：训练期在子图 target 上 W/s + X×s；finalize 在 source 或 hook 上 act 迁移。"""
 
     PARAM_KEY = SMOOTH_SCALE_KEY
     SUPPORTED_SUBGRAPH_TYPES = SMOOTH_SUPPORTED_SUBGRAPH_TYPES
@@ -88,7 +90,10 @@ class TrainableSmoothOp(TLQOp):
             raise UnsupportedError(
                 f"TrainableSmoothOp unsupported subgraph_type: {self.subgraph_type!r}"
             )
-        if smooth_source_module(self.subgraph) is None:
+        if (
+            self.subgraph_type != "non-fusion"
+            and smooth_source_module(self.subgraph) is None
+        ):
             raise UnsupportedError("TrainableSmoothOp requires a smooth source module")
 
     def bind(self) -> None:
@@ -159,6 +164,18 @@ class TrainableSmoothOp(TLQOp):
         )
 
     @torch.no_grad()
+    def _fuse_non_fusion_activation(self, scale: torch.Tensor) -> None:
+        """finalize：无 source 时在每个 linear 上注册 act hook（与 W/s 权重配合）。"""
+        if not isinstance(self.subgraph, NonFusionSubgraph):
+            raise UnsupportedError("expected NonFusionSubgraph for non-fusion finalize")
+        inv_scales = 1.0 / scale.reshape(-1).clamp(min=SMOOTH_SCALE_EPS)
+        for linear in self.subgraph.linears:
+            layer = _resolve_smooth_fusion_layer(linear)
+            hook_ir = NonFusionSmoothQuantHookIR(inv_scales)
+            hook_handle = layer.register_forward_pre_hook(hook_ir)
+            hook_ir.set_hook_handle(hook_handle)
+
+    @torch.no_grad()
     def unbind(self) -> None:
         for wrapper in self.target_modules.values():
             wrapper.w_kernel.remove_listeners(self.op_id)
@@ -168,7 +185,10 @@ class TrainableSmoothOp(TLQOp):
         scale = self.train_params[self.PARAM_KEY].to(
             dtype=ref.weight.dtype, device=ref.weight.device
         )
-        self._fuse_source_activation(scale)
+        if self.subgraph_type == "non-fusion":
+            self._fuse_non_fusion_activation(scale)
+        else:
+            self._fuse_source_activation(scale)
 
     @property
     def train_params(self) -> dict[str, torch.Tensor]:
