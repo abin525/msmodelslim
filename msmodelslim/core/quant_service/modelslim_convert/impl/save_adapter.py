@@ -19,6 +19,7 @@ from pathlib import Path
 from torch import nn
 
 from msmodelslim.core.convert.protocol import ConvertContext, ISaveProcessorAdapter
+from msmodelslim.core.convert.types import IRKind
 from msmodelslim.format.registry import parse_format_config
 from msmodelslim.model.interface import IModel
 from msmodelslim.model.base import BaseModelAdapter
@@ -67,6 +68,11 @@ class SaveProcessorAdapter(ISaveProcessorAdapter):
         adapter = BaseModelAdapter(
             model_type=model_type,
             model_path=Path(context.model_path),
+        )
+        adapter.converted_float_patterns = tuple(
+            rule.match
+            for rule in context.config.convert_rules
+            if rule.action == "transform" and rule.target_ir == IRKind.FLOAT
         )
 
         if dst in ("huggingface", "hf", "compressed_tensors"):

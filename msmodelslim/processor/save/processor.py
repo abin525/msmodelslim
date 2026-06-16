@@ -78,10 +78,12 @@ class QuantSaveProcessor(AutoSessionProcessor):
         super().__init__(model)
         save_dir = str(getattr(config, "save_directory", "") or "")
         source_model_path = str(getattr(adapter, "model_path", "") or "")
+        converted_float_patterns = tuple(getattr(adapter, "converted_float_patterns", ()) or ())
         config.format.set_save_directory(save_dir)
         ctx = ExportContext(
             Path(save_dir),
             source_model_path=Path(source_model_path) if source_model_path else None,
+            converted_float_patterns=converted_float_patterns,
         )
 
         self._quant_format_factory = QuantFormatFactory()
