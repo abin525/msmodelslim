@@ -107,19 +107,19 @@ cases/core/context/test_base_context.py .................    [  4%]
 以 `core` 模块为例：
 
 ```text
-源码路径                                        测试用例路径
-msmodelslim/core/                               test/cases/core/
-├── observer/                                   ├── observer/
-│   ├── minmax.py              ───────────────→ │   ├── test_minmax.py
-│   └── histogram.py           ───────────────→ │   └── test_histogram.py
-├── quantizer/                                  ├── quantizer/
-│   ├── base.py                ───────────────→ │   ├── test_base.py
-│   └── impl/                                   │   └── impl/
-│       ├── minmax.py          ───────────────→ │       ├── test_minmax.py
-│       └── gptq.py            ───────────────→ │       └── test_gptq.py
-└── convert/                                    └── convert/
-    ├── config.py              ───────────────→     ├── test_config.py
-    └── router.py              ───────────────→     └── test_router.py
+源码路径                                测试用例路径
+msmodelslim/core/                       test/cases/core/
+├── observer/                           ├── observer/
+│   ├── minmax.py      ───────────────→ │   ├── test_minmax.py
+│   └── histogram.py   ───────────────→ │   └── test_histogram.py
+├── quantizer/                          ├── quantizer/
+│   ├── base.py        ───────────────→ │   ├── test_base.py
+│   └── impl/                           │   └── impl/
+│       ├── minmax.py  ───────────────→ │       ├── test_minmax.py
+│       └── gptq.py    ───────────────→ │       └── test_gptq.py
+└── convert/                            └── convert/
+    ├── config.py      ───────────────→     ├── test_config.py
+    └── router.py      ───────────────→     └── test_router.py
 ```
 
 ### 新增测试用例
@@ -156,19 +156,19 @@ msmodelslim/core/                               test/cases/core/
 
 ### 测试类与文件规范
 
-- 源码中每个类**必须**对应一个测试类，测试类名以 `Test` 为前缀（如 `W4A4Quantizer` → `TestW4A4Quantizer`）
-- 测试类须添加 docstring，说明被测目标
-- 同一文件中可包含多个测试类，按被测类从上到下排列
-- 每个测试方法须添加中文 docstring，采用 **场景/预期** 格式：`"""场景：xxx。预期：yyy。"""`
-- 每个测试文件必须包含标准版权声明头
-- 导入顺序：标准库 → 第三方库 → 项目内部模块，各组之间空一行；项目内部模块使用完整包路径导入
+- 源码中每个类**必须**对应一个测试类，测试类名以 `Test` 为前缀（如 `W4A4Quantizer` → `TestW4A4Quantizer`）。
+- 测试类须添加 docstring，说明被测目标。
+- 同一文件中可包含多个测试类，按被测类从上到下排列。
+- 每个测试方法须添加中文 docstring，采用 **场景/预期** 格式：`"""场景：xxx。预期：yyy。"""`。
+- 每个测试文件必须包含标准版权声明头。
+- 导入顺序：标准库 → 第三方库 → 项目内部模块，各组之间空一行；项目内部模块使用完整包路径导入。
 
 ### 测试范围与场景设计
 
 #### 测试范围
 
-- **必须覆盖**：所有公开方法和属性（外部接口）
-- **建议覆盖**：包含非平凡逻辑的核心内部/私有方法
+- **必须覆盖**：所有公开方法和属性（外部接口）。
+- **建议覆盖**：包含非平凡逻辑的核心内部/私有方法。
 
 #### 场景化测试设计
 
@@ -186,11 +186,11 @@ msmodelslim/core/                               test/cases/core/
 
 为类编写测试时，按以下顺序执行：
 
-1. **映射类**：列出所有公开方法和核心内部方法
-2. **识别场景**：对每个方法枚举 Normal / Boundary / Exception 场景
-3. **命名用例**：使用 `test_<object>_<assertion>_when_<condition>` 格式
-4. **编写测试**：每个测试只聚焦一个场景
-5. **验证覆盖**：确保每个公开方法至少有一个 Normal 场景测试；有输入校验或范围约束的方法须补充 Boundary 和 Exception 场景
+1. **映射类**：列出所有公开方法和核心内部方法。
+2. **识别场景**：对每个方法枚举 Normal / Boundary / Exception 场景。
+3. **命名用例**：使用 `test_<object>_<assertion>_when_<condition>` 格式。
+4. **编写测试**：每个测试只聚焦一个场景。
+5. **验证覆盖**：确保每个公开方法至少有一个 Normal 场景测试；有输入校验或范围约束的方法须补充 Boundary 和 Exception 场景。
 
 ### conftest.py 使用
 
@@ -198,8 +198,8 @@ msmodelslim/core/                               test/cases/core/
 
 #### 层级规则
 
-- `test/cases/core/conftest.py`：core 模块全局配置，所有 core 子目录的测试共享
-- `test/cases/core/<sub>/conftest.py`：子模块专属配置，仅该子目录下的测试可见
+- `test/cases/core/conftest.py`：core 模块全局配置，所有 core 子目录的测试共享。
+- `test/cases/core/<sub>/conftest.py`：子模块专属配置，仅该子目录下的测试可见。
 
 当前 `test/cases/core/conftest.py` 已包含以下通用配置：
 
