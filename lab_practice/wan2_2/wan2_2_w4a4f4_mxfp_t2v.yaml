@@ -106,6 +106,6 @@ spec:
     inference_config:
       size: "1280*720"
       frame_num: 81
-      sample_steps: 2
+      sample_steps: 40
       convert_model_dtype: True
       task: "t2v-A14B"
