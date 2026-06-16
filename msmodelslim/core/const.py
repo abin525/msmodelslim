@@ -37,7 +37,7 @@ class QuantType(str, Enum):
     W8A8 = "w8a8"  # 权重8bit量化，激活值8bit量化
     W8A8S = "w8a8s"  # 权重8bit稀疏量化，激活值8bit量化
     W8A8C8 = "w8a8c8"  # 权重8bit量化，激活值8bit量化，KVCache 8bit量化
-    W8A8F8 = "w8a8f8"  # 权重8bit量化，激活值8bit量化，FA3量化（8bit FP8）
+    W8A8F8 = "w8a8f8"  # 权重8bit量化，激活值8bit量化，FA3量化（8bit）
     W4A4F4 = "w4a4f4"  # 权重4bit量化，激活值4bit量化，FA3量化（4bit MXFP4）
     W16A16S = "w16a16s"  # 权重浮点稀疏
 
