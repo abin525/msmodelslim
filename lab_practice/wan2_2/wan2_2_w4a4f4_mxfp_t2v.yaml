@@ -89,7 +89,7 @@ spec:
     - type: "fa3_quant"
       qconfig: *fa3_fp8_qconfig
       include:
-        - "blocks.0*"
+        - "blocks.0.self_attn"
 
   dataset: wan2_2_t2v
 
