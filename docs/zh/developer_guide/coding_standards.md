@@ -8,7 +8,9 @@
 
 ### 1. 安装 pre-commit
 
+```bash
 pip install "pre-commit>=4.0.0"
+```
 
 推荐使用 Python 3.10 环境。
 
@@ -16,7 +18,9 @@ pip install "pre-commit>=4.0.0"
 
 在仓库根目录执行一次：
 
+```bash
 pre-commit install
+```
 
 此后每次 `git commit` 会自动触发检查。
 
@@ -24,17 +28,23 @@ pre-commit install
 
 先 `git add` 暂存待提交文件，再执行如下命令：
 
+```bash
 pre-commit run
+```
 
 该命令仅检查**已暂存**的文件，与 `git commit` 时自动触发的范围一致。若未通过，根据提示修复后重新 `git add` 并再次运行。
 
 若只想检查尚未暂存的指定文件，可使用如下命令：
 
+```bash
 pre-commit run --files <文件路径>
+```
 
 ### 4. 正常提交
 
+```bash
 git commit -m "your message"
+```
 
 若检查通过，提交成功；若失败，提交被拦截。
 
@@ -72,10 +82,12 @@ git commit -m "your message"
 
 当检查工具误报某词汇为拼写错误时，可将其加入白名单。
 
-> 注意：白名单变更必须随 PR 提交，并在 PR 描述中说明原因。
+>[!NOTE]
+>
+>白名单变更必须随 PR 提交，并在 PR 描述中说明原因。
 
-- typos 白名单：编辑 pre-commit/typos.toml
-- codespell 白名单：在 .pre-commit-config.yaml 中找到 codespell 钩子的 -L 参数，追加误报词汇
+- typos 白名单：编辑 `pre-commit/typos.toml`
+- codespell 白名单：在 `.pre-commit-config.yaml` 中找到 codespell 钩子的 `-L` 参数，追加误报词汇
 
 ---
 
@@ -83,13 +95,15 @@ git commit -m "your message"
 
 ### 钩子自动修改文件后提交仍然失败
 
-重新 git add 修改后的文件，再执行 git commit。
+重新 `git add` 修改后的文件，再执行 `git commit`。
 
 ### 修改 mkdocs.yml 时 YAML 校验误报
 
-因 pymdownx 使用了 !!python/name 等非标准标签。可临时跳过 YAML 校验（不要用 --no-verify 跳过全部检查）：
+因 pymdownx 使用了 `!!python/name` 等非标准标签。可临时跳过 YAML 校验（不要用 `--no-verify` 跳过全部检查）：
 
+```bash
 SKIP=check-yaml git commit -m "your message"
+```
 
 ### 误报拼写错误
 
