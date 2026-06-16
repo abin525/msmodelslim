@@ -53,6 +53,7 @@ from msmodelslim.utils.security import (
 )
 
 _HF_COPY_SUFFIXES = (".json", ".py", ".txt", ".jinja")
+_HF_COPY_FILENAMES = ("tiktoken.model",)
 _HF_SKIP_SUFFIXES = ("index.json",)
 _SAVE_PREFIX = "model"
 _WRITE_UMASK = 0o377
@@ -180,7 +181,7 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
 
     def _copy_hf_files(self, input_path: str, output_path: str) -> None:
         for file in os.listdir(input_path):
-            if not any(file.endswith(suffix) for suffix in _HF_COPY_SUFFIXES):
+            if file not in _HF_COPY_FILENAMES and not any(file.endswith(suffix) for suffix in _HF_COPY_SUFFIXES):
                 continue
             if any(file.endswith(suffix) for suffix in _HF_SKIP_SUFFIXES):
                 continue
@@ -209,13 +210,15 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
 
         qconfig = self._build_quantization_config(model)
         if qconfig is None:
-            if QUANTIZATION_CONFIG_NAME in config_data:
+            if self.ctx.converted_float_patterns or self._has_source_quantized_modules(model):
+                qconfig = self._update_source_quantization_config(config_data.get(QUANTIZATION_CONFIG_NAME), model)
+            elif QUANTIZATION_CONFIG_NAME in config_data:
                 config_data.pop(QUANTIZATION_CONFIG_NAME)
                 logger.info(
                     "No quantized QIR modules in model; removed %s for float-only export",
                     QUANTIZATION_CONFIG_NAME,
                 )
-        else:
+        if qconfig is not None:
             config_data[QUANTIZATION_CONFIG_NAME] = qconfig
         write_path = get_valid_write_path(config_path, extensions=[".json"])
         writer = self._json_writer_factory_infra.create_json_writer(
@@ -249,6 +252,54 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
         if qconfig is None:
             return None
         return qconfig.to_quantization_config_dict()
+
+    @staticmethod
+    def _has_source_quantized_modules(model: nn.Module) -> bool:
+        from msmodelslim.core.convert.types import IRKind
+        from msmodelslim.core.quant_service.modelslim_convert.virtual_module import ModelFreeModule
+
+        float_ir_kinds = {IRKind.FLOAT, IRKind.UNKNOWN}
+        for module in model.modules():
+            if isinstance(module, ModelFreeModule) and module.source_ir.kind not in float_ir_kinds:
+                return True
+        return False
+
+    def _update_source_quantization_config(self, qconfig: Any, model: nn.Module) -> Dict[str, Any] | None:
+        if not isinstance(qconfig, dict):
+            logger.warning(
+                "Source quantized modules remain, but %s is not a dict; removed stale quantization config",
+                QUANTIZATION_CONFIG_NAME,
+            )
+            return None
+
+        ignored_layers = list(self.ctx.converted_float_patterns) or self._collect_float_linear_names(model)
+        if not ignored_layers:
+            return qconfig
+
+        ignore_key = self._select_ignore_key(qconfig)
+        existing = qconfig.get(ignore_key)
+        merged = list(existing) if isinstance(existing, list) else []
+        for name in ignored_layers:
+            if name not in merged:
+                merged.append(name)
+        qconfig[ignore_key] = merged
+        logger.info(
+            "Updated source %s: added %d float layer(s) to %s",
+            QUANTIZATION_CONFIG_NAME,
+            len(ignored_layers),
+            ignore_key,
+        )
+        return qconfig
+
+    @staticmethod
+    def _collect_float_linear_names(model: nn.Module) -> list[str]:
+        return [name for name, module in model.named_modules() if name and type(module) is nn.Linear]
+
+    @staticmethod
+    def _select_ignore_key(qconfig: Dict[str, Any]) -> str:
+        if "ignore" in qconfig or "config_groups" in qconfig or qconfig.get("quant_method") == "compressed-tensors":
+            return "ignore"
+        return "ignored_layers"
 
 
 __all__ = [

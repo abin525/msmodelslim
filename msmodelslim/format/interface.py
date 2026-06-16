@@ -36,6 +36,7 @@ class ExportContext:
     source_model_path: Path | None = None
     rank: int = 0
     world_size: int = 1
+    converted_float_patterns: tuple[str, ...] = ()
 
 
 class IFormat(ABC):

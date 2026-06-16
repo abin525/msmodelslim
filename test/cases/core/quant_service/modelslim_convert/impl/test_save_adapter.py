@@ -10,8 +10,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from torch import nn
 
-from msmodelslim.core.convert.config import ConvertConfig
+from msmodelslim.core.convert.config import ConvertConfig, ConvertRule
 from msmodelslim.core.convert.protocol import ConvertContext
+from msmodelslim.core.convert.types import IRKind
 from msmodelslim.core.quant_service.modelslim_convert.impl.save_adapter import SaveProcessorAdapter
 from msmodelslim.processor.save.processor import QuantSaveProcessor
 
@@ -72,3 +73,25 @@ class TestSaveProcessorAdapter:
             cfg = mock_cls.call_args[0][1]
             assert isinstance(cfg.format, CompressedTensorsQuantFormatConfig)
             assert cfg.format.part_file_size == 4
+
+    def test_save_pass_float_convert_rule_patterns_to_adapter_when_dst_format_hf(self):
+        tree = nn.Module()
+        config = ConvertConfig(
+            model_path="/m",
+            save_path="/out",
+            dst_format="huggingface",
+            convert_rules=[
+                ConvertRule(match="language_model.model.layers.7.mlp.experts.*", target_ir=IRKind.FLOAT),
+                ConvertRule(match="language_model.model.layers.8.mlp.experts.*", target_ir=IRKind.W4A4_MXFP4),
+            ],
+        )
+        context = ConvertContext(config=config)
+        context.reader = MagicMock()
+
+        with patch(
+            "msmodelslim.core.quant_service.modelslim_convert.impl.save_adapter.SaveProcessorAdapter._save_compressed_tensors",
+        ) as mock_save:
+            SaveProcessorAdapter().save(context, tree)
+
+        adapter = mock_save.call_args[0][3]
+        assert adapter.converted_float_patterns == ("language_model.model.layers.7.mlp.experts.*",)

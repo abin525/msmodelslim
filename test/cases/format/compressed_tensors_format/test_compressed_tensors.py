@@ -41,6 +41,8 @@ from msmodelslim.format.compressed_tensors_format.config.base import (
     QUANTIZATION_CONFIG_NAME,
 )
 from msmodelslim.format.interface import ExportContext
+from msmodelslim.core.convert.types import IRKind, SourceIR
+from msmodelslim.core.quant_service.modelslim_convert.virtual_module import ModelFreeLinear
 from msmodelslim.utils.exception import (
     ConfigError,
     SchemaValidateError,
@@ -230,6 +232,19 @@ class TestCompressedTensorsQuantFormatCopyHfFiles:
 
         assert not os.path.isfile(os.path.join(temp_dir, "model.safetensors.index.json"))
 
+    def test_copy_hf_files_copy_tiktoken_model_when_present(self, quant_format, temp_dir):
+        src_dir = os.path.join(temp_dir, "src")
+        os.makedirs(src_dir)
+        with open(os.path.join(src_dir, "tiktoken.model"), "w", encoding="utf-8") as f:
+            f.write("tokenizer")
+        with open(os.path.join(src_dir, "other.model"), "w", encoding="utf-8") as f:
+            f.write("skip")
+
+        quant_format._copy_hf_files(src_dir, temp_dir)
+
+        assert os.path.isfile(os.path.join(temp_dir, "tiktoken.model"))
+        assert not os.path.isfile(os.path.join(temp_dir, "other.model"))
+
 
 class TestCompressedTensorsQuantFormatEnsureConfigJsonExists:
     """Tests for CompressedTensorsQuantFormat._ensure_config_json_exists."""
@@ -291,6 +306,80 @@ class TestCompressedTensorsQuantFormatUpdateConfigJson:
 
         with pytest.raises(ConfigError, match="Invalid config.json content"):
             fmt._update_config_json(QuantizedModel())
+
+    def test_update_config_json_remove_quantization_config_when_float_only_export(self, quant_format, temp_dir):
+        config_path = os.path.join(temp_dir, "config.json")
+        with open(config_path, "w", encoding="utf-8") as f:
+            json.dump({"model_type": "test", QUANTIZATION_CONFIG_NAME: {"quant_method": "fp8"}}, f)
+
+        quant_format._update_config_json(nn.Sequential(nn.Linear(4, 2)))
+
+        with open(config_path, encoding="utf-8") as f:
+            data = json.load(f)
+        assert QUANTIZATION_CONFIG_NAME not in data
+
+    def test_update_config_json_add_ignore_pattern_when_source_quantized_modules_remain(self, temp_dir, writer_infra):
+        config_path = os.path.join(temp_dir, "config.json")
+        with open(config_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "model_type": "test",
+                    QUANTIZATION_CONFIG_NAME: {
+                        "config_groups": {"group_0": {"targets": ["Linear"]}},
+                        "ignore": ["re:.*self_attn.*"],
+                        "quant_method": "compressed-tensors",
+                    },
+                },
+                f,
+            )
+        ctx = ExportContext(
+            save_directory=Path(temp_dir),
+            converted_float_patterns=("language_model.model.layers.7.mlp.experts.*",),
+        )
+        quant_format = make_compressed_tensors_quant_format(ctx, writer_infra)
+        model = nn.Module()
+        model.converted = nn.Linear(4, 2)
+        model.remaining = ModelFreeLinear(full_name="remaining", source_ir=SourceIR(kind=IRKind.INT4_PACKED))
+
+        quant_format._update_config_json(model)
+
+        with open(config_path, encoding="utf-8") as f:
+            data = json.load(f)
+        ignore = data[QUANTIZATION_CONFIG_NAME]["ignore"]
+        assert "re:.*self_attn.*" in ignore
+        assert "language_model.model.layers.7.mlp.experts.*" in ignore
+        assert "converted" not in ignore
+
+    def test_update_config_json_add_ignored_layer_pattern_when_fp8_source_quantized_modules_remain(
+        self, temp_dir, writer_infra
+    ):
+        config_path = os.path.join(temp_dir, "config.json")
+        with open(config_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "model_type": "test",
+                    QUANTIZATION_CONFIG_NAME: {
+                        "activation_scheme": "dynamic",
+                        "fmt": "e4m3",
+                        "quant_method": "fp8",
+                    },
+                },
+                f,
+            )
+        ctx = ExportContext(
+            save_directory=Path(temp_dir),
+            converted_float_patterns=("model.layers.7.mlp.experts.*",),
+        )
+        quant_format = make_compressed_tensors_quant_format(ctx, writer_infra)
+        model = nn.Module()
+        model.converted = nn.Linear(4, 2)
+        model.remaining = ModelFreeLinear(full_name="remaining", source_ir=SourceIR(kind=IRKind.FP8_BLOCK))
+
+        quant_format._update_config_json(model)
+
+        with open(config_path, encoding="utf-8") as f:
+            data = json.load(f)
+        assert data[QUANTIZATION_CONFIG_NAME]["ignored_layers"] == ["model.layers.7.mlp.experts.*"]
 
 
 class TestCompressedTensorsQuantFormatBuildQuantizationConfig:
