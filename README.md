@@ -26,7 +26,7 @@
 </span>
 
 <details>
-<summary>📋 历史更新（点击展开）</summary>
+<summary>🗂️ 历史更新（点击展开）</summary>
 
 ### 🗓️ 2026年2月
 
@@ -71,8 +71,6 @@
 - msModelSlim 支持大模型 SSZ 权重量化算法，通过迭代搜索最优缩放因子和偏移量提升量化精度
 
 </details>
-
-> 注： **Prototype**特性未经过充分验证，可能存在不稳定和bug问题，**beta**表示非商用特性
 
 ## 📖 简介
 
