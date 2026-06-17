@@ -2,9 +2,12 @@
 
 ## 1. 安装说明
 
-安装本工具前需要安装CANN，具体操作请参见《[CANN 快速安装](https://www.hiascend.com/cann/download)》安装昇腾NPU驱动和CANN软件（包含Toolkit和ops包），并配置环境变量。
+1. 本工具支持[在线安装](#21-在线安装)、[离线安装](#22-离线安装)、[源码安装](#23-源码安装)三种安装方式，请根据您的实际环境选择最合适的方案。
 
-本工具支持[在线安装](#21-在线安装)、[离线安装](#22-离线安装)、[源码安装](#23-源码安装)三种安装方式，请根据您的实际环境选择最合适的方案。
+2. 本工具依赖 Python 3.8 或更高版本。
+
+3. 若使用昇腾NPU设备，则需安装torch_npu包及其对应的相关依赖，torch_npu包的安装请参考[torch_npu安装](https://www.hiascend.com/document/detail/zh/Pytorch/710/configandinstg/instg/insg_0004.html)。其他设备可忽略此条。
+
 
 ## 2. 安装方式
 
@@ -18,12 +21,6 @@
 
 ### 2.3 源码安装
 
-#### 2.3.1 安装前准备
-
-准备Python环境：需要 Python 3.8 或更高版本。
-
-#### 2.3.2 源码构建安装
-
 ```shell
 # 1.git clone msmodelslim代码。
 git clone https://gitcode.com/Ascend/msmodelslim.git
@@ -36,7 +33,7 @@ Successfully installed msmodelslim-{version}
 
 # 注：如果需要进行稀疏量化和压缩，需要安装CANN 8.2.RC1及以上版本，并继续以下操作。
 # 3.进入python环境下的site_packages包管理路径，其中${python_envs}为Python环境路径。
-cd ${python_envs}/site-packages/msmodelslim/pytorch/weight_compression/compress_graph/  
+cd ${python_envs}/site-packages/msmodelslim/pytorch/weight_compression/compress_graph/
 # 以下是以/usr/local/为用户所在目录、Python版本为3.11.10为例。
 cd /usr/local/lib/python3.11/site-packages/msmodelslim/pytorch/weight_compression/compress_graph/
 
@@ -51,7 +48,7 @@ chmod -R 550 build
 
 >[!NOTE]
 >
-> 1. 使用 `msModelSlim` 命令行工具时，请勿在 `msModelSlim` 的源码目录下直接运行命令。这可能会因 Python 在导入模块时出现源码路径和安装路径冲突，导致命令执行失败。  
+> 1. 使用 `msModelSlim` 命令行工具时，请勿在 `msModelSlim` 的源码目录下直接运行命令。这可能会因 Python 在导入模块时出现源码路径和安装路径冲突，导致命令执行失败。
 > 2. 若安装 `msmodelslim` 时遇到报错，请先查阅 [FAQ](../appendix/faq.md) 寻找解决方案。如问题仍未解决，欢迎提交 [Issue](https://gitcode.com/Ascend/msmodelslim/issues)，并附上您的运行环境及完整的错误日志，我们将尽快为您排查。
 
 ## 3. 卸载
