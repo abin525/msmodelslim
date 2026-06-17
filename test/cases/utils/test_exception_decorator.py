@@ -30,7 +30,7 @@ from multiprocessing.reduction import ForkingPickler
 
 import pytest
 
-from msmodelslim.utils.exception import UnexpectedError, ModelslimError, ConfigError, VersionError
+from msmodelslim.utils.exception import UnexpectedError, ModelslimError, ConfigError
 
 # pylint: disable=redefined-outer-name
 
