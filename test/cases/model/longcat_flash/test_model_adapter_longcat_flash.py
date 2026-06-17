@@ -19,10 +19,11 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-import unittest
 import importlib
+import unittest
 from pathlib import Path
 from types import GeneratorType, SimpleNamespace
+from typing import Any, Callable, Optional, cast
 from unittest.mock import MagicMock, patch
 
 import torch
@@ -51,6 +52,10 @@ def _load_longcat_flash_adapter_class():
 
 LongCatFlashModelAdapter = _load_longcat_flash_adapter_class()
 LongCatFlashModelAdapterModule = importlib.import_module(LongCatFlashAdapterLoader.ADAPTER_CLASS_PATH.split(":", 1)[0])
+
+
+def _invoke_hook(hook: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    return hook(*args, **kwargs)
 
 
 class DummyConfig:
@@ -303,7 +308,7 @@ class TestLongCatFlashModelAdapter(unittest.TestCase):
             mock_layers.__getitem__ = MagicMock(return_value=template_decoder)
 
             # Capture the hook function when registered
-            captured_hook = None
+            captured_hook: Optional[Callable[..., Any]] = None
             mock_handler = MagicMock()
 
             def capture_hook(hook, **kwargs):
@@ -501,7 +506,11 @@ class TestLongCatFlashModelAdapter(unittest.TestCase):
             position_embeddings = (torch.ones(1, 3, 2), torch.zeros(1, 3, 2))
 
             def model_call(**kwargs):
-                captured_hook(
+                if captured_hook is None:
+                    self.fail("forward pre hook was not captured")
+                hook = cast(Callable[..., Any], captured_hook)
+                _invoke_hook(
+                    hook,
                     mock_model,
                     (hidden_states,),
                     {
@@ -554,7 +563,7 @@ class TestLongCatFlashModelAdapter(unittest.TestCase):
         with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
             adapter = LongCatFlashModelAdapter()
             mock_model = MagicMock()
-            captured_hook = None
+            captured_hook: Optional[Callable[..., Any]] = None
 
             def capture_hook(hook, **kwargs):
                 nonlocal captured_hook
@@ -565,7 +574,10 @@ class TestLongCatFlashModelAdapter(unittest.TestCase):
 
             adapter.enable_kv_cache(mock_model, need_kv_cache=True)
 
-            args, kwargs = captured_hook(mock_model, (torch.tensor([1]),), {})
+            if captured_hook is None:
+                self.fail("kv cache hook was not captured")
+            hook = cast(Callable[..., Any], captured_hook)
+            args, kwargs = _invoke_hook(hook, mock_model, (torch.tensor([1]),), {})
             self.assertEqual(args, (torch.tensor([1]),))
             self.assertTrue(kwargs['need_kv_cache'])
 
