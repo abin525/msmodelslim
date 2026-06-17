@@ -1,10 +1,10 @@
 # 压缩与结构优化（大模型为主）
 
-## 大模型量化
+## 1. 大模型量化
 
 大模型量化工具将高位浮点数转为低位的定点数，例如16bit降低到8bit，直接减少模型权重的体积，生成量化参数和权重文件。在无需训练成本的前提下，完成大模型的训练后压缩并最大程度保障其精度。
 
-### 使用前准备
+### 1.1 使用前准备
 
 - 仅支持在以下产品中使用。
     - Atlas 推理系列产品（Atlas 300I Duo 推理卡）。
@@ -37,18 +37,18 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序�
 仅Atlas 训练系列产品和Atlas A2 训练系列产品/Atlas 800I A2 推理产品/A200I A2 Box 异构组件支持此功能。
 - （可选）如果需要在大模型量化工具中使用W4A4_FLATQUANT_DYNAMIC量化方式，仅Atlas 训练系列产品和Atlas A2 训练系列产品/Atlas 800I A2 推理产品/A200I A2 Box 异构组件支持此功能。
 
-### 功能介绍
+### 1.2 功能介绍
 
 参考[已验证模型列表](../../model_support/foundation_model_support_matrix.md)
 
-### 说明
+### 1.3 说明
 
 大模型压缩技术主要针对常规大语言模型进行量化压缩，但在量化拥有特殊结构的模型时，msModelSlim工具可能存在以下限制：
 
 MOE模型支持W8A8_per-token量化场景、W8A16 per-channel量化场景和W8A16 per-group量化场景，不支持lowbit稀疏量化场景。
 多模态模型仅支持W8A16量化场景，不支持W8A8量化场景和lowbit算法稀疏量化场景。
 
-### 功能实现流程
+### 1.4 功能实现流程
 
 图1 量化接口调用流程
 
@@ -71,7 +71,7 @@ MOE模型支持W8A8_per-token量化场景、W8A16 per-channel量化场景和W8A1
 
 6. 调用生成的量化校准对象的save()接口保存量化后的模型，包括模型量化权重和模型相关参数，用于后续量化模型的部署任务，具体请参见MindIE的[“加速库支持模型列表”](https://www.hiascend.com/document/detail/zh/mindie/20RC1/modellist/mindie_modellist_0001.html)章节中已适配量化的模型。
 
-### 量化步骤（以ChatGLM2-6B为例）
+### 1.5 量化步骤（以ChatGLM2-6B为例）
 
 1.用户自行准备模型、权重文件和校准数据，本样例以ChatGLM2-6B为例，目录示例如下：
 
@@ -212,11 +212,11 @@ python3 quant.py
 
 量化任务完成后，可能会存在模型精度下降的情况，可以参考精度保持策略进行配置优化减少精度损耗。
 
-### 量化及稀疏量化场景导入代码样例
+### 1.6 量化及稀疏量化场景导入代码样例
 
 其他场景样例可参考[此处](quantization_and_sparse_quantization_scenario_import_code_examples.md)
 
-### 量化后权重文件
+### 1.7 量化后权重文件
 
 - npy格式
 当[save_type](../../python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_save().md)设置为['numpy']或不设置时，量化权重会保存为npy文件，npy储存格式为字典，其中key值为各层Linear的名字，例如ChatGLM2-6B模型的transformer.encoder.layers.0.self_attention.query_key_value，value值为第0层query_key_value的Linear权重。
@@ -305,11 +305,11 @@ python3 quant.py
 }
 ```
 
-### 精度保持策略
+### 1.8 精度保持策略
 
-在量化权重生成后，可以使用伪量化模型进行推理，检验伪量化精度是否正常。伪量化是指通过torch，通过浮点运算完成量化模型运算逻辑，运算过程中的数据和真实量化的数据差异只在算子精度上，同时可以规避接入推理框架时引入的精度误差。如果伪量化精度不满足预期，真实量化结果也将无法满足预期。在调用Calibrator.run()方法后，构建Calibrator时传入的model会被替换为伪量化模型，可以直接调用进行前向推理，用来测试对话效果。如果伪量化结果不理想，可先使用[精度定位方法](#精度定位方法)进行定位，再可以参考以下手段进行调优。一般来说，W8A16的精度调优较为容易，W8A8和稀疏量化的精度调优相对复杂。
+在量化权重生成后，可以使用伪量化模型进行推理，检验伪量化精度是否正常。伪量化是指通过torch，通过浮点运算完成量化模型运算逻辑，运算过程中的数据和真实量化的数据差异只在算子精度上，同时可以规避接入推理框架时引入的精度误差。如果伪量化精度不满足预期，真实量化结果也将无法满足预期。在调用Calibrator.run()方法后，构建Calibrator时传入的model会被替换为伪量化模型，可以直接调用进行前向推理，用来测试对话效果。如果伪量化结果不理想，可先使用[精度定位方法](#181-精度定位方法)进行定位，再可以参考以下手段进行调优。一般来说，W8A16的精度调优较为容易，W8A8和稀疏量化的精度调优相对复杂。
 
-#### 精度定位方法
+#### 1.8.1 精度定位方法
 
 （1）将safetensors文件和json描述文件上传至[FakeQuantizeCalibrator接口](../../python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/FakeQuantizeCalibrator.md)，构建FakeQuantizeCalibrator时传入的model会被替换为伪量化模型，可以直接调用进行前向推理，测试对话效果，并调用精度测试接口测试量化后模型权重的精度情况。
 
@@ -317,7 +317,7 @@ python3 quant.py
 
 （2）调用[Calibrator.run()](../../python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_run().md)，构建Calibrator时传入的model会被替换为伪量化模型，可以直接调用进行前向推理，用来测试对话效果。
 
-#### 数据集精度掉点严重，对话乱码或胡言乱语
+#### 1.8.2 数据集精度掉点严重，对话乱码或胡言乱语
 
 1. 对于label free校准场景，确认浮点模型使用torch npu推理是否正常。量化校准依赖浮点模型推理，如果浮点推理异常，量化校准时获取到的数据分布信息不对，校准结果自然不对。
 
@@ -325,7 +325,7 @@ python3 quant.py
 
 3. 使用混合量化功能。在一些场景下，如果对一些层的精度要求没有那么高，同时希望提高性能，那么对一些模型中的部分敏感Linear层、如Qwen模型里的down层，可以不回退到浮点，而是用混合量化的方式将其量化为更高精度的数据类型，例如w8a16或w8a8_dynamic。这样做可以在尽量保持整体INT8性能的同时，降低对话出现乱码或胡言乱语的风险。
 
-#### 数据集精度部分掉点，对话正常
+#### 1.8.3 数据集精度部分掉点，对话正常
 
 1. 调整量化参数。例如W8A8量化调整act_method，W8A16量化更换使用的w_method。act_method默认为1。该参数可以选 ‘1’ ‘2’ ‘3’：1代表min-max量化方式；2代表histogram量化方式；3代表min-max和histogram自动混合量化方式。LLM大模型场景下推荐使用3。（稀疏量化的情况下只支持1和2的方式）
 
@@ -334,19 +334,19 @@ python3 quant.py
 3. 使用异常值抑制算法，将do_smooth设置为True。W8A8量化使用anti_method=m1或m2，W8A16量化使用m3，通过抑制量化过程中的异常值，从而提高量化模型的精度。Lowbit场景下只需要开启即可，无需设置方法类型。
 
 4. 调整校准数据。校准数据的数量一般为20-40条。在选取时需要考虑模型部署时的具体推理场景，例如中文模型需要使用中文输入作为校准集；英文模型需要使用英文输入；代码生成类模型则使用代码生成类任务；中英文兼顾的模型考虑使用中英文混合的校准集合。正常情况下，可以增加数据得到精度提升，但是到一定数据后，提高数据对精度影响有限。有些场景下，减少数据反而能得到精度提升。（例如长数据场景）<br>
-    获取混合校准集可以使用[CalibrationData模块](foundation_model_quantization_and_calibration.md#混合校准数据集使用方法说明)
+    获取混合校准集可以使用[CalibrationData模块](foundation_model_quantization_and_calibration.md#2-混合校准数据集使用方法说明)
 
 5. 增加回退层，可以使用disable_level自动回退功能按照一定的标准自动回退对精度影响比较大的Linear层，或者按照一定的经验，通过disable_name手动设置回退层。
 
 6. 使用混合量化功能。在一些场景下，若发现只有少量关键层需保留更高精度，则可以先尝试只针对这些层做混合量化，再观察指标及对话质量。若精度不够，可进一步扩大范围到更多层；若性能损失过大，也可缩小范围到更精简的关键层集合。
 
-## 大模型稀疏量化和权重压缩
+## 2. 大模型稀疏量化和权重压缩
 
-### 简介
+### 2.1 简介
 
 大模型压缩工具共分为稀疏、量化和权重压缩三大环节，用户需连续运行方可实现大模型压缩。
 
-### 使用前准备
+### 2.2 使用前准备
 
 稀疏和量化工具支持在以下产品中使用：
 
@@ -392,9 +392,9 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序�
 
 仅Atlas 训练系列产品和Atlas A2 训练系列产品/Atlas 800I A2 推理产品/A200I A2 Box 异构组件支持此功能。
 
-### 功能介绍
+### 2.3 功能介绍
 
-### Pytorch
+### 2.4 Pytorch
 
 目前支持对表1中的大模型进行量化（包括但不限于）。
 
@@ -406,7 +406,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序�
 | LLaMA2-7B | PyTorch |  
 | LLaMA-13B | PyTorch |
 
-### 大模型稀疏量化工具关键步骤说明如下
+### 2.5 大模型稀疏量化工具关键步骤说明如下
 
 图1 稀疏量化接口调用流程
 
@@ -442,7 +442,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序�
 
 权重压缩工具在加载输入的权重文件时，存在一定的反序列化攻击安全风险。权重压缩工具通过界面提示操作存在反序列化攻击的安全风险，在加载前用户交互确认加载的权重文件无风险后，才开始进行对文件的操作。
 
-### 稀疏量化步骤（以ChatGLM2-6B为例）
+### 2.6 稀疏量化步骤（以ChatGLM2-6B为例）
 
 用户自行准备模型、权重文件和校准数据，本样例以ChatGLM2-6B为例，单击Link自行下载权重文件，并上传至服务器文件夹内，如上传至“chatglm2”文件夹，目录示例如下：
 
@@ -549,7 +549,7 @@ python3 sparse_quant.py
 
 生成的模型权重文件quant_weight.npy将会用于压缩步骤（以ChatGLM2-6B为例）的步骤2。
 
-### 压缩步骤（以ChatGLM2-6B为例）
+### 2.7 压缩步骤（以ChatGLM2-6B为例）
 
 编译压缩函数。
 
@@ -617,9 +617,9 @@ compressor.export(compress_info, info_root, dtype=np.int64)
 python3 compress.py
 ```
 
-### MindSpore
+## 3. MindSpore
 
-### 前提条件
+### 3.1 前提条件
 
 稀疏和量化工具支持在以下产品中使用：
 
@@ -650,7 +650,7 @@ pip3 install rouge_score      #需大于等于0.1.2版本
 pip3 install peft             #需大于等于0.5.0版本
 ```
 
-### 功能实现流程
+### 3.2 功能实现流程
 
 大模型压缩工具共分为稀疏、量化和权重压缩三大环节，用户需连续运行方可实现大模型压缩。
 
@@ -690,7 +690,7 @@ pip3 install peft             #需大于等于0.5.0版本
 
 权重压缩工具在加载输入的权重文件时，存在一定的反序列化攻击安全风险。权重压缩工具通过界面提示操作存在反序列化攻击的安全风险，在加载前用户交互确认加载的权重文件无风险后，才开始进行对文件的操作。
 
-### 稀疏量化步骤
+### 3.3 稀疏量化步骤
 
 说明
 
@@ -757,7 +757,7 @@ print('Save quant weight success!')
 python3 sparse_quant.py
 ```
 
-### 压缩步骤
+### 3.4 压缩步骤
 
 编译压缩函数。
 
@@ -842,9 +842,9 @@ python3 compress.py
 
 用户需要将压缩后得到的权重文件（compress_weight、compress_index和compress_info）自行整合到ckpt文件中，才能用于后续的推理部署任务。
 
-## 长序列压缩
+## 4. 长序列压缩
 
-### Alibi编码类型简介
+### 4.1 Alibi编码类型简介
 
 Alibi编码是一种位置编码方法，与RazorAttention结合使用，通过Alibi编码来识别哪些注意力头对位置信息更为敏感，从而决定哪些头可以被压缩。Alibi编码并不直接在网络中加入显式的位置编码，而是通过在query-key注意力分数上施加一个与距离成比例的偏置实现位置信息的建模。
 
@@ -862,7 +862,7 @@ KV Cache的管理需考虑batch, seq_len, num_heads和head_size这四个维度�
 |----|-----|
 |baichuan2-13b|PyTorch|
 
-### 使用前准备
+### 4.2 使用前准备
 
 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../getting_started/install_guide.md)。
 执行命令安装如下依赖。
@@ -874,7 +874,7 @@ pip3 install transformers==4.43.1
 pip3 install torch==2.1.0   # 安装CPU版本的PyTorch 2.1.0（不依赖torch_npu）
 ```
 
-### 功能介绍
+### 4.3 功能介绍
 
 图1 压缩接口调用流程
 ![Alibi压缩接口调用流程](./figures/[pytorch]alibi_compress_api_calling.png)
@@ -888,7 +888,7 @@ pip3 install torch==2.1.0   # 安装CPU版本的PyTorch 2.1.0（不依赖torch_n
 
 调用get_alibi_windows接口导出压缩窗口，并在指定路径中获取.pt文件，具体请参见MindIE的[“加速库支持模型列表”](https://www.hiascend.com/document/detail/zh/mindie/20RC1/modellist/mindie_modellist_0001.html)章节中已适配量化的模型。
 
-### 压缩步骤（以baichuan2-13b为例）
+### 4.4 压缩步骤（以baichuan2-13b为例）
 
 用户准备原始模型。
 
@@ -939,7 +939,7 @@ ra.get_alibi_windows(save_path)
 python3 run.py
 .pt文件可用于后续的推理部署任务，具体请参见MindIE的[“加速库支持模型列表”](https://www.hiascend.com/document/detail/zh/mindie/20RC1/modellist/mindie_modellist_0001.html)章节中已适配量化的模型。
 
-### RoPE编码类型简介
+### 4.5 RoPE编码类型简介
 
 RoPE（Rotary Position Embedding）编码是一种高效的位置编码方式，有以下特点：
 
@@ -959,7 +959,7 @@ RoPE（Rotary Position Embedding）编码是一种高效的位置编码方式，
 | Qwen2-72b-instruct   | PyTorch|
 | llama3.1-70b         | PyTorch|
 
-### 使用前准备
+### 4.6 使用前准备
 
 已参考[安装指南](../../getting_started/install_guide.md)完成开发环境配置。
 执行命令安装如下依赖。
@@ -974,7 +974,7 @@ pip3 install torch==2.1.0       # 安装CPU版本的PyTorch 2.1.0（依赖torch_
 pip3 install torch_npu-2.1.0.xxx.whl
 ```
 
-### 功能介绍
+### 4.7 功能介绍
 
 图2 压缩接口调用流程
 
@@ -994,7 +994,7 @@ pip3 install torch_npu-2.1.0.xxx.whl
 
 压缩后的文件可用于后续的推理部署，具体请参见MindIE的[“加速库支持模型列表”](https://www.hiascend.com/document/detail/zh/mindie/20RC1/modellist/mindie_modellist_0001.html)章节中已适配量化的模型。
 
-### 压缩步骤（以Qwen2-72b-instruct为例）
+### 4.8 压缩步骤（以Qwen2-72b-instruct为例）
 
 用户准备原始模型。
 
@@ -1053,9 +1053,9 @@ ra.get_compress_heads(save_path)
 python3 run.py
 ```
 
-## 权重压缩基本使用流程
+## 5 权重压缩基本使用流程
 
-### 编译压缩函数
+### 5.1 编译压缩函数
 
 - 进入python环境下的site-packages包管理路径，以下是以/usr/local/为用户所在目录、Python版本为3.11.10为例
 
@@ -1066,11 +1066,11 @@ cd /usr/local/lib/python3.11/site-packages/msmodelslim/pytorch/weight_compressio
 - 编译weight_compression组件 `sudo bash build.sh {CANN包安装路径}/ascend-toolkit/latest`
 - 上一步编译操作会得到build文件夹，给build文件夹相关权限 `chmod -R 550 build`
 
-### 导入工具
+### 5.2 导入工具
 
 from msmodelslim.pytorch.weight_compression import CompressConfig, Compressor
 
-### 设置压缩工具配置
+### 5.3 设置压缩工具配置
 
 由于压缩工具调用的压缩函数已将大部分配置参数固定，因此在工具层面无需设置很多参数。
 
@@ -1089,7 +1089,7 @@ save_path = "./compress"
 compress_config = CompressConfig(do_pseudo_sparse=False, sparse_ratio=1, is_debug=True, record_detail_root=save_path, multiprocess_num=8)
 ```
 
-### 定义压缩任务类，启动
+### 5.4 定义压缩任务类，启动
 
 ```python
 compressor = Compressor(compress_config, path_save)
@@ -1109,11 +1109,11 @@ compress_weight, compress_index, compress_info = compressor.run()
     ulimit -n 65535
     ```
 
-### 启动之后对每个层的权重进行 转numpy->转Nz->压缩->保存
+### 5.5 启动之后对每个层的权重进行 转numpy->转Nz->压缩->保存
 
 调用C编译后的压缩函数，通过文件的形式进行交互，完成权重压缩过程。
 
-### 导出压缩处理结果
+### 5.6 导出压缩处理结果
 
 ```python
 compressor.export(compress_weight, weight_root)
@@ -1123,18 +1123,18 @@ compressor.export(compress_info, info_root, dtype=np.int64) # info数据为int64
 
 说明：权重压缩工具在加载输入的权重文件时，存在一定的反序列化攻击安全风险。权重压缩工具通过界面提示操作存在反序列化攻击的安全风险，在加载前用户交互确认加载的权重文件无风险后，再进行后续操作。
 
-## 模型低秩分解
+## 6 模型低秩分解
 
-### 简介
+### 6.1 简介
 
 深度学习运算，尤其是CV（计算机视觉）和NLP（自然语言处理）类任务运算，包含大量的矩阵运算，而低秩分解通过将大矩阵分解为若干个低秩矩阵的乘积，从而降低存储空间和计算量，降低推理开销。
 
-### 使用前准备
+### 6.2 使用前准备
 
 当前支持在训练服务器上对MindSpore和PyTorch框架下的模型进行低秩分解。  
 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../../getting_started/install_guide.md)》。
 
-### 功能介绍
+### 6.3 功能介绍
 
 1. 用户需自行准备模型、训练脚本和数据集，本样例以PyTorch框架的ResNet50和数据集ImageNet为例。
 

@@ -470,7 +470,7 @@ qwen3_vl_moe = msmodelslim.model.qwen3_vl_moe.model_adapter:Qwen3VLMoeModelAdapt
 
 ### 校准数据准备
 
-校准数据由 YAML 的 `dataset` 字段指定。`dataset` 可配置为短名称（在 [`lab_calib`](../../../lab_calib) 下查找）、绝对路径或相对路径。支持三种使用方式（index.json/index.jsonl、纯图像目录、图像目录+单个 json/jsonl），详见[一键量化使用说明 — dataset 校准数据路径配置](../feature_guide/quick_quantization_v1/usage.md#dataset---校准数据路径配置)。
+校准数据由 YAML 的 `dataset` 字段指定。`dataset` 可配置为短名称（在 [`lab_calib`](../../../lab_calib) 下查找）、绝对路径或相对路径。支持三种使用方式（index.json/index.jsonl、纯图像目录、图像目录+单个 json/jsonl），详见[一键量化使用说明 — dataset 校准数据路径配置](../feature_guide/quick_quantization_v1/usage.md#526-dataset---校准数据集配置)。
 
 ### 准备量化配置
 
@@ -535,7 +535,7 @@ spec:
   default_text: "Describe this image in detail."  # 图片默认的文本prompt
 ```
 
-配置中各字段说明详见[量化配置协议详解](../feature_guide/quick_quantization_v1/usage.md#multimodal_vlm_modelslim_v1-配置详解)。
+配置中各字段说明详见[量化配置协议详解](../feature_guide/quick_quantization_v1/usage.md#54-multimodal_vlm_modelslim_v1-配置详解)。
 
 ## 量化自有模型
 

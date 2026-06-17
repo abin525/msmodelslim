@@ -1,26 +1,26 @@
 # 量化敏感层分析工具使用指南
 
-## 简介
+## 1. 简介
 
 `analyze` 是 msModelSlim 工具中的量化敏感层分析功能接口，用于分析模型中各层的量化敏感度，帮助用户识别量化敏感层，从而进行针对性的优化。
 
-## 使用前准备
+## 2. 使用前准备
 
 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../../getting_started/install_guide.md)》。
 
-## 功能介绍
+## 3. 功能介绍
 
-### 昇腾AI处理器支持情况
+### 3.1 昇腾AI处理器支持情况
 
 目前仅支持Atlas A3 训练系列产品/Atlas A3 推理系列产品和Atlas A2 训练系列产品/Atlas 800I A2 推理产品/A200I A2 Box 异构组件，且内存需要大于1.5倍模型大小。
 
-### 功能说明
+### 3.2 功能说明
 
 - **多维度分析**: 支持 `std`、`quantile`、`kurtosis` 三种**线性层**衡量算法，以及 `attention_mse` 一种**attention结构**衡量算法，能够从数据分布、稳健性、峰态特征和量化前后注意力输出的差异等多个维度，精准评估层敏感度。
 - **灵活配置**: 支持自定义校准数据集（JSON/JSONL格式）、层名匹配以及丰富的参数选项，满足不同场景的量化需求。
 - **智能输出**: 支持打印Top K敏感层列表，实际打印数量可能会大于或等于目标数量，如QKV一起打印。
 
-### 注意事项
+### 3.3 注意事项
 
 - transformer版本依赖于模型，与量化功能无关。
 - 实际回退的层数受推理引擎实现的限制，因此可能与topk参数设置存在一些差异。
@@ -28,22 +28,22 @@
 - 由于安全规范，trust_remote_code默认为False。
 - 敏感层分析目前仅支持大语言模型。
 
-### 命令格式
+### 3.4 命令格式
 
 ```bash
 msmodelslim analyze [参数选项]
 ```
 
-### 参数说明
+### 3.5 参数说明
 
-#### 必需参数
+#### 3.5.1 必需参数
 
 | 参数 | 类型 | 默认值 | 描述 | 示例值 |
 |------|------|--------|------|--------|
-| `--model_type` | `str` | - | 模型类型，用于指定要分析的模型架构，见[参数详细说明](#参数详细说明) | `Qwen2.5-7B-Instruct` |
+| `--model_type` | `str` | - | 模型类型，用于指定要分析的模型架构，见[参数详细说明](#36-参数详细说明) | `Qwen2.5-7B-Instruct` |
 | `--model_path` | `str` | - | 原始模型的路径，建议使用绝对路径 | `/path/Qwen2.5-7B-Instruct` |
 
-#### 可选参数
+#### 3.5.2 可选参数
 
 | 参数 | 类型 | 默认值 | 描述 | 示例值 |
 |------|------|--------|------|--------|
@@ -55,9 +55,9 @@ msmodelslim analyze [参数选项]
 | `--trust_remote_code` | `bool` | `False` | 是否信任远程代码，需要用户自行保障安全性。可选值：`True`, `False`。模型加载时如需依赖 transformers 库外的文件，则需指定 `--trust_remote_code` 为 `True`，如 DeepSeek-V3 系列模型。 | `False` |
 | `-h, --help` | - | - | 命令行参数帮助信息 | - |
 
-### 参数详细说明
+### 3.6 参数详细说明
 
-#### model_type 支持列表
+#### 3.6.1 model_type 支持列表
 
 不同分析指标（metrics）所支持的 model_type 不同，请按所选指标查看对应列表。
 
@@ -78,7 +78,7 @@ msmodelslim analyze [参数选项]
 - **不支持的 model_type**：若输入的 model_type 不在所选指标对应的列表中，系统会打印 warning 并可能回退到默认的模型适配器，或（如 attention_mse）因适配器未实现接口而报错。
 - **建议**：使用上述列表中与 `--metrics` 匹配的 model_type，以获得正确的分析行为和兼容性。
 
-#### 路径和文件要求
+#### 3.6.2 路径和文件要求
 
 - **model_path**: 路径必须真实存在，建议使用绝对路径，必须包含有效的模型文件。
 - **calib_dataset**:
@@ -86,24 +86,24 @@ msmodelslim analyze [参数选项]
   - 支持JSONL格式，每行一个JSON对象，可参考lab_calib目录下的jsonl格式，例如boolq.jsonl。
   - 相对路径在`lab_calib`目录中查找所配置的calib_dataset。
 
-#### 算法选择说明
+#### 3.6.3 算法选择说明
 
 - **std**: 标准差算法，计算简单且性能好，适合常规场景。
 - **quantile**: 分位数算法，对异常值不敏感，适合精度要求较高的场景。
 - **kurtosis**: 峰度算法，能识别分布形态特征，适合需要精细控制的场景。
 - **attention_mse**: 注意力 MSE 算法，基于量化前后两次前向的注意力输出差异，适合需要评估注意力模块量化的场景。
 
-### 分析算法说明
+### 3.7 分析算法说明
 
-#### std (Standard Deviation) - 标准差算法
+#### 3.7.1 std (Standard Deviation) - 标准差算法
 
-##### 算法原理
+##### 3.7.1.1 算法原理
 
 - 计算激活值的最大值、最小值和标准差。
 - 使用公式: `score = max(|max_value|, |min_value|) / std`。
 - 反映数据的变异程度和范围。
 
-##### 适用场景
+##### 3.7.1.2 适用场景
 
 - **推荐用于**: 常规量化场景。
 - **优势**:
@@ -114,15 +114,15 @@ msmodelslim analyze [参数选项]
   - 标准差越大，score越小（表示该层对量化更不敏感）。
   - 数据范围越大，score越大（表示该层对量化更敏感）。
 
-#### quantile (Quantile-based) - 分位数算法
+#### 3.7.2 quantile (Quantile-based) - 分位数算法
 
-##### 算法原理
+##### 3.7.2.1 算法原理
 
 - 计算激活值的第1/4和第3/4分位数。
 - 使用公式: `score = 2 * max_abs / 254 / (Q3 - Q1)`。
 - 基于四分位距(IQR)评估分布特征。
 
-##### 适用场景
+##### 3.7.2.2 适用场景
 
 - **推荐用于**: 需要考虑数据分布尾部的场景。
 - **优势**:
@@ -133,15 +133,15 @@ msmodelslim analyze [参数选项]
   - IQR越大，score越小（表示分布越分散，对量化越不敏感）。
   - 数据绝对值越大，score越大（表示该层对量化越敏感）。
 
-#### kurtosis (Kurtosis-based) - 峰度算法
+#### 3.7.3 kurtosis (Kurtosis-based) - 峰度算法
 
-##### 算法原理
+##### 3.7.3.1 算法原理
 
 - 计算激活值的峰度(Kurtosis)。
 - 峰度公式: `kurtosis = E[(X-μ)**4] / σ**4 - 3`。
 - 反映数据分布的峰态特征。
 
-##### 适用场景
+##### 3.7.3.2 适用场景
 
 - **推荐用于**: 需要精准识别激活值分布中极端值的场景。
 - **优势**:
@@ -152,22 +152,22 @@ msmodelslim analyze [参数选项]
   - 峰度值越大，score越大，表示分布越集中，对量化越敏感。
   - 峰度值越接近0，score越小，表示分布接近正态，越不敏感。
 
-#### attention_mse (Attention MSE) - 注意力 MSE 算法
+#### 3.7.4 attention_mse (Attention MSE) - 注意力 MSE 算法
 
-##### 算法原理
+##### 3.7.4.1 算法原理
 
 - 分别采集模型量化前（浮点权重）和量化后（量化权重）注意力模块的激活输出
 - 对同一层的浮点输出与量化输出计算MSE指标。
 - 计算公式：$\text{MSE} = \frac{1}{n} \sum_{i=1}^{n} (y_{\text{float}}^{(i)} - y_{\text{quant}}^{(i)})^2$
 - 反映注意力模块对量化的敏感性。
   
-##### 适用场景
+##### 3.7.4.2 适用场景
 
 - **推荐用于**: 需要对注意力模块进行量化的场景。
 - **前提条件**:
   - 所用 `model_type` 对应的模型适配器需继承并实现实现 **AttentionMSEAnalysisInterface**。
 
-##### 适配流程
+##### 3.7.4.3 适配流程
 
 ```python
 class AttentionMSEAnalysisInterface(ABC):
@@ -183,13 +183,13 @@ class AttentionMSEAnalysisInterface(ABC):
 - **get_attention_module_cls()**：返回用于匹配注意力层的模块类名（字符串）。分析时会在该类型模块上挂 hook，仅对此类模块采集输出并计算 MSE。
 - **get_attention_output_extractor()**：返回一个提取函数，入参为 attention 模块 `forward` 的完整输出（多为 `tuple` 或单个 `Tensor`），从该输出中取出用于敏感度分析的张量并返回。
 
-##### 特点
+##### 3.7.4.4 特点
 
 - 数值越大表示该注意力层在量化后输出偏差越大、越敏感。
 
-### 使用示例
+### 3.8 使用示例
 
-#### 基本使用
+#### 3.8.1 基本使用
 
 ```bash
 # 指定分析算法和数据集
@@ -204,7 +204,7 @@ msmodelslim analyze \
     --device cpu
 ```
 
-#### 自定义层模式
+#### 3.8.2 自定义层模式
 
 ```bash
 # 只分析注意力层和MLP层
@@ -215,7 +215,7 @@ msmodelslim analyze \
     --metrics std
 ```
 
-#### 完整配置示例
+#### 3.8.3 完整配置示例
 
 ```bash
 msmodelslim analyze \
@@ -229,11 +229,11 @@ msmodelslim analyze \
     --trust_remote_code False
 ```
 
-### 输出说明
+### 3.9 输出说明
 
 支持纯净的yaml格式打印，方便用户直接粘贴到yaml文件中。
 
-#### 控制台输出
+#### 3.9.1 控制台输出
 
 以上面的完整配置为例，控制台输出如下：
 
@@ -263,7 +263,7 @@ msmodelslim.app.analysis.application - INFO - === End of YAML Format ===
 msmodelslim.app.analysis.application - INFO - ===========ANALYSIS COMPLETE===========
 ```
 
-## FAQ
+## 4. FAQ
 
 ### 问题现象：校准数据集文件格式错误或无法读取
 
@@ -282,7 +282,7 @@ msmodelslim.app.analysis.application - INFO - ===========ANALYSIS COMPLETE======
 - 系统会打印warning日志，提示使用默认模型。
 - 自动使用默认模型进行处理。
 - 可能无法获得最佳的分析效果。
-- **建议**：优先使用[model_type 支持列表](#model_type-支持列表)中的标准model_type，以获得最佳兼容性和分析精度。
+- **建议**：优先使用[model_type 支持列表](#361-model_type-支持列表)中的标准model_type，以获得最佳兼容性和分析精度。
 
 ### 问题现象：分析结果如何应用到量化配置中？
 

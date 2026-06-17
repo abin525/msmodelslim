@@ -1,10 +1,10 @@
 # 一键量化生成结果
 
-## 简介
+## 1. 简介
 
 本文档详细介绍一键量化功能生成的输出文件结构，帮助用户理解量化结果的组织方式以及各个文件的作用。
 
-## 生成文件概述
+## 2. 生成文件概述
 
 执行一键量化命令后，会在指定的 `save_path` 目录下生成以下文件：
 
@@ -24,7 +24,7 @@
     └── debug_info.safetensors           # 调试信息张量数据（SafeTensors格式）
 ```
 
-### 文件说明
+### 2.1 文件说明
 
 | 文件名 | 说明 |
 |--------|------|
@@ -34,16 +34,16 @@
 | `quant_model_weights.safetensors` | **量化权重文件**，包含实际存储的量化后的模型权重数据（若权重较大可能分片保存为多个文件，通过 `model.safetensors.index.json` 索引）。 |
 | `tokenizer_config.json` | 原始分词器的配置文件，包含特殊 token、词表大小等信息 |
 | `tokenizer.json` | 原始分词器的词汇表文件，定义 token 与 ID 的映射关系 |
-| `{model_type}_best_practice.yaml` | **量化配置协议文件**，记录本次量化所使用的完整配置信息，参考[量化配置协议详解](usage.md#量化配置协议详解) |
+| `{model_type}_best_practice.yaml` | **量化配置协议文件**，记录本次量化所使用的完整配置信息，参考[量化配置协议详解](usage.md#5-量化配置协议详解) |
 | `vocab.json` | 原始词汇映射文件，部分模型（如 GPT 风格模型）会包含此文件 |
-| `optional/quarot.safetensors` | **QuaRot 全局旋转矩阵文件**（仅在使用 QuaRot 且 `export_extra_info: True` 时生成），存储全局旋转矩阵 `Q`。详见[QuaRot 旋转量化](#quarot-旋转量化) |
-| `debug_info/` | **调试信息目录**（仅在启用 `--debug` 参数时生成），包含量化过程中的上下文信息，用于问题排查和算法分析。详见[调试信息输出](#调试信息输出) |
+| `optional/quarot.safetensors` | **QuaRot 全局旋转矩阵文件**（仅在使用 QuaRot 且 `export_extra_info: True` 时生成），存储全局旋转矩阵 `Q`。详见[QuaRot 旋转量化](#4-quarot-旋转量化) |
+| `debug_info/` | **调试信息目录**（仅在启用 `--debug` 参数时生成），包含量化过程中的上下文信息，用于问题排查和算法分析。详见[调试信息输出](#5-调试信息输出) |
 
 ## quant_model_description.json 详解
 
 `quant_model_description.json` 是量化权重描述文件，它记录了模型中每个权重张量的量化类型和相关元数据信息，是推理框架加载量化模型的重要依据。
 
-### 文件结构示例
+### 2.2 文件结构示例
 
 ```json
 {
@@ -64,9 +64,9 @@
 > [!Note]  
 > `*.weight` 字段名称由模型本身决定。
 
-### 字段类型说明
+### 2.3 字段类型说明
 
-#### 全局元数据字段
+#### 2.3.1 全局元数据字段
 
 | 字段名 | 类型 | 说明 |
 |--------|------|------|
@@ -80,7 +80,7 @@
 | `metadata` | `object` | 其他元数据信息，如 QuaRot 相关信息 |
 | `optional` | `object` | 可选功能模块信息，如 QuaRot 全局旋转矩阵路径 |
 
-#### 量化类型枚举值
+#### 2.3.2 量化类型枚举值
 
 | 枚举值 | 说明 |
 |--------|------|
@@ -101,7 +101,7 @@
 | `FLATQUANT_DYNAMIC` | FlatQuant动态量化 |
 | `FLATQUANT` | FlatQuant静态量化 |
 
-#### 权重张量量化类型
+#### 2.3.3 权重张量量化类型
 
 除了上述全局元数据字段外，JSON 文件中的其他键值对表示模型中各个权重张量的量化类型。键为权重名称，值为该权重采用的量化类型。
 
@@ -115,15 +115,15 @@
 
 表示 `model.layers.0.self_attn.qkv_proj.weight` 这个权重使用了 W8A8 量化方式。
 
-## 权重类型详解
+## 3. 权重类型详解
 
 基于 `quant_model_description.json` 中的字段，本节详细介绍不同量化模式的参数结构。**不同量化模式的量化参数不同，safetensors权重文件和json描述文件也不同。**
 
-### 各量化模式参数详解
+### 3.1 各量化模式参数详解
 
 以下内容基于 `AscendV1Saver` 实现，详细介绍各量化模式的参数结构。
 
-#### FLOAT（未量化）
+#### 3.1.1 FLOAT（未量化）
 
 FLOAT 表示未进行量化处理的权重，保持原始浮点精度。
 
@@ -145,7 +145,7 @@ model.layers.0.self_attn.q_proj.bias
 
 ---
 
-#### W16A16S（稀疏量化）
+#### 3.1.2 W16A16S（稀疏量化）
 
 W16A16S 是权重浮点稀疏量化模式，权重保持浮点精度并进行稀疏处理。
 
@@ -167,7 +167,7 @@ model.layers.0.mlp.gate_proj.scale
 
 ---
 
-#### W8A8（静态量化）
+#### 3.1.3 W8A8（静态量化）
 
 W8A8 是静态量化模式，对权重和激活值都进行 int8 量化。
 
@@ -196,7 +196,7 @@ model.layers.0.self_attn.qkv_proj.deq_scale
 
 ---
 
-#### W8A8_DYNAMIC（动态量化）
+#### 3.1.4 W8A8_DYNAMIC（动态量化）
 
 W8A8_DYNAMIC 是权重 int8 量化、激活值 per-token 动态量化的模式。
 
@@ -227,7 +227,7 @@ deq_weight = (weight - weight_offset) * weight_scale
 
 ---
 
-#### W8A8_MIX（混合量化）
+#### 3.1.5 W8A8_MIX（混合量化）
 
 W8A8_MIX 是结合静态和动态量化的混合模式。
 
@@ -260,7 +260,7 @@ model.layers.0.self_attn.qkv_proj.weight_offset
 
 ---
 
-#### W8A16（权重量化）
+#### 3.1.6 W8A16（权重量化）
 
 W8A16 是权重量化模式，只对权重进行 int8 量化，激活值保持浮点精度。
 
@@ -291,7 +291,7 @@ deq_weight = (weight - weight_offset) * weight_scale
 
 ---
 
-#### W4A4_DYNAMIC（W4A4 动态量化）
+#### 3.1.7 W4A4_DYNAMIC（W4A4 动态量化）
 
 W4A4_DYNAMIC 是权重 int4 量化、激活值 per-token 动态量化的极低比特模式。
 
@@ -318,7 +318,7 @@ model.layers.0.self_attn.qkv_proj.weight_offset
 
 ---
 
-#### WFP8AFP8_DYNAMIC（FP8 动态量化）
+#### 3.1.8 WFP8AFP8_DYNAMIC（FP8 动态量化）
 
 WFP8AFP8_DYNAMIC 是 FP8 浮点动态量化模式。
 
@@ -343,7 +343,7 @@ model.layers.0.self_attn.qkv_proj.weight_offset
 
 ---
 
-#### W8A8_MXFP8（MXFP8 量化）
+#### 3.1.9 W8A8_MXFP8（MXFP8 量化）
 
 W8A8_MXFP8 是使用 MX（Mixtral 格式）FP8 的量化模式。
 
@@ -368,7 +368,7 @@ model.layers.0.self_attn.qkv_proj.weight_scale
 
 ---
 
-#### W4A8_MXFP（W4A8 MXFP 量化）
+#### 3.1.10 W4A8_MXFP（W4A8 MXFP 量化）
 
 W4A8_MXFP 是权重 int4 + 激活 int8 的 MXFP 量化模式。
 
@@ -391,7 +391,7 @@ model.layers.0.self_attn.qkv_proj.weight_scale
 
 ---
 
-#### W4A4_MXFP4（W4A4 MXFP4 量化）
+#### 3.1.11 W4A4_MXFP4（W4A4 MXFP4 量化）
 
 W4A4_MXFP4 是极低比特的 MXFP4 量化模式。
 
@@ -414,7 +414,7 @@ model.layers.0.self_attn.qkv_proj.weight_scale
 
 ---
 
-#### C8（KV Cache 量化）
+#### 3.1.12 C8（KV Cache 量化）
 
 KV Cache 8bit 量化是针对 Key-Value 缓存的量化模式。
 
@@ -438,7 +438,7 @@ model.layers.0.self_attn.v_proj.kv_cache_offset
 
 ---
 
-#### W4A8_DYNAMIC（W4A8 动态量化）
+#### 3.1.13 W4A8_DYNAMIC（W4A8 动态量化）
 
 W4A8_DYNAMIC 是权重 int4 量化、激活值 per-token 动态量化的模式。
 
@@ -471,7 +471,7 @@ deq_weight = (weight - weight_offset) * weight_scale + scale_bias
 
 ---
 
-#### FlatQuant_DYNAMIC（FlatQuant 动态量化）
+#### 3.1.14 FlatQuant_DYNAMIC（FlatQuant 动态量化）
 
 FlatQuant_DYNAMIC 是 FlatQuant 动态量化模式。
 
@@ -501,7 +501,7 @@ FlatQuant_DYNAMIC 是 FlatQuant 动态量化模式。
 
 ---
 
-#### NonFusionSmoothQuant（平滑量化）
+#### 3.1.15 NonFusionSmoothQuant（平滑量化）
 
 NonFusionSmoothQuant 是一种平滑量化模式，用于减少量化误差。
 
@@ -523,7 +523,7 @@ model.layers.0.self_attn.q_proj.linear.weight
 
 ---
 
-#### FAQuant（Flash Attention 量化）
+#### 3.1.16 FAQuant（Flash Attention 量化）
 
 FAQuant 是 Flash Attention 量化模式。
 
@@ -543,15 +543,15 @@ model.layers.0.self_attn.q_proj.offset
 
 **quant_model_description.json 标识**：`FAQuant`
 
-> 注：
+>[!NOTE]
 >
 > 1. ✓ 表示该量化模式包含此参数，- 表示不包含，✓ (+127) 表示需要 +127 偏移处理
 > 2. NonFusionSmoothQuant 的参数由内部 Linear 层的量化类型决定，额外包含 `div.mul_scale` 参数
 > 3. QuaRot 的旋转矩阵参数根据具体实现可能包含部分或全部旋转矩阵
 
-## QuaRot （旋转量化）
+## 4. QuaRot （旋转量化）
 
-### 参数详解
+### 4.1 参数详解
 
 QuaRot 是一种基于旋转的量化方法，用于保持量化后模型的功能等价性。
 
@@ -570,9 +570,9 @@ QuaRot 是一种基于旋转的量化方法，用于保持量化后模型的功�
 - `kronecker_rotation_m` 和 `kronecker_rotation_n` 用于 MLP 层的旋转
 - `global_rotation` 保存在 `optional/quarot.safetensors` 文件中
 
-### 文件说明
+### 4.2 文件说明
 
-#### optional/quarot.safetensors
+#### 4.2.1 optional/quarot.safetensors
 
 当使用 QuaRot 算法且配置 `export_extra_info: True` 时，量化工具会在 `save_path` 目录下额外生成 `optional/` 子目录，以 SafeTensors 格式存储 QuaRot 使用的全局旋转矩阵 `Q`。其目录结构如下：
 
@@ -587,7 +587,7 @@ optional/
 |------|----------|------|
 | `global_rotation` | float32 | QuaRot 全局旋转矩阵 `Q` |
 
-#### quant_model_description.json 中的描述字段
+#### 4.2.2 quant_model_description.json 中的描述字段
 
 **启用online**：`quant_model_description.json` 中新增 `metadata.quarot` 域：
 
@@ -627,16 +627,16 @@ optional/
 }
 ```
 
-### 使用场景
+### 4.3 使用场景
 
 - **推理框架加载**：推理框架读取 `quant_model_description.json` 中的 `optional.quarot.rotation_map`，按路径加载全局旋转矩阵，用于在线旋转计算。
 - **算法复现与调试**：可直接加载旋转矩阵，验证 QuaRot 变换的数学等价性。
 
-## 调试信息输出
+## 5. 调试信息输出
 
 当在量化命令中添加 `--debug` 参数时，工具会在量化完成后自动保存量化过程中的上下文信息到 `debug_info` 目录。
 
-### 调试信息目录结构
+### 5.1 调试信息目录结构
 
 ```bash
 debug_info/
@@ -644,9 +644,9 @@ debug_info/
 └── debug_info.safetensors           # 调试信息张量数据（SafeTensors格式）
 ```
 
-### 调试信息文件说明
+### 5.2 调试信息文件说明
 
-#### debug_info.json
+#### 5.2.1 debug_info.json
 
 包含量化过程中的非张量数据和张量元数据，采用分命名空间（namespace）的结构组织：
 
@@ -689,7 +689,7 @@ debug_info/
   - `_file`: 张量数据所在的文件名（`debug_info.safetensors`）
   - `_key`: 张量在 SafeTensors 文件中的键名
 
-#### debug_info.safetensors
+#### 5.2.2 debug_info.safetensors
 
 以 SafeTensors 格式存储量化过程中的所有张量数据，包括：
 
@@ -705,7 +705,7 @@ debug_info/
 - **跨平台兼容**：可在不同框架和平台间共享
 - **安全性**：相比 pickle 格式更安全，避免代码注入风险
 
-### 调试信息的使用
+### 5.3 调试信息的使用
 
 调试信息可用于以下场景：
 
