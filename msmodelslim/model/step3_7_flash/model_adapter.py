@@ -36,12 +36,12 @@ from .moe_utils import convert_step35_moe_to_unpacked
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func
 from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV1
-from .step3p5_mtp import Step3p5MTPModule
+from .step3p7_mtp import Step3p7MTPModule
 
 
 # pylint: disable=too-many-ancestors
 @logger_setter()
-class Step3_5FlashModelAdapter(
+class Step3_7FlashModelAdapter(
     DefaultModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
@@ -57,7 +57,7 @@ class Step3_5FlashModelAdapter(
         return self.model_type
 
     def get_model_pedigree(self) -> str:
-        return 'step3_5_flash'
+        return 'step3_7_flash'
 
     def load_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
         return self._load_model(device)
@@ -87,7 +87,7 @@ class Step3_5FlashModelAdapter(
         # self.config._attn_implementation = 'eager'
         # TODO @yejiajun 通过后处理直接保存MTP层权重更加优雅，而不是在加载时添加MTP层 # pylint: disable=fixme
         for idx in range(self.mtp_start_layer, self.mtp_start_layer + self.mtp_layer_num):
-            mtp = Step3p5MTPModule(model.config.text_config, layer_idx=idx)
+            mtp = Step3p7MTPModule(model.config.text_config, layer_idx=idx)
             model.model.language_model.layers.append(mtp)
         mtp_state_dict = self._load_mtp_state_dict(model)
         model.load_state_dict(mtp_state_dict, strict=False)

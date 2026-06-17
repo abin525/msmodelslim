@@ -144,7 +144,7 @@ class SharedHead(nn.Module):
         self.output = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
 
 
-class Step3p5MTPModule(nn.Module):
+class Step3p7MTPModule(nn.Module):
     def __init__(self, config, layer_idx: int):
         super().__init__()
         self.config = config
