@@ -72,6 +72,7 @@ class DummyModelV4(nn.Module):
             self.config = None
 
         self.layers = nn.ModuleList([DummyDecoderLayerV4(layer_id=i, args=self.config) for i in range(num_layers)])
+        self.mtp = nn.ModuleList()
 
     def forward(self, x):
         for layer in self.layers:
@@ -121,6 +122,7 @@ class TestDeepSeekV4ModelAdapter(unittest.TestCase):
         mock_join.return_value = self.model_path / 'model.safetensors.index.json'
 
         from msmodelslim.model.common.weight_helper import get_weight_map
+
         result = get_weight_map(self.model_path)
 
         mock_join.assert_called_once_with(self.model_path, 'model.safetensors.index.json')
@@ -130,6 +132,7 @@ class TestDeepSeekV4ModelAdapter(unittest.TestCase):
     # Verify state dict loading via weight_helper reads weights from a single file.
     def test_get_state_dict_reads_single_file_when_single_file_contains_all_parameters(self):
         from msmodelslim.model.common.weight_helper import get_state_dict, get_weight_map
+
         get_weight_map.cache_clear()
 
         weight_map = {'layer.weight': 'file1.safetensors', 'layer.bias': 'file1.safetensors'}
@@ -155,6 +158,7 @@ class TestDeepSeekV4ModelAdapter(unittest.TestCase):
     # Verify state dict loading works when tensors are spread across multiple files.
     def test_get_state_dict_reads_multiple_files_when_parameters_spread_across_files(self):
         from msmodelslim.model.common.weight_helper import get_state_dict, get_weight_map
+
         get_weight_map.cache_clear()
 
         weight_map = {
@@ -192,6 +196,7 @@ class TestDeepSeekV4ModelAdapter(unittest.TestCase):
     # Verify a missing weight file raises FileNotFoundError during state dict loading.
     def test_get_state_dict_raises_file_not_found_when_weight_file_missing(self):
         from msmodelslim.model.common.weight_helper import get_state_dict, get_weight_map
+
         get_weight_map.cache_clear()
 
         weight_map = {'layer.weight': 'missing.safetensors'}
@@ -329,17 +334,14 @@ class TestDeepSeekV4ModelAdapter(unittest.TestCase):
         mock_visit.assert_called_once()
 
     @patch('msmodelslim.model.deepseek_v4.model_adapter.auto_dequant_state_dict')
-    def test_load_decoder_if_not_exist_creates_new_decoder_when_missing(
-        self, mock_auto_dequant
-    ):
+    def test_load_decoder_if_not_exist_creates_new_decoder_when_missing(self, mock_auto_dequant):
         """验证 decoder 不存在时创建新 decoder 并加载权重"""
         adapter = self.create_adapter()
         dummy_model = DummyModelV4(num_layers=1, config=self.dummy_config)
 
         state_dict = {'linear.weight': torch.ones(1, 1), 'linear.bias': torch.zeros(1)}
         with patch.object(nn.Linear, 'reset_parameters', lambda _self: None):
-            with patch('msmodelslim.model.deepseek_v4.model_adapter.get_state_dict',
-                       return_value=state_dict):
+            with patch('msmodelslim.model.deepseek_v4.model_adapter.get_state_dict', return_value=state_dict):
                 decoder = adapter.load_decoder_if_not_exist(model=dummy_model, layer_prefix='layers.1', idx=1)
 
         self.assertIsNotNone(decoder)
@@ -352,8 +354,10 @@ class TestDeepSeekV4ModelAdapter(unittest.TestCase):
         dummy_model = DummyModelV4(num_layers=1, config=self.dummy_config)
 
         with patch.object(nn.Linear, 'reset_parameters', lambda _self: None):
-            with patch('msmodelslim.model.deepseek_v4.model_adapter.get_state_dict',
-                       return_value={'linear.weight': torch.ones(1, 1)}):
+            with patch(
+                'msmodelslim.model.deepseek_v4.model_adapter.get_state_dict',
+                return_value={'linear.weight': torch.ones(1, 1)},
+            ):
                 decoder = adapter.load_decoder_if_not_exist(model=dummy_model, layer_prefix='layers.0', idx=0)
 
                 self.assertIsNotNone(decoder)
@@ -422,9 +426,15 @@ class TestDeepSeekV4ModelAdapter(unittest.TestCase):
         """验证 _load_config 返回 ModelArgs 实例"""
         adapter = self.create_adapter()
         fake_config = {
-            'hidden_size': 128, 'moe_intermediate_size': 64, 'index_topk': 1,
-            'n_routed_experts': 2, 'num_attention_heads': 8, 'num_hidden_layers': 2,
-            'o_groups': 1, 'q_lora_rank': 8, 'routed_scaling_factor': 1.0,
+            'hidden_size': 128,
+            'moe_intermediate_size': 64,
+            'index_topk': 1,
+            'n_routed_experts': 2,
+            'num_attention_heads': 8,
+            'num_hidden_layers': 2,
+            'o_groups': 1,
+            'q_lora_rank': 8,
+            'routed_scaling_factor': 1.0,
             'compress_ratios': [1, 1],
         }
         with (

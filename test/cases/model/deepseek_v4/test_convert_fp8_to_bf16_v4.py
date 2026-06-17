@@ -180,9 +180,7 @@ class TestConvertFP8ToBF16V4(unittest.TestCase):
             patch.object(mod, 'get_inv_tensor', return_value=fake_scale) as mock_get_tensor,
             patch.object(mod, 'decode_fp4', return_value=expected_output) as mock_decode,
         ):
-            mod.dequant_state_dict(
-                '', state_dict, 'ignored', {'linear': 'chunk.safetensors'}
-            )
+            mod.dequant_state_dict('', state_dict, 'ignored', {'linear': 'chunk.safetensors'})
 
         mock_get_tensor.assert_called_once_with('linear', 'ignored', {'linear': 'chunk.safetensors'})
         mock_decode.assert_called_once_with(original_weight, fake_scale.to(original_weight.device))
@@ -194,9 +192,7 @@ class TestConvertFP8ToBF16V4(unittest.TestCase):
         state_dict = {'other.weight': original_weight.clone()}
 
         with patch.object(mod, 'get_inv_tensor') as mock_get_tensor, patch.object(mod, 'decode_fp4') as mock_decode:
-            mod.dequant_state_dict(
-                '', state_dict, 'ignored', {'linear': 'chunk.safetensors'}
-            )
+            mod.dequant_state_dict('', state_dict, 'ignored', {'linear': 'chunk.safetensors'})
 
         mock_get_tensor.assert_not_called()
         mock_decode.assert_not_called()
