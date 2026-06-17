@@ -113,7 +113,7 @@
 
 ## 🛠️ 贡献指南
 
-请参考《[贡献指南](./docs/zh/appendix/CONTRIBUTING.md)》。
+具体请参见 《[贡献指南](./docs/zh/appendix/CONTRIBUTING.md)》。
 
 ## ⚖️ 相关说明
 
