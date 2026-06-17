@@ -17,7 +17,7 @@ export OMP_NUM_THREADS=48
 ## 前期准备
 
 参考以下两篇文档完成工具使用前准备工作  
-安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../getting_started/install_guide.md)》以及《[大模型量化工具依赖安装](../feature_guide/traditional_quantization_v0/foundation_model_compression.md#使用前准备)》。
+安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../getting_started/install_guide.md)》以及《[大模型量化工具依赖安装](../feature_guide/traditional_quantization_v0/foundation_model_compression.md#11-使用前准备)》。
 
 ## 代码示例
 
@@ -353,7 +353,7 @@ use_kvcache_quant=True启用KV Cache量化，支持与W8A8、W8A16和稀疏量�
 
 ### 6 FA3量化
 
-[FA量化使用说明](../feature_guide/traditional_quantization_v0/foundation_model_quantization_and_calibration.md#fa3量化)  
+[FA量化使用说明](../feature_guide/traditional_quantization_v0/foundation_model_quantization_and_calibration.md#3-fa3量化)  
 
 ### 7 以chatglm2-6b为例，逐步进行调优后的精度改变
 
