@@ -9,17 +9,17 @@ toc_depth: 3
 - [简介](#简介)
 - [使用前准备](#使用前准备)
 - [快速开始](#快速开始)
-    - [命令格式](#命令格式)
-    - [参数说明](#参数说明)
-    - [使用示例](#使用示例)
+  - [命令格式](#命令格式)
+  - [参数说明](#参数说明)
+  - [使用示例](#使用示例)
 - [高级特性](#高级特性)
-    - [逐层量化及分布式逐层量化](#逐层量化及分布式逐层量化)
+  - [逐层量化及分布式逐层量化](#逐层量化及分布式逐层量化)
 - [量化配置协议详解](#量化配置协议详解)
-    - [配置协议概述](#量化配置协议概述)
-    - [modelslim_v1 配置详解](#modelslim_v1-配置详解)
-    - [multimodal_sd_modelslim_v1 配置详解](#multimodal_sd_modelslim_v1-配置详解)
-    - [multimodal_vlm_modelslim_v1 配置详解](#multimodal_vlm_modelslim_v1-配置详解)
-    - [modelslim_v0 配置说明](#modelslim_v0-配置说明)
+  - [配置协议概述](#量化配置协议概述)
+  - [modelslim_v1 配置详解](#modelslim_v1-配置详解)
+  - [multimodal_sd_modelslim_v1 配置详解](#multimodal_sd_modelslim_v1-配置详解)
+  - [multimodal_vlm_modelslim_v1 配置详解](#multimodal_vlm_modelslim_v1-配置详解)
+  - [modelslim_v0 配置说明](#modelslim_v0-配置说明)
 - [附录](#附录)
 
 ## 简介
@@ -28,10 +28,8 @@ toc_depth: 3
 
 一键量化提供了两种使用方式：
 
-1. **方式1（推荐）**：适用于工具已经支持且用户无特殊量化诉求的主流模型量化场景，可通过指定 `quant_type`
-   参数，工具在最佳实践库中自动匹配最适合的量化配置进行量化。量化配置请参考[量化配置协议详解](#量化配置协议详解)。
-2. **方式2**：适用于模型或模型量化方式未收录最佳实践库或用户有特殊量化诉求场景，可通过指定 `config_path`
-   参数，工具直接使用用户指定的自定义量化配置进行量化。量化配置请参考[量化配置协议详解](#量化配置协议详解)。
+1. **方式1（推荐）**：适用于工具已经支持且用户无特殊量化诉求的主流模型量化场景，可通过指定 `quant_type` 参数，工具在最佳实践库中自动匹配最适合的量化配置进行量化。量化配置请参考[量化配置协议详解](#量化配置协议详解)。
+2. **方式2**：适用于模型或模型量化方式未收录最佳实践库或用户有特殊量化诉求场景，可通过指定 `config_path` 参数，工具直接使用用户指定的自定义量化配置进行量化。量化配置请参考[量化配置协议详解](#量化配置协议详解)。
 
 ## 使用前准备
 
@@ -55,33 +53,33 @@ msmodelslim quant [ARGS]
 
 2.一键量化搜索最佳实践策略yaml的搜索优先级如下（优先级从高到低）：
 
-- 优先级1：采用模型指定量化方式和指定场景标签（'tag'参数）的最佳实践策略yaml
-- 优先级2：采用模型指定量化方式和忽略场景标签（'tag'参数）的最佳实践策略yaml，询问用户是否采用
-- 优先级3：采用模型指定量化方式和忽略场景标签（'tag'参数）的默认实践策略yaml（默认实践策略不保证精度正常），询问用户是否采用
-- 优先级4：采用模型推荐量化方式(W8A8)和指定场景标签（'tag'参数）的最佳实践策略yaml，询问用户是否采用
-- 优先级5：采用模型推荐量化方式(W8A8)和忽略场景标签（'tag'参数）的最佳实践策略yaml，询问用户是否采用
-- 优先级6：采用模型推荐量化方式(W8A8)和忽略场景标签（'tag'参数）的默认实践策略yaml（默认实践策略不保证精度正常），询问用户是否采用
+   - 优先级1：采用模型指定量化方式和指定场景标签（'tag'参数）的最佳实践策略yaml
+   - 优先级2：采用模型指定量化方式和忽略场景标签（'tag'参数）的最佳实践策略yaml，询问用户是否采用
+   - 优先级3：采用模型指定量化方式和忽略场景标签（'tag'参数）的默认实践策略yaml（默认实践策略不保证精度正常），询问用户是否采用
+   - 优先级4：采用模型推荐量化方式(W8A8)和指定场景标签（'tag'参数）的最佳实践策略yaml，询问用户是否采用
+   - 优先级5：采用模型推荐量化方式(W8A8)和忽略场景标签（'tag'参数）的最佳实践策略yaml，询问用户是否采用
+   - 优先级6：采用模型推荐量化方式(W8A8)和忽略场景标签（'tag'参数）的默认实践策略yaml（默认实践策略不保证精度正常），询问用户是否采用
 
 3.如果需要打印量化运行日志，可通过以下环境变量进行设置：
 
-| 环境变量                  | 解释        | 是否可选 | 范围             |
+   | 环境变量                  | 解释        | 是否可选 | 范围             |
    |-----------------------|-----------|------|----------------|
-| MSMODELSLIM_LOG_LEVEL | 打印同级及以上日志 | 可选   | INFO(默认),DEBUG |
+   | MSMODELSLIM_LOG_LEVEL | 打印同级及以上日志 | 可选   | INFO(默认),DEBUG |
 
 ### 参数说明
 
-| 参数名称              | 可选/必选             | 参数说明                                                                                                                                                                                                                                                                                                                    |
-|-------------------|-------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| model_path        | 必选                | 模型路径。<br>类型：Str。                                                                                                                                                                                                                                                                                                        |
-| save_path         | 必选                | 量化权重保存路径。<br>类型：Str。                                                                                                                                                                                                                                                                                                    |
-| device            | 可选                | 量化设备。<br>1. 类型：Str。 <br>2. 参考值：'npu','npu:0,1,2,3','cpu'。 <br>3. 默认值为"npu"（单设备）。<br>4. 当配置文件启用分布式逐层量化，且指定多个设备时（如：'npu:0,1,2,3'），系统启动DP逐层量化，请确定配置的算法是否支持分布式执行，配置方式及算法支持详见[逐层量化及分布式逐层量化](#逐层量化及分布式逐层量化)。                                                                                                                  |
-| model_type        | 必选                | 模型名称。<br>1. 类型：Str。 <br>2. 大小写敏感，请参考《[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md)》。                                                                                                                                                                                                                |
-| config_path       | 与"quant_type"不共存。 | 指定配置路径。<br>1. 类型：Str。 <br>2. 配置文件格式为yaml。<br>3. 当前只支持最佳实践库中已验证的配置，若自定义配置，msModelSlim不为量化结果负责。配置指导可参考[量化配置协议详解](#量化配置协议详解)。 <br> 4. 用户选用config_path后，tag参数无效。                                                                                                                                                            |
-| quant_type        | 与"config_path"不共存 | 量化类型。<br>w4a8, w4a8c8, w8a8, w8a8s, w8a8c8, w8a8f8, w8a16, w16a16s，请参考《[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md)》。                                                                                                                                                                              |
-| tag               | 可选                | 校验指定场景标签。<br>1. 类型：Str。<br> 2. 大小写不敏感，支持多个标签，用空格分割；支持用户确定地指定一种场景。<br> 3. 当前支持两类标签，每一类别可指定一种场景：指定使用的推理引擎，包含MindIE、vLLM-Ascend、SGLang等；指定推理用的硬件形态，包含Atlas_A2_Inference、Atlas_A3_Inference、Atlas_A2_Training、Atlas_A3_Training、Atlas_300I_Duo、CPU等。 <br> 4. 如果未找到已验证当前场景的配置，则与用户交互，询问是否采用匹配 quant_type 或 model_type 的量化配置。 |
-| debug             | 可选                | 启用调试模式。<br>1. 类型：Bool，默认值：False。 <br>2. 启用后会在量化完成时自动保存量化过程中的上下文信息到 `save_path/debug_info` 目录，用于问题排查和算法分析，详见《[调试模式使用指南](debug_mode.md)》。                                                                                                                                                                                 |
-| trust_remote_code | 可选                | 是否信任自定义代码。<br>1. 类型：Bool，默认值：False。 <br>2. 请确保加载的自定义代码文件的安全性，设置为True有安全风险。                                                                                                                                                                                                                                              |
-| h, help           | 可选                | 命令行参数帮助信息                                                                                                                                                                                                                                                                                                               |
+|参数名称|可选/必选| 参数说明                                                                                                                                                                                                                                                                                                      |
+|-------------------|-----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|model_path|必选| 模型路径。<br>类型：Str。                                                                                                                                                                                                                                                                                          |
+|save_path|必选| 量化权重保存路径。<br>类型：Str。                                                                                                                                                                                                                                                                                      |
+|device|可选| 量化设备。<br>1. 类型：Str。 <br>2. 参考值：'npu','npu:0,1,2,3','cpu'。 <br>3. 默认值为"npu"（单设备）。<br>4. 当配置文件启用分布式逐层量化，且指定多个设备时（如：'npu:0,1,2,3'），系统启动DP逐层量化，请确定配置的算法是否支持分布式执行，配置方式及算法支持详见[逐层量化及分布式逐层量化](#逐层量化及分布式逐层量化)。                                                                                                    |
+|model_type|必选| 模型名称。<br>1. 类型：Str。 <br>2. 大小写敏感，请参考《[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md)》。                                                                                                                                                                                                  |
+|config_path|与"quant_type"不共存。| 指定配置路径。<br>1. 类型：Str。 <br>2. 配置文件格式为yaml。<br>3. 当前只支持最佳实践库中已验证的配置，若自定义配置，msModelSlim不为量化结果负责。配置指导可参考[量化配置协议详解](#量化配置协议详解)。 <br> 4. 用户选用config_path后，tag参数无效。                                                                                                                                              |
+|quant_type|与"config_path"不共存| 量化类型。<br>w4a8, w4a8c8, w8a8, w8a8s, w8a8c8, w8a8f8, w8a16, w16a16s，请参考《[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md)》。                                                                                                                                                                |
+|tag|可选| 校验指定场景标签。<br>1. 类型：Str。<br> 2. 大小写不敏感，支持多个标签，用空格分割；支持用户确定地指定一种场景。<br> 3. 当前支持两类标签，每一类别可指定一种场景：指定使用的推理引擎，包含MindIE、vLLM-Ascend、SGLang等；指定推理用的硬件形态，包含Atlas_A2_Inference、Atlas_A3_Inference、Atlas_A2_Training、Atlas_A3_Training、Atlas_300I_Duo、CPU等。 <br> 4. 如果未找到已验证当前场景的配置，则与用户交互，询问是否采用匹配 quant_type 或 model_type 的量化配置。 |
+|debug|可选| 启用调试模式。<br>1. 类型：Bool，默认值：False。 <br>2. 启用后会在量化完成时自动保存量化过程中的上下文信息到 `save_path/debug_info` 目录，用于问题排查和算法分析，详见《[调试模式使用指南](debug_mode.md)》。                                                                                                                                                                   |
+|trust_remote_code|可选| 是否信任自定义代码。<br>1. 类型：Bool，默认值：False。 <br>2. 请确保加载的自定义代码文件的安全性，设置为True有安全风险。                                                                                                                                                                                                                                |
+|h, help|可选| 命令行参数帮助信息                                                                                                                                                                                                                                                                                                 |
 
 ### 使用示例
 
@@ -148,32 +146,30 @@ msmodelslim quant \
 
 逐层量化（Layer-wise Quantization）是 modelslim_v1 量化服务的重要特性。通过逐层处理模型，显著降低内存占用，使得大模型量化成为可能。
 
-在此基础上，**分布式逐层量化（DP Layer-wise Quantization）** 通过在多设备上进行数据并行（Data
-Parallel）来显著提升量化效率，同时保持逐层量化的低内存优势。
+在此基础上，**分布式逐层量化（DP Layer-wise Quantization）** 通过在多设备上进行数据并行（Data Parallel）来显著提升量化效率，同时保持逐层量化的低内存优势。
 
 #### 适用场景
 
-| 场景类型   | 场景描述          | 推荐方案    | 说明       |
-|--------|---------------|---------|----------|
-| 大模型量化  | 32B 及以上规模的模型  | 逐层量化    | 内存优势明显   |
-| 内存受限环境 | NPU 内存不足以加载整网 | 逐层量化    | 大幅降低内存需求 |
-| 追求量化速度 | 超大模型或大规模校准集   | 分布式逐层量化 | 多卡并行显著加速 |
+| 场景类型 | 场景描述 | 推荐方案 | 说明 |
+|----------|----------|----------|------|
+| 大模型量化 | 32B 及以上规模的模型 | 逐层量化 | 内存优势明显 |
+| 内存受限环境 | NPU 内存不足以加载整网 | 逐层量化 | 大幅降低内存需求 |
+| 追求量化速度 | 超大模型或大规模校准集 | 分布式逐层量化 | 多卡并行显著加速 |
 
 #### 工作原理与优势对比
 
-| 特性       | 传统量化 (Model-wise) | 逐层量化 (单卡)       | 分布式逐层量化 (多卡 DP) |
-|----------|-------------------|-----------------|-----------------|
-| **处理方式** | 模型级整网处理           | 单设备分层顺序处理       | 多设备并行分层处理       |
-| **内存占用** | 模型大小的 2-3 倍       | **单层大小的 2-3 倍** | **单层大小的 2-3 倍** |
-| **量化效率** | 快 (针对小模型)         | 较慢 (针对大模型)      | **显著提升 (多卡并行)** |
-| **适用模型** | 小模型 (<32B)        | 大模型 (≥32B)      | 超大模型或大规模校准集     |
+| 特性 | 传统量化 (Model-wise) | 逐层量化 (单卡) | 分布式逐层量化 (多卡 DP) |
+|----------|----------|----------|----------|
+| **处理方式** | 模型级整网处理 | 单设备分层顺序处理 | 多设备并行分层处理 |
+| **内存占用** | 模型大小的 2-3 倍 | **单层大小的 2-3 倍** | **单层大小的 2-3 倍** |
+| **量化效率** | 快 (针对小模型) | 较慢 (针对大模型) | **显著提升 (多卡并行)** |
+| **适用模型** | 小模型 (<32B) | 大模型 (≥32B) | 超大模型或大规模校准集 |
 
 #### 配置方法
 
 **1. 通过配置文件指定 runner**
 
-可以在 YAML 配置文件中指定 `runner` 类型，逐层量化和分布式逐层量化分别指定为 `layer_wise` 和 `dp_layer_wise`。如果设置为
-`auto`（默认），系统会根据设备数量自动选择 `layer_wise` 或 `dp_layer_wise`。
+可以在 YAML 配置文件中指定 `runner` 类型，逐层量化和分布式逐层量化分别指定为 `layer_wise` 和 `dp_layer_wise`。如果设置为 `auto`（默认），系统会根据设备数量自动选择 `layer_wise` 或 `dp_layer_wise`。
 
 ```yaml
 apiversion: "modelslim_v1"       # 协议版本
@@ -182,17 +178,17 @@ spec:
   process:
     - type: "linear_quant"
       qconfig:
-        act: # 激活值量化配置
+        act:                    # 激活值量化配置
           scope: "per_tensor"   # 静态量化标识：整个张量共用量化参数
           dtype: "int8"         # 量化数据类型。默认：int8
           symmetric: false      # 是否对称量化。默认：false
           method: "minmax"      # 量化方法。默认：minmax
-        weight: # 权重量化配置
+        weight:                 # 权重量化配置
           scope: "per_channel"  # 权重量化粒度：逐通道量化
           dtype: "int8"         # 量化数据类型。默认：int8
           symmetric: true       # 是否对称量化。默认：true
           method: "minmax"      # 量化方法。默认：minmax
-      include: [ "*" ]            # 包含的层，支持通配符。默认：["*"]
+      include: ["*"]            # 包含的层，支持通配符。默认：["*"]
 ```
 
 **2. 通过命令行参数配置设备**
@@ -207,8 +203,7 @@ msmodelslim quant --device npu:0,1,2,3 ...
 
 #### 注意事项
 
-1. **分布式算法支持**：使用 `dp_layer_wise` 时，必须确保所有处理器（如 `linear_quant`）和算法（如 `minmax`, `ssz`,
-   `iter_smooth`）均支持分布式执行。
+1. **分布式算法支持**：使用 `dp_layer_wise` 时，必须确保所有处理器（如 `linear_quant`）和算法（如 `minmax`, `ssz`, `iter_smooth`）均支持分布式执行。
 2. **加速比说明**：多卡加速效果受校准集大小影响。若校准集过小，通信开销可能导致加速效果不明显。
 3. **多模态限制**：分布式逐层量化暂不支持多模态模型，多模态场景请使用单卡 `layer_wise`。
 
@@ -227,24 +222,23 @@ msmodelslim quant --device npu:0,1,2,3 ...
 
 **离群值抑制算法**
 
-| 算法名称              | 处理器类型       | 支持状态 | 说明        |
-|-------------------|-------------|------|-----------|
-| Iterative Smooth  | iter_smooth | ✅ 支持 | 完全支持分布式执行 |
+| 算法名称 | 处理器类型 | 支持状态 | 说明 |
+|----------|----------|---------|------|
+| Iterative Smooth | iter_smooth | ✅ 支持 | 完全支持分布式执行 |
 | Flex Smooth Quant | flex_smooth | ✅ 支持 | 完全支持分布式执行 |
 
 **量化算法**
 
-| 算法名称   | 量化方法   | 支持状态 | 说明        |
-|--------|--------|------|-----------|
+| 算法名称 | 量化方法 | 支持状态 | 说明 |
+|----------|---------|---------|------|
 | MinMax | minmax | ✅ 支持 | 完全支持分布式执行 |
-| SSZ    | ssz    | ✅ 支持 | 完全支持分布式执行 |
+| SSZ | ssz | ✅ 支持 | 完全支持分布式执行 |
 
 ## 量化配置协议详解
 
 ### 量化配置协议概述
 
-一键量化配置协议采用分层结构设计思想，通过YAML把整条量化流水线抽象成配置：使用的量化服务版本、流水线类型、量化处理方式、保存策略以及量化校准集等。开发者只关心“策略和流程”，无需在
-Python 里硬编码这些细节。
+一键量化配置协议采用分层结构设计思想，通过YAML把整条量化流水线抽象成配置：使用的量化服务版本、流水线类型、量化处理方式、保存策略以及量化校准集等。开发者只关心“策略和流程”，无需在 Python 里硬编码这些细节。
 
 #### 基本结构
 
@@ -252,7 +246,7 @@ YAML配置文件的基本结构如下：
 
 ```yaml
 apiversion: "modelslim_v1"   # 协议版本：用于选择后端量化服务的版本
-spec: # 具体的量化服务配置字段
+spec:                         # 具体的量化服务配置字段
   runner: "auto"              # 量化调度器类型。默认：auto
   prior: [ ]                  # 前置阶段列表（可选）：先于主流程执行的阶段，每阶段含 process 与 dataset
   process: [ ]                # 处理器配置列表：按顺序执行每个处理器
@@ -262,19 +256,19 @@ spec: # 具体的量化服务配置字段
 
 #### 协议版本说明
 
-| 参数         | 可选/必选 | 说明                                                                                                                                                                      | 作用                                   |
-|------------|-------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------|
-| apiversion | 必选    | 1. 当前支持列表：`"modelslim_v0"`、`"modelslim_v1"`、`"multimodal_vlm_modelslim_v1"`、`"multimodal_sd_modelslim_v1"`。<br> 2. 工具根据此字段选择对应的量化服务后端。<br> 3. 不同版本的量化服务可能有不同的配置字段和参数要求。 | 用于选择后端量化服务的版本，不同的量化服务有着不同的具体配置协议。    |
-| spec       | 必选    | 1. **流水线定义**：指定量化处理的流水线类型。<br> 2. **处理器配置**：定义各种量化处理器的参数。<br>3. **保存策略**：指定量化结果的保存方式和格式 <br>4. **数据集配置**：指定校准数据集                                                        | 具体的量化服务配置字段，包含量化策略、处理流程和保存方式等所有具体参数。 |
+| 参数           | 可选/必选 | 说明                                                                                                                                                                  | 作用                                |
+|--------------|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------|
+| apiversion   | 必选    | 1. 当前支持列表：`"modelslim_v0"`、`"modelslim_v1"`、`"multimodal_vlm_modelslim_v1"`、`"multimodal_sd_modelslim_v1"`。<br> 2. 工具根据此字段选择对应的量化服务后端。<br> 3. 不同版本的量化服务可能有不同的配置字段和参数要求。 | 用于选择后端量化服务的版本，不同的量化服务有着不同的具体配置协议。 |
+| spec         | 必选    | 1. **流水线定义**：指定量化处理的流水线类型。<br> 2. **处理器配置**：定义各种量化处理器的参数。<br>3. **保存策略**：指定量化结果的保存方式和格式 <br>4. **数据集配置**：指定校准数据集                            | 具体的量化服务配置字段，包含量化策略、处理流程和保存方式等所有具体参数。                                 |
 
 **协议版本维护策略**：
 
-| 协议版本                        | 维护策略 | 状态  |
-|-----------------------------|------|-----|
-| modelslim_v0                | 即将废弃 | 不推荐 |
-| modelslim_v1                | 逐步完善 | 推荐  |
+| 协议版本         | 维护策略 | 状态  |
+|--------------|------|-----|
+| modelslim_v0 | 即将废弃 | 不推荐 |
+| modelslim_v1 | 逐步完善 | 推荐  |
 | multimodal_vlm_modelslim_v1 | 逐步完善 | 推荐  |
-| multimodal_sd_modelslim_v1  | 逐步完善 | 推荐  |
+| multimodal_sd_modelslim_v1 | 逐步完善 | 推荐  |
 
 ### modelslim_v1 配置详解
 
@@ -294,12 +288,12 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 **类型**: `string`。
 **默认值**: `"auto"`。
 
-| 可选值           | 说明      | 适用场景          | 特点                       |
-|---------------|---------|---------------|--------------------------|
-| auto          | 工具自动选择  | 大多数场景         | 根据模型大小、可用内存、设备配置自动选择最优策略 |
-| layer_wise    | 逐层量化    | 大模型（≥32B）     | 内存占用低，可能需要适配             |
-| dp_layer_wise | 分布式逐层量化 | 大模型（≥32B）多卡场景 | 多设备并行，显著提升量化效率           |
-| model_wise    | 非逐层量化   | 小模型（<32B）     | 内存占用较高，兼容性好              |
+| 可选值 | 说明 | 适用场景 | 特点 |
+|--------|------|----------|------|
+| auto | 工具自动选择 | 大多数场景 | 根据模型大小、可用内存、设备配置自动选择最优策略 |
+| layer_wise | 逐层量化 | 大模型（≥32B） | 内存占用低，可能需要适配 |
+| dp_layer_wise | 分布式逐层量化 | 大模型（≥32B）多卡场景 | 多设备并行，显著提升量化效率|
+| model_wise | 非逐层量化 | 小模型（<32B） | 内存占用较高，兼容性好 |
 
 #### prior - 前置阶段配置
 
@@ -310,17 +304,14 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 
 **每个阶段包含**:
 
-| 字段      | 类型     | 说明                                                     |
-|---------|--------|--------------------------------------------------------|
-| process | 列表     | 该阶段要执行的处理器列表，写法与 `spec.process` 一致。                    |
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| process | 列表 | 该阶段要执行的处理器列表，写法与 `spec.process` 一致。 |
 | dataset | 字符串，可选 | 该阶段使用的校准数据集文件名（从 lab_calib 目录匹配）。不填时使用 `spec.dataset`。 |
 
-**执行顺序**: 按 `prior` 中阶段顺序依次执行，全部完成后再执行 `spec.process`
-主流程。前置阶段与主流程共享同一模型实例，前置阶段可通过上下文（Context）将结果传给主流程中的处理器。
+**执行顺序**: 按 `prior` 中阶段顺序依次执行，全部完成后再执行 `spec.process` 主流程。前置阶段与主流程共享同一模型实例，前置阶段可通过上下文（Context）将结果传给主流程中的处理器。
 
-**典型用法**: 使用 [Adapt Rotation](../../quantization_algorithms/outlier_suppression_algorithms/adapt_rotation.md) 时，将
-Stage1 放在 `prior` 的某一阶段的 `process` 中并配置该阶段的 `dataset`，将 Stage2 与后续量化放在 `spec.process` 中。示例见
-Adapt Rotation 文档中的 YAML 配置示例。
+**典型用法**: 使用 [Adapt Rotation](../../quantization_algorithms/outlier_suppression_algorithms/adapt_rotation.md) 时，将 Stage1 放在 `prior` 的某一阶段的 `process` 中并配置该阶段的 `dataset`，将 Stage2 与后续量化放在 `spec.process` 中。示例见 Adapt Rotation 文档中的 YAML 配置示例。
 
 #### process - 处理器配置字段
 
@@ -331,8 +322,8 @@ Adapt Rotation 文档中的 YAML 配置示例。
 - **列表结构**: process 是处理器列表，包含多个处理器配置，不同的处理器配置以type字段为区分。
 - **顺序执行**: 处理器按照在列表中的顺序依次执行。
 - **灵活组合**: 可以组合不同类型的处理器实现复杂的量化策略，但并非所有配置组合都能正常运行。组合时应遵循以下原则（若缺乏相关使用经验，请参考本文后续提供的配置示例，或咨询专业人员获取指导）：
-    - 先离群值抑制后量化，例如，当结合Iterative Smooth与W8A8量化时，需先进行Iterative Smooth，后进行W8A8量化。
-    - 避免对同一个层进行多种量化设置，如果在配置文件中多次定义同一层的量化参数，可能导致运行时报错，或出现不符合预期的量化效果（如精度异常、量化功能失效等）。
+  - 先离群值抑制后量化，例如，当结合Iterative Smooth与W8A8量化时，需先进行Iterative Smooth，后进行W8A8量化。
+  - 避免对同一个层进行多种量化设置，如果在配置文件中多次定义同一层的量化参数，可能导致运行时报错，或出现不符合预期的量化效果（如精度异常、量化功能失效等）。
 
 ##### 支持处理器表
 
@@ -351,12 +342,12 @@ Adapt Rotation 文档中的 YAML 配置示例。
 | Float Sparse | 量化 | [Float Sparse 配置示例](../../quantization_algorithms/quantization_algorithms/float_sparse.md#yaml配置示例) | [Float Sparse 配置字段详解](../../quantization_algorithms/quantization_algorithms/float_sparse.md#yaml配置字段详解) |
 | AutoRound | 量化 | [AutoRound 配置示例](../../quantization_algorithms/quantization_algorithms/autoround.md#yaml配置示例) | [AutoRound 配置字段详解](../../quantization_algorithms/quantization_algorithms/autoround.md#yaml配置字段详解) |
 | LAOS (W4A4方案) | 综合方案 | [LAOS 配置示例](../../quantization_algorithms/quantization_algorithms/laos.md#yaml配置示例) | [LAOS 配置字段详解](../../quantization_algorithms/quantization_algorithms/laos.md#yaml配置字段详解) |
- | SVDQuant (W4A4方案) | 综合方案 | [SVDQuant 配置示例](../../quantization_algorithms/quantization_algorithms/svdquant.md#yaml配置示例) | [SVDQuant 配置字段详解](../../quantization_algorithms/quantization_algorithms/svdquant.md#YAML配置字段详解) |
+| SVDQuant (W4A4方案) | 综合方案 | [SVDQuant 配置示例](../../quantization_algorithms/quantization_algorithms/svdquant.md#yaml配置示例) | [SVDQuant 配置字段详解](../../quantization_algorithms/quantization_algorithms/svdquant.md#YAML配置字段详解) |
+| DualScale | 量化 | [DualScale 配置示例](../../quantization_algorithms/quantization_algorithms/dual_scale.md#yaml配置示例) | [DualScale 配置字段详解](../../quantization_algorithms/quantization_algorithms/dual_scale.md#yaml配置字段详解) |
 
 #### save - 保存器配置字段
 
-**作用**: 定义量化结果的保存器列表。modelslim_v1 当前支持 `ascendv1_saver`（昇腾推理，默认）、`compressed_tensors`（vLLM 等 HF
-生态）两种保存器，格式对比请参见《[格式支持矩阵](../../quantization_formats/README.md)》。
+**作用**: 定义量化结果的保存器列表。modelslim_v1 当前支持 `ascendv1_saver`（昇腾推理，默认）、`compressed_tensors`（vLLM 等 HF 生态）两种保存器，格式对比请参见《[格式支持矩阵](../../quantization_formats/README.md)》。
 
 ##### ascendv1_saver
 
@@ -373,15 +364,14 @@ spec:
 
 **字段说明**:
 
-| 字段名            | 作用      | 说明                                      |
-|----------------|---------|-----------------------------------------|
-| type           | 保存器类型标识 | 固定值"ascendv1_saver"，用于标识这是一个Ascend格式保存器 |
-| part_file_size | 分片文件大小  | 分片文件的大小，单位为GB                           |
+| 字段名 | 作用 | 说明 |
+|--------|------|------|
+| type | 保存器类型标识 | 固定值"ascendv1_saver"，用于标识这是一个Ascend格式保存器 |
+| part_file_size | 分片文件大小 | 分片文件的大小，单位为GB |
 
 ##### compressed_tensors
 
-**作用**: 保存为 [compressed-tensors](../../quantization_formats/compressed_tensors.md) 格式，面向 HuggingFace 生态推理框架（如
-vLLM）。量化元数据写入 `config.json` 的 `quantization_config` 字段，权重写入 `model*.safetensors`。
+**作用**: 保存为 [compressed-tensors](../../quantization_formats/compressed_tensors.md) 格式，面向 HuggingFace 生态推理框架（如 vLLM）。量化元数据写入 `config.json` 的 `quantization_config` 字段，权重写入 `model*.safetensors`。
 
 **适用场景**:
 
@@ -399,10 +389,10 @@ spec:
 
 **字段说明**:
 
-| 字段名            | 作用      | 说明                         |
-|----------------|---------|----------------------------|
-| type           | 保存器类型标识 | 固定值 `"compressed_tensors"` |
-| part_file_size | 分片文件大小  | 分片文件的大小，单位为 GB；`0` 表示不分片   |
+| 字段名 | 作用 | 说明 |
+|--------|------|------|
+| type | 保存器类型标识 | 固定值 `"compressed_tensors"` |
+| part_file_size | 分片文件大小 | 分片文件的大小，单位为 GB；`0` 表示不分片 |
 
 **使用限制**:
 
@@ -430,7 +420,7 @@ spec:
           dtype: "int8"
           symmetric: True
           method: "minmax"
-      include: [ "*" ]
+      include: ["*"]
 
   save:
     - type: "compressed_tensors"
@@ -443,11 +433,11 @@ spec:
 **类型**: `string`。
 **默认值**: `"mix_calib.jsonl"`。
 
-| 属性   | 说明           |
-|------|--------------|
+| 属性 | 说明 |
+|------|------|
 | 文件位置 | lab_calib目录下 |
-| 文件格式 | JSONL格式      |
-| 用途   | 用于激活值量化的校准过程 |
+| 文件格式 | JSONL格式 |
+| 用途 | 用于激活值量化的校准过程 |
 
 #### 使用示例
 
@@ -455,29 +445,29 @@ spec:
 
 - **静态量化 (`per_tensor`)**：在校准阶段统计并固定量化参数，推理时不再计算。特点是**推理性能最优**，硬件兼容性好。
 - **动态量化 (`per_token`)**：在推理时为每个 token 动态计算量化参数。特点是**精度更高**，能有效应对激活值中的离群值分布。
-  以下示例展示了一份稠密模型的静态量化配置：
+以下示例展示了一份稠密模型的静态量化配置：
 
 ```yaml
 apiversion: modelslim_v1       # 协议版本
 
-spec: # 规格定义
-  process: # 处理器执行列表
+spec:                          # 规格定义
+  process:                     # 处理器执行列表
     - type: "linear_quant"     # 处理器类型：线性层量化
       qconfig:
-        act: # 激活值量化配置
+        act:                   # 激活值量化配置
           scope: "per_tensor"  # 静态量化标识：整个张量共用量化参数
           dtype: "int8"        # 数据类型：int8
           symmetric: False     # 非对称量化：False（静态量化常用）
           method: "minmax"     # 量化方法：minmax
-        weight: # 权重量化配置
+        weight:                # 权重量化配置
           scope: "per_channel" # 权重量化粒度：逐通道量化
           dtype: "int8"        # 数据类型：int8
           symmetric: True      # 对称量化：True
           method: "minmax"     # 量化方法：minmax
-      include: [ "*" ]           # 包含的层，支持通配符。默认：["*"]
-      exclude: [ "*down_proj*" ] # 排除的层，支持通配符。默认：[]
+      include: ["*"]           # 包含的层，支持通配符。默认：["*"]
+      exclude: ["*down_proj*"] # 排除的层，支持通配符。默认：[]
 
-  save: # 保存器配置列表
+  save:                        # 保存器配置列表
     - type: "ascendv1_saver"   # 使用标准 ascendv1 格式保存
       part_file_size: 4        # 权重分片大小：4GB（建议大模型开启）
 ```
@@ -486,47 +476,47 @@ spec: # 规格定义
 
 ```yaml
 apiversion: modelslim_v1       # 协议版本
-#
+                               #
 # 定义 W8A8 动态量化配置模板
 default_w8a8_dynamic: &default_w8a8_dynamic
-  act: # 激活值配置
+  act:                         # 激活值配置
     scope: "per_token"         # 动态量化标识：每个 token 独立量化参数
     dtype: "int8"              # 数据类型：int8
     symmetric: True            # 对称量化：True
     method: "minmax"           # 量化算法：minmax
-  weight: # 权重量化配置
+  weight:                      # 权重量化配置
     scope: "per_channel"       # 权重量化粒度：逐通道量化
     dtype: "int8"              # 数据类型：int8
     symmetric: True            # 对称量化：True
     method: "minmax"           # 量化算法：minmax
-    #
+                               #
 # 定义 W8A8 静态量化配置模板
 default_w8a8: &default_w8a8    # 静态量化模板定义
-  act: # 激活值配置
+  act:                         # 激活值配置
     scope: "per_tensor"        # 静态量化标识：整个张量共用量化参数
     dtype: "int8"              # 数据类型：int8
     symmetric: False           # 非对称量化：False（静态量化常用）
     method: "minmax"           # 量化算法：minmax
-  weight: # 权重量化配置
+  weight:                      # 权重量化配置
     scope: "per_channel"       # 权重量化粒度：逐通道量化
     dtype: "int8"              # 数据类型：int8
     symmetric: True            # 对称量化：True
     method: "minmax"           # 量化算法：minmax
-    #
-spec: # 规格定义
-  process: # 处理器执行列表
+                               #
+spec:                          # 规格定义
+  process:                     # 处理器执行列表
     - type: "group"            # 使用组合处理器，支持对不同层应用不同配置
-      configs: # 组合内的子处理器配置列表
+      configs:                 # 组合内的子处理器配置列表
         - type: "linear_quant" # 线性层量化子处理器 1
           qconfig: *default_w8a8 # 引用静态量化模板：对 Attention 层使用静态量化以优化性能
-          include: [ "*self_attn*" ] # 匹配包含 self_attn 的层
-          #
+          include: ["*self_attn*"] # 匹配包含 self_attn 的层
+                               #
         - type: "linear_quant" # 线性层量化子处理器 2
           qconfig: *default_w8a8_dynamic # 引用动态量化模板：对 MLP 层使用动态量化以保障精度
-          include: [ "*mlp*" ]   # 匹配包含 mlp 的层
-          exclude: [ "*gate" ]   # 从上述匹配中排除门控层
-          #
-  save: # 保存器配置列表
+          include: ["*mlp*"]   # 匹配包含 mlp 的层
+          exclude: ["*gate"]   # 从上述匹配中排除门控层
+                               #
+  save:                        # 保存器配置列表
     - type: "ascendv1_saver"   # 使用标准 ascendv1 格式保存
       part_file_size: 4        # 权重分片大小：4GB（建议大模型开启）
 ```
@@ -535,23 +525,21 @@ spec: # 规格定义
 
 #### 功能说明
 
-multimodal_sd_modelslim_v1 面向文生视频 / 图生视频等多模态**生成**模型，基于 modelslim_v1 框架构建，默认采用逐层量化（
-`layer_wise`）。
+multimodal_sd_modelslim_v1 面向文生视频 / 图生视频等多模态**生成**模型，基于 modelslim_v1 框架构建，默认采用逐层量化（`layer_wise`）。
 
 **核心特性**:
 
 - **多模态生成**：支持文本、图像等校准样本，经适配器桥接原推理仓完成浮点重放与 dump。
-- **双编排路径**：按模型适配器接口自动分发——新模型走 `MultimodalPipelineInterface`（`inference_config` +
-  `prepare_calib_data`）；主仓已接入模型保留 `LegacyMultimodalPipelineInterface`（`model_config` + `run_calib_inference`）。
+- **双编排路径**：按模型适配器接口自动分发——新模型走 `MultimodalPipelineInterface`（`inference_config` + `prepare_calib_data`）；主仓已接入模型保留 `LegacyMultimodalPipelineInterface`（`model_config` + `run_calib_inference`）。
 - **多专家量化**：双 DiT 专家（如 Wan2.2）按专家名分别 dump、量化与保存。
 - **校准数据缓存**：按专家命名 pth 文件，存在则加载，缺失则触发浮点推理生成。
 
 **适用模型类型**（`--model_type` 须与 [`config/config.ini`](../../../../config/config.ini) 一致）:
 
-| 编排     | 典型 `model_type`                                                         | 说明                                                                                                        |
-|--------|-------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| 重构     | `Wan2.2-T2V-A14B`、`Wan2.2-I2V-A14B`、`Wan2.2-TI2V-5B`、`HunyuanVideo`     | 使用 `inference_config`；详见[《多模态生成模型接入指南》](../../developer_guide/integrating_multimodal_generation_model.md) |
-| Legacy | `Wan2_1` / `Wan2.1`、`Wan2_2` / `Wan2.2`（单体）、`flux1`、`qwen_image_edit` 等 | 使用迁移期 `model_config`；行为与主仓历史版本兼容                                                                          |
+| 编排 | 典型 `model_type` | 说明 |
+|------|-------------------|------|
+| 重构 | `Wan2.2-T2V-A14B`、`Wan2.2-I2V-A14B`、`Wan2.2-TI2V-5B`、`HunyuanVideo` | 使用 `inference_config`；详见[《多模态生成模型接入指南》](../../developer_guide/integrating_multimodal_generation_model.md) |
+| Legacy | `Wan2_1` / `Wan2.1`、`Wan2_2` / `Wan2.2`（单体）、`flux1`、`qwen_image_edit` 等 | 使用迁移期 `model_config`；行为与主仓历史版本兼容 |
 
 **配置特点**:
 
@@ -562,8 +550,7 @@ multimodal_sd_modelslim_v1 面向文生视频 / 图生视频等多模态**生成
 
 #### runner - 量化调度器类型
 
-当前多模态生成模型考虑到显存占用问题，默认且仅支持layer_wise（逐层量化）形式。runner默认无需配置，配置为非'layer_wise'
-值时，会警告提示并自动转换为layer_wise（逐层量化）形式。
+当前多模态生成模型考虑到显存占用问题，默认且仅支持layer_wise（逐层量化）形式。runner默认无需配置，配置为非'layer_wise'值时，会警告提示并自动转换为layer_wise（逐层量化）形式。
 
 #### process - 处理器配置字段
 
@@ -588,10 +575,10 @@ spec:
 
 **字段说明**:
 
-| 字段名            | 作用      | 说明                                              |
-|----------------|---------|-------------------------------------------------|
-| type           | 保存器类型标识 | 固定值"mindie_format_saver"，用于标识这是一个MindIE-SD格式保存器 |
-| part_file_size | 分片文件大小  | 分片文件的大小，单位为GB，0表示不分片                            |
+| 字段名 | 作用 | 说明 |
+|--------|------|------|
+| type | 保存器类型标识 | 固定值"mindie_format_saver"，用于标识这是一个MindIE-SD格式保存器 |
+| part_file_size | 分片文件大小 | 分片文件的大小，单位为GB，0表示不分片 |
 
 #### multimodal_sd_config - 多模态生成特有配置字段
 
@@ -614,11 +601,11 @@ spec:
 
 **字段说明**:
 
-| 字段名           | 作用        | 说明                                                                                                                                                                                                                                                               | 可选值                   |
-|---------------|-----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------|
-| enable_dump   | 是否启用 dump | **Legacy 路径**：为 **False** 时不 load/dump，并**交互式确认**（输入 y 继续）后各专家 `calib_data` 置为 `None`。**重构路径**：量化服务将校准准备委托给适配器 `prepare_calib_data`；通常配合 `dump_data_dir` 下按专家命名的 pth——文件齐全则加载，缺失则浮点 dump。纯动态量化（如 W8A8 MXFP8）可设 `False` 且不依赖 pth，但量化时仍须为每个专家保留 `calib_data` 的 key | True（默认）/ False       |
-| capture_mode  | 数据捕获模式    | 指定如何捕获模型的输入数据                                                                                                                                                                                                                                                    | 当前仅支持"args"，其他模式待后续扩展 |
-| dump_data_dir | 校准数据目录    | 检索与保存 pth 的根目录；空字符串时使用权重 `save_path`。重构路径下按专家生成文件名 `calib_data_<task_config>_<expert_name>.pth`（如 `calib_data_t2v-A14B_low_noise_model.pth`）。**全部 pth 已存在则直接加载；任一缺失则执行浮点推理 dump 后写入**                                                                            | 字符串路径                 |
+| 字段名 | 作用 | 说明                                                                                                            | 可选值 |
+|--------|------|---------------------------------------------------------------------------------------------------------------|--------|
+| enable_dump | 是否启用 dump | **Legacy 路径**：为 **False** 时不 load/dump，并**交互式确认**（输入 y 继续）后各专家 `calib_data` 置为 `None`。**重构路径**：量化服务将校准准备委托给适配器 `prepare_calib_data`；通常配合 `dump_data_dir` 下按专家命名的 pth——文件齐全则加载，缺失则浮点 dump。纯动态量化（如 W8A8 MXFP8）可设 `False` 且不依赖 pth，但量化时仍须为每个专家保留 `calib_data` 的 key | True（默认）/ False |
+| capture_mode | 数据捕获模式 | 指定如何捕获模型的输入数据                                                                                                 | 当前仅支持"args"，其他模式待后续扩展 |
+| dump_data_dir | 校准数据目录 | 检索与保存 pth 的根目录；空字符串时使用权重 `save_path`。重构路径下按专家生成文件名 `calib_data_<task_config>_<expert_name>.pth`（如 `calib_data_t2v-A14B_low_noise_model.pth`）。**全部 pth 已存在则直接加载；任一缺失则执行浮点推理 dump 后写入** | 字符串路径 |
 
 **捕获模式说明**:
 
@@ -628,16 +615,13 @@ spec:
 
 - 单 DiT（如 HunyuanVideo）：`calib_data_<task_config>_.pth`（`expert_name` 为空字符串）
 - 双专家 Wan2.2：`calib_data_<task_config>_low_noise_model.pth`、`calib_data_<task_config>_high_noise_model.pth`
-- 量化阶段要求 `init_model()` 返回的每个专家在 `calib_data` 中均有对应 **key**；缺 key 将 fail-fast。
-  `calib_data[expert]=None` 表示该专家无 dump 张量（如全动态量化），仍须保留 key。
+- 量化阶段要求 `init_model()` 返回的每个专家在 `calib_data` 中均有对应 **key**；缺 key 将 fail-fast。`calib_data[expert]=None` 表示该专家无 dump 张量（如全动态量化），仍须保留 key。
 
-**Legacy 路径补充**：`enable_dump=False` 时不会 load/dump，并会**交互式确认**是否继续；Legacy 缓存文件名仍为
-`calib_data_<task_config>_<expert>.pth`（与重构命名一致），不再使用单一 `calib_data.pth`。
+**Legacy 路径补充**：`enable_dump=False` 时不会 load/dump，并会**交互式确认**是否继续；Legacy 缓存文件名仍为 `calib_data_<task_config>_<expert>.pth`（与重构命名一致），不再使用单一 `calib_data.pth`。
 
 ##### inference_config - 推理参数配置（推荐）
 
-**作用**: 配置浮点推理重放与量化桥接参数。由量化服务调用 `validate_inference_config`，使用适配器声明的 `InferenceConfig`
-（Pydantic，`extra="forbid"`）校验后，再经 `configure_runtime` 合并为原推理仓的 `model_args`。
+**作用**: 配置浮点推理重放与量化桥接参数。由量化服务调用 `validate_inference_config`，使用适配器声明的 `InferenceConfig`（Pydantic，`extra="forbid"`）校验后，再经 `configure_runtime` 合并为原推理仓的 `model_args`。
 
 **配置示例**（Wan2.2-T2V-A14B）:
 
@@ -655,18 +639,17 @@ spec:
 
 **字段说明**:
 
-| 要点                | 说明                                                                      |
-|-------------------|-------------------------------------------------------------------------|
-| 合法字段              | 以各模型适配器 `*InferenceConfig` 及原推理仓 CLI 为准；非法字段校验失败                        |
+| 要点 | 说明 |
+|------|------|
+| 合法字段 | 以各模型适配器 `*InferenceConfig` 及原推理仓 CLI 为准；非法字段校验失败 |
 | 与 `model_type`的关系 | 场景由 CLI `--model_type` 固定（如 `Wan2.2-T2V-A14B`），勿仅依赖 YAML 中的 `task` 切换场景 |
-| 互斥                | 与 `model_config` 不可同时出现在同一 YAML 中                                       |
+| 互斥 | 与 `model_config` 不可同时出现在同一 YAML 中 |
 
 ##### model_config - 模型加载与推理配置（Legacy，将废弃）
 
 **作用**: 仅 **Legacy** 适配器（`LegacyMultimodalPipelineInterface`）在 `set_model_args` 阶段读取；字段以原推理仓为准。
 
-**迁移**: 新接入与重构后的模型请改用 `inference_config`。单独配置 `model_config` 时会打印废弃告警；与 `inference_config`
-同时配置将报错。
+**迁移**: 新接入与重构后的模型请改用 `inference_config`。单独配置 `model_config` 时会打印废弃告警；与 `inference_config` 同时配置将报错。
 
 **配置示例**（Legacy Wan2.1）:
 
@@ -688,28 +671,24 @@ spec:
 
 **类型**: `string`（短名称、绝对路径或相对路径）。短名称在 [`lab_calib`](../../../../lab_calib/) 下解析。
 
-**样本格式**: 推荐 **`index.json` / `index.jsonl`**，每条至少包含非空 **`text`**；图生视频场景需按模型要求提供 **`image`**
-。字段约定与多模态理解类似，详见 [dataset - 校准数据路径配置](#dataset---校准数据路径配置)。
+**样本格式**: 推荐 **`index.json` / `index.jsonl`**，每条至少包含非空 **`text`**；图生视频场景需按模型要求提供 **`image`**。字段约定与多模态理解类似，详见 [dataset - 校准数据路径配置](#dataset---校准数据路径配置)。
 
 **各场景样本要求**（重构 Wan2.2）:
 
-| `model_type`      | 样本要求                     |
-|-------------------|--------------------------|
-| `Wan2.2-T2V-A14B` | 必须有 `text`，不得带 `image`   |
+| `model_type` | 样本要求 |
+|--------------|----------|
+| `Wan2.2-T2V-A14B` | 必须有 `text`，不得带 `image` |
 | `Wan2.2-I2V-A14B` | 必须有 `text` 与可访问的 `image` |
-| `Wan2.2-TI2V-5B`  | 必须有 `text`；`image` 可选    |
+| `Wan2.2-TI2V-5B` | 必须有 `text`；`image` 可选 |
 
 校准 pth 的生成与复用逻辑见 [dump_config - 校准数据捕获配置](#dump_config---校准数据捕获配置)。
 
 #### 使用示例
 
 - Wan2.1 Legacy W8A8 动态量化：[wan2_1_w8a8_dynamic.yaml](../../../../lab_practice/wan2_1/wan2_1_w8a8_dynamic.yaml)
-- Wan2.2-T2V W8A8 MXFP8 + QuaRot +
-  FA3：[wan2_2_w8a8f8_mxfp_t2v.yaml](../../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_t2v.yaml)
-- Wan2.2-I2V W8A8 MXFP8 + QuaRot +
-  FA3：[wan2_2_w8a8f8_mxfp_i2v.yaml](../../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_i2v.yaml)
-- Wan2.2-TI2V W8A8 MXFP8 + QuaRot +
-  FA3：[wan2_2_w8a8f8_mxfp_ti2v.yaml](../../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_ti2v.yaml)
+- Wan2.2-T2V W8A8 MXFP8 + QuaRot + FA3：[wan2_2_w8a8f8_mxfp_t2v.yaml](../../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_t2v.yaml)
+- Wan2.2-I2V W8A8 MXFP8 + QuaRot + FA3：[wan2_2_w8a8f8_mxfp_i2v.yaml](../../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_i2v.yaml)
+- Wan2.2-TI2V W8A8 MXFP8 + QuaRot + FA3：[wan2_2_w8a8f8_mxfp_ti2v.yaml](../../../../lab_practice/wan2_2/wan2_2_w8a8f8_mxfp_ti2v.yaml)
 - HunyuanVideo：[hunyuan_video_w8a8f8_mxfp.yaml](../../../../lab_practice/hunyuan_video/hunyuan_video_w8a8f8_mxfp.yaml)
 
 ### multimodal_vlm_modelslim_v1 配置详解
@@ -732,14 +711,13 @@ multimodal_vlm_modelslim_v1是专门为多模态视觉语言模型（VLM）设�
 
 **配置特点**:
 
-- 支持`dataset`字段配置校准数据集，支持三种使用方式：方式一 index.json/index.jsonl（推荐，支持多模态）、方式二 纯图像目录（后续不再演进）、方式三 图像目录+单个json/jsonl（后续不再演进），详见下方 [dataset - 校准数据路径配置](#dataset---校准数据路径配置)
+- 支持`dataset`字段配置校准数据集，支持三种使用方式：方式一 index.json/index.jsonl（推荐，支持多模态）、方式二 纯图像目录（后续不再演进）、方式三 图像目录+单个 json/jsonl（后续不再演进），详见下方 [dataset - 校准数据路径配置](#dataset---校准数据路径配置)
 - 支持`default_text`字段配置默认文本 prompt（方式二必填；方式一在条目缺 text 字段时使用）
 - 默认使用 layer_wise（逐层量化）模式，针对大规模多模态模型优化
 
 #### runner - 量化调度器类型
 
-当前多模态VLM模型考虑到显存占用问题，默认且仅支持layer_wise（逐层量化）形式。runner默认无需配置，配置为非'layer_wise'
-字段时，会警告提示并自动转换为layer_wise（逐层量化）形式。
+当前多模态VLM模型考虑到显存占用问题，默认且仅支持layer_wise（逐层量化）形式。runner默认无需配置，配置为非'layer_wise'字段时，会警告提示并自动转换为layer_wise（逐层量化）形式。
 
 #### <span id="process---处理器配置字段-vlm">process - 处理器配置字段</span>
 
@@ -777,8 +755,7 @@ spec:
 
 **方式一：index.json / index.jsonl（推荐）**
 
-指向 **index.json** 或 **index.jsonl** 文件，或指向**仅包含一个 index.json 或 index.jsonl**
-的目录。支持多模态（图像、音频、视频），格式规范，后续功能会在此方式上演进。
+指向 **index.json** 或 **index.jsonl** 文件，或指向**仅包含一个 index.json 或 index.jsonl** 的目录。支持多模态（图像、音频、视频），格式规范，后续功能会在此方式上演进。
 
 - 每条为 JSON 对象，**至少包含 `text`**（非空字符串）；缺省时使用配置中的 `default_text`。
 - 可选字段（若提供则路径必须存在）：`image`（.jpg/.jpeg/.png）、`audio`（.wav/.mp3）、`video`（.mp4）；路径相对 index 文件所在目录。
@@ -796,15 +773,8 @@ calib_dir/
 index.jsonl 示例：
 
 ```json
-{
-  "image": "img1.jpg",
-  "text": "Describe this image."
-}
-{
-  "image": "img2.jpg",
-  "audio": "a.wav",
-  "text": "What is in this picture?"
-}
+{"image": "img1.jpg", "text": "Describe this image."}
+{"image": "img2.jpg", "audio": "a.wav", "text": "What is in this picture?"}
 ```
 
 配置示例：`dataset: "/path/to/calib_dir"` 或 `dataset: "/path/to/index.jsonl"` 或短名称解析到上述路径。
@@ -838,8 +808,7 @@ spec:
 
 **方式三：图像目录 + 单个 .json/.jsonl（任意文件名）**
 
-目录内包含图像及**一个**任意文件名的 .json 或 .jsonl 文件（文件名不为 index.json/index.jsonl），用于为每张图指定自定义文本。仅支持图像字段，不支持
-audio/video。
+目录内包含图像及**一个**任意文件名的 .json 或 .jsonl 文件（文件名不为 index.json/index.jsonl），用于为每张图指定自定义文本。仅支持图像字段，不支持 audio/video。
 
 **说明**：此方式后续不再演进，新场景请使用方式一。
 
@@ -856,27 +825,16 @@ calibImages/
 calib_data.jsonl 示例：
 
 ```json
-{
-  "image": "img1.jpg",
-  "text": "What objects are in this image?"
-}
-{
-  "image": "img2.png",
-  "text": "Describe the scene."
-}
+{"image": "img1.jpg", "text": "What objects are in this image?"}
+{"image": "img2.png", "text": "Describe the scene."}
 ```
 
 配置示例：`dataset: "calibImages"` 或对应路径。
 
 #### 使用示例
 
----
-
-Qwen2.5-Omni模型W8A8量化：[qwen2_5_omni_thinker_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/qwen2_5_omni_thinker/qwen2_5_omni_thinker_w8a8.yaml)
-
----
-
-Qwen3-VL-MoE模型W8A8混合量化：[qwen3_vl_moe_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/qwen3_vl_moe/qwen3_vl_moe_w8a8.yaml)
+- Qwen2.5-Omni模型W8A8量化：[qwen2_5_omni_thinker_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/qwen2_5_omni_thinker/qwen2_5_omni_thinker_w8a8.yaml)
+- Qwen3-VL-MoE模型W8A8混合量化：[qwen3_vl_moe_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/qwen3_vl_moe/qwen3_vl_moe_w8a8.yaml)
 
 ### modelslim_v0 配置说明
 
@@ -910,8 +868,7 @@ modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成�
 #### Q2: 逐层量化与分布式逐层量化的区别？
 
 - **逐层量化**：单设备逐层处理，内存占用为单层大小的 2-3 倍。
-- **分布式逐层量化**
-  ：多设备并行逐层处理，在保持低内存优势的同时显著提升量化速度。详见[逐层量化及分布式逐层量化](#逐层量化及分布式逐层量化)。
+- **分布式逐层量化**：多设备并行逐层处理，在保持低内存优势的同时显著提升量化速度。详见[逐层量化及分布式逐层量化](#逐层量化及分布式逐层量化)。
 
 #### Q3: 如何判断是否需要使用逐层量化？
 
