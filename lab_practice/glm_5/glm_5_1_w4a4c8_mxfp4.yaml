@@ -9,36 +9,35 @@ metadata:
   label:
     w_bit: 4
     a_bit: 4
-    is_sparse: false
-    kv_cache: false
-    format: mxfp4
+    is_sparse: False
+    kv_cache: True
 
 default_w4a4_mxfp_dynamic:
   act:
     scope: per_block
     dtype: mxfp4
-    symmetric: true
+    symmetric: True
     method: minmax
     ext:
       axes: -1
   weight:
     scope: per_block
     dtype: mxfp4
-    symmetric: true
+    symmetric: True
     method: minmax
 
 default_w8a8_mxfp_dynamic:
   act:
     scope: per_block
     dtype: mxfp8
-    symmetric: true
+    symmetric: True
     method: minmax
     ext:
       axes: -1
   weight:
     scope: per_block
     dtype: mxfp8
-    symmetric: true
+    symmetric: True
     method: minmax
 
 spec:
@@ -50,14 +49,14 @@ spec:
         act:
           scope: per_block
           dtype: mxfp8
-          symmetric: true
+          symmetric: True
           method: minmax
           ext:
             axes: -1
         weight:
           scope: per_block
           dtype: mxfp8
-          symmetric: true
+          symmetric: True
           method: minmax
       include:
       - '*self_attn*'
@@ -70,14 +69,14 @@ spec:
         act:
           scope: per_block
           dtype: mxfp8
-          symmetric: true
+          symmetric: True
           method: minmax
           ext:
             axes: -1
         weight:
           scope: per_block
           dtype: mxfp8
-          symmetric: true
+          symmetric: True
           method: minmax
       include:
       - '*mlp*'
@@ -89,14 +88,14 @@ spec:
         act:
           scope: per_block
           dtype: mxfp4
-          symmetric: true
+          symmetric: True
           method: minmax
           ext:
             axes: -1
         weight:
           scope: per_block
           dtype: mxfp4
-          symmetric: true
+          symmetric: True
           method: minmax
       include:
       - '*mlp.experts.*'
