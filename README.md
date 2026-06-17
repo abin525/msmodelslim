@@ -3,7 +3,7 @@
 <div align="center">
   <p><b><span style="font-size:24px;">昇腾模型压缩工具</span></b></p>
 
- [![快速入门](https://badgen.net/badge/快速入门/QuickStart/blue)](docs/zh/quick_start/msmodelslim_quick_start.md)
+ [![快速入门](https://badgen.net/badge/快速入门/QuickStart/blue)](./docs/zh/getting_started/quantization_quick_start.md)
  [![AI问答(DeepWiki)](https://badgen.net/badge/AI问答/DeepWiki/blue)](https://deepwiki.com/Keithwwa/msmodelslim) 
  [![AI问答(ZRead)](https://badgen.net/badge/AI问答/ZRead/blue)](https://zread.ai/mindstudio-docs/master) 
  [![精确搜索](https://badgen.net/badge/精确搜索/ReadTheDocs/blue)](https://msmodelslim.readthedocs.io/zh-cn/latest/) 
