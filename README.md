@@ -86,18 +86,19 @@
 | **自动调优** | 根据精度目标自动迭代搜索量化配置，量化与评估全流程自动化，无需人工反复调参。 |
 | **权重转换** | 无需校准集，离线对已有量化权重做格式与精度变换（如 FP8→BF16、BF16→MXFP8）。 |
 
-> **模型支持矩阵**：各功能已适配的模型与量化类型详见《[模型支持矩阵](./docs/zh/model_support/foundation_model_support_matrix.md)》。
+> **模型支持情况概览**：各功能所适配的模型及其量化类型详见《[模型支持矩阵](./docs/zh/model_support/foundation_model_support_matrix.md)》。
 
 ## 🚀 快速入门
 
-帮助用户快速通过一键量化的方式完成大模型量化功能，具体请查看《[量化快速入门](./docs/zh/getting_started/quantization_quick_start.md)》。
+帮助用户快速通过一键量化的方式完成大模型量化功能，请参见 《[量化快速入门](./docs/zh/getting_started/quantization_quick_start.md)》。
 
 ## 📦 安装指南
 
-具体安装步骤请查看《[《msModelSlim工具安装指南](./docs/zh/getting_started/install_guide.md)》。
+介绍工具的环境依赖与安装方法，请参见 《[《msModelSlim工具安装指南](./docs/zh/getting_started/install_guide.md)》。
 
 ## 📘 使用指南
 
+工具的详细使用方法，请参见 《[msModelSlim 使用指南](docs/zh/user_guide/msmodelslim_user_guide.md)》。
 
 ## 💡 典型案例
 
@@ -108,10 +109,9 @@
 | **权重转换**             | [msModelSlim量化权重转AutoAWQ&AutoGPTQ使用指南](./docs/zh/case_studies/msmodelslim_quantized_weight_to_autoawq_autogptq.md) |
 | **推理部署**             | [加速库&MindIE-Torch场景下的量化权重使用案例](./docs/zh/case_studies/quantization_weight_use_cases_in_acceleration_and_mindie_torch.md) |
 
-
 ## ❓ FAQ
 
-相关FAQ请参考《[FAQ](./docs/zh/appendix/faq.md)》。
+常见问题及解决方案，请参见《[FAQ](./docs/zh/appendix/faq.md)》。
 
 ## 🌌 智能检索
 
