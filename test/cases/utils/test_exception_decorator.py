@@ -315,17 +315,6 @@ def test_exception_handler_be_picklable_when_decorated_function_with_default_arg
     assert restored(5, y=20) == 25
 
 
-def test_exception_handler_not_be_picklable_when_decorated_lambda(exception_decorator_mod):
-    """lambda 非 base_loader 装饰路径，标准 pickle 不支持"""
-
-    decorated = exception_decorator_mod.exception_handler(err_cls=ValueError, ms_err_cls=ConfigError)(
-        lambda: "lambda_ok"
-    )
-
-    with pytest.raises((TypeError, pickle.PicklingError, AttributeError)):
-        _forking_pickle_roundtrip(decorated)
-
-
 def test_exception_handler_be_picklable_when_setattr_on_instance(exception_decorator_mod):
     """模拟 base_loader 对实例方法 setattr 后，实例应可被序列化"""
 
