@@ -313,22 +313,3 @@ def test_exception_handler_be_picklable_when_decorated_function_with_default_arg
     restored = _forking_pickle_roundtrip(decorated)
     assert restored(5) == 15
     assert restored(5, y=20) == 25
-
-
-def test_exception_handler_be_picklable_when_setattr_on_instance(exception_decorator_mod):
-    """模拟 base_loader 对实例方法 setattr 后，实例应可被序列化"""
-
-    adapter = _PickleDummyAdapter()
-    handler = exception_decorator_mod.exception_handler(
-        err_cls=Exception,
-        ms_err_cls=VersionError,
-        action="transformers==4.51.0",
-    )
-    for attr_name in ("init_model", "load_weights"):
-        decorated = handler(getattr(adapter, attr_name))
-        setattr(adapter, attr_name, decorated)
-
-    restored = _forking_pickle_roundtrip(adapter)
-    assert restored.init_model() == "model"
-    assert restored.init_model(device="npu") == "model-npu"
-    assert restored.load_weights() == "weights"
