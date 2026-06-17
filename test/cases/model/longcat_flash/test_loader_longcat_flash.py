@@ -118,4 +118,4 @@ def test_should_skip_path_validation_when_precheck_called_given_loader_instance(
     loader.precheck("longcat_flash", Path("."))
 
     # then
-    assert loader._requirements == {}
+    assert not loader._requirements
