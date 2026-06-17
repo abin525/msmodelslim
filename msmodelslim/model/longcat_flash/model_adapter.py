@@ -1,23 +1,18 @@
-#!/usr/bin/env python
-# -*- coding: UTF-8 -*-
-
-"""
--------------------------------------------------------------------------
-This file is part of the MindStudio project.
-Copyright (c) 2026 Huawei Technologies Co.,Ltd.
-
-MindStudio is licensed under Mulan PSL v2.
-You can use this software according to the terms and conditions of the Mulan PSL v2.
-You may obtain a copy of Mulan PSL v2 at:
-
-         http://license.coscl.org.cn/MulanPSL2
-
-THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-See the Mulan PSL v2 for more details.
--------------------------------------------------------------------------
-"""
+# coding=utf-8
+# Copyright 2025 Meituan and the HuggingFace Inc. team. All rights reserved
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 from copy import deepcopy
 import os.path
@@ -103,7 +98,9 @@ class LongCatFlashModelAdapter(
     def get_model_type(self) -> str:
         return self.model_type
 
-    def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
+    def handle_dataset(
+        self, dataset: Any, device: DeviceType = DeviceType.NPU
+    ) -> List[Any]:
         return self._get_tokenized_data(dataset, device=device)
 
     def _is_longcat_router(self, module: nn.Module) -> bool:
@@ -136,7 +133,9 @@ class LongCatFlashModelAdapter(
             # Temporarily set to 1 layer for initial loading
             self.config.num_layers = 1
 
-            self.config.use_cache = False  # Disable cache for initial loading to save memory
+            self.config.use_cache = (
+                False  # Disable cache for initial loading to save memory
+            )
             if getattr(self.config, "_attn_implementation", None) in (None, "eager"):
                 self.config._attn_implementation = "sdpa"
 
@@ -166,14 +165,18 @@ class LongCatFlashModelAdapter(
                 )
             return model
 
-    def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
+    def generate_model_visit(
+        self, model: nn.Module
+    ) -> Generator[ProcessRequest, Any, None]:
         """Generate layer-wise visits for quantization pipeline."""
         return generated_decoder_layer_visit_func(
             model,
             transformer_blocks=self._generate_decoder_and_mtp_layer(model),
         )
 
-    def _generate_decoder_and_mtp_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
+    def _generate_decoder_and_mtp_layer(
+        self, model: nn.Module
+    ) -> Generator[Tuple[str, nn.Module], None, None]:
         """
         Generator that yields each decoder layer one by one.
 
@@ -269,7 +272,9 @@ class LongCatFlashModelAdapter(
                     _logger.info("Created MTP module successfully")
         return mtp
 
-    def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
+    def generate_model_forward(
+        self, model: nn.Module, inputs: Any
+    ) -> Generator[ProcessRequest, Any, None]:
         """
         Generate forward pass through model for calibration.
 
@@ -279,13 +284,17 @@ class LongCatFlashModelAdapter(
         # Store first transformer block's input
         first_block_input: Optional[Tuple] = None
 
-        def break_hook(model: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
+        def break_hook(
+            model: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]
+        ):
             nonlocal first_block_input
             first_block_input = (hook_args, hook_kwargs)
             raise TransformersForwardBreak()
 
         layer_0: nn.Module = model.model.layers[0]
-        remove_handler = layer_0.register_forward_pre_hook(break_hook, with_kwargs=True, prepend=True)
+        remove_handler = layer_0.register_forward_pre_hook(
+            break_hook, with_kwargs=True, prepend=True
+        )
 
         # Execute one forward pass to capture first layer's input
         try:
@@ -402,14 +411,22 @@ class LongCatFlashModelAdapter(
                         f"model.layers.{layer_idx}.self_attn.{sub_index}.kv_a_proj_with_mqa",
                     ],
                 )
-                adapter_config.append(AdapterConfig(subgraph_type="norm-linear", mapping=input_norm_mapping))
+                adapter_config.append(
+                    AdapterConfig(
+                        subgraph_type="norm-linear", mapping=input_norm_mapping
+                    )
+                )
 
                 # q_a_layernorm -> q_b_proj
                 qa_norm_mapping = MappingConfig(
                     source=f"model.layers.{layer_idx}.self_attn.{sub_index}.q_a_layernorm",
-                    targets=[f"model.layers.{layer_idx}.self_attn.{sub_index}.q_b_proj"],
+                    targets=[
+                        f"model.layers.{layer_idx}.self_attn.{sub_index}.q_b_proj"
+                    ],
                 )
-                adapter_config.append(AdapterConfig(subgraph_type="norm-linear", mapping=qa_norm_mapping))
+                adapter_config.append(
+                    AdapterConfig(subgraph_type="norm-linear", mapping=qa_norm_mapping)
+                )
 
             # Dual Dense MLP Sublayers (0 and 1)
             for sub_index in [0, 1]:
@@ -421,21 +438,31 @@ class LongCatFlashModelAdapter(
                         f"model.layers.{layer_idx}.mlps.{sub_index}.up_proj",
                     ],
                 )
-                adapter_config.append(AdapterConfig(subgraph_type="norm-linear", mapping=post_norm_mapping))
+                adapter_config.append(
+                    AdapterConfig(
+                        subgraph_type="norm-linear", mapping=post_norm_mapping
+                    )
+                )
 
                 # mlps[i]: up_proj -> down_proj
                 up_down_mapping = MappingConfig(
                     source=f"model.layers.{layer_idx}.mlps.{sub_index}.up_proj",
                     targets=[f"model.layers.{layer_idx}.mlps.{sub_index}.down_proj"],
                 )
-                adapter_config.append(AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping))
+                adapter_config.append(
+                    AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping)
+                )
 
             for expert_idx in range(num_routed_experts):
                 moe_up_down_mapping = MappingConfig(
                     source=f"model.layers.{layer_idx}.mlp.experts.{expert_idx}.up_proj",
-                    targets=[f"model.layers.{layer_idx}.mlp.experts.{expert_idx}.down_proj"],
+                    targets=[
+                        f"model.layers.{layer_idx}.mlp.experts.{expert_idx}.down_proj"
+                    ],
                 )
-                adapter_config.append(AdapterConfig(subgraph_type="up-down", mapping=moe_up_down_mapping))
+                adapter_config.append(
+                    AdapterConfig(subgraph_type="up-down", mapping=moe_up_down_mapping)
+                )
 
         return adapter_config
 
@@ -473,7 +500,9 @@ class LongCatFlashModelAdapter(
         state_dict = {}
         for file_name in tqdm(groups, desc=f"Loading {prefix or 'model'}"):
             file_path = os.path.join(self.model_path, file_name)
-            file_path = get_valid_read_path(file_path, extensions="safetensors", size_max=MAX_READ_FILE_SIZE_32G)
+            file_path = get_valid_read_path(
+                file_path, extensions="safetensors", size_max=MAX_READ_FILE_SIZE_32G
+            )
             with safe_open(file_path, framework="pt", device="cpu") as f:
                 for name in groups[file_name]:
                     full_name = f"{prefix}.{name}" if prefix else name
@@ -506,13 +535,16 @@ class LongCatFlashModelAdapter(
             return prefix, module
 
         bias = getattr(module, "e_score_correction_bias", None)
-        bias_needs_register = isinstance(bias, torch.Tensor) and "e_score_correction_bias" not in dict(
+        bias_needs_register = isinstance(
+            bias, torch.Tensor
+        ) and "e_score_correction_bias" not in dict(
             module.named_parameters(recurse=False)
         )
 
         router_state = module.state_dict()
         router_needs_cast = any(
-            isinstance(tensor, torch.Tensor) and tensor.dtype != torch.float32 for tensor in router_state.values()
+            isinstance(tensor, torch.Tensor) and tensor.dtype != torch.float32
+            for tensor in router_state.values()
         )
         if not bias_needs_register and not router_needs_cast:
             return prefix, module
