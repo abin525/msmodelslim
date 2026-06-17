@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from enum import Enum
 
 
@@ -42,6 +43,7 @@ class QuantType(str, Enum):
 
 class RunnerType(str, Enum):
     """Runner类型枚举"""
+
     AUTO = "auto"
     MODEL_WISE = "model_wise"
     LAYER_WISE = "layer_wise"
