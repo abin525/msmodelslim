@@ -68,6 +68,17 @@ class GeneratedProcessUnit:
     def post_run(self):
         self.processor.post_run()
 
+    @staticmethod
+    def _log_device_memory(stage: str, processor: AutoSessionProcessor, request_name: str) -> None:
+        get_logger().info(
+            "Device memory %s processor=%s request=%s: allocated=%s, reserved=%s",
+            stage,
+            processor,
+            request_name,
+            format_memory_size(get_device_allocated_memory()),
+            format_memory_size(get_device_reserved_memory()),
+        )
+
     def init_generators(self):
         if self.generators is not None:
             return
@@ -102,10 +113,12 @@ class GeneratedProcessUnit:
                                             outputs=None)
 
         get_logger().info(f"Run processor {self.processor} for \"{batch_request.name}\"")
+        self._log_device_memory("before handle", self.processor, batch_request.name)
 
         self.processor.preprocess(batch_request)
         self.processor.process(batch_request)
         self.processor.postprocess(batch_request)
+        self._log_device_memory("after handle", self.processor, batch_request.name)
 
         if batch_request.outputs is not None:
             self.data_recorder.output = batch_request.outputs
