@@ -141,7 +141,8 @@ class LongCatFlashModelAdapter(
             self.config.use_cache = (
                 False  # Disable cache for initial loading to save memory
             )
-            self.config._attn_implementation = "eager"
+            if getattr(self.config, "_attn_implementation", None) in (None, "eager"):
+                self.config._attn_implementation = "sdpa"
 
             # Load model with only one layer (template)
             model = SafeGenerator.get_model_from_pretrained(
@@ -329,7 +330,10 @@ class LongCatFlashModelAdapter(
 
         # Process each layer sequentially
         current_inputs = first_block_input
-        input_ids = inputs[0]
+        if isinstance(inputs, dict):
+            input_ids = inputs["input_ids"]
+        else:
+            input_ids = inputs[0]
         attention_mask = current_inputs[1].get("attention_mask", None)
         position_embeddings = current_inputs[1].get("position_embeddings", None)
         prev_hidden_states = None

@@ -22,16 +22,25 @@ See the Mulan PSL v2 for more details.
 import unittest
 import importlib
 from pathlib import Path
-from types import GeneratorType
+from types import GeneratorType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import torch
+from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.model.longcat_flash.loader import LongCatFlashAdapterLoader
+from msmodelslim.model.longcat_flash.longcat_flash_mtp import (
+    LongCatMultiTokenPredictor,
+    LongcatFlashRMSNorm,
+    apply_rotary_pos_emb,
+    eager_attention_forward,
+    repeat_kv,
+)
 from msmodelslim.processor.anti_outlier.iter_smooth import IterSmoothProcessorConfig
 from msmodelslim.processor.quant.linear import LinearProcessorConfig
+from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.security import yaml_safe_load
 
 
@@ -68,6 +77,30 @@ class DummyConfig:
         self.use_cache = True
         self._attn_implementation = None
         self.vocab_size = 129280
+
+
+class TinyLongCatConfig(SimpleNamespace):
+    def __init__(self, **kwargs):
+        defaults = {
+            "hidden_size": 8,
+            "num_attention_heads": 2,
+            "num_key_value_heads": 1,
+            "q_lora_rank": 4,
+            "kv_lora_rank": 4,
+            "qk_nope_head_dim": 2,
+            "qk_rope_head_dim": 2,
+            "v_head_dim": 2,
+            "rms_norm_eps": 1e-6,
+            "rope_theta": 10000.0,
+            "ffn_hidden_size": 16,
+            "hidden_act": "silu",
+            "vocab_size": 32,
+            "attention_bias": False,
+            "mla_scale_q_lora": False,
+            "mla_scale_kv_lora": False,
+        }
+        defaults.update(kwargs)
+        super().__init__(**defaults)
 
 class TestLongCatFlashModelAdapter(unittest.TestCase):
     """
@@ -408,10 +441,263 @@ class TestLongCatFlashModelAdapter(unittest.TestCase):
             self.assertEqual(cap_num_layers, 1)
             self.assertTrue(call_kwargs.get('trust_remote_code'))
             self.assertFalse(adapter.config.use_cache)
-            self.assertEqual(adapter.config._attn_implementation, 'eager')
+            self.assertEqual(adapter.config._attn_implementation, 'sdpa')
             
             # After loading, num_layers should be original + 1
             self.assertEqual(adapter.config.num_layers, original_num_layers + 1)
             
             mock_model.load_state_dict.assert_called_once()
             mock_model.eval.assert_called_once()
+
+    def test_should_raise_invalid_model_error_when_init_model_called_given_config_without_num_layers(self):
+        with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+            adapter = LongCatFlashModelAdapter()
+            adapter.config = SimpleNamespace()
+            adapter.model_path = self.model_path
+            adapter.trust_remote_code = False
+
+            with self.assertRaises(InvalidModelError):
+                adapter.init_model(device=DeviceType.CPU)
+
+    def test_should_keep_non_eager_attention_impl_when_init_model_called_given_existing_sdpa(self):
+        with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+            adapter = LongCatFlashModelAdapter()
+            adapter.config = DummyConfig(num_layers=2)
+            adapter.config._attn_implementation = 'flash_attention_2'
+            adapter.model_path = self.model_path
+            adapter.trust_remote_code = False
+
+            mock_model = MagicMock()
+
+            with patch.object(
+                LongCatFlashModelAdapterModule.SafeGenerator,
+                'get_model_from_pretrained',
+                return_value=mock_model,
+            ):
+                with patch.object(adapter, '_get_state_dict', return_value={}):
+                    adapter.init_model(device=DeviceType.CPU)
+
+            self.assertEqual(adapter.config._attn_implementation, 'flash_attention_2')
+
+    def test_should_yield_process_request_when_generate_model_forward_called_given_dict_inputs(self):
+        with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+            adapter = LongCatFlashModelAdapter()
+            adapter.config = DummyConfig(num_layers=1)
+
+            mock_model = MagicMock()
+            first_layer = MagicMock()
+            mock_model.model.layers = [first_layer]
+            mock_handler = MagicMock()
+            captured_hook = None
+
+            def capture_hook(hook, **kwargs):
+                nonlocal captured_hook
+                captured_hook = hook
+                return mock_handler
+
+            first_layer.register_forward_pre_hook.side_effect = capture_hook
+
+            hidden_states = torch.randn(1, 3, 8)
+            attention_mask = torch.zeros(1, 1, 3, 3)
+            position_embeddings = (torch.ones(1, 3, 2), torch.zeros(1, 3, 2))
+
+            def model_call(**kwargs):
+                captured_hook(
+                    mock_model,
+                    (hidden_states,),
+                    {
+                        'attention_mask': attention_mask,
+                        'position_embeddings': position_embeddings,
+                    },
+                )
+
+            mock_model.side_effect = model_call
+            mock_mtp = MagicMock()
+            mock_model.get_submodule.side_effect = lambda name: mock_mtp
+
+            inputs = {'input_ids': torch.tensor([[1, 2, 3]])}
+
+            result = adapter.generate_model_forward(mock_model, inputs)
+            request = next(result)
+
+            self.assertEqual(request.name, 'model.mtp')
+            torch.testing.assert_close(request.args[0], inputs['input_ids'])
+            mock_handler.remove.assert_called_once()
+
+    def test_should_raise_invalid_model_error_when_generate_model_forward_called_without_first_block_input(self):
+        with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+            adapter = LongCatFlashModelAdapter()
+            adapter.config = DummyConfig(num_layers=1)
+
+            mock_model = MagicMock()
+            first_layer = MagicMock()
+            first_layer.register_forward_pre_hook.return_value = MagicMock()
+            mock_model.model.layers = [first_layer]
+
+            with self.assertRaises(InvalidModelError):
+                next(adapter.generate_model_forward(mock_model, [torch.tensor([[1, 2]])]))
+
+    def test_should_reraise_runtime_error_when_generate_model_forward_called_given_model_failure(self):
+        with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+            adapter = LongCatFlashModelAdapter()
+            adapter.config = DummyConfig(num_layers=1)
+
+            mock_model = MagicMock()
+            first_layer = MagicMock()
+            first_layer.register_forward_pre_hook.return_value = MagicMock()
+            mock_model.model.layers = [first_layer]
+            mock_model.side_effect = RuntimeError('boom')
+
+            with self.assertRaisesRegex(RuntimeError, 'boom'):
+                next(adapter.generate_model_forward(mock_model, [torch.tensor([[1, 2]])]))
+
+    def test_should_inject_kv_cache_flag_when_enable_kv_cache_called_given_model(self):
+        with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+            adapter = LongCatFlashModelAdapter()
+            mock_model = MagicMock()
+            captured_hook = None
+
+            def capture_hook(hook, **kwargs):
+                nonlocal captured_hook
+                captured_hook = hook
+                return MagicMock()
+
+            mock_model.model.register_forward_pre_hook.side_effect = capture_hook
+
+            adapter.enable_kv_cache(mock_model, need_kv_cache=True)
+
+            args, kwargs = captured_hook(mock_model, (torch.tensor([1]),), {})
+            self.assertEqual(args, (torch.tensor([1]),))
+            self.assertTrue(kwargs['need_kv_cache'])
+
+    def test_should_return_same_module_when_ascendv1_preprocess_called_given_non_router(self):
+        with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+            adapter = LongCatFlashModelAdapter()
+            module = nn.Linear(2, 2)
+            model = MagicMock()
+
+            prefix, returned_module = adapter.ascendv1_save_module_preprocess('model.linear', module, model)
+
+            self.assertEqual(prefix, 'model.linear')
+            self.assertIs(returned_module, module)
+            model.set_submodule.assert_not_called()
+
+    def test_should_cast_and_register_bias_when_ascendv1_preprocess_called_given_router_module(self):
+        class LongcatFlashTopkRouter(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.weight = nn.Parameter(torch.ones(2, dtype=torch.bfloat16))
+                self.e_score_correction_bias = torch.ones(2, dtype=torch.bfloat16)
+
+        with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+            adapter = LongCatFlashModelAdapter()
+            router = LongcatFlashTopkRouter()
+            model = MagicMock()
+
+            prefix, new_module = adapter.ascendv1_save_module_preprocess('model.router', router, model)
+
+            self.assertEqual(prefix, 'model.router')
+            self.assertIsNot(new_module, router)
+            self.assertEqual(new_module.weight.dtype, torch.float32)
+            self.assertIn('e_score_correction_bias', dict(new_module.named_parameters(recurse=False)))
+            model.set_submodule.assert_called_once_with('model.router', new_module)
+
+
+class TestLongCatFlashMTPPublicApi(unittest.TestCase):
+    def test_should_return_same_dtype_and_shape_when_rmsnorm_forward_called_given_half_precision_input(self):
+        module = LongcatFlashRMSNorm(hidden_size=4, eps=1e-5)
+        hidden_states = torch.randn(2, 3, 4, dtype=torch.float16)
+
+        output = module(hidden_states)
+
+        self.assertEqual(output.dtype, torch.float32)
+        self.assertEqual(tuple(output.shape), (2, 3, 4))
+        self.assertIn('eps=1e-05', module.extra_repr())
+
+    def test_should_repeat_key_values_when_repeat_kv_called_given_multiple_groups(self):
+        hidden_states = torch.arange(8, dtype=torch.float32).reshape(1, 1, 2, 4)
+
+        repeated = repeat_kv(hidden_states, n_rep=2)
+        same = repeat_kv(hidden_states, n_rep=1)
+
+        self.assertEqual(tuple(repeated.shape), (1, 2, 2, 4))
+        self.assertTrue(torch.equal(same, hidden_states))
+
+    def test_should_apply_rotary_embedding_when_called_given_mla_and_non_mla_inputs(self):
+        q = torch.randn(1, 2, 3, 2)
+        k = torch.randn(1, 2, 3, 2)
+        cos = torch.ones(1, 3, 2)
+        sin = torch.zeros(1, 3, 2)
+
+        q_plain, k_plain = apply_rotary_pos_emb(q, k, cos, sin, use_mla=False)
+        q_mla, k_mla = apply_rotary_pos_emb(q, k, cos, sin, use_mla=True)
+
+        torch.testing.assert_close(q_plain, q)
+        torch.testing.assert_close(k_plain, k)
+        self.assertEqual(q_mla.shape, q.shape)
+        self.assertEqual(k_mla.shape, k.shape)
+
+    def test_should_return_attention_output_when_eager_attention_called_given_mask(self):
+        module = SimpleNamespace(num_key_value_groups=2)
+        query = torch.randn(1, 2, 3, 4)
+        key = torch.randn(1, 1, 3, 4)
+        value = torch.randn(1, 1, 3, 2)
+        attention_mask = torch.zeros(1, 1, 3, 3)
+
+        masked_output, masked_weights = eager_attention_forward(
+            module, query, key, value, attention_mask, scaling=0.5
+        )
+        plain_output, plain_weights = eager_attention_forward(
+            module, query, key, value, None, scaling=0.5
+        )
+
+        self.assertEqual(tuple(masked_output.shape), (1, 3, 2, 2))
+        self.assertEqual(tuple(masked_weights.shape), (1, 2, 3, 3))
+        self.assertEqual(tuple(plain_output.shape), (1, 3, 2, 2))
+        self.assertEqual(tuple(plain_weights.shape), (1, 2, 3, 3))
+
+    def test_should_run_predictor_forward_when_called_given_scaled_config_and_mask(self):
+        torch.manual_seed(0)
+        config = TinyLongCatConfig(
+            num_key_value_heads=2,
+            mla_scale_q_lora=True,
+            mla_scale_kv_lora=True,
+        )
+        predictor = LongCatMultiTokenPredictor(config)
+        input_ids = torch.tensor([[1, 2, 3]])
+        previous_hidden_states = torch.randn(1, 3, config.hidden_size)
+        position_embeddings = (
+            torch.ones(1, 3, config.qk_rope_head_dim),
+            torch.zeros(1, 3, config.qk_rope_head_dim),
+        )
+        attention_mask = torch.zeros(1, 1, 3, 3)
+
+        hidden_states = predictor(
+            input_ids=input_ids,
+            previous_hidden_states=previous_hidden_states,
+            position_embeddings=position_embeddings,
+            attention_mask=attention_mask,
+        )
+
+        self.assertEqual(tuple(hidden_states.shape), (1, 3, config.hidden_size))
+        self.assertEqual(hidden_states.dtype, previous_hidden_states.dtype)
+
+    def test_should_run_predictor_forward_when_called_given_equal_kv_heads_without_mask(self):
+        torch.manual_seed(1)
+        config = TinyLongCatConfig(num_key_value_heads=2)
+        predictor = LongCatMultiTokenPredictor(config)
+        input_ids = torch.tensor([[4, 5]])
+        previous_hidden_states = torch.randn(1, 2, config.hidden_size)
+        position_embeddings = (
+            torch.ones(1, 2, config.qk_rope_head_dim),
+            torch.zeros(1, 2, config.qk_rope_head_dim),
+        )
+
+        hidden_states = predictor(
+            input_ids=input_ids,
+            previous_hidden_states=previous_hidden_states,
+            position_embeddings=position_embeddings,
+            attention_mask=None,
+        )
+
+        self.assertEqual(tuple(hidden_states.shape), (1, 2, config.hidden_size))
