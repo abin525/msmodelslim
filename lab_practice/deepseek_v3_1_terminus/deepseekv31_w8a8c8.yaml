@@ -3,7 +3,7 @@ apiversion: modelslim_v1
 metadata:
   config_id: deepseekv31_w8a8c8
   score: 90
-  verified_model_types:
+  verified_tags:
     - DeepSeek-V3.1-Terminus
       - - vLLM_Ascend
         - Atlas_350
