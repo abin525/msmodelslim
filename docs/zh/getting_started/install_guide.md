@@ -20,7 +20,6 @@
 
 ### 2.3 源码安装
 
-
 ```shell
 # 1.git clone msmodelslim代码。
 git clone https://gitcode.com/Ascend/msmodelslim.git
