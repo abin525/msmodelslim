@@ -160,8 +160,7 @@ class TestGetMtpLayerAndWrap(unittest.TestCase):
             raise AssertionError(f'Unexpected shared weight key: {key}')
 
         with (
-            patch('msmodelslim.model.deepseek_v4.mtp_quant_module.get_state_dict',
-                  return_value={}) as mock_get_sd,
+            patch('msmodelslim.model.deepseek_v4.mtp_quant_module.get_state_dict', return_value={}),
             patch(
                 'msmodelslim.model.deepseek_v4.mtp_quant_module.get_shared_weight',
                 side_effect=shared_weight_side_effect,
