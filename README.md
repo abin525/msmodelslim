@@ -86,9 +86,7 @@
 | **自动调优** | 根据精度目标自动迭代搜索量化配置，量化与评估全流程自动化，无需人工反复调参。 |
 | **权重转换** | 无需校准集，离线对已有量化权重做格式与精度变换（如 FP8→BF16、BF16→MXFP8）。 |
 
-### 🧩 模型支持矩阵
-
-已适配的模型与量化类型详见《[模型支持矩阵](./docs/zh/model_support/foundation_model_support_matrix.md)》。
+> **模型支持矩阵**：各功能已适配的模型与量化类型详见《[模型支持矩阵](./docs/zh/model_support/foundation_model_support_matrix.md)》。
 
 ## 🚀 快速入门
 
