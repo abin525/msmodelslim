@@ -17,13 +17,15 @@
  [![昇腾社区](https://badgen.net/badge/昇腾社区/Community/blue)](https://www.hiascend.com/cn/developer/software/mindstudio) 
  [![报告问题](https://badgen.net/badge/报告问题/Issues/blue)](https://gitcode.com/Ascend/msmodelslim/issues/new) 
 
+</div>
+
 ## ✨ 最新消息
 
 <span style="font-size:14px;">
 
-🔹 **[2026.06.01]**：支持 InternVL3_5-38B W8A8 、InternVL3_5-241B-A28B W8A8 、 Kimi-K2.6 W4A8 量化
-🔹 **[2025.04.01]**：支持 DeepSeek-V4-Flash W8A8 、 Kimi-K2.5 W4A8 量化
-🔹 **[2025.03.01]**：支持 GLM-4.6V W8A8 量化
+🔹 **[2026.06.01]**：支持 InternVL3_5-38B W8A8 、InternVL3_5-241B-A28B W8A8 、 Kimi-K2.6 W4A8 量化  
+🔹 **[2025.04.01]**：支持 DeepSeek-V4-Flash W8A8 、 Kimi-K2.5 W4A8 量化  
+🔹 **[2025.03.01]**：支持 GLM-4.6V W8A8 量化  
 
 </span>
 
