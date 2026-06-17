@@ -188,6 +188,15 @@ class TestLinearQuantProcessor(TestProcessorBase):
 
         self.assertTrue(has_fake_quant, "Model should contain fake quantization layers")
 
+    def test_deploy_releases_linear_quantizer_modules(self):
+        from msmodelslim.core.quantizer.linear import LinearQuantizer
+
+        config = self.create_processor_config(include=["*"])
+        self.run_processor_with_cfg(config)
+
+        remaining_quantizers = [module for module in self.model.modules() if isinstance(module, LinearQuantizer)]
+        self.assertEqual(remaining_quantizers, [], "Deploy should replace all LinearQuantizer modules")
+
     def test_empty_include_list(self):
         config = self.create_processor_config(include=[])
 
