@@ -103,7 +103,7 @@
 
 ## ❓ FAQ
 
-常见问题及解决方案，请参见《[FAQ](./docs/zh/appendix/faq.md)》。
+常见问题及解决方案，请参见 《[FAQ](./docs/zh/appendix/faq.md)》。
 
 ## 🌌 智能检索
 
@@ -117,9 +117,9 @@
 
 ## ⚖️ 相关说明
 
-🔹 《[版本说明](docs/zh/release_notes/release_notes.md)》  
+🔹 《[版本说明](docs/zh/appendix/release_notes.md)》  
 🔹 《[许可证声明](docs/zh/legal/license_notice.md)》  
-🔹 《[安全声明](docs/zh/legal/security_statement.md)》  
+🔹 《[安全声明](docs/zh/appendix/security_statement.md)》  
 🔹 《[免责声明](docs/zh/legal/disclaimer.md)》  
 
 ## 🤝 建议与交流
