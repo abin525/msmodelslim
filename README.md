@@ -19,9 +19,9 @@
 
 <span style="font-size:14px;">
 
-🔹 **[2026.06.01]**：支持 InternVL3_5-38B W8A8 、InternVL3_5-241B-A28B W8A8 、 Kimi-K2.6 W4A8 量化  
-🔹 **[2025.04.01]**：支持 DeepSeek-V4-Flash W8A8 、 Kimi-K2.5 W4A8 量化  
-🔹 **[2025.03.01]**：支持 GLM-4.6V W8A8 量化  
+🔹 **[2026.06.01]**：新增对 `InternVL3_5-38B`（W8A8）、`InternVL3_5-241B-A28B`（W8A8）及 `Kimi-K2.6`（W4A8）模型的量化支持  
+🔹 **[2025.04.01]**：新增对 `DeepSeek-V4-Flash`（W8A8）与 `Kimi-K2.5`（W4A8）模型的量化支持 
+🔹 **[2025.03.01]**：新增对 `GLM-4.6V`（W8A8）模型的量化支持 
 
 </span>
 
