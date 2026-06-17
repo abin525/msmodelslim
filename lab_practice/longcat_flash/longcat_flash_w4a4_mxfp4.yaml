@@ -2,8 +2,9 @@ apiversion: modelslim_v1
 metadata:
   config_id: longcat_flash_w4a4_mxfp4
   score: 95
-  verified_model_types:
-    - LongCat-Flash-Chat
+  verified_tags:
+    LongCat-Flash-Chat:
+      - [SGLang, Atlas_A5_Interface]
   label:
     w_bit: 4
     a_bit: 4
