@@ -62,9 +62,7 @@ def repeat_kv(hidden_states: torch.Tensor, n_rep: int) -> torch.Tensor:
     batch, num_key_value_heads, slen, head_dim = hidden_states.shape
     if n_rep == 1:
         return hidden_states
-    hidden_states = hidden_states[:, :, None, :, :].expand(
-        batch, num_key_value_heads, n_rep, slen, head_dim
-    )
+    hidden_states = hidden_states[:, :, None, :, :].expand(batch, num_key_value_heads, n_rep, slen, head_dim)
     return hidden_states.reshape(batch, num_key_value_heads * n_rep, slen, head_dim)
 
 
@@ -84,18 +82,14 @@ def eager_attention_forward(
         causal_mask = attention_mask[:, :, :, : key_states.shape[-2]]
         attn_weights = attn_weights + causal_mask
 
-    attn_weights = nn.functional.softmax(attn_weights, dim=-1, dtype=torch.float32).to(
-        query.dtype
-    )
+    attn_weights = nn.functional.softmax(attn_weights, dim=-1, dtype=torch.float32).to(query.dtype)
     attn_output = torch.matmul(attn_weights, value_states)
     attn_output = attn_output.transpose(1, 2).contiguous()
 
     return attn_output, attn_weights
 
 
-def apply_rotary_pos_emb(
-    q, k, cos, sin, position_ids=None, unsqueeze_dim=1, use_mla=False
-):
+def apply_rotary_pos_emb(q, k, cos, sin, position_ids=None, unsqueeze_dim=1, use_mla=False):
     """Applies Rotary Position Embedding to the query and key tensors.
     Args:
         q (`torch.Tensor`): The query tensor.
@@ -142,9 +136,7 @@ class LongcatFlashMLA(nn.Module):
     def __init__(self, config: PretrainedConfig):
         super().__init__()
         self.config = config
-        num_kv_value_heads = getattr(
-            config, "num_key_value_heads", config.num_attention_heads
-        )
+        num_kv_value_heads = getattr(config, "num_key_value_heads", config.num_attention_heads)
         self.num_key_value_groups = config.num_attention_heads // num_kv_value_heads
         self.num_heads = config.num_attention_heads
         self.rope_theta = config.rope_theta
@@ -157,13 +149,9 @@ class LongcatFlashMLA(nn.Module):
         self.attention_bias = getattr(config, "attention_bias", False)
 
         self.is_causal = True
-        self.q_a_proj = nn.Linear(
-            config.hidden_size, self.q_lora_rank, bias=self.attention_bias
-        )
+        self.q_a_proj = nn.Linear(config.hidden_size, self.q_lora_rank, bias=self.attention_bias)
         self.q_a_layernorm = LongcatFlashRMSNorm(self.q_lora_rank)
-        self.q_b_proj = nn.Linear(
-            self.q_lora_rank, self.num_heads * self.qk_head_dim, bias=False
-        )
+        self.q_b_proj = nn.Linear(self.q_lora_rank, self.num_heads * self.qk_head_dim, bias=False)
 
         self.kv_a_proj_with_mqa = nn.Linear(
             config.hidden_size,
@@ -202,14 +190,8 @@ class LongcatFlashMLA(nn.Module):
             self.qk_nope_head_dim + self.v_head_dim,
         )
 
-        q_states = (
-            self.q_b_proj(self.q_a_layernorm(self.q_a_proj(hidden_states)))
-            .view(query_shape)
-            .transpose(1, 2)
-        )
-        q_pass, q_rot = torch.split(
-            q_states, [self.qk_nope_head_dim, self.qk_rope_head_dim], dim=-1
-        )
+        q_states = self.q_b_proj(self.q_a_layernorm(self.q_a_proj(hidden_states))).view(query_shape).transpose(1, 2)
+        q_pass, q_rot = torch.split(q_states, [self.qk_nope_head_dim, self.qk_rope_head_dim], dim=-1)
 
         # apply q_lora scaling
         if self.mla_scale_q_lora is not None:
@@ -217,9 +199,7 @@ class LongcatFlashMLA(nn.Module):
             q_rot = q_rot * self.mla_scale_q_lora
 
         compressed_kv = self.kv_a_proj_with_mqa(hidden_states)
-        k_pass, k_rot = torch.split(
-            compressed_kv, [self.kv_lora_rank, self.qk_rope_head_dim], dim=-1
-        )
+        k_pass, k_rot = torch.split(compressed_kv, [self.kv_lora_rank, self.qk_rope_head_dim], dim=-1)
         k_pass = self.kv_a_layernorm(k_pass)
 
         # apply kv_lora scaling
@@ -227,9 +207,7 @@ class LongcatFlashMLA(nn.Module):
             k_pass = k_pass * self.mla_scale_kv_lora
 
         k_pass = self.kv_b_proj(k_pass).view(key_shape).transpose(1, 2)
-        k_pass, v_states = torch.split(
-            k_pass, [self.qk_nope_head_dim, self.v_head_dim], dim=-1
-        )
+        k_pass, v_states = torch.split(k_pass, [self.qk_nope_head_dim, self.v_head_dim], dim=-1)
 
         k_rot = k_rot.view(batch_size, 1, seq_length, self.qk_rope_head_dim)
 
@@ -266,41 +244,27 @@ class LongcatFlashMLP(nn.Module):
         super().__init__()
         self.config = config
         self.intermediate_size = config.ffn_hidden_size
-        self.gate_proj = nn.Linear(
-            config.hidden_size, self.intermediate_size, bias=False
-        )
+        self.gate_proj = nn.Linear(config.hidden_size, self.intermediate_size, bias=False)
         self.up_proj = nn.Linear(config.hidden_size, self.intermediate_size, bias=False)
-        self.down_proj = nn.Linear(
-            self.intermediate_size, config.hidden_size, bias=False
-        )
+        self.down_proj = nn.Linear(self.intermediate_size, config.hidden_size, bias=False)
         self.act_fn = ACT2FN[config.hidden_act]
 
     def forward(self, hidden_states):
-        down_proj = self.down_proj(
-            self.act_fn(self.gate_proj(hidden_states)) * self.up_proj(hidden_states)
-        )
+        down_proj = self.down_proj(self.act_fn(self.gate_proj(hidden_states)) * self.up_proj(hidden_states))
         return down_proj
 
 
 class LongcatFlashMTPLayer(nn.Module):
     def __init__(self, config: PretrainedConfig):
         super().__init__()
-        self.enorm = nn.ModuleDict(
-            {"m": LongcatFlashRMSNorm(config.hidden_size, eps=config.rms_norm_eps)}
-        )
-        self.hnorm = nn.ModuleDict(
-            {"m": LongcatFlashRMSNorm(config.hidden_size, eps=config.rms_norm_eps)}
-        )
+        self.enorm = nn.ModuleDict({"m": LongcatFlashRMSNorm(config.hidden_size, eps=config.rms_norm_eps)})
+        self.hnorm = nn.ModuleDict({"m": LongcatFlashRMSNorm(config.hidden_size, eps=config.rms_norm_eps)})
 
         self.eh_proj = nn.Linear(config.hidden_size * 2, config.hidden_size, bias=False)
 
-        self.input_layernorm = LongcatFlashRMSNorm(
-            config.hidden_size, eps=config.rms_norm_eps
-        )
+        self.input_layernorm = LongcatFlashRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
 
-        self.post_attention_layernorm = LongcatFlashRMSNorm(
-            config.hidden_size, eps=config.rms_norm_eps
-        )
+        self.post_attention_layernorm = LongcatFlashRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
 
         self.self_attn = LongcatFlashMLA(config)
 
@@ -333,9 +297,7 @@ class LongcatFlashMTPLayer(nn.Module):
         input_embeds = self.enorm["m"](input_embeds)
         previous_hidden_states = self.hnorm["m"](previous_hidden_states)
 
-        hidden_states = self.eh_proj(
-            torch.cat([input_embeds, previous_hidden_states], dim=-1)
-        )
+        hidden_states = self.eh_proj(torch.cat([input_embeds, previous_hidden_states], dim=-1))
 
         # Apply input layer norm
         residual = hidden_states
@@ -370,12 +332,7 @@ class LongCatMultiTokenPredictor(nn.Module):
         # Embedding layer for input tokens
         self.embed_tokens = nn.Embedding(config.vocab_size, config.hidden_size)
 
-        self.layers = nn.ModuleDict(
-            {
-                str(idx): LongcatFlashMTPLayer(config)
-                for idx in range(self.num_mtp_layers)
-            }
-        )
+        self.layers = nn.ModuleDict({str(idx): LongcatFlashMTPLayer(config) for idx in range(self.num_mtp_layers)})
 
         self.norm = LongcatFlashRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
 

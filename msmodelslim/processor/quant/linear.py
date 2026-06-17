@@ -132,7 +132,9 @@ class LinearQuantProcessor(AutoSessionProcessor):
             self._process_linear(name, submodule)
 
     def _deploy(self, prefix: str, module: nn.Module) -> None:
-        deploy_targets = [name for name, submodule in module.named_modules(prefix=prefix) if hasattr(submodule, "deploy")]
+        deploy_targets = [
+            name for name, submodule in module.named_modules(prefix=prefix) if hasattr(submodule, "deploy")
+        ]
         for name in deploy_targets:
             submodule = self.model.get_submodule(name)
             if not hasattr(submodule, "deploy"):
