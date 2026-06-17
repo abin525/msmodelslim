@@ -40,7 +40,7 @@ default_w4a4_dynamic: &default_w4a4_dynamic
 spec:
   process:
     - type: "fa3_quant"
-      qconfig:
+      details:
         fa_q:
           dtype: "fp8_e4m3"
           scope: "per_token"

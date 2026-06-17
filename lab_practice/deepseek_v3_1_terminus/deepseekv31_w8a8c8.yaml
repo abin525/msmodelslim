@@ -29,7 +29,7 @@ default_w8a8_dynamic: &default_w8a8_dynamic
 spec:
   process:
     - type: "fa3_quant"
-      qconfig:
+      details:
         fa_q:
           dtype: "fp8_e4m3"
           scope: "per_token"
