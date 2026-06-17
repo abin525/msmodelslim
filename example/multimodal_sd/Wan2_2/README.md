@@ -2,13 +2,12 @@
 
 ## Wan2.2 模型介绍
 
-Wan2.2 是阿里巴巴在 Wan 系列上的新一代开源视频基础模型，面向更高质量、更可控的影视级视频生成；在 Wan2.1
-的基础上进一步扩充训练数据与能力，并引入面向视频扩散的混合专家（MoE）等设计，在保持开放生态的同时提升生成效率与观感。支持文本到视频（T2V）、图像到视频（I2V）以及文本+图像到视频（TI2V）
+Wan2.2 是阿里巴巴在 Wan 系列上的新一代开源视频基础模型，面向更高质量、更可控的影视级视频生成；在 Wan2.1 的基础上进一步扩充训练数据与能力，并引入面向视频扩散的混合专家（MoE）等设计，在保持开放生态的同时提升生成效率与观感。支持文本到视频（T2V）、图像到视频（I2V）以及文本+图像到视频（TI2V）
 等多种模式。
 
 ## 使用前准备
 
-- 安装 msModelSlim工具，详情请参见《[msModelSlim工具安装指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)》。
+- 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)》。
 - 环境安装参考魔乐社区[Wan2.2](https://modelers.cn/models/MindIE/Wan2.2)
 
 ## 支持的模型版本与量化策略
@@ -29,8 +28,7 @@ Wan2.2 是阿里巴巴在 Wan 系列上的新一代开源视频基础模型，�
 
 ## Wan2.2 量化支持
 
-Wan2.2 的 DiT 采用 **双专家**（低噪声 / 高噪声）结构，msModelSlim 对两个专家分别进行逐层量化，输出目录下通常包含
-`low_noise_model/`、`high_noise_model/` 子目录。
+Wan2.2 的 DiT 采用 **双专家**（低噪声 / 高噪声）结构，msModelSlim 对两个专家分别进行逐层量化，输出目录下通常包含 `low_noise_model/`、`high_noise_model/` 子目录。
 
 ### 量化特性
 
@@ -159,7 +157,7 @@ spec:
       enable_dump: False    # 全动态量化示例；静态/离群值抑制请改为 True
       capture_mode: "args"
       dump_data_dir: ""     # 空则使用 save_path；pth 见下文命名规则
-    inference_config: # 推荐；勿与已废弃的 model_config 同时配置
+    inference_config:       # 推荐；勿与已废弃的 model_config 同时配置
       size: "1280*720"
       frame_num: 81
       sample_steps: 40
@@ -212,8 +210,7 @@ spec:
 ## FAQ
 
 **如何自定义量化配置？**
-修改 YAML 中 `spec.process` 的处理器链与 `include`/`exclude`；场景相关推理参数放在
-`multimodal_sd_config.inference_config`。
+修改 YAML 中 `spec.process` 的处理器链与 `include`/`exclude`；场景相关推理参数放在 `multimodal_sd_config.inference_config`。
 
 **能否只量化 low_noise_model？**
 不能。双专家须全部完成量化，且 `calib_data` 中须包含 `low_noise_model`、`high_noise_model` 两个 key。
