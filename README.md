@@ -1,10 +1,7 @@
 <h1 align="center"> MindStudio ModelSlim</h1>
 
 <div align="center">
-  <br />
-  <img src="docs/assets/modelslim_slogan.png" alt="ModelSlim Slogan" width="340" />
   <p><b><span style="font-size:24px;">昇腾模型压缩工具</span></b></p>
-  <br>
 
  [![快速入门](https://badgen.net/badge/快速入门/QuickStart/blue)](docs/zh/quick_start/msmodelslim_quick_start.md)
  [![AI问答(DeepWiki)](https://badgen.net/badge/AI问答/DeepWiki/blue)](https://deepwiki.com/Keithwwa/msmodelslim) 
