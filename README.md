@@ -20,8 +20,8 @@
 <span style="font-size:14px;">
 
 🔹 **[2026.06.01]**：新增对 `InternVL3_5-38B`（W8A8）、`InternVL3_5-241B-A28B`（W8A8）及 `Kimi-K2.6`（W4A8）模型的量化支持  
-🔹 **[2025.04.01]**：新增对 `DeepSeek-V4-Flash`（W8A8）与 `Kimi-K2.5`（W4A8）模型的量化支持  
-🔹 **[2025.03.01]**：新增对 `GLM-4.6V`（W8A8）模型的量化支持  
+🔹 **[2026.04.01]**：新增对 `DeepSeek-V4-Flash`（W8A8）与 `Kimi-K2.5`（W4A8）模型的量化支持  
+🔹 **[2026.03.01]**：新增对 `GLM-4.6V`（W8A8）模型的量化支持  
 
 </span>
 
@@ -30,7 +30,7 @@
 
 ### 🗓️ 2026年2月
 
-- msModelSlim 支持 Qwen3-Omni-30B-A3B-Thinking、Qwen3-Omni-30B-A3B-Instruct W8A8量化
+- msModelSlim 支持 Qwen3-Omni-30B-A3B-Thinking、Qwen3-Omni-30B-A3B-Instruct W8A8 量化
 - msModelSlim 支持 Qwen2.5-Omni-7B W8A8 量化
 - msModelSlim 支持 Qwen3.5-397B-A17B W8A8 量化
 - msModelSlim 支持 GLM-5 W4A8 量化
@@ -55,13 +55,13 @@
 
 ### 🗓️ 2025年10月
 
-- msModelSlim 支持 Qwen3-235B-A22B W4A8、Qwen3-30B-A3B W4A8 量化。vLLM Ascend已支持量化模型推理部署 部署指导
+- msModelSlim 支持 Qwen3-235B-A22B W4A8、Qwen3-30B-A3B W4A8 量化，vLLM-Ascend 已支持量化模型推理部署
 
 ### 🗓️ 2025年9月
 
-- msModelSlim 支持 DeepSeek-V3.2-Exp W8A8 量化，单卡64G显存，100G内存即可执行
-- msModelSlim 现已解决Qwen3-235B-A22B在W8A8量化下频繁出现"游戏副本"等异常token的问题 Qwen3-MoE 量化推荐实践
-- msModelSlim 支持DeepSeek R1 W4A8 per-channel 量化【Prototype】
+- msModelSlim 支持 DeepSeek-V3.2-Exp W8A8 量化，单卡64G显存、100G内存即可执行
+- msModelSlim 现已解决Qwen3-235B-A22B在W8A8量化下频繁出现"游戏副本"等异常token的问题
+- msModelSlim 支持 DeepSeek R1 W4A8 per-channel 量化【Prototype】
 - msModelSlim 支持大模型量化敏感层分析
 
 ### 🗓️ 2025年8月
@@ -94,15 +94,15 @@
 
 ## 📦 安装指南
 
-介绍工具的环境依赖与安装方法，请参见 《[msModelSlim工具安装指南](./docs/zh/getting_started/install_guide.md)》。
+介绍工具的环境依赖与安装方法，请参见 《[msModelSlim 工具安装指南](./docs/zh/getting_started/install_guide.md)》。
 
 ## 📘 使用指南
 
-工具的详细使用方法，请参见 《[msModelSlim 使用指南](docs/zh/user_guide/msmodelslim_user_guide.md)》。
+工具的详细使用方法，请参见 《[msModelSlim 使用指南](./docs/zh/user_guide/msmodelslim_user_guide.md)》。
 
 ## 💡 典型案例
 
-通过典型问题场景帮助用户理解并掌握工具使用，请参见 《[msModelSlim 典型案例](docs/zh/best_practices/basic_cases.md)》。
+通过典型问题场景帮助用户理解并掌握工具使用，请参见 《[msModelSlim 典型案例](./docs/zh/best_practices/basic_cases.md)》。
 
 ## ❓ FAQ
 
@@ -117,7 +117,7 @@
 
 ## 🛠️ 贡献指南
 
-请参考《[贡献指南](./docs/zh/appendix/CONTRIBUTING.md)》
+请参考《[贡献指南](./docs/zh/appendix/CONTRIBUTING.md)》。
 
 ## ⚖️ 相关说明
 
@@ -141,4 +141,5 @@
 🔹 昇腾计算生态使能部  
 🔹 华为云昇腾云服务  
 🔹 2012实验室  
+
 感谢来自社区的每一个 PR，欢迎贡献！
