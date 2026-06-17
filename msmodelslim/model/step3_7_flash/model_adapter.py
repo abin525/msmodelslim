@@ -30,6 +30,7 @@ from safetensors import safe_open
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
+from msmodelslim.core.quant_service.modelslim_v1.save.interface import AscendV1SaveInterface
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load, MAX_READ_FILE_SIZE_512G
 from .moe_utils import convert_step35_moe_to_unpacked
@@ -45,6 +46,7 @@ class Step3_7FlashModelAdapter(
     DefaultModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
+    AscendV1SaveInterface,
 ):
     def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
         self._processor = None
@@ -154,6 +156,18 @@ class Step3_7FlashModelAdapter(
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         return self._enable_kv_cache(model, need_kv_cache)
+
+    def ascendv1_save_module_preprocess(self, prefix: str, module: nn.Module, model: nn.Module):
+        """将 PyTorch 模块层次命名转换为 HF safetensors 命名约定。
+
+        model.language_model.layers.X  ->  model.layers.X
+        model.vision_model.X           ->  vision_model.X
+        model.vit_large_projector.X    ->  vit_large_projector.X
+        """
+        prefix = prefix.replace("model.language_model.layers.", "model.layers.")
+        prefix = prefix.replace("model.vision_model.", "vision_model.")
+        prefix = prefix.replace("model.vit_large_projector.", "vit_large_projector.")
+        return prefix, module
 
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
