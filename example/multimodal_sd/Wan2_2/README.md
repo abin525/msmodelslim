@@ -19,7 +19,6 @@ Wan2.2 是阿里巴巴在 Wan 系列上的新一代开源视频基础模型，�
 |            | Wan2.2-I2V-A14B | [Wan2.2-I2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) | ✅    |       |       |      |       | ✅     |         | [FA3+W8A8动态量化](#wan22-i2v-fa3w8a8动态量化)     |
 |            | Wan2.2-TI2V-5B  | [Wan2.2-TI2V-5B](https://modelers.cn/models/MindIE/Wan2.2)  | ✅    |       |       |      |       | ✅     |         | [FA3+W8A8动态量化](#wan22-ti2v-fa3w8a8动态量化)    |
 |            | Wan2.2-T2V-A14B | [Wan2.2-T2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) |      |       |       | ✅    |       | ✅     |         | [FA3+W4A4动态量化](#wan22-t2v-w4a4f8_mxfp动态量化) |
-|            | Wan2.2-I2V-A14B | [Wan2.2-I2V-A14B](https://modelers.cn/models/MindIE/Wan2.2) |      |       |       | ✅    |       | ✅     |         | [FA3+W4A4动态量化](#wan22-i2v-w4a4f8_mxfp动态量化) |
 
 **说明：**
 
@@ -91,22 +90,6 @@ msmodelslim quant \
     --device npu \
     --model_type Wan2.2-TI2V-5B \
     --quant_type w8a8f8 \
-    --trust_remote_code True
-```
-
-### <span id="wan22-i2v-w4a4f8_mxfp动态量化">Wan2.2-I2V-A14B W4A4F8 MXFP动态量化</span>
-
-#### 使用quant_type参数进行一键量化
-
-W4A4(MXFP4)+FA3(FP8动态)
-
-```bash
-msmodelslim quant \
-    --model_path /path/to/wan2_2_i2v_float_weights \
-    --save_path /path/to/wan2_2_i2v_quantized_weights \
-    --device npu \
-    --model_type Wan2.2-I2V-A14B \
-    --quant_type w4a4f8 \
     --trust_remote_code True
 ```
 
