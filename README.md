@@ -87,7 +87,7 @@
 
 ## 🚀 快速入门
 
-帮助用户快速通过一键量化的方式完成大模型量化功能，请参见 《[量化快速入门](./docs/zh/getting_started/quantization_quick_start.md)》。
+帮助用户快速通过一键量化的方式完成大模型量化功能，请参见 《[msModelSlim 快速入门](./docs/zh/getting_started/quantization_quick_start.md)》。
 
 ## 📦 安装指南
 
@@ -108,8 +108,7 @@
 ## 🌌 智能检索
 
 为提升文档查阅效率，我们提供多种高效检索方式：  
-🔹 [AI 问答（DeepWiki）](https://deepwiki.com/Keithwwa/msmodelslim)：自然语言问答，快速把握项目架构与模块关系。   
-🔹 [AI 问答（ZRead）](https://zread.ai/mindstudio-docs/master)：中文问答体验更优，精准定位功能用法与细节。   
+🔹 [AI 问答（DeepWiki）](https://deepwiki.com/Keithwwa/msmodelslim)：自然语言问答，快速把握项目架构与模块关系。  
 🔹 [精确搜索（ReadTheDocs）](https://msmodelslim.readthedocs.io/zh-cn/latest/)：关键词全文检索，直达接口、参数与报错等信息。  
 
 ## 🛠️ 贡献指南
