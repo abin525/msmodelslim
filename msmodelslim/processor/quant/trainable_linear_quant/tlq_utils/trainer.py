@@ -100,6 +100,9 @@ class TrainableLinearQuantBlockTrainer:
         if use_dp:
             rank = torch.distributed.get_rank()
             world_size = torch.distributed.get_world_size()
+            # 每卡分片数据
+            all_datas = [all_datas[j] for j in range(rank, len(all_datas), world_size)]
+            float_output = [float_output[j] for j in range(rank, len(float_output), world_size)]
             block = DDP(block, device_ids=[torch.device(device).index], find_unused_parameters=False)
             seed_all(42 + rank)
             get_logger().info(f"[DP] rank={rank}/{world_size} nsamples={len(all_datas)}")
