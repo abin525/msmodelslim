@@ -101,5 +101,3 @@ evaluation:
         ascend_scheduler_config:
           enable: true
         enable_weight_nz_layout: true
-
-
