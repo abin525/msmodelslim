@@ -27,11 +27,13 @@ import os
 from pathlib import Path
 from typing import Optional, List, Literal
 
+import torch
+
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
 from msmodelslim.core.quant_service import KeyInfoPersistenceInfra
-from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
+from msmodelslim.core.runner.dp_layer_wise_runner import DPLayerWiseRunner
 from msmodelslim.model import IModel
 from msmodelslim.utils.cache import load_cached_data_for_models, to_device
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
@@ -184,7 +186,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             if quant_config.spec.runner != "layer_wise":
                 get_logger().warning("runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
 
-            runner = LayerWiseRunner(adapter=model_adapter)
+            runner = DPLayerWiseRunner(adapter=model_adapter)
             ctx = self.context_factory.create()
             with ContextManager(ctx=ctx):
                 for process_cfg in final_process_cfg:
@@ -197,6 +199,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                             calib_data=calib_data[expert_name],
                             device=device,
                             model=expert_model,
+                            device_indices=config.device_indices,
                         )
                     )
                     get_logger().info(f"========== {expert_name} quantized, save to {expert_save_path} ==========")
@@ -336,6 +339,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             quant_config=quant_config,
             save_path=save_path,
             device=device,
+            device_indices=device_indices,
         )
 
         self.quantize_multi_expert_models(config)

@@ -179,3 +179,4 @@ class MultiExpertQuantConfig:
     quant_config: MultimodalSDModelslimV1QuantConfig
     save_path: Path
     device: str = "npu"
+    device_indices: Optional[List[int]] = None

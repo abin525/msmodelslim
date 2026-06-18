@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Sequence
 import torch
 from torch import autocast
 from torch import nn
+from torch.nn.parallel import DistributedDataParallel as DDP
 
 from .sign_sgd import SignSGD
 from .train_ops.base import TLQOp
@@ -93,6 +94,19 @@ class TrainableLinearQuantBlockTrainer:
             tlq_ops: Sequence[TLQOp],
     ) -> None:
         seed_all(42)
+
+        # DP: 分布式数据并行
+        use_dp = torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1
+        if use_dp:
+            rank = torch.distributed.get_rank()
+            world_size = torch.distributed.get_world_size()
+            # 每卡分片数据
+            all_datas = [all_datas[j] for j in range(rank, len(all_datas), world_size)]
+            float_output = [float_output[j] for j in range(rank, len(float_output), world_size)]
+            block = DDP(block, device_ids=[torch.device(device).index], find_unused_parameters=False)
+            seed_all(42 + rank)
+            get_logger().info(f"[DP] rank={rank}/{world_size} nsamples={len(all_datas)}")
+
         optimizer = self.optimizer(
             optimizer_param_groups,
             lr=self.lr * self.lr_multiplier,
