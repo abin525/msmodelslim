@@ -54,7 +54,7 @@ def copy_files(input_path, output_path):
     @param output_path: 目标目录
     """
     for file in os.listdir(input_path):
-        if not any((file.endswith(subfix) for subfix in ['.json', '.py', '.txt', '.jinja'])):
+        if not any((file.endswith(subfix) for subfix in ['.json', '.py', '.txt', '.jinja', '.model'])):
             continue
 
         if any((file.endswith(subfix) for subfix in ['index.json'])):
@@ -90,6 +90,7 @@ def remove_quantization_config(output_path):
 
         if removed:
             json_safe_dump(config_data, config_file, indent=2, check_user_stat=True)
+            logger.info("Removed quantization_config from config.json: %s", config_file)
     except Exception:
         logger.warning("Failed to remove quantization_config in config.json!")
 

@@ -52,7 +52,7 @@ from msmodelslim.utils.security import (
     set_file_stat,
 )
 
-_HF_COPY_SUFFIXES = (".json", ".py", ".txt", ".jinja")
+_HF_COPY_SUFFIXES = (".json", ".py", ".txt", ".jinja", ".model")
 _HF_SKIP_SUFFIXES = ("index.json",)
 _SAVE_PREFIX = "model"
 _WRITE_UMASK = 0o377

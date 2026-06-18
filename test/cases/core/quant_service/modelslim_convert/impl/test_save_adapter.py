@@ -7,6 +7,7 @@ msmodelslim.core.quant_service.modelslim_convert.impl.save_adapter 模块的单�
 
 from unittest.mock import MagicMock, patch
 
+import json
 import pytest
 from torch import nn
 
@@ -72,3 +73,22 @@ class TestSaveProcessorAdapter:
             cfg = mock_cls.call_args[0][1]
             assert isinstance(cfg.format, CompressedTensorsQuantFormatConfig)
             assert cfg.format.part_file_size == 4
+
+    def test_remove_quantization_config_remove_top_level_and_text_config(self, tmp_path):
+        config_path = tmp_path / "config.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "model_type": "qwen",
+                    "quantization_config": {"quant_method": "fp8"},
+                    "text_config": {"quantization_config": {"quant_method": "fp8"}},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        SaveProcessorAdapter._remove_quantization_config(str(tmp_path))
+
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        assert "quantization_config" not in data
+        assert "quantization_config" not in data["text_config"]

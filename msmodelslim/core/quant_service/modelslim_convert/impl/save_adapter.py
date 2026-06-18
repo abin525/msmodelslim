@@ -14,6 +14,8 @@ SaveProcessorAdapter（convert_design.md §11）。
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 
 from torch import nn
@@ -95,6 +97,7 @@ class SaveProcessorAdapter(ISaveProcessorAdapter):
             if name:
                 saver.postprocess(BatchProcessRequest(name=name, module=module, datas=None, outputs=None))
         saver.post_run()
+        SaveProcessorAdapter._remove_quantization_config(save_dir)
         logger.info("Saved HF/compressed_tensors checkpoint to %s", save_dir)
 
     @staticmethod
@@ -112,3 +115,37 @@ class SaveProcessorAdapter(ISaveProcessorAdapter):
         saver.pre_run()
         saver.post_run()
         logger.info("Saved AscendV1 checkpoint to %s", save_dir)
+
+    @staticmethod
+    def _remove_quantization_config(save_dir: str) -> None:
+        config_path = os.path.join(save_dir, "config.json")
+        if not os.path.exists(config_path):
+            logger.warning("config.json not found, skip removing quantization_config: %s", config_path)
+            return
+
+        try:
+            with open(config_path, encoding="utf-8") as file:
+                config_data = json.load(file)
+            if not isinstance(config_data, dict):
+                logger.warning("Invalid config.json content, skip removing quantization_config: %s", config_path)
+                return
+
+            removed = False
+            if "quantization_config" in config_data:
+                config_data.pop("quantization_config")
+                removed = True
+            text_config = config_data.get("text_config")
+            if isinstance(text_config, dict) and "quantization_config" in text_config:
+                text_config.pop("quantization_config")
+                removed = True
+
+            if not removed:
+                logger.info("No quantization_config found in converted config.json: %s", config_path)
+                return
+
+            with open(config_path, "w", encoding="utf-8") as file:
+                json.dump(config_data, file, indent=2)
+                file.write("\n")
+            logger.info("Removed quantization_config from converted config.json: %s", config_path)
+        except (OSError, json.JSONDecodeError):
+            logger.warning("Failed to remove quantization_config from converted config.json: %s", config_path)

@@ -212,12 +212,15 @@ class TestCompressedTensorsQuantFormatCopyHfFiles:
         os.makedirs(src_dir)
         with open(os.path.join(src_dir, "config.json"), "w", encoding="utf-8") as f:
             f.write("{}")
+        with open(os.path.join(src_dir, "tiktoken.model"), "w", encoding="utf-8") as f:
+            f.write("tokenizer")
         with open(os.path.join(src_dir, "weights.bin"), "w", encoding="utf-8") as f:
             f.write("skip")
 
         quant_format._copy_hf_files(src_dir, temp_dir)
 
         assert os.path.isfile(os.path.join(temp_dir, "config.json"))
+        assert os.path.isfile(os.path.join(temp_dir, "tiktoken.model"))
         assert not os.path.isfile(os.path.join(temp_dir, "weights.bin"))
 
     def test_copy_hf_files_skip_index_json_when_present(self, quant_format, temp_dir):
