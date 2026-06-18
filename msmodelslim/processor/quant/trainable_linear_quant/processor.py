@@ -530,7 +530,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         block_name: str,
         block: nn.Module,
     ) -> None:
-        ops = _get_block_tlq_ops(block)
+        ops = list(_get_block_tlq_ops(block))
         for op in ops:
             op.load_best_params()
 
@@ -552,7 +552,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             with torch.device(device=self.device):
                 fake_quantizer = _create_fake_quantizer(orig_layer)
                 hook_count = 0
-                for hook in orig_layer._forward_pre_hooks.values():
+                for hook in list(orig_layer._forward_pre_hooks.values()):
                     if isinstance(hook, qir.HookIR):
                         fake_quantizer = hook.wrapper_module(fake_quantizer)
                         hook_count += 1
