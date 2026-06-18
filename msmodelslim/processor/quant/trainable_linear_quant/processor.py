@@ -200,8 +200,17 @@ class BlockTrainConfig(BaseModel):
             "为 false 时按训练 loss 选取最优 iter 快照"
         ),
     )
+    amp: bool = Field(
+        default=False,
+        description="是否启用自动混合精度（autocast）训练",
+    )
+    amp_dtype: str = Field(
+        default="float16",
+        description="AMP 精度类型：float16 或 bfloat16",
+    )
 
     def to_trainer_init_kwargs(self) -> Dict[str, Any]:
+        dtype_map = {"float16": torch.float16, "bfloat16": torch.bfloat16}
         return {
             "batch_size": 1,
             "iters": self.iters,
@@ -209,8 +218,8 @@ class BlockTrainConfig(BaseModel):
             "enable_ema_loss": True,
             "lr": self.lr,
             "gradient_accumulate_steps": self.gradient_accumulate_steps,
-            "amp": False,
-            "amp_dtype": torch.float16,
+            "amp": self.amp,
+            "amp_dtype": dtype_map.get(self.amp_dtype, torch.float16),
             "not_use_best_mse": self.not_use_best_mse,
             "dynamic_max_gap": -1,
             "lr_scheduler": None,
@@ -334,7 +343,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         request.outputs = outputs
 
     def preprocess(self, request: BatchProcessRequest) -> None:
-        self.device = next(request.module.parameters()).device.type
+        self.device = str(next(request.module.parameters()).device)
 
         self._log_npu_mem("BEFORE_FORWARD")
         self._run_forward_cpu_outputs(request)
