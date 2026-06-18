@@ -1,4 +1,4 @@
-### Here is an template of an auto-tuning config 
+### Here is an template of an auto-tuning config
 ### With strategy standing_high, inference engine vllm-ascend and evaluator aisbench
 ### Before running the config, please make sure you have replaced necessary fields with your own values
 
@@ -124,4 +124,3 @@ evaluation:
         ascend_scheduler_config:
           enable: true
         enable_weight_nz_layout: true
-
