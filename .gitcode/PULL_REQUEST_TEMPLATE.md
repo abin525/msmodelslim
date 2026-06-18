@@ -1,8 +1,8 @@
 # PR 提交说明
 
-提交前请阅读 [CONTRIBUTING.md](https://gitcode.com/Ascend/msmodelslim/blob/master/docs/zh/appendix/CONTRIBUTING.md)，开发者文档：[模型接入指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/developer_guide/integrating_models/)
+提交前请阅读 [contributing_guide.md](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/appendix/CONTRIBUTING/)，开发者文档：[模型接入指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/developer_guide/integrating_models/)
 
-PR 标题前缀：[Feature]、[Bugfix]、[Doc]、[Test]（与 CONTRIBUTING 一致）
+PR 标题前缀：[Feature]、[Bugfix]、[Doc]、[Test]（与 contributing_guide 一致）
 
 ## 1. 影响面评估
 
