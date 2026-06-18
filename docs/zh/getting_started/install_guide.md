@@ -22,10 +22,6 @@
 
 **源码构建安装步骤如下：**
 
-```shell
-# 1.git clone msmodelslim代码。
-git clone https://gitcode.com/Ascend/msmodelslim.git
-
 1. git clone msmodelslim代码。
 
    ```shell
