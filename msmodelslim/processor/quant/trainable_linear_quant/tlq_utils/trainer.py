@@ -197,13 +197,14 @@ class TrainableLinearQuantBlockTrainer:
     def to_device(self, inputs, device=torch.device("cpu")):
         if inputs is None:
             return None
+        dev = torch.device(device) if not isinstance(device, torch.device) else device
         if isinstance(inputs, torch.Tensor):
-            return inputs.to(device)
+            if inputs.device.type == dev.type and inputs.device.index == dev.index:
+                return inputs
+            return inputs.to(dev)
         if isinstance(inputs, dict):
-            for k in inputs:
-                if inputs[k] is not None:
-                    inputs[k] = self.to_device(inputs[k], device)
-        elif isinstance(inputs, (list, tuple)):
+            return {k: self.to_device(v, device) for k, v in inputs.items()}
+        if isinstance(inputs, (list, tuple)):
             if len(inputs) > 0:
-                inputs = type(inputs)(self.to_device(inp, device) for inp in inputs)
+                return type(inputs)(self.to_device(inp, device) for inp in inputs)
         return inputs
