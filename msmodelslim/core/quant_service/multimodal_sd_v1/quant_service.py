@@ -208,6 +208,8 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             )
 
             get_logger().info(f"prepare calib_data from {base_dir} success")
+            if hasattr(model_adapter, 'release_auxiliary_models'):
+                model_adapter.release_auxiliary_models()
         else:
             tips = (
                 "With enable_dump=False in the current config, calibration data will not be loaded/dumped. "
