@@ -90,7 +90,7 @@ spec:
             operations:
                 - type: minmax_tune
                 - type: round_tune
-                # - type: trainable_smooth
+                - type: trainable_smooth
             train_config:
                 iters: 10
                 gradient_accumulate_steps: 8
