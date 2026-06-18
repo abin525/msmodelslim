@@ -4,9 +4,9 @@
 
 1. 本工具支持[在线安装](#21-在线安装)、[离线安装](#22-离线安装)、[源码安装](#23-源码安装)三种安装方式，请根据您的实际环境选择最合适的方案。 
 
-2. 本工具依赖 Python 3.8 或更高版本。
+2. 本工具依赖的Python版本不低于3.8，且不高于3.12。
 
-3. 若使用昇腾NPU设备，则需安装PTA及其对应的相关依赖，PTA包的安装请参考[Ascend Extension for PyTorch 安装](https://www.hiascend.com/document/detail/zh/Pytorch/710/configandinstg/instg/insg_0004.html)。其他设备可忽略此条。
+3. 若使用昇腾NPU设备，则需安装PTA及其对应的相关依赖，PTA包的安装请参考[Ascend Extension for PyTorch 安装](https://www.hiascend.com/document/detail/zh/Pytorch/710/configandinstg/instg/insg_0004.html)。
 
 ## 2. 安装方式
 
