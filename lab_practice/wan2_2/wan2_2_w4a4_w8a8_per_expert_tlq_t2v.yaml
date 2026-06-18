@@ -59,6 +59,8 @@ spec:
               gradient_accumulate_steps: 8
               enable_quanted_input: false
               train_with_act_quant: false
+              amp: true
+              amp_dtype: bfloat16
 
             strategies:
               - qconfig: *default_w4a4_dynamic
