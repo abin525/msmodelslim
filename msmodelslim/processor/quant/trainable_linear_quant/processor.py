@@ -293,7 +293,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._handler: TLQBlockDataHandler = get_tlq_block_handler(adapter)
 
     def support_distributed(self) -> bool:
-        return True
+        return False
 
     def pre_run(self) -> None:
         for n, m in self.model.named_parameters():

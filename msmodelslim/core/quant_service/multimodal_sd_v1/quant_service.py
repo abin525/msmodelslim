@@ -27,13 +27,11 @@ import os
 from pathlib import Path
 from typing import Optional, List, Literal
 
-import torch
-
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
 from msmodelslim.core.quant_service import KeyInfoPersistenceInfra
-from msmodelslim.core.runner.dp_layer_wise_runner import DPLayerWiseRunner
+from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
 from msmodelslim.model import IModel
 from msmodelslim.utils.cache import load_cached_data_for_models, to_device
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
@@ -112,29 +110,12 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
         if not isinstance(device, DeviceType):
             raise SchemaValidateError("device must be a DeviceType")
 
-        if device_indices is not None:
-            get_logger().warning(
-                "Specifying device indices is not supported in %s quant_service. Device indices will be ignored.",
-                self.backend_name,
-            )
-
         return self.quant_process(
             MultimodalSDModelslimV1QuantConfig.from_base(quant_config),
             model_adapter,
             save_path,
             device,
         )
-
-    def quant_process(
-        self,
-        quant_config: MultimodalSDModelslimV1QuantConfig,
-        model_adapter: MultimodalSDPipelineAdapter,
-        save_path: Optional[Path],
-        device: DeviceType = DeviceType.NPU,
-    ):
-        if isinstance(model_adapter, LegacyMultimodalPipelineInterface):
-            return self._quant_process_legacy(quant_config, model_adapter, save_path, device)
-        return self._quant_process(quant_config, model_adapter, save_path, device)
 
     def quantize_multi_expert_models(self, config: MultiExpertQuantConfig):
         model_adapter = config.model_adapter
@@ -186,7 +167,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             if quant_config.spec.runner != "layer_wise":
                 get_logger().warning("runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
 
-            runner = DPLayerWiseRunner(adapter=model_adapter)
+            runner = LayerWiseRunner(adapter=model_adapter)
             ctx = self.context_factory.create()
             with ContextManager(ctx=ctx):
                 for process_cfg in final_process_cfg:
@@ -199,7 +180,6 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                             calib_data=calib_data[expert_name],
                             device=device,
                             model=expert_model,
-                            device_indices=config.device_indices,
                         )
                     )
                     get_logger().info(f"========== {expert_name} quantized, save to {expert_save_path} ==========")
@@ -216,14 +196,18 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
 
         model_adapter.transformer = original_transformer
 
+    def quant_process(
+        self,
+        quant_config: MultimodalSDModelslimV1QuantConfig,
+        model_adapter: MultimodalSDPipelineAdapter,
+        save_path: Optional[Path],
+        device: DeviceType = DeviceType.NPU,
+    ):
+        if isinstance(model_adapter, LegacyMultimodalPipelineInterface):
+            return self._quant_process_legacy(quant_config, model_adapter, save_path, device)
+        return self._quant_process(quant_config, model_adapter, save_path, device)
+
     def _quantize_multi_expert_models(self, config: MultiExpertQuantConfig):
-        """按 expert 使用子适配器与 quantization_context。"""
-        model_adapter = config.model_adapter
-        models = config.models
-        calib_data = config.calib_data
-        quant_config = config.quant_config
-        save_path = config.save_path
-        device = config.device
 
         for expert_name, expert_model in models.items():
             get_logger().info(f"========== Quantizing {expert_name} ==========")
@@ -338,8 +322,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             calib_data=calib_data,
             quant_config=quant_config,
             save_path=save_path,
-            device=device,
-            device_indices=device_indices,
+            device=device
         )
 
         self.quantize_multi_expert_models(config)

@@ -23,7 +23,7 @@ See the Mulan PSL v2 for more details.
 
 import logging
 from dataclasses import dataclass
-from typing import Dict, Any, Union, Optional, List
+from typing import Dict, Any, Optional, Union, List
 from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -179,4 +179,3 @@ class MultiExpertQuantConfig:
     quant_config: MultimodalSDModelslimV1QuantConfig
     save_path: Path
     device: str = "npu"
-    device_indices: Optional[List[int]] = None
