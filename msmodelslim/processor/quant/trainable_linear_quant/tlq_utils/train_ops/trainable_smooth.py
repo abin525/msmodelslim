@@ -49,6 +49,14 @@ def _resolve_smooth_fusion_layer(module: nn.Module) -> nn.Module:
     return module
 
 
+@torch.no_grad()
+def _remove_non_fusion_smooth_hooks(layer: nn.Module) -> None:
+    """移除 layer 上已有的 NonFusionSmoothQuantHookIR（如 OASQ 预注册），避免 finalize 重复 hook。"""
+    for hook in list(layer._forward_pre_hooks.values()):
+        if isinstance(hook, NonFusionSmoothQuantHookIR):
+            hook.remove_hook()
+
+
 class TrainableSmoothOpConfig(TLQOpConfig):
     type: Literal["trainable_smooth"] = Field(default="trainable_smooth", description="插件类型：trainable_smooth")
     lr: Optional[float] = Field(default=None, gt=0.0)
@@ -161,6 +169,7 @@ class TrainableSmoothOp(TLQOp):
         inv_scales = 1.0 / scale.reshape(-1).clamp(min=SMOOTH_SCALE_EPS)
         for linear in self.subgraph.linears:
             layer = _resolve_smooth_fusion_layer(linear)
+            _remove_non_fusion_smooth_hooks(layer)
             hook_ir = NonFusionSmoothQuantHookIR(inv_scales)
             hook_handle = layer.register_forward_pre_hook(hook_ir)
             hook_ir.set_hook_handle(hook_handle)
