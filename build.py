@@ -60,6 +60,17 @@ class BuildManager:
         logging.info("Running: %s", " ".join(cmd))
         subprocess.run(cmd, timeout=timeout_seconds, check=True, cwd=cwd, env=env)
 
+    def _archive_artifacts(self):
+        artifact_patterns = ("*.whl",)
+        dist_dir = self.project_root / "dist"
+        artifacts_dir = self.project_root / "artifacts"
+        artifacts_dir.mkdir(exist_ok=True)
+        for pattern in artifact_patterns:
+            for artifact in dist_dir.glob(pattern):
+                destination = artifacts_dir / artifact.name
+                logging.info("Archiving: %s -> %s", artifact, destination)
+                shutil.copy2(artifact, destination)
+
     def run(self):
         os.chdir(self.project_root)
         
@@ -84,14 +95,6 @@ class BuildManager:
             build_env["WHL_VERSION"] = self.args.version
             self._execute_command(["python3", "setup.py", "bdist_wheel"], cwd=self.project_root, env=build_env)
             self._archive_artifacts()
-
-    def _archive_artifacts(self):
-        dist_dir = self.project_root / "dist"
-        artifacts_dir = self.project_root / "artifacts"
-        artifacts_dir.mkdir(exist_ok=True)
-        for wheel in dist_dir.glob("*.whl"):
-            logging.info("Archiving: %s -> %s", wheel, artifacts_dir / wheel.name)
-            shutil.copy2(wheel, artifacts_dir / wheel.name)
 
 
 if __name__ == "__main__":
