@@ -17,7 +17,6 @@
 # -------------------------------------------------------------------------
 import argparse
 import logging
-import multiprocessing
 import os
 import shutil
 import subprocess
@@ -49,11 +48,24 @@ class BuildManager:
     def __init__(self):
         self.project_root = Path(__file__).resolve().parent
         ap = argparse.ArgumentParser(description='Build the project and optionally run tests.')
-        ap.add_argument('command', nargs='*', default=[], choices=[[], 'local', 'test'],
-                        help='Build action: omit for full build, "local" to skip dependency download, "test" to run unit tests')
-        ap.add_argument('-v', '--version', type=str, default='1.0.0', help='Build version for run/exe/dmg packages (default: 1.0.0)')
-        ap.add_argument('-e', '--extra', metavar='KEY=VALUE', action='append', default=[],
-                        help='Extra build options in KEY=VALUE format, can be specified multiple times')
+        ap.add_argument(
+            'command',
+            nargs='*',
+            default=[],
+            choices=[[], 'local', 'test'],
+            help='Build action: omit for full build, "local" to skip dependency download, "test" to run unit tests',
+        )
+        ap.add_argument(
+            '-v', '--version', type=str, default='1.0.0', help='Build version for run/exe/dmg packages (default: 1.0.0)'
+        )
+        ap.add_argument(
+            '-e',
+            '--extra',
+            metavar='KEY=VALUE',
+            action='append',
+            default=[],
+            help='Extra build options in KEY=VALUE format, can be specified multiple times',
+        )
         self.args = ap.parse_args()
 
     def _execute_command(self, cmd, timeout_seconds=36000, cwd=None, env=None):
@@ -73,7 +85,7 @@ class BuildManager:
 
     def run(self):
         os.chdir(self.project_root)
-        
+
         # 在非 local 场景下按需更新依赖；在 local 场景下仅使用本地已有代码，不更新依赖。
         if 'local' not in self.args.command:
             # 补充依赖下载处理
@@ -101,5 +113,5 @@ if __name__ == "__main__":
     try:
         BuildManager().run()
     except Exception:
-        logging.error(f"Unexpected error: {traceback.format_exc()}")
+        logging.error("Unexpected error: %s", traceback.format_exc())
         sys.exit(1)
