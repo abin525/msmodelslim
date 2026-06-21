@@ -1,0 +1,55 @@
+# API版本标识
+apiversion: modelslim_v1
+
+# 元数据信息
+metadata:
+  config_id: qwen3-8b-dense-w8a8c8-multicard-verify
+  score: 90
+  verified_model_types:
+    - Qwen3-8B
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+# 量化处理规范
+spec:
+  process:
+    # 第一步：SmoothQuant（多卡验证目标1）
+    - type: "smooth_quant"
+      alpha: 0.5
+      symmetric: True
+      include:
+        - "*"
+
+    # 第二步：线性量化（weight method 先用 histogram 验证）
+    - type: "linear_quant"
+      qconfig:
+        # 激活量化用 histogram（多卡验证目标2）
+        act:
+          scope: "per_tensor"
+          dtype: "int8"
+          symmetric: True
+          method: "histogram"
+        # 权重量化用 gptq（多卡验证目标3）
+        weight:
+          scope: "per_channel"
+          dtype: "int8"
+          symmetric: True
+          method: "gptq"
+      include: [ "*" ]
+      exclude:
+        - 'model.layers.1.mlp.down_proj'
+        - 'model.layers.2.mlp.down_proj'
+        - 'model.layers.6.mlp.down_proj'
+        - 'model.layers.7.mlp.down_proj'
+        - 'model.layers.11.mlp.down_proj'
+        - 'model.layers.43.mlp.down_proj'
+        - 'model.layers.44.mlp.down_proj'
+        - 'model.layers.45.mlp.down_proj'
+        - 'model.layers.62.mlp.down_proj'
+
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
