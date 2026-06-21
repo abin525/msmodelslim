@@ -70,6 +70,7 @@ class ActPerTensorHistogram(AutoActQuantizer):
         """
         super().__init__()
         self.config = config
+        self.sync = False  # 默认不启用同步操作
         histogram_config = HistogramObserverConfig(symmetric=config.symmetric)
         # 初始化直方图观察器，用于统计输入张量的分布
         self.histogram_observer = HistogramObserver(histogram_config)
