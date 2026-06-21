@@ -29,7 +29,7 @@ import msmodelslim.ir as qir
 from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
 from msmodelslim.ir.api import quantize, fake_quantize, calculate_qparam
 from msmodelslim.ir.qal import QABCRegistry, QDType, QStorage, QParam, QScope, QScheme
-from msmodelslim.utils.dist import sync_base_operation
+from msmodelslim.utils.distributed import sync_base_operation
 from msmodelslim.utils.exception import SpecError
 from msmodelslim.utils.logging import logger_setter
 from msmodelslim.utils.validation.value import greater_than_zero, int_greater_than_zero
