@@ -23,11 +23,13 @@ import math
 from typing import Optional
 
 import torch
+import torch.distributed as dist
 
 import msmodelslim.ir as qir
 from msmodelslim.core.observer import MsMinMaxObserver, MinMaxObserverConfig
 from msmodelslim.ir.api import quantize, fake_quantize, calculate_qparam
 from msmodelslim.ir.qal import QABCRegistry, QDType, QStorage, QParam, QScope, QScheme
+from msmodelslim.utils.dist import sync_base_operation
 from msmodelslim.utils.exception import SpecError
 from msmodelslim.utils.logging import logger_setter
 from msmodelslim.utils.validation.value import greater_than_zero, int_greater_than_zero
@@ -162,9 +164,9 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
 
     def support_distributed(self) -> bool:
         """
-        GPTQ权重算法不支持DP分布式量化
+        GPTQ权重算法支持DP分布式量化（Hessian 跨卡 all_reduce 后各 rank 独立量化）
         """
-        return False
+        return True
 
     def validate_ext_config(self):
         """
@@ -185,6 +187,8 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
                 action="Please call forward first"
             )
         if self.w_q_storage is None:
+            if self.sync and dist.is_initialized():
+                sync_base_operation(self.hessian, op='sum')
             self.w_q_storage, self.w_q_param = self.__gptq_per_channel_quantize()
         return self.w_q_storage
 
@@ -195,6 +199,8 @@ class WeightPerChannelGPTQ(AutoWeightQuantizer):
                 action="Please call forward first"
             )
         if self.w_q_param is None:
+            if self.sync and dist.is_initialized():
+                sync_base_operation(self.hessian, op='sum')
             self.w_q_storage, self.w_q_param = self.__gptq_per_channel_quantize()
         return self.w_q_param
 
@@ -315,9 +321,9 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
 
     def support_distributed(self) -> bool:
         """
-        GPTQ权重算法不支持DP分布式量化
+        GPTQ权重算法支持DP分布式量化
         """
-        return False
+        return True
 
     def validate_ext_config(self):
         """
@@ -343,6 +349,8 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
                 action="Please call forward first"
             )
         if self.w_q_storage is None:
+            if self.sync and dist.is_initialized():
+                sync_base_operation(self.hessian, op='sum')
             self.w_q_storage, self.w_q_param = self.__gptq_per_group_quantize()
         return self.w_q_storage
 
@@ -353,6 +361,8 @@ class WeightPerGroupGPTQ(AutoWeightQuantizer):
                 action="Please call forward first"
             )
         if self.w_q_param is None:
+            if self.sync and dist.is_initialized():
+                sync_base_operation(self.hessian, op='sum')
             self.w_q_storage, self.w_q_param = self.__gptq_per_group_quantize()
         return self.w_q_param
 

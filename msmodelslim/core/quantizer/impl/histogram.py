@@ -94,7 +94,7 @@ class ActPerTensorHistogram(AutoActQuantizer):
         """
         
         # 更新直方图观察器，统计输入张量的分布信息
-        self.histogram_observer.update(x)
+        self.histogram_observer.update(x, sync=self.sync)
     
         # 获取基于直方图统计的最佳截断值
         # clip_min: 最小截断值，clip_max: 最大截断值
