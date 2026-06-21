@@ -50,7 +50,7 @@ class Step3_5FlashModelAdapter(
         self._processor = None
         self._tokenizer = None
         super().__init__(model_type, model_path, trust_remote_code)
-        self.mtp_start_layer = self.config.num_hidden_layers + 1
+        self.mtp_start_layer = self.config.num_hidden_layers
         self.mtp_layer_num = 3
 
     def get_model_type(self) -> str:
