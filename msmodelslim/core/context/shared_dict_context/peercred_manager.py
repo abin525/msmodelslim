@@ -31,7 +31,14 @@ from collections.abc import MutableMapping
 from typing import Any, Dict, Optional, Set, Tuple
 from multiprocessing import Process, util
 
-from msmodelslim.utils.exception import EnvError, MisbehaviorError, SecurityError, SpecError, UnsupportedError
+from msmodelslim.utils.exception import (
+    EnvError,
+    MisbehaviorError,
+    SchemaValidateError,
+    SecurityError,
+    SpecError,
+    UnsupportedError,
+)
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.core.context.base import ValidatedDict, _validate_namespace_value
 from msmodelslim.core.context.interface import IValidatedState, NAMESPACE_VALUE_WHITELIST
@@ -97,6 +104,11 @@ def _validate_mapping_like_items(mapping: Any, path_prefix: str) -> None:
                 )
                 _validate_namespace_value(
                     item[1], whitelist=NAMESPACE_VALUE_WHITELIST, path=f"{path_prefix}[{idx}].value"
+                )
+            else:
+                raise SchemaValidateError(
+                    f"Invalid mapping item at {path_prefix}[{idx}]: expected a length-2 key-value pair, "
+                    f"got {type(item).__name__}."
                 )
 
 
@@ -184,14 +196,15 @@ def format_address_for_log(address: str) -> str:
 
 def _try_connect_unix(address: str, timeout: float = 0.1) -> bool:
     """Return True if a Unix domain socket at address accepts connections."""
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(timeout)
         sock.connect(address)
-        sock.close()
         return True
     except (socket.error, OSError):
         return False
+    finally:
+        sock.close()
 
 
 def get_peer_credentials(sock: socket.socket) -> Tuple[int, int, int]:

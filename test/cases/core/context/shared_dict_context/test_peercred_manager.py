@@ -112,6 +112,25 @@ class TestPeercredConnection:
             server_sock.close()
             client_sock.close()
 
+    def test_send_raises_schema_error_when_update_mapping_item_malformed(self):
+        """场景：update 传入非法 pair 列表元素。预期：pickle 前抛出 SchemaValidateError。"""
+        server_sock, client_sock = socket.socketpair()
+        try:
+            client = PeercredConnection(client_sock)
+            with pytest.raises(SchemaValidateError, match="Invalid mapping item"):
+                client.send(
+                    {
+                        'obj_id': 'validated_dict_1',
+                        'obj_type': 'validated_dict',
+                        'method': 'update',
+                        'args': ([('k', 'v'), 'bad_element'],),
+                        'kwargs': {},
+                    }
+                )
+        finally:
+            server_sock.close()
+            client_sock.close()
+
     def test_send_allows_none_and_exception_when_control_payload(self):
         """场景：发送 None 或异常对象。预期：可正常收发。"""
         server_sock, client_sock = socket.socketpair()
