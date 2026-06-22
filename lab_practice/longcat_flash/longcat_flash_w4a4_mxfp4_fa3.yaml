@@ -43,25 +43,6 @@ mxfp8_w8a8: &mxfp8_w8a8
 
 spec:
   process:
-    - type: "fa3_quant"
-      details:
-        fa_q:
-          dtype: "fp8_e4m3"
-          scope: "per_token"
-          symmetric: True
-          method: "minmax"
-        fa_k:
-          dtype: "fp8_e4m3"
-          scope: "per_head"
-          symmetric: True
-          method: "minmax"
-        fa_v:
-          dtype: "fp8_e4m3"
-          scope: "per_head"
-          symmetric: True
-          method: "minmax"
-      include:
-        - "*self_attn*"
     - type: "flex_smooth_quant"
       enable_subgraph_type:
         - "norm-linear"
@@ -95,6 +76,25 @@ spec:
         - "*kv_b_proj*"
         - "*o_proj*"
         - "*mlp.router*"
+    - type: "fa3_quant"
+      details:
+        fa_q:
+          dtype: "fp8_e4m3"
+          scope: "per_token"
+          symmetric: True
+          method: "minmax"
+        fa_k:
+          dtype: "fp8_e4m3"
+          scope: "per_head"
+          symmetric: True
+          method: "minmax"
+        fa_v:
+          dtype: "fp8_e4m3"
+          scope: "per_head"
+          symmetric: True
+          method: "minmax"
+      include:
+        - "*self_attn*"
   dataset: qwen3_cot.json
   save:
     - type: "ascendv1_saver"
