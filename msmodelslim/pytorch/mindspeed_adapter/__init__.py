@@ -20,7 +20,24 @@ See the Mulan PSL v2 for more details.
 """
 
 
-__all__ = ['AntiOutlierAdapter', 'ModelAdapter', 'CalibratorAdapter', 'MegatronLinearAdapter', 'Linear']
+__all__ = [
+    'AntiOutlierAdapter',
+    'ModelAdapter',
+    'CalibratorAdapter',
+    'MegatronLinearAdapter',
+    'Linear',
+    'register_paretoq_patches',
+]
 
-from .anti_outlier_adapter import AntiOutlierAdapter
-from .modelslim_adapter import ModelAdapter, CalibratorAdapter, Linear, MegatronLinearAdapter
+
+def __getattr__(name):
+    if name == 'AntiOutlierAdapter':
+        from .anti_outlier_adapter import AntiOutlierAdapter
+        return AntiOutlierAdapter
+    if name in ('ModelAdapter', 'CalibratorAdapter', 'Linear', 'MegatronLinearAdapter'):
+        from . import modelslim_adapter
+        return getattr(modelslim_adapter, name)
+    if name == 'register_paretoq_patches':
+        from .paretoq_feature import register_paretoq_patches
+        return register_paretoq_patches
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

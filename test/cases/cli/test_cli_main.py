@@ -205,6 +205,26 @@ class TestMainDispatcher:
         mock_t_main.assert_called_once()
 
     @patch("msmodelslim.cli.__main__.sys")
+    @patch("msmodelslim.cli.qat.__main__.main")
+    def test_main_dispatches_to_qat_when_command_is_qat(self, mock_qat_main, mock_sys):
+        """主路径：command=qat 时应调用 cli.qat.__main__.main。"""
+        mock_sys.argv = [
+            "msmodelslim",
+            "qat",
+            "--model_path",
+            "/x",
+            "--save_path",
+            "/y",
+            "--config_path",
+            "/p",
+        ]
+        mock_qat_main.return_value = None
+
+        main()
+
+        mock_qat_main.assert_called_once()
+
+    @patch("msmodelslim.cli.__main__.sys")
     def test_main_prints_help_when_no_command_given(self, mock_sys):
         """边界：未指定子命令时应正常退出（调用 parser.print_help()，不抛错）。"""
         mock_sys.argv = ["msmodelslim"]
