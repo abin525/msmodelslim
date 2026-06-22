@@ -12,7 +12,13 @@ _CLI_ARG_GROUPS = ("gpt_args", "data_args", "output_args", "tune_args", "qat_arg
 
 
 def cli_args_dict_to_list(args_dict: Dict[str, Any]) -> List[str]:
-    """Convert a key-value CLI args dict to a flat argv list."""
+    """Convert a key-value CLI args dict to a flat argv list.
+
+    Matches MindSpeed-LLM shell script flag passing (e.g. ``GPT_ARGS``):
+    - ``True`` appends only the flag (e.g. ``--use-mcore-models``).
+    - ``False`` is skipped, equivalent to omitting the flag in shell.
+    - To disable a feature, use MindSpeed-LLM ``no-*`` / ``disable-*`` flags.
+    """
     result: List[str] = []
     for key, value in args_dict.items():
         if value is None:

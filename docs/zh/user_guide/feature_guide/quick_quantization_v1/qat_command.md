@@ -49,6 +49,8 @@ msmodelslim qat \
   - `spec.qat_args`
   - `spec.extra_args`
 
+dict 格式与 MindSpeed-LLM shell 脚本（`GPT_ARGS` 等）等价；布尔 `false` 表示不传 flag。关闭功能请使用 `no-*` / `disable-*` flag，详见 [MindSpeed QAT 训练](mindspeed_qat_train.md#cli-参数字典格式) 中的「CLI 参数字典格式」小节。
+
 ## 相关文档
 
 - `mindspeed_qat_train_v1` 说明：`docs/zh/user_guide/feature_guide/quick_quantization_v1/mindspeed_qat_train.md`
