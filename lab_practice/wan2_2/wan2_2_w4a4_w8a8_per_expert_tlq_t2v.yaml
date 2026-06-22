@@ -49,11 +49,19 @@ spec:
     per_expert:
       low_noise_model:
         process:
+          - type: "oasq"
+            max_iters: 8
+            enable_subgraph_type:
+               - 'norm-linear'
+            include:
+               - "blocks.*.ffn.*"
+            exclude:
+               - "blocks.{0,1,2}.ffn.*"
           - type: "trainable_linear_quant"
             operations:
               - type: minmax_tune
               - type: round_tune
-#              - type: trainable_smooth
+              - type: trainable_smooth
             train_config:
               iters: 10
               gradient_accumulate_steps: 8
