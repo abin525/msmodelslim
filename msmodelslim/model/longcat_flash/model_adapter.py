@@ -20,9 +20,10 @@ See the Mulan PSL v2 for more details.
 """
 
 from copy import deepcopy
+from importlib import import_module
 import os.path
 from collections import defaultdict
-from typing import Any, List, Dict, Generator, Optional, Tuple
+from typing import Any, List, Dict, Generator, Optional, Tuple, Union, Callable
 from functools import lru_cache
 from contextlib import contextmanager
 from unittest.mock import patch
@@ -31,6 +32,10 @@ import torch
 from safetensors import safe_open
 from torch import nn, distributed as dist
 from tqdm import tqdm
+try:
+    from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
+except ImportError:
+    ALL_ATTENTION_FUNCTIONS = {}
 
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -53,12 +58,17 @@ from ..interface_hub import (
     ModelSlimPipelineInterfaceV1,
     FlexSmoothQuantInterface,
     IterSmoothInterface,
+    QuaRotInterface,
+    FA3QuantAdapterInterface,
+    FA3QuantPlaceHolder,
+    AttentionAnalysisInterface,
 )
 from msmodelslim.core.quant_service.modelslim_v1.save.interface import (
     AscendV1SaveInterface,
 )
 from msmodelslim.utils.logging import logger_setter, get_logger
 from .longcat_flash_mtp import LongCatMultiTokenPredictor
+from .quarot import get_ln_fuse_map, get_rotate_map
 
 _logger = get_logger()
 
@@ -84,7 +94,10 @@ class LongCatFlashModelAdapter(
     ModelSlimPipelineInterfaceV1,
     FlexSmoothQuantInterface,
     IterSmoothInterface,
+    QuaRotInterface,
     AscendV1SaveInterface,
+    FA3QuantAdapterInterface,
+    AttentionAnalysisInterface,
 ):
     """
     Model Adapter for LongCat-Flash quantization.
@@ -104,7 +117,9 @@ class LongCatFlashModelAdapter(
     def get_model_type(self) -> str:
         return self.model_type
 
-    def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
+    def handle_dataset(
+        self, dataset: Any, device: DeviceType = DeviceType.NPU
+    ) -> List[Any]:
         return self._get_tokenized_data(dataset, device=device)
 
     def _is_longcat_router(self, module: nn.Module) -> bool:
@@ -137,7 +152,9 @@ class LongCatFlashModelAdapter(
             # Temporarily set to 1 layer for initial loading
             self.config.num_layers = 1
 
-            self.config.use_cache = False  # Disable cache for initial loading to save memory
+            self.config.use_cache = (
+                False  # Disable cache for initial loading to save memory
+            )
             if getattr(self.config, "_attn_implementation", None) in (None, "eager"):
                 self.config._attn_implementation = "sdpa"
 
@@ -167,14 +184,18 @@ class LongCatFlashModelAdapter(
                 )
             return model
 
-    def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
+    def generate_model_visit(
+        self, model: nn.Module
+    ) -> Generator[ProcessRequest, Any, None]:
         """Generate layer-wise visits for quantization pipeline."""
         return generated_decoder_layer_visit_func(
             model,
             transformer_blocks=self._generate_decoder_and_mtp_layer(model),
         )
 
-    def _generate_decoder_and_mtp_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
+    def _generate_decoder_and_mtp_layer(
+        self, model: nn.Module
+    ) -> Generator[Tuple[str, nn.Module], None, None]:
         """
         Generator that yields each decoder layer one by one.
 
@@ -270,7 +291,9 @@ class LongCatFlashModelAdapter(
                     _logger.info("Created MTP module successfully")
         return mtp
 
-    def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
+    def generate_model_forward(
+        self, model: nn.Module, inputs: Any
+    ) -> Generator[ProcessRequest, Any, None]:
         """
         Generate forward pass through model for calibration.
 
@@ -280,13 +303,17 @@ class LongCatFlashModelAdapter(
         # Store first transformer block's input
         first_block_input: Optional[Tuple] = None
 
-        def break_hook(model: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
+        def break_hook(
+            model: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]
+        ):
             nonlocal first_block_input
             first_block_input = (hook_args, hook_kwargs)
             raise TransformersForwardBreak()
 
         layer_0: nn.Module = model.model.layers[0]
-        remove_handler = layer_0.register_forward_pre_hook(break_hook, with_kwargs=True, prepend=True)
+        remove_handler = layer_0.register_forward_pre_hook(
+            break_hook, with_kwargs=True, prepend=True
+        )
 
         # Execute one forward pass to capture first layer's input
         try:
@@ -403,14 +430,22 @@ class LongCatFlashModelAdapter(
                         f"model.layers.{layer_idx}.self_attn.{sub_index}.kv_a_proj_with_mqa",
                     ],
                 )
-                adapter_config.append(AdapterConfig(subgraph_type="norm-linear", mapping=input_norm_mapping))
+                adapter_config.append(
+                    AdapterConfig(
+                        subgraph_type="norm-linear", mapping=input_norm_mapping
+                    )
+                )
 
                 # q_a_layernorm -> q_b_proj
                 qa_norm_mapping = MappingConfig(
                     source=f"model.layers.{layer_idx}.self_attn.{sub_index}.q_a_layernorm",
-                    targets=[f"model.layers.{layer_idx}.self_attn.{sub_index}.q_b_proj"],
+                    targets=[
+                        f"model.layers.{layer_idx}.self_attn.{sub_index}.q_b_proj"
+                    ],
                 )
-                adapter_config.append(AdapterConfig(subgraph_type="norm-linear", mapping=qa_norm_mapping))
+                adapter_config.append(
+                    AdapterConfig(subgraph_type="norm-linear", mapping=qa_norm_mapping)
+                )
 
             # Dual Dense MLP Sublayers (0 and 1)
             for sub_index in [0, 1]:
@@ -422,21 +457,31 @@ class LongCatFlashModelAdapter(
                         f"model.layers.{layer_idx}.mlps.{sub_index}.up_proj",
                     ],
                 )
-                adapter_config.append(AdapterConfig(subgraph_type="norm-linear", mapping=post_norm_mapping))
+                adapter_config.append(
+                    AdapterConfig(
+                        subgraph_type="norm-linear", mapping=post_norm_mapping
+                    )
+                )
 
                 # mlps[i]: up_proj -> down_proj
                 up_down_mapping = MappingConfig(
                     source=f"model.layers.{layer_idx}.mlps.{sub_index}.up_proj",
                     targets=[f"model.layers.{layer_idx}.mlps.{sub_index}.down_proj"],
                 )
-                adapter_config.append(AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping))
+                adapter_config.append(
+                    AdapterConfig(subgraph_type="up-down", mapping=up_down_mapping)
+                )
 
             for expert_idx in range(num_routed_experts):
                 moe_up_down_mapping = MappingConfig(
                     source=f"model.layers.{layer_idx}.mlp.experts.{expert_idx}.up_proj",
-                    targets=[f"model.layers.{layer_idx}.mlp.experts.{expert_idx}.down_proj"],
+                    targets=[
+                        f"model.layers.{layer_idx}.mlp.experts.{expert_idx}.down_proj"
+                    ],
                 )
-                adapter_config.append(AdapterConfig(subgraph_type="up-down", mapping=moe_up_down_mapping))
+                adapter_config.append(
+                    AdapterConfig(subgraph_type="up-down", mapping=moe_up_down_mapping)
+                )
 
         return adapter_config
 
@@ -474,7 +519,9 @@ class LongCatFlashModelAdapter(
         state_dict = {}
         for file_name in tqdm(groups, desc=f"Loading {prefix or 'model'}"):
             file_path = os.path.join(self.model_path, file_name)
-            file_path = get_valid_read_path(file_path, extensions="safetensors", size_max=MAX_READ_FILE_SIZE_32G)
+            file_path = get_valid_read_path(
+                file_path, extensions="safetensors", size_max=MAX_READ_FILE_SIZE_32G
+            )
             with safe_open(file_path, framework="pt", device="cpu") as f:
                 for name in groups[file_name]:
                     full_name = f"{prefix}.{name}" if prefix else name
@@ -507,13 +554,16 @@ class LongCatFlashModelAdapter(
             return prefix, module
 
         bias = getattr(module, "e_score_correction_bias", None)
-        bias_needs_register = isinstance(bias, torch.Tensor) and "e_score_correction_bias" not in dict(
+        bias_needs_register = isinstance(
+            bias, torch.Tensor
+        ) and "e_score_correction_bias" not in dict(
             module.named_parameters(recurse=False)
         )
 
         router_state = module.state_dict()
         router_needs_cast = any(
-            isinstance(tensor, torch.Tensor) and tensor.dtype != torch.float32 for tensor in router_state.values()
+            isinstance(tensor, torch.Tensor) and tensor.dtype != torch.float32
+            for tensor in router_state.values()
         )
         if not bias_needs_register and not router_needs_cast:
             return prefix, module
@@ -525,3 +575,179 @@ class LongCatFlashModelAdapter(
 
         model.set_submodule(prefix, new_module)
         return prefix, new_module
+
+    # ===== QuaRotInterface =====
+    def get_ln_fuse_map(self):
+        return {}, get_ln_fuse_map(self.config, num_layers=self.config.num_layers)
+
+    def get_bake_names(self):
+        return [], []
+
+    def get_rotate_map(self, block_size):
+        pre_run, rot_pairs, _ = get_rotate_map(
+            self.config, block_size, num_layers=self.config.num_layers
+        )
+        return [pre_run], list(rot_pairs.values())
+
+    # ===== FA3QuantAdapterInterface =====
+    def inject_fa3_placeholders(
+        self,
+        root_name: str,
+        root_module: nn.Module,
+        should_inject: Callable[[str], bool],
+    ) -> None:
+        """Inject FA3 per-head activation quantization placeholders into LongcatFlashMLA modules.
+
+        Injects fa_q, fa_k, fa_v submodules into each MLA attention module and wraps
+        its forward to route q_pass and compressed KV latent through the placeholders.
+        """
+
+        def _wrap_attention_forward(attn_mod: nn.Module):
+            # Import helpers from the same module as the original attention forward
+            # (robust to trust_remote_code module paths)
+            longcat_module = import_module(attn_mod.forward.__module__)
+            apply_rotary_pos_emb = longcat_module.apply_rotary_pos_emb
+            eager_attention_forward = longcat_module.eager_attention_forward
+
+            def new_forward(
+                self,
+                hidden_states: torch.Tensor,
+                position_embeddings: tuple,
+                attention_mask: Optional[torch.Tensor],
+                past_key_value=None,
+                cache_position=None,
+                **kwargs,
+            ):
+                batch_size, seq_length = hidden_states.shape[:-1]
+                query_shape = (batch_size, seq_length, -1, self.qk_head_dim)
+                key_shape = (
+                    batch_size,
+                    seq_length,
+                    -1,
+                    self.qk_nope_head_dim + self.v_head_dim,
+                )
+
+                q_states = (
+                    self.q_b_proj(self.q_a_layernorm(self.q_a_proj(hidden_states)))
+                    .view(query_shape)
+                    .transpose(1, 2)
+                )
+                q_pass, q_rot = torch.split(
+                    q_states, [self.qk_nope_head_dim, self.qk_rope_head_dim], dim=-1
+                )
+
+                if getattr(self, "mla_scale_q_lora", None) is not None:
+                    q_pass = q_pass * self.mla_scale_q_lora
+                    q_rot = q_rot * self.mla_scale_q_lora
+
+                # ---- FA3 placeholder: fa_q on q_pass (nope part) ----
+                if hasattr(self, "fa_q"):
+                    q_pass = self.fa_q(q_pass)
+
+                compressed_kv = self.kv_a_proj_with_mqa(hidden_states)
+                k_pass, k_rot = torch.split(
+                    compressed_kv, [self.kv_lora_rank, self.qk_rope_head_dim], dim=-1
+                )
+                k_pass = self.kv_a_layernorm(k_pass)
+
+                if getattr(self, "mla_scale_kv_lora", None) is not None:
+                    k_pass = k_pass * self.mla_scale_kv_lora
+
+                # ---- FA3 placeholders on compressed KV latent ----
+                if hasattr(self, "fa_k"):
+                    k_pass = self.fa_k(k_pass.unsqueeze(1)).squeeze(1)
+                if hasattr(self, "fa_v"):
+                    _ = self.fa_v(k_pass.unsqueeze(1)).squeeze(1)
+
+                k_pass = self.kv_b_proj(k_pass).view(key_shape).transpose(1, 2)
+                k_pass, value_states = torch.split(
+                    k_pass, [self.qk_nope_head_dim, self.v_head_dim], dim=-1
+                )
+
+                k_rot = k_rot.view(batch_size, 1, seq_length, self.qk_rope_head_dim)
+
+                cos, sin = position_embeddings
+                q_rot, k_rot = apply_rotary_pos_emb(
+                    q_rot, k_rot, cos, sin, use_mla=True
+                )
+                k_rot = k_rot.expand(*k_pass.shape[:-1], -1)
+
+                query_states = torch.cat((q_pass, q_rot), dim=-1)
+                key_states = torch.cat((k_pass, k_rot), dim=-1)
+
+                if past_key_value is not None:
+                    cache_kwargs = {
+                        "sin": sin,
+                        "cos": cos,
+                        "cache_position": cache_position,
+                    }
+                    key_states, value_states = past_key_value.update(
+                        key_states, value_states, self.layer_idx, cache_kwargs
+                    )
+
+                if (
+                    self.config._attn_implementation == "flash_attention_2"
+                    and self.qk_head_dim != self.v_head_dim
+                ):
+                    value_states = torch.nn.functional.pad(
+                        value_states, [0, self.qk_head_dim - self.v_head_dim]
+                    )
+
+                attention_interface: Callable = eager_attention_forward
+                if self.config._attn_implementation != "eager":
+                    attention_interface = ALL_ATTENTION_FUNCTIONS[
+                        self.config._attn_implementation
+                    ]
+
+                attn_output, attn_weights = attention_interface(
+                    self,
+                    query_states,
+                    key_states,
+                    value_states,
+                    attention_mask,
+                    dropout=0.0 if not self.training else self.attention_dropout,
+                    scaling=self.scaling,
+                    **kwargs,
+                )
+
+                if (
+                    self.config._attn_implementation == "flash_attention_2"
+                    and self.qk_head_dim != self.v_head_dim
+                ):
+                    attn_output = attn_output[:, :, :, : self.v_head_dim]
+
+                attn_output = attn_output.reshape(
+                    batch_size, seq_length, -1
+                ).contiguous()
+                attn_output = self.o_proj(attn_output)
+                return attn_output, attn_weights
+
+            # pylint: disable=no-value-for-parameter
+            attn_mod.forward = new_forward.__get__(attn_mod, attn_mod.__class__)
+
+        # Iterate and inject placeholders into MLA attention modules
+        for name, module in root_module.named_modules():
+            if "MLA" in module.__class__.__name__ and should_inject(
+                f"{root_name}.{name}" if root_name else name
+            ):
+                root_module.set_submodule(
+                    f"{name}.fa_q", FA3QuantPlaceHolder(ratio=0.9999)
+                )
+                root_module.set_submodule(
+                    f"{name}.fa_k", FA3QuantPlaceHolder(ratio=0.9999)
+                )
+                root_module.set_submodule(
+                    f"{name}.fa_v", FA3QuantPlaceHolder(ratio=1.0)
+                )
+                _wrap_attention_forward(module)
+
+    # ===== AttentionAnalysisInterface =====
+    def get_attention_module_cls(self) -> str:
+        """Return the attention module class name for hook registration."""
+        return "LongcatFlashMLA"
+
+    def get_attention_output_extractor(
+        self,
+    ) -> Callable[[Union[tuple, torch.Tensor]], torch.Tensor]:
+        """LongcatFlashMLA.forward returns (attn_output, attn_weights). Extract attn_output."""
+        return lambda x: x[0]

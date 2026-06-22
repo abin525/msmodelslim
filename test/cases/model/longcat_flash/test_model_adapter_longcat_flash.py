@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 import importlib
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from types import GeneratorType, SimpleNamespace
 from typing import Any, Callable, Optional, cast
@@ -29,8 +30,12 @@ from unittest.mock import MagicMock, patch
 import torch
 from torch import nn
 
+from msmodelslim.app.naive_quantization.application import NaiveQuantizationApplication
+from msmodelslim.core.const import QuantType
+from msmodelslim.core.practice.interface import PracticeConfig, ScenarioTagMatch
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
+from msmodelslim.model.longcat_flash import quarot as longcat_quarot
 from msmodelslim.model.longcat_flash.loader import LongCatFlashAdapterLoader
 from msmodelslim.model.longcat_flash.longcat_flash_mtp import (
     LongCatMultiTokenPredictor,
@@ -39,8 +44,11 @@ from msmodelslim.model.longcat_flash.longcat_flash_mtp import (
     eager_attention_forward,
     repeat_kv,
 )
+from msmodelslim.processor.anti_outlier.flex_smooth import FlexSmoothQuantProcessorConfig
 from msmodelslim.processor.anti_outlier.iter_smooth import IterSmoothProcessorConfig
+from msmodelslim.processor.quant.fa3.processor import FA3QuantProcessorConfig
 from msmodelslim.processor.quant.linear import LinearProcessorConfig
+from msmodelslim.processor.quarot import QuaRotProcessorConfig
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.security import yaml_safe_load
 
@@ -52,6 +60,7 @@ def _load_longcat_flash_adapter_class():
 
 LongCatFlashModelAdapter = _load_longcat_flash_adapter_class()
 LongCatFlashModelAdapterModule = importlib.import_module(LongCatFlashAdapterLoader.ADAPTER_CLASS_PATH.split(":", 1)[0])
+LongCatFlashMTPModule = importlib.import_module("msmodelslim.model.longcat_flash.longcat_flash_mtp")
 
 
 def _invoke_hook(hook: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -101,6 +110,7 @@ class TinyLongCatConfig(SimpleNamespace):
             "attention_bias": False,
             "mla_scale_q_lora": False,
             "mla_scale_kv_lora": False,
+            "_attn_implementation": "eager",
         }
         defaults.update(kwargs)
         super().__init__(**defaults)
@@ -116,6 +126,9 @@ class TestLongCatFlashModelAdapter(unittest.TestCase):
         self.model_path = Path('.')
         self.repo_root = Path(__file__).resolve().parents[4]
         self.quant_config_path = self.repo_root / 'lab_practice/longcat_flash/longcat_flash_w4a4_mxfp4.yaml'
+        self.fa3_quant_config_path = (
+            self.repo_root / 'lab_practice/longcat_flash/longcat_flash_w4a4_mxfp4_fa3.yaml'
+        )
 
     def test_should_return_model_type_when_get_model_type_called_given_initialized_adapter(self):
         """Test get_model_type method returns correct model type."""
@@ -197,7 +210,7 @@ class TestLongCatFlashModelAdapter(unittest.TestCase):
         self.assertEqual(processor_configs[2].qconfig.weight.dtype.value, 'mxfp8')
 
     def test_should_cover_longcat_smooth_sources_when_adapter_config_checked_given_w4a4_mxfp4_yaml(self):
-        """Test IterSmooth yaml patterns cover LongCat adapter sources through public adapter API."""
+        """Test smooth yaml patterns cover LongCat adapter sources through public adapter API."""
         # given
         config = yaml_safe_load(str(self.quant_config_path))
         iter_smooth_config = IterSmoothProcessorConfig.model_validate(config['spec']['process'][0])
@@ -226,6 +239,72 @@ class TestLongCatFlashModelAdapter(unittest.TestCase):
         self.assertIn('*input_layernorm*', iter_smooth_config.include)
         self.assertIn('*q_a_layernorm*', iter_smooth_config.include)
         self.assertIn('*mlp.experts*', iter_smooth_config.include)
+
+    def test_should_validate_fa3_yaml_and_match_fa_quant_type_when_loaded_given_longcat_fa3_yaml(self):
+        config_dict = yaml_safe_load(str(self.fa3_quant_config_path))
+        processor_config_map = {
+            'fa3_quant': FA3QuantProcessorConfig,
+            'flex_smooth_quant': FlexSmoothQuantProcessorConfig,
+            'linear_quant': LinearProcessorConfig,
+        }
+
+        processor_configs = [
+            processor_config_map[process['type']].model_validate(process) for process in config_dict['spec']['process']
+        ]
+        config = PracticeConfig.model_validate(config_dict)
+        result = NaiveQuantizationApplication.check_config(
+            config,
+            self.model_type,
+            QuantType.W4A4F8,
+        )
+
+        self.assertEqual(len(processor_configs), 4)
+        self.assertIsInstance(processor_configs[0], FA3QuantProcessorConfig)
+        self.assertEqual(processor_configs[0].details.fa_q.dtype.value, 'fp8_e4m3')
+        self.assertEqual(processor_configs[0].details.fa_q.scope.value, 'per_token')
+        self.assertIsInstance(processor_configs[1], FlexSmoothQuantProcessorConfig)
+        self.assertEqual(result, ScenarioTagMatch.MATCH)
+
+    def test_should_build_quarot_public_maps_when_called_given_small_longcat_config(self):
+        calls = []
+
+        def fake_rotate_command(size, mode, block_size):
+            calls.append((size, mode, block_size))
+            return torch.eye(size)
+
+        with patch.object(
+            longcat_quarot.QuaRotInterface,
+            "get_rotate_command",
+            side_effect=fake_rotate_command,
+        ):
+            with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+                adapter = LongCatFlashModelAdapter()
+                adapter.config = SimpleNamespace(
+                    hidden_size=16,
+                    q_lora_rank=8,
+                    kv_lora_rank=8,
+                    qk_nope_head_dim=4,
+                    qk_rope_head_dim=4,
+                    v_head_dim=4,
+                    num_layers=2,
+                    n_routed_experts=2,
+                )
+
+                pre_run, rotate_pairs = adapter.get_rotate_map(block_size=4)
+                pre_run_fused, ln_fuse_map = adapter.get_ln_fuse_map()
+                bake_names = adapter.get_bake_names()
+
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(pre_run_fused, {})
+        self.assertEqual(bake_names, ([], []))
+        self.assertEqual(len(pre_run), 1)
+        self.assertEqual(len(rotate_pairs), 4)
+        self.assertIn("model.layers.0.input_layernorm.0", ln_fuse_map)
+        self.assertIn("model.mtp.input_layernorm", ln_fuse_map)
+        self.assertIn("model.embed_tokens", pre_run[0].right_rot)
+        self.assertIn("lm_head", rotate_pairs[0].right_rot)
+        self.assertIn("model.layers.0.self_attn.0.q_b_proj", rotate_pairs[1].right_rot)
+        self.assertIn("model.layers.0.self_attn.1.kv_b_proj", rotate_pairs[3].right_rot)
 
     def test_should_yield_decoder_and_mtp_blocks_when_generate_model_visit_called_given_three_layers(self):
         """Test generate_model_visit returns a generator."""
@@ -612,6 +691,94 @@ class TestLongCatFlashModelAdapter(unittest.TestCase):
             self.assertEqual(new_module.weight.dtype, torch.float32)
             self.assertIn('e_score_correction_bias', dict(new_module.named_parameters(recurse=False)))
             model.set_submodule.assert_called_once_with('model.router', new_module)
+
+    def test_should_keep_fa_v_statistics_only_on_compressed_latent_when_called_given_mla_module(self):
+        with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+            adapter = LongCatFlashModelAdapter()
+            predictor = LongCatMultiTokenPredictor(TinyLongCatConfig(num_key_value_heads=2))
+            baseline_predictor = deepcopy(predictor)
+            attn = predictor.layers["0"].self_attn
+            root_module = nn.Module()
+            root_module.add_module("self_attn", attn)
+
+            class AddOne(nn.Module):
+                def forward(self, x):
+                    return x
+
+            class AddTen(nn.Module):
+                def forward(self, x):
+                    return x
+
+            class AddHundred(nn.Module):
+                def forward(self, x):
+                    return x + 100
+
+            batch_size, seq_length = 1, 2
+            hidden_states = torch.randn(batch_size, seq_length, attn.config.hidden_size)
+            position_embeddings = (
+                torch.ones(batch_size, seq_length, attn.qk_rope_head_dim),
+                torch.zeros(batch_size, seq_length, attn.qk_rope_head_dim),
+            )
+
+            call_args = {}
+
+            def fake_attention(_self, query, key, value, attention_mask, scaling, **kwargs):
+                call_args["query"] = query
+                call_args["key"] = key
+                call_args["value"] = value
+                return value.transpose(1, 2).contiguous(), torch.zeros(1)
+
+            with patch.object(LongCatFlashMTPModule, "eager_attention_forward", side_effect=fake_attention):
+                adapter.inject_fa3_placeholders("", root_module, lambda _: True)
+                self.assertTrue(hasattr(attn, "fa_q"))
+                self.assertTrue(hasattr(attn, "fa_k"))
+                self.assertTrue(hasattr(attn, "fa_v"))
+
+                attn.fa_q = AddOne()
+                attn.fa_k = AddTen()
+                attn.fa_v = AddHundred()
+                attn_output, _ = attn(hidden_states, position_embeddings, attention_mask=None)
+
+            self.assertEqual(tuple(call_args["query"].shape), (1, 2, 2, 4))
+            self.assertEqual(tuple(call_args["key"].shape), (1, 2, 2, 4))
+            self.assertEqual(tuple(call_args["value"].shape), (1, 2, 2, 2))
+
+            baseline_attn = baseline_predictor.layers["0"].self_attn
+            baseline_call_args = {}
+
+            def baseline_fake_attention(_self, query, key, value, attention_mask, scaling, **kwargs):
+                baseline_call_args["value"] = value
+                return value.transpose(1, 2).contiguous(), torch.zeros(1)
+
+            with patch.object(LongCatFlashMTPModule, "eager_attention_forward", side_effect=baseline_fake_attention):
+                baseline_output, _ = baseline_attn(hidden_states, position_embeddings, attention_mask=None)
+
+            torch.testing.assert_close(call_args["value"], baseline_call_args["value"])
+            torch.testing.assert_close(attn_output, baseline_output)
+
+    def test_should_pass_uniform_attention_kwargs_when_fa3_wrapper_called(self):
+        with patch.object(LongCatFlashModelAdapter, '__init__', return_value=None):
+            adapter = LongCatFlashModelAdapter()
+            predictor = LongCatMultiTokenPredictor(TinyLongCatConfig(num_key_value_heads=2))
+            attn = predictor.layers["0"].self_attn
+            root_module = nn.Module()
+            root_module.add_module("self_attn", attn)
+
+            hidden_states = torch.randn(1, 2, attn.config.hidden_size)
+            position_embeddings = (
+                torch.ones(1, 2, attn.qk_rope_head_dim),
+                torch.zeros(1, 2, attn.qk_rope_head_dim),
+            )
+
+            def fake_attention(_self, query, key, value, attention_mask, scaling, **kwargs):
+                return value.transpose(1, 2).contiguous(), torch.zeros(1)
+
+            with patch.object(LongCatFlashMTPModule, "eager_attention_forward", side_effect=fake_attention) as mock_eager:
+                adapter.inject_fa3_placeholders("", root_module, lambda _: True)
+                attn(hidden_states, position_embeddings, attention_mask=None)
+
+            self.assertIn("dropout", mock_eager.call_args.kwargs)
+            self.assertEqual(mock_eager.call_args.kwargs["scaling"], attn.scaling)
 
 
 class TestLongCatFlashMTPPublicApi(unittest.TestCase):
