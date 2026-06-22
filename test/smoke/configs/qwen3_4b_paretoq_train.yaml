@@ -1,0 +1,101 @@
+apiversion: mindspeed_qat_train_v1
+metadata:
+  config_id: qwen3_4b_paretoq_train_demo
+  score: 100
+  label: {}
+spec:
+  env:
+    CUDA_DEVICE_MAX_CONNECTIONS: 1
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    TORCHDYNAMO_DISABLE: 1
+
+  working_directory: /shared-nvme/yhw/MindSpeed-LLM
+  torchrun_executable: torchrun
+  training_script: posttrain_gpt.py
+
+  distributed:
+    nproc_per_node: 8
+    nnodes: 1
+    node_rank: 0
+    master_addr: localhost
+    master_port: 6000
+
+  gpt_args:
+    use-mcore-models: true
+    spec:
+      - mindspeed_llm.tasks.models.spec.qwen3_spec
+      - layer_spec
+    kv-channels: 128
+    qk-layernorm: true
+    tensor-model-parallel-size: 1
+    pipeline-model-parallel-size: 2
+    num-layers: 36
+    hidden-size: 2560
+    sequence-parallel: true
+    use-distributed-optimizer: true
+    use-flash-attn: true
+    use-rotary-position-embeddings: true
+    num-attention-heads: 32
+    ffn-hidden-size: 9728
+    max-position-embeddings: 32768
+    seq-length: 4096
+    make-vocab-size-divisible-by: 1
+    padded-vocab-size: 151936
+    rotary-base: 1000000
+    micro-batch-size: 1
+    global-batch-size: 128
+    disable-bias-linear: true
+    train-samples: 939343
+    swiglu: true
+    tokenizer-type: PretrainedFromHF
+    tokenizer-name-or-path: /shared-nvme/yhw/origin_hf_cfg
+    normalization: RMSNorm
+    position-embedding-type: rope
+    norm-epsilon: 1e-6
+    hidden-dropout: 0
+    attention-dropout: 0
+    no-gradient-accumulation-fusion: true
+    attention-softmax-in-fp32: true
+    exit-on-missing-checkpoint: true
+    no-masked-softmax-fusion: true
+    group-query-attention: true
+    num-query-groups: 8
+    min-lr: 1.25e-7
+    lr: 1.0e-5
+    lr-warmup-fraction: 0.1
+    weight-decay: 0.0
+    clip-grad: 1.0
+    adam-beta1: 0.9
+    adam-beta2: 0.95
+    initial-loss-scale: 4096
+    no-load-optim: true
+    no-load-rng: true
+    seed: 42
+    bf16: true
+    ckpt-format: torch
+
+  data_args:
+    data-path: /shared-nvme/yhw/finetune_dataset/tulu3
+    split: 100,0,0
+
+  output_args:
+    log-interval: 1
+    save-interval: 200
+    eval-interval: 200
+    eval-iters: 0
+
+  tune_args:
+    finetune: true
+    stage: sft
+    is-instruction-dataset: true
+    prompt-type: qwen3
+    no-pad-to-seq-lengths: true
+
+  qat_args:
+    transformer-impl: local
+    qat-scheme: paretoq-w4
+
+  distributed_backend: nccl
+  load: /shared-nvme/yhw/qwen3_4b_mcore
+  save: /shared-nvme/yhw/test3/
+

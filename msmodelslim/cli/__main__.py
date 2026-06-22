@@ -161,6 +161,34 @@ def main():
         "If user specifies this parameter but does not provide a hardware type tag, the current device type will be matched automatically.",
     )
 
+    # QAT command
+    qat_parser = subparsers.add_parser('qat', help='QAT training delegation')
+    qat_parser.add_argument(
+        '--model_type',
+        required=False,
+        default=None,
+        help="Type of model for QAT task (optional when config_path fully specifies training backend).",
+    )
+    qat_parser.add_argument('--model_path', required=True, type=str, help="Path to the original model")
+    qat_parser.add_argument('--save_path', required=True, type=str, help="Path to save QAT outputs")
+    qat_parser.add_argument(
+        '--device',
+        type=str,
+        default='npu',
+        help="Target device specification. "
+        "Format: 'device_type' or 'device_type:index1,index2,...' "
+        "(e.g., 'npu', 'npu:0,1,2,3', 'cpu'). "
+        "Default: 'npu' (single device)",
+    )
+    qat_parser.add_argument('--config_path', required=True, type=str, help="Explicit path to QAT config file")
+    qat_parser.add_argument(
+        '--trust_remote_code',
+        type=convert_to_bool,
+        default=False,
+        help="Trust custom code (bool type, must be True or False). "
+        "Please ensure the security of the loaded custom code file.",
+    )
+
     # Analyze command
     analysis_parser = subparsers.add_parser('analyze', help='Model quantization sensitivity analyze tool')
 
@@ -279,6 +307,10 @@ def main():
         from msmodelslim.cli.naive_quantization.__main__ import main as quant_main
 
         quant_main(args)
+    elif args.command == 'qat':
+        from msmodelslim.cli.qat.__main__ import main as qat_main
+
+        qat_main(args)
     elif args.command == 'analyze':
         from msmodelslim.cli.analysis.__main__ import main as analysis_main
 
