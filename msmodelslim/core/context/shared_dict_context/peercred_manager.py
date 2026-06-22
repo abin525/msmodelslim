@@ -79,21 +79,15 @@ SERVER_SOCKET_WAIT_TIMEOUT = 10.0  # Max seconds to wait for server socket to ac
 CONNECTION_TIMEOUT = 30.0  # Socket timeout for blocking operations
 ABSTRACT_SOCKET_PREFIX = '\0'
 ABSTRACT_SOCKET_NAME_PREFIX = 'peercred_manager'
-_WRITE_METHODS_REQUIRING_VALIDATION = frozenset(
-    {'__setitem__', 'update', 'setdefault', 'append', 'extend', 'insert'}
-)
-_READ_METHODS_REQUIRING_VALIDATION = frozenset(
-    {'__getitem__', 'get', 'pop', 'keys', 'values', 'items'}
-)
+_WRITE_METHODS_REQUIRING_VALIDATION = frozenset({'__setitem__', 'update', 'setdefault', 'append', 'extend', 'insert'})
+_READ_METHODS_REQUIRING_VALIDATION = frozenset({'__getitem__', 'get', 'pop', 'keys', 'values', 'items'})
 
 
 def _validate_mapping_like_items(mapping: Any, path_prefix: str) -> None:
     if isinstance(mapping, dict):
         for key, value in mapping.items():
             _validate_namespace_value(key, whitelist=NAMESPACE_VALUE_WHITELIST, path=f"{path_prefix}.key")
-            _validate_namespace_value(
-                value, whitelist=NAMESPACE_VALUE_WHITELIST, path=f"{path_prefix}[{repr(key)}]"
-            )
+            _validate_namespace_value(value, whitelist=NAMESPACE_VALUE_WHITELIST, path=f"{path_prefix}[{repr(key)}]")
         return
     if isinstance(mapping, (list, tuple)):
         for idx, item in enumerate(mapping):
@@ -125,9 +119,7 @@ def _validate_rpc_write_args(method: str, args: tuple, kwargs: dict) -> None:
         elif len(args) >= 1:
             _validate_namespace_value(args[0], whitelist=NAMESPACE_VALUE_WHITELIST, path="key")
             if 'default' in kwargs:
-                _validate_namespace_value(
-                    kwargs['default'], whitelist=NAMESPACE_VALUE_WHITELIST, path="default"
-                )
+                _validate_namespace_value(kwargs['default'], whitelist=NAMESPACE_VALUE_WHITELIST, path="default")
         return
     if method == 'update':
         if args:
