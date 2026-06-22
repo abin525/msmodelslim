@@ -40,7 +40,6 @@ from msmodelslim.core.quant_service.multimodal_sd_v1.legacy_pipeline_interface i
 from msmodelslim.core.quant_service.multimodal_sd_v1.pipeline_interface import MultimodalPipelineInterface
 from msmodelslim.core.runner.optional_interface import LayerWiseOffloadOptionalInterface
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface as ModelSlimPipelineInterfaceV1
-from msmodelslim.core.tune_strategy.standing_high.standing_high_interface import StandingHighInterface
 from msmodelslim.core.tune_strategy.standing_high_with_experience.standing_high_with_experience_interface import (
     StandingHighWithExperienceInterface,
 )
@@ -64,7 +63,7 @@ class ModelInfoInterface(nami, atmi): ...
 class AttentionAnalysisInterface(amseai): ...
 
 
-class AnalyzePipelineInterface(StandingHighInterface, StandingHighWithExperienceInterface): ...
+class AnalyzePipelineInterface(StandingHighWithExperienceInterface): ...
 
 
 # 迁移期兼容

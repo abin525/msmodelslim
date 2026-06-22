@@ -28,7 +28,7 @@ import torch
 from torch import nn
 
 from ascend_utils.common.security.pytorch import safe_torch_load
-from msmodelslim.utils.security import get_valid_read_path, get_write_directory
+from msmodelslim.utils.security import get_valid_read_path, get_write_directory, SafeWriteUmask
 from msmodelslim.utils.exception import SchemaValidateError, SecurityError
 from msmodelslim.utils.exception_decorator import exception_handler
 from msmodelslim.utils.logging import get_logger

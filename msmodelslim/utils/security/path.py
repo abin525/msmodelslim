@@ -324,3 +324,36 @@ def set_file_stat(path, stat_mode="640"):
     real_path = get_valid_path(path)
     if os.path.isfile(real_path):
         os.chmod(real_path, int(stat_mode, 8))
+
+
+class SafeWriteUmask:
+    """Write with preset umask
+
+    Usage:
+    As a decorator:
+    >>> @SafeWriteUmask
+    >>> def function():
+    >>>     ...
+
+    In with block:
+    >>> with SafeWriteUmask(), open(..., "w") as ...:
+    >>>     ...
+    """
+
+    def __init__(self, func=None, umask=0o027):
+        self.func = func
+        self.umask = umask
+        self.ori_umask = None
+
+    def __call__(self, *args, **kwargs):
+        self.__enter__()
+        out = self.func(*args, **kwargs)
+        self.__exit__()
+        return out
+
+    def __enter__(self):
+        self.ori_umask = os.umask(self.umask)
+        return self
+
+    def __exit__(self, *args):
+        os.umask(self.ori_umask)
