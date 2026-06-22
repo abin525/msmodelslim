@@ -273,7 +273,7 @@ class DistributedAscendV1Saver(AscendV1Saver):
         if self.support_distributed() and dist.is_initialized():
             self.merge_ranks()
 
-        if dist.get_rank() != 0:
+        if dist.is_initialized() and dist.get_rank() != 0:
             return
 
         copy_files(self.adapter.model_path, self.config.save_directory)
