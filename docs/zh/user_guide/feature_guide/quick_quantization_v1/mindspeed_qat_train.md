@@ -74,4 +74,3 @@ MindSpeed-LLM / Megatron 的布尔参数**只以 flag 存在性传递**，从不
 完整 Qwen3-4B 模板可参考：
 
 - `test/smoke/configs/qwen3_4b_paretoq_train.yaml`
-

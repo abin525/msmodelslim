@@ -1,6 +1,8 @@
 # Copyright (c) 2025, Huawei Technologies Co., Ltd. All rights reserved.
 """ParetoQ / LSQ weight QAT primitives."""
 
+import importlib.util
+
 from msmodelslim.pytorch.qat.paretoq.checkpoint import (
     init_missing_paretoq_weight_clip_vals,
     paretoq_module_load_state_dict_wrapper,
@@ -50,8 +52,8 @@ __all__ = [
     "clear_paretoq_runtime_config",
 ]
 
-try:
-    from msmodelslim.pytorch.qat.paretoq.parallel_linear import (
+if importlib.util.find_spec("megatron.core.tensor_parallel.layers") is not None:
+    from msmodelslim.pytorch.qat.paretoq.parallel_linear import (  # noqa: F401
         ParetoQColumnParallelLinear,
         ParetoQRowParallelLinear,
         ParetoQSEColumnParallelLinear,
@@ -66,7 +68,3 @@ try:
             "ParetoQSERowParallelLinear",
         ]
     )
-except Exception:
-    # Megatron/MindSpeed dependencies are optional outside training integration.
-    pass
-

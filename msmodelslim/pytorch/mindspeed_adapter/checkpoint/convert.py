@@ -1,11 +1,9 @@
 #  Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+# pylint: disable=no-member,unnecessary-comprehension
 import abc
 import logging as logger
 import os
 from collections import defaultdict
-import numpy as np
-import torch
-from .model_builder import MegatronModel, HuggingFaceModel
 
 
 logger.basicConfig(format="")
@@ -13,7 +11,6 @@ logger.getLogger().setLevel(logger.INFO)
 
 
 class Convert(abc.ABC):
-
     def __init__(self, args):
         self.load_model = None
         self.save_model = None
@@ -40,17 +37,15 @@ class Convert(abc.ABC):
         self.num_layers = args.num_layers
         self.first_k_dense_replace = args.first_k_dense_replace
 
-
     @staticmethod
     def mg_path_process(mg_path):
         """megatron model path"""
         iter_mg_path = os.path.join(mg_path, "iter_0000001")
         if not os.path.exists(mg_path):
             os.makedirs(mg_path, exist_ok=True)
-        with open(os.path.join(mg_path, "latest_checkpointed_iteration.txt"), 'w') as f:
+        with open(os.path.join(mg_path, "latest_checkpointed_iteration.txt"), 'w', encoding="utf-8") as f:
             f.write("1")
         return iter_mg_path
-
 
     def generate_mg_weights_dir(self, tp_rank, pp_rank, ep_rank):
         """Generate the megatron weight directory."""
@@ -63,7 +58,6 @@ class Convert(abc.ABC):
         else:
             prefix = f"mp_rank_{tp_rank:02}_{pp_rank:03}_{ep_rank:03}"
         return prefix
-
 
     def generate_pp_local_layer_idx(self):
         """generate each pp local layer index"""
@@ -85,7 +79,6 @@ class Convert(abc.ABC):
                 pp_local_layer_idx[pp_idx].remove(local_noop_idx)
 
         return pp_local_layer_idx
-
 
     def generate_vpp_local_layer_idx(self):
         vpp_local_layer_idx = defaultdict()
@@ -110,7 +103,11 @@ class Convert(abc.ABC):
                         mapping_layer = -(noop_layer - self.num_layers + 1)
                         vpp_idx = 1
                         pp_idx = mapping_layer // ((self.num_layers // 2) // self.pipeline_model_parallel_size)
-                        local_noop_idx = self.num_layers_per_virtual_pipeline_stage - 1 - (mapping_layer - pp_idx * self.num_layers_per_virtual_pipeline_stage)
+                        local_noop_idx = (
+                            self.num_layers_per_virtual_pipeline_stage
+                            - 1
+                            - (mapping_layer - pp_idx * self.num_layers_per_virtual_pipeline_stage)
+                        )
                     else:
                         vpp_idx = 0
                         pp_idx = noop_layer // ((self.num_layers // 2) // self.pipeline_model_parallel_size)
@@ -118,8 +115,16 @@ class Convert(abc.ABC):
                     vpp_local_layer_idx[pp_idx][vpp_idx].remove(local_noop_idx)
             else:
                 for num_noop_layer in noop_list:
-                    pp_idx = num_noop_layer % (self.pipeline_model_parallel_size * self.num_layers_per_virtual_pipeline_stage) // self.num_layers_per_virtual_pipeline_stage
-                    vpp_idx = num_noop_layer // self.num_layers_per_virtual_pipeline_stage // self.pipeline_model_parallel_size
+                    pp_idx = (
+                        num_noop_layer
+                        % (self.pipeline_model_parallel_size * self.num_layers_per_virtual_pipeline_stage)
+                        // self.num_layers_per_virtual_pipeline_stage
+                    )
+                    vpp_idx = (
+                        num_noop_layer
+                        // self.num_layers_per_virtual_pipeline_stage
+                        // self.pipeline_model_parallel_size
+                    )
                     local_noop_idx = num_noop_layer % num_layers_each_pp % self.num_layers_per_virtual_pipeline_stage
                     vpp_local_layer_idx[pp_idx][vpp_idx].remove(local_noop_idx)
 

@@ -98,4 +98,3 @@ spec:
   distributed_backend: nccl
   load: /path/to/qwen3_4b_mcore
   save: /path/to/save/
-

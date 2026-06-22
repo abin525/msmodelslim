@@ -1,4 +1,5 @@
 #  Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+# pylint: disable=logging-fstring-interpolation
 """CLI entry for MG -> HF checkpoint conversion after ParetoQ training."""
 
 import argparse
@@ -12,9 +13,7 @@ logger.getLogger().setLevel(logger.INFO)
 
 
 def get_args():
-    parser = argparse.ArgumentParser(
-        description="Convert MindSpeed Megatron checkpoint to HuggingFace format."
-    )
+    parser = argparse.ArgumentParser(description="Convert MindSpeed Megatron checkpoint to HuggingFace format.")
     parser.add_argument(
         '--load-model-type',
         type=str,

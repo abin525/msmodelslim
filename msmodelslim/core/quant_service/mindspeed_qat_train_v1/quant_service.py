@@ -2,7 +2,7 @@
 # -*- coding: UTF-8 -*-
 
 import os
-import subprocess
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 from typing import List, Literal, Optional
@@ -123,7 +123,7 @@ class MindSpeedQATTrainQuantService(IQuantService):
 
         cwd = quant_config.spec.working_directory if quant_config.spec.working_directory else None
 
-        proc = subprocess.run(cmd, cwd=cwd, env=env, check=False)
+        proc = subprocess.run(cmd, cwd=cwd, env=env, check=False)  # nosec B603
         if proc.returncode != 0:
             raise UnsupportedError(
                 f"MindSpeed QAT training failed with exit code {proc.returncode}",
@@ -133,4 +133,3 @@ class MindSpeedQATTrainQuantService(IQuantService):
 
 def get_plugin():
     return MindSpeedQATTrainQuantServiceConfig, MindSpeedQATTrainQuantService
-

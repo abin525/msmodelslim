@@ -141,4 +141,3 @@ def print_paretoq_config(config: ParetoQRuntimeConfig, *, rank0_only: bool = Tru
     if rank0_only and os.environ.get("RANK", "0") != "0":
         return
     print(format_paretoq_config(config), flush=True)
-

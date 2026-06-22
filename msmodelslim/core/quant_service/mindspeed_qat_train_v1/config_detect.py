@@ -17,4 +17,3 @@ def is_mindspeed_qat_train_v1_config(config_path: str | Path) -> bool:
     if not isinstance(raw, dict):
         return False
     return raw.get("apiversion") == MINDSPEED_QAT_TRAIN_APIVERSION
-

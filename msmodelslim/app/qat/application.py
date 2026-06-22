@@ -113,4 +113,3 @@ class QATApplication:
         if not isinstance(raw, dict):
             raise SchemaValidateError("QAT config must be a YAML mapping with apiversion/spec")
         return BaseQuantConfig.model_validate(raw)
-

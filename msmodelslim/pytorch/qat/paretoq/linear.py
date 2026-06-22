@@ -1,5 +1,6 @@
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 # Copyright (c) 2025, Huawei Technologies Co., Ltd. All rights reserved.
+# pylint: disable=consider-using-from-import,arguments-renamed,not-callable
 
 import torch.nn as nn
 import torch.nn.functional as F
@@ -50,4 +51,3 @@ class QuantizeLinear(nn.Linear):
                 self.weight_layerwise,
             ).to(input_.dtype)
         return F.linear(input_, weight, self.bias)
-

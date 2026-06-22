@@ -67,4 +67,3 @@ class TestQATMain:
         assert call_kwargs["config_path"] == "/fake/config.yaml"
         assert call_kwargs["device_type"].value == "npu"
         assert call_kwargs["device_index"] == [0, 1]
-

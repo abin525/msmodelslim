@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import os
 from pathlib import Path
 
@@ -60,4 +61,3 @@ def main(args) -> None:
         config_path=args.config_path,
         trust_remote_code=args.trust_remote_code,
     )
-

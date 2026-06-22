@@ -19,7 +19,8 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
+# 符号由 __getattr__ 惰性加载；此处仅声明公开 API。
+# pylint: disable=undefined-all-variable
 __all__ = [
     'AntiOutlierAdapter',
     'ModelAdapter',
@@ -33,11 +34,14 @@ __all__ = [
 def __getattr__(name):
     if name == 'AntiOutlierAdapter':
         from .anti_outlier_adapter import AntiOutlierAdapter
+
         return AntiOutlierAdapter
     if name in ('ModelAdapter', 'CalibratorAdapter', 'Linear', 'MegatronLinearAdapter'):
         from . import modelslim_adapter
+
         return getattr(modelslim_adapter, name)
     if name == 'register_paretoq_patches':
         from .paretoq_feature import register_paretoq_patches
+
         return register_paretoq_patches
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

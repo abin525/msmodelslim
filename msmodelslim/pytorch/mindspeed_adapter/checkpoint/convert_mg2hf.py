@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 # Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+# pylint: disable=too-many-lines,no-member,logging-fstring-interpolation,arguments-renamed,too-many-nested-blocks,global-variable-not-assigned,attribute-defined-outside-init
 
 import json
 import logging as logger
@@ -26,7 +27,7 @@ GLOBAL_LM_HEAD_WEIGHTS = None
 
 
 def load_data(file_path):
-    return torch.load(file_path, map_location='cpu', weights_only=False)
+    return torch.load(file_path, map_location='cpu', weights_only=False)  # nosec B614
 
 
 def tensor_memory_size(tensor):
@@ -831,21 +832,11 @@ class Mg2HfConvert(Convert):
                 mg_weight, linear_qkv_key, ep_rank=self.ep_rank_list[0]
             )
             q_clip, k_clip, v_clip = self._split_unpack_qkv_clip(qkv_clip, nh, ng)
-            o_clip = self._linear_proj_clip_pop(
-                mg_weight, linear_proj_key, ep_rank=self.ep_rank_list[0]
-            )
-            self._assign_hf_clip(
-                hf_weight, hf_weight_key, 'layers_self_attention_linear_q_proj', q_clip
-            )
-            self._assign_hf_clip(
-                hf_weight, hf_weight_key, 'layers_self_attention_linear_k_proj', k_clip
-            )
-            self._assign_hf_clip(
-                hf_weight, hf_weight_key, 'layers_self_attention_linear_v_proj', v_clip
-            )
-            self._assign_hf_clip(
-                hf_weight, hf_weight_key, 'layers_self_attention_linear_proj', o_clip
-            )
+            o_clip = self._linear_proj_clip_pop(mg_weight, linear_proj_key, ep_rank=self.ep_rank_list[0])
+            self._assign_hf_clip(hf_weight, hf_weight_key, 'layers_self_attention_linear_q_proj', q_clip)
+            self._assign_hf_clip(hf_weight, hf_weight_key, 'layers_self_attention_linear_k_proj', k_clip)
+            self._assign_hf_clip(hf_weight, hf_weight_key, 'layers_self_attention_linear_v_proj', v_clip)
+            self._assign_hf_clip(hf_weight, hf_weight_key, 'layers_self_attention_linear_proj', o_clip)
 
         elif self.load_model.qkv_type == "mix":
             if (hf_layer_idx + 1) % self.load_model.full_attention_interval == 0 or mtp_layer_flag:
@@ -1078,8 +1069,8 @@ class Mg2HfConvert(Convert):
             qkv_clip.shape[-1],
         )
         q_clip = qkv_clip[:, :repeats, ...].reshape(-1, qkv_clip.shape[-1])
-        k_clip = qkv_clip[:, repeats: repeats + 1, ...].reshape(-1, qkv_clip.shape[-1])
-        v_clip = qkv_clip[:, repeats + 1:, ...].reshape(-1, qkv_clip.shape[-1])
+        k_clip = qkv_clip[:, repeats : repeats + 1, ...].reshape(-1, qkv_clip.shape[-1])
+        v_clip = qkv_clip[:, repeats + 1 :, ...].reshape(-1, qkv_clip.shape[-1])
         return q_clip, k_clip, v_clip
 
     def _linear_proj_clip_pop(self, mg_weight, proj_weight_key, ep_rank=0):
@@ -1360,14 +1351,12 @@ class Mg2HfConvert(Convert):
                 gate_clip, up_clip = self._linear_fc1_clip_gather_from_tp(
                     mg_weight, mg_weight_key['layers_mlp_linear_fc1']
                 )
-            down_clip = self._linear_fc2_clip_pop(
-                mg_weight, mg_weight_key['layers_mlp_linear_fc2']
-            )
+            down_clip = self._linear_fc2_clip_pop(mg_weight, mg_weight_key['layers_mlp_linear_fc2'])
             if getattr(self.load_model, 'fc_type', None) == 'gate_up':
                 if gate_clip is not None and up_clip is not None:
-                    hf_weight[self._weight_key_to_clip_key(hf_weight_key['layers_mlp_linear_fc1'])] = (
-                        torch.cat([gate_clip, up_clip], dim=0).clone()
-                    )
+                    hf_weight[self._weight_key_to_clip_key(hf_weight_key['layers_mlp_linear_fc1'])] = torch.cat(
+                        [gate_clip, up_clip], dim=0
+                    ).clone()
             else:
                 self._assign_hf_clip(hf_weight, hf_weight_key, 'layers_mlp_gate_proj', gate_clip)
                 self._assign_hf_clip(hf_weight, hf_weight_key, 'layers_mlp_up_proj', up_clip)

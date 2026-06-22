@@ -1,4 +1,5 @@
 # Copyright (c) 2025, Huawei Technologies Co., Ltd. All rights reserved.
+# pylint: disable=unnecessary-dunder-call,attribute-defined-outside-init
 """Megatron tensor-parallel linear layers with ParetoQ weight fake-quant."""
 
 from typing import Optional
@@ -99,18 +100,20 @@ class ParetoQRowParallelLinear(_MegatronRowParallelLinear):
     def forward(self, input_):
         if self.config._cpu_offloading_context is not None:
             if self.config._cpu_offloading_context.inside_context is True:
-                assert self.config.cpu_offloading is False, "CPU Offloading cannot be enabled while using non-TE modules"
+                assert self.config.cpu_offloading is False, (  # nosec B101
+                    "CPU Offloading cannot be enabled while using non-TE modules"
+                )
 
         weight = self.weight
         if hasattr(self, "weight_clip_val") and self._paretoq_w_bits < 16:
-            weight = fake_quant_weight(self.weight, self.weight_clip_val, self._paretoq_w_bits, self._paretoq_layerwise).to(
-                self.weight.dtype
-            )
+            weight = fake_quant_weight(
+                self.weight, self.weight_clip_val, self._paretoq_w_bits, self._paretoq_layerwise
+            ).to(self.weight.dtype)
 
         if self.input_is_parallel:
             input_parallel = input_
         else:
-            assert not self.sequence_parallel
+            assert not self.sequence_parallel  # nosec B101
             input_parallel = scatter_to_tensor_model_parallel_region(input_)
 
         if not weight.requires_grad:
@@ -129,7 +132,7 @@ class ParetoQRowParallelLinear(_MegatronRowParallelLinear):
         )
 
         if self.explicit_expert_comm:
-            assert self.skip_bias_add
+            assert self.skip_bias_add  # nosec B101
             output_ = output_parallel
         elif self.sequence_parallel:
             output_ = reduce_scatter_to_sequence_parallel_region(output_parallel)
@@ -191,9 +194,9 @@ class ParetoQSERowParallelLinear(SERowParallelLinear):
 
         weight = self.weight
         if hasattr(self, "weight_clip_val") and self._paretoq_w_bits < 16:
-            weight = fake_quant_weight(self.weight, self.weight_clip_val, self._paretoq_w_bits, self._paretoq_layerwise).to(
-                self.weight.dtype
-            )
+            weight = fake_quant_weight(
+                self.weight, self.weight_clip_val, self._paretoq_w_bits, self._paretoq_layerwise
+            ).to(self.weight.dtype)
 
         if self.input_is_parallel:
             input_parallel = input_
@@ -230,4 +233,3 @@ class ParetoQSERowParallelLinear(SERowParallelLinear):
             output = output_
             output_bias = self.bias
         return output, output_bias
-

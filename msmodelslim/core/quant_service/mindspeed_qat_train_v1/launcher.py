@@ -14,6 +14,7 @@ import argparse
 import os
 import runpy
 import sys
+from contextlib import suppress
 from pathlib import Path
 from types import SimpleNamespace
 from typing import List
@@ -33,25 +34,32 @@ def _ensure_mindspeed_npu_runtime() -> None:
 def _disable_megatron_torch_compile() -> None:
     """Avoid torch inductor failures during Megatron JIT warmup on multi-NPU hosts."""
     os.environ.setdefault("TORCHDYNAMO_DISABLE", "1")
-    try:
+    with suppress(Exception):
         import torch._dynamo
 
         torch._dynamo.config.disable = True
-    except Exception:
-        pass
-    try:
+    with suppress(Exception):
         import megatron.core.jit as megatron_jit
 
         if getattr(megatron_jit.jit_fuser, "__name__", "") == "compile":
             megatron_jit.jit_fuser = lambda fn: fn
-    except Exception:
-        pass
 
 
 def _strip_remainder_leading_sentinel(args: List[str]) -> List[str]:
     if args and args[0] == "--":
         return args[1:]
     return args
+
+
+_ARG_QAT_SCHEME = "--qat-scheme"
+_ARG_QAT_PARETOQ_W_BITS = "--qat-paretoq-w-bits"
+_ARG_QAT_PARETOQ_WEIGHT_CLIP_INIT = "--qat-paretoq-weight-clip-init"
+_ARG_QAT_PARETOQ_WEIGHT_LAYERWISE = "--qat-paretoq-weight-layerwise"
+_PARETOQ_ONLY_FLAGS = {_ARG_QAT_PARETOQ_WEIGHT_LAYERWISE}
+_PARETOQ_VALUE_ARGS = {
+    _ARG_QAT_PARETOQ_W_BITS,
+    _ARG_QAT_PARETOQ_WEIGHT_CLIP_INIT,
+}
 
 
 def _extract_paretoq_args(argv: List[str]) -> SimpleNamespace:
@@ -63,22 +71,22 @@ def _extract_paretoq_args(argv: List[str]) -> SimpleNamespace:
     idx = 0
     while idx < len(argv):
         token = argv[idx]
-        if token == "--qat-scheme" and idx + 1 < len(argv):
+        if token == _ARG_QAT_SCHEME and idx + 1 < len(argv):
             scheme = argv[idx + 1]
             idx += 2
             continue
-        if token == "--qat-paretoq-w-bits" and idx + 1 < len(argv):
+        if token == _ARG_QAT_PARETOQ_W_BITS and idx + 1 < len(argv):
             try:
                 w_bits = int(argv[idx + 1])
             except ValueError:
                 pass
             idx += 2
             continue
-        if token == "--qat-paretoq-weight-clip-init" and idx + 1 < len(argv):
+        if token == _ARG_QAT_PARETOQ_WEIGHT_CLIP_INIT and idx + 1 < len(argv):
             clip_init = argv[idx + 1]
             idx += 2
             continue
-        if token == "--qat-paretoq-weight-layerwise":
+        if token == _ARG_QAT_PARETOQ_WEIGHT_LAYERWISE:
             layerwise = True
             idx += 1
             continue
@@ -92,20 +100,13 @@ def _extract_paretoq_args(argv: List[str]) -> SimpleNamespace:
     )
 
 
-_PARETOQ_ONLY_FLAGS = {"--qat-paretoq-weight-layerwise"}
-_PARETOQ_VALUE_ARGS = {
-    "--qat-paretoq-w-bits",
-    "--qat-paretoq-weight-clip-init",
-}
-
-
 def _strip_paretoq_cli_args(argv: List[str]) -> List[str]:
     """Remove ParetoQ-only flags before posttrain argparse (patches already applied)."""
     stripped: List[str] = []
     idx = 0
     while idx < len(argv):
         token = argv[idx]
-        if token == "--qat-scheme" and idx + 1 < len(argv):
+        if token == _ARG_QAT_SCHEME and idx + 1 < len(argv):
             scheme = argv[idx + 1]
             if is_paretoq_qat_enabled(SimpleNamespace(qat_scheme=scheme)):
                 idx += 2
@@ -167,4 +168,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

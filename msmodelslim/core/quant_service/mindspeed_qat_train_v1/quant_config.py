@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, model_validator
 from typing_extensions import Self
@@ -106,4 +106,3 @@ def load_specific_config(yaml_spec: object) -> MindSpeedQATTrainServiceSpec:
         raise ValueError("task spec must be dict")
     normalized = normalize_spec_dict(dict(yaml_spec))
     return MindSpeedQATTrainServiceSpec.model_validate(normalized)
-

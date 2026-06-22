@@ -110,7 +110,7 @@ def test_cli_args_dict_to_list():
 
 
 def test_cli_args_dict_to_list_bool_false_skipped():
-    assert cli_args_dict_to_list({"use-mcore-models": False}) == []
+    assert not cli_args_dict_to_list({"use-mcore-models": False})
 
 
 def test_cli_args_dict_to_list_no_flag_and_true_flags():
@@ -136,4 +136,3 @@ def test_load_specific_config_accepts_dict_style_cli_args():
     )
     assert spec.gpt_args == ["--bf16", "--kv-channels", "128"]
     assert spec.data_args == ["--data-path", "/tmp/data"]
-

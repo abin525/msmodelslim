@@ -1,8 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-import pytest
-
 from msmodelslim.pytorch.qat.paretoq.config import (
     ParetoQRuntimeConfig,
     format_paretoq_config,

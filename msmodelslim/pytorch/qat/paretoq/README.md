@@ -46,4 +46,3 @@ It registers:
 - `parallel_linear.py`: Megatron/MindSpeed TP/MoE adapters
 - `checkpoint.py`: missing `weight_clip_val` load compatibility
 - `config.py`: args/runtime config resolution for ParetoQ
-

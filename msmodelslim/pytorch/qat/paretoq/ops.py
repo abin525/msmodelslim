@@ -1,5 +1,6 @@
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 # Copyright (c) 2025, Huawei Technologies Co., Ltd. All rights reserved.
+# pylint: disable=redefined-builtin,consider-using-in,abstract-method,arguments-differ
 
 import math
 
@@ -52,8 +53,10 @@ class LsqBinaryTernaryExtension(torch.autograd.Function):
                 grad_alpha = torch.sum(grad_alpha, dim=-1, keepdim=True)
         else:
             grad_alpha_raw = (
-                indicate_small * qn + indicate_big * qp + indicate_middle * (-q_w + q_w.round())
-            ) * grad_output * grad_scale
+                (indicate_small * qn + indicate_big * qp + indicate_middle * (-q_w + q_w.round()))
+                * grad_output
+                * grad_scale
+            )
             if layerwise:
                 grad_alpha = grad_alpha_raw.sum().unsqueeze(dim=0)
             else:
@@ -124,12 +127,12 @@ class StretchedElasticQuant(torch.autograd.Function):
                 grad_alpha = (input_.sign()) * grad_output * grad_scale
                 grad_alpha = torch.sum(grad_alpha, dim=-1, keepdim=True)
         else:
-            quantized_q_w = (
-                torch.round(torch.clamp(q_w, -clip_val, clip_val) * n_levels - shift) + shift
-            ) / n_levels
+            quantized_q_w = (torch.round(torch.clamp(q_w, -clip_val, clip_val) * n_levels - shift) + shift) / n_levels
             grad_alpha_raw = (
-                indicate_small * qn + indicate_big * qp + indicate_middle * (-q_w + quantized_q_w)
-            ) * grad_output * grad_scale
+                (indicate_small * qn + indicate_big * qp + indicate_middle * (-q_w + quantized_q_w))
+                * grad_output
+                * grad_scale
+            )
             if layerwise:
                 grad_alpha = grad_alpha_raw.sum().unsqueeze(dim=0)
             else:
@@ -137,4 +140,3 @@ class StretchedElasticQuant(torch.autograd.Function):
 
         grad_input = indicate_middle * grad_output
         return grad_input, grad_alpha, None, None
-

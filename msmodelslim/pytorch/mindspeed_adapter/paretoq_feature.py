@@ -54,4 +54,3 @@ def register_paretoq_patches(pm, args) -> bool:
         )
 
     return True
-

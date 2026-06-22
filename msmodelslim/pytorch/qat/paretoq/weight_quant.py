@@ -1,5 +1,6 @@
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 # Copyright (c) 2025, Huawei Technologies Co., Ltd. All rights reserved.
+# pylint: disable=consider-using-in
 
 import math
 
@@ -22,7 +23,9 @@ def fake_quant_weight(
     if w_bits >= 16:
         return real_weights
     if w_bits == 2 or w_bits == 0:
-        return StretchedElasticQuant.apply(real_weights, weight_clip_val, w_bits, weight_layerwise).to(real_weights.dtype)
+        return StretchedElasticQuant.apply(real_weights, weight_clip_val, w_bits, weight_layerwise).to(
+            real_weights.dtype
+        )
     if w_bits <= 4:
         return LsqBinaryTernaryExtension.apply(real_weights, weight_clip_val, w_bits, weight_layerwise).to(
             real_weights.dtype
@@ -64,4 +67,3 @@ def init_weight_clip_from_weight(
         raise ValueError(f"Unknown weight_clip init_method={init_method!r}; choices: {WEIGHT_CLIP_INIT_CHOICES}")
     with torch.no_grad():
         return fn(weight, w_bits).clone()
-

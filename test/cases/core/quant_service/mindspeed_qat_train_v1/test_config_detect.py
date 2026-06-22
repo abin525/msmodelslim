@@ -16,4 +16,3 @@ class TestIsMindSpeedQATTrainConfig:
         cfg = tmp_path / "quant.yaml"
         cfg.write_text("apiversion: modelslim_v1\nspec: {}\n", encoding="utf-8")
         assert is_mindspeed_qat_train_v1_config(cfg) is False
-

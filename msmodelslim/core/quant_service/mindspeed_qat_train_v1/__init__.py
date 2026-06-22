@@ -11,4 +11,3 @@ __all__ = [
 
 from .quant_config import MindSpeedQATTrainQuantConfig
 from .quant_service import MindSpeedQATTrainQuantService, MindSpeedQATTrainQuantServiceConfig
-

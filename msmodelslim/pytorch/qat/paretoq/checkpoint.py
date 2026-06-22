@@ -1,4 +1,5 @@
 # Copyright (c) 2025, Huawei Technologies Co., Ltd. All rights reserved.
+# pylint: disable=consider-using-from-import
 """Checkpoint load helpers for ParetoQ QAT (missing weight_clip_val keys)."""
 
 from functools import wraps
@@ -74,4 +75,3 @@ def paretoq_module_load_state_dict_wrapper(fn):
         return result
 
     return wrapper
-
