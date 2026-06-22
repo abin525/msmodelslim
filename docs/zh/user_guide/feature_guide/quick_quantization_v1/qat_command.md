@@ -32,9 +32,9 @@ msmodelslim qat \
 
 ```bash
 msmodelslim qat \
-  --config_path /data/yhw/msmodelslim/test/smoke/configs/qwen3_4b_paretoq_train.yaml \
-  --model_path /shared-nvme/Qwen3-4B-Instruct-2507 \
-  --save_path /shared-nvme/yhw/paretoq_train_out \
+  --config_path msmodelslim/test/smoke/configs/qwen3_4b_paretoq_train.yaml \
+  --model_path /path/to/Qwen3-4B-Instruct-2507 \
+  --save_path /path/to/paretoq_train_out \
   --device npu:0,1,2,3,4,5,6,7
 ```
 

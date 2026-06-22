@@ -9,33 +9,6 @@ from typing_extensions import Self
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
 
 _CLI_ARG_GROUPS = ("gpt_args", "data_args", "output_args", "tune_args", "qat_args", "extra_args")
-_DEBUG_LOG_PATH = "/shared-nvme/yhw/.cursor/debug-ab69fa.log"
-
-
-def _debug_log(hypothesis_id: str, location: str, message: str, data: dict) -> None:
-    # #region agent log
-    import json
-    import time
-
-    try:
-        with open(_DEBUG_LOG_PATH, "a", encoding="utf-8") as log_file:
-            log_file.write(
-                json.dumps(
-                    {
-                        "sessionId": "ab69fa",
-                        "runId": "post-fix",
-                        "hypothesisId": hypothesis_id,
-                        "location": location,
-                        "message": message,
-                        "data": data,
-                        "timestamp": int(time.time() * 1000),
-                    }
-                )
-                + "\n"
-            )
-    except OSError:
-        pass
-    # #endregion
 
 
 def cli_args_dict_to_list(args_dict: Dict[str, Any]) -> List[str]:
@@ -125,29 +98,6 @@ def load_specific_config(yaml_spec: object) -> MindSpeedQATTrainServiceSpec:
         return yaml_spec
     if not isinstance(yaml_spec, dict):
         raise ValueError("task spec must be dict")
-    # #region agent log
-    _debug_log(
-        "H1",
-        "quant_config.py:load_specific_config:before",
-        "incoming spec types",
-        {
-            "module_file": __file__,
-            "env": yaml_spec.get("env"),
-            "gpt_args_type": type(yaml_spec.get("gpt_args")).__name__,
-        },
-    )
-    # #endregion
     normalized = normalize_spec_dict(dict(yaml_spec))
-    # #region agent log
-    _debug_log(
-        "H2",
-        "quant_config.py:load_specific_config:after",
-        "normalized spec types",
-        {
-            "env": normalized.get("env"),
-            "gpt_args_type": type(normalized.get("gpt_args")).__name__,
-        },
-    )
-    # #endregion
     return MindSpeedQATTrainServiceSpec.model_validate(normalized)
 

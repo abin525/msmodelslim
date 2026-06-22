@@ -9,7 +9,7 @@ spec:
     PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
     TORCHDYNAMO_DISABLE: 1
 
-  working_directory: /shared-nvme/yhw/MindSpeed-LLM
+  working_directory: /path/to/MindSpeed-LLM
   torchrun_executable: torchrun
   training_script: posttrain_gpt.py
 
@@ -48,7 +48,7 @@ spec:
     train-samples: 939343
     swiglu: true
     tokenizer-type: PretrainedFromHF
-    tokenizer-name-or-path: /shared-nvme/yhw/origin_hf_cfg
+    tokenizer-name-or-path: /path/to/origin_hf_config/
     normalization: RMSNorm
     position-embedding-type: rope
     norm-epsilon: 1e-6
@@ -75,7 +75,7 @@ spec:
     ckpt-format: torch
 
   data_args:
-    data-path: /shared-nvme/yhw/finetune_dataset/tulu3
+    data-path: /path/to/finetune_dataset/tulu3
     split: 100,0,0
 
   output_args:
@@ -96,6 +96,6 @@ spec:
     qat-scheme: paretoq-w4
 
   distributed_backend: nccl
-  load: /shared-nvme/yhw/qwen3_4b_mcore
-  save: /shared-nvme/yhw/test3/
+  load: /path/to/qwen3_4b_mcore
+  save: /path/to/save/
 
