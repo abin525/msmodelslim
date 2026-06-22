@@ -151,9 +151,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             per_expert = quant_config.spec.multimodal_sd_config.per_expert
             if per_expert and expert_name in per_expert and per_expert[expert_name].process:
                 final_process_cfg = copy.copy(per_expert[expert_name].process)
-                get_logger().info(
-                    f"========== Using per-expert process config for {expert_name} =========="
-                )
+                get_logger().info(f"========== Using per-expert process config for {expert_name} ==========")
             else:
                 final_process_cfg = copy.copy(quant_config.spec.process)
 
@@ -208,30 +206,29 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
         return self._quant_process(quant_config, model_adapter, save_path, device)
 
     def _quantize_multi_expert_models(self, config: MultiExpertQuantConfig):
-
-        for expert_name, expert_model in models.items():
+        for expert_name, expert_model in config.models.items():
             get_logger().info(f"========== Quantizing {expert_name} ==========")
 
-            _require_expert_calib_in_dict(expert_name, calib_data, models)
+            _require_expert_calib_in_dict(expert_name, config.calib_data, config.models)
 
-            expert_adapter = model_adapter.get_expert_adapter(expert_name)
+            expert_adapter = config.model_adapter.get_expert_adapter(expert_name)
 
             if expert_name != '':
-                expert_save_path = save_path.joinpath(f"{expert_name}")
+                expert_save_path = config.save_path.joinpath(f"{expert_name}")
                 expert_save_path.mkdir(parents=True, exist_ok=True)
             else:
-                expert_save_path = save_path
+                expert_save_path = config.save_path
 
-            final_process_cfg = copy.copy(quant_config.spec.process)
+            final_process_cfg = copy.copy(config.quant_config.spec.process)
 
             if expert_save_path is not None:
                 get_logger().warning("========== QUANTIZATION: Prepare Save Path ==========")
-                for save_cfg in quant_config.spec.save:
+                for save_cfg in config.quant_config.spec.save:
                     save_cfg.set_save_directory(expert_save_path)
-                final_process_cfg += quant_config.spec.save
+                final_process_cfg += config.quant_config.spec.save
                 get_logger().warning(f"prepare Persistence to {expert_save_path} success")
 
-            if quant_config.spec.runner != "layer_wise":
+            if config.quant_config.spec.runner != "layer_wise":
                 get_logger().warning("runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
 
             runner = LayerWiseRunner(adapter=expert_adapter)
@@ -243,8 +240,8 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                 try:
                     with expert_adapter.quantization_context():
                         runner.run(
-                            calib_data=calib_data[expert_name],
-                            device=device,
+                            calib_data=config.calib_data[expert_name],
+                            device=config.device,
                             model=expert_model,
                         )
                     get_logger().info(f"========== {expert_name} quantized, save to {expert_save_path} ==========")
@@ -297,6 +294,8 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             )
 
             get_logger().info(f"prepare calib_data from {base_dir} success")
+            if hasattr(model_adapter, 'release_auxiliary_models'):
+                model_adapter.release_auxiliary_models()
         else:
             tips = (
                 "With enable_dump=False in the current config, calibration data will not be loaded/dumped. "
@@ -322,7 +321,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             calib_data=calib_data,
             quant_config=quant_config,
             save_path=save_path,
-            device=device
+            device=device,
         )
 
         self.quantize_multi_expert_models(config)

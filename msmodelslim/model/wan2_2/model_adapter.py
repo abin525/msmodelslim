@@ -23,6 +23,7 @@ See the Mulan PSL v2 for more details.
 # pylint: disable=logging-fstring-interpolation,too-many-ancestors,consider-merging-isinstance,arguments-renamed,consider-using-from-import,attribute-defined-outside-init,invalid-envvar-default,logging-not-lazy,too-many-lines,unnecessary-comprehension,simplifiable-if-expression
 
 import argparse
+import gc
 import logging
 import os
 import random
@@ -46,6 +47,11 @@ from msmodelslim.model.common.layer_wise_forward import (
 )
 from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
+from msmodelslim.utils.memory import (
+    format_memory_size,
+    get_device_allocated_memory,
+    get_device_reserved_memory,
+)
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from ..interface_hub import (
@@ -188,116 +194,118 @@ class Wan2Point2Adapter(
         task_config = TASK_CONFIGS[task]
 
         from wan.configs import WAN_CONFIGS
+
         num_layers = WAN_CONFIGS[task].num_layers
 
         for i in range(num_layers):
             # self_attn QKV (non-fusion: subgraph_fusion NormLinearSubgraphFusion.apply_fusion
             # calls apply_smooth_scale_shift(subgraph.norm, ...) which crashes on
             # WanLayerNorm with elementwise_affine=False → weight=None)
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=None,
-                    targets=[f"blocks.{i}.self_attn.q",
-                             f"blocks.{i}.self_attn.k",
-                             f"blocks.{i}.self_attn.v"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=MappingConfig(
+                        source=None,
+                        targets=[f"blocks.{i}.self_attn.q", f"blocks.{i}.self_attn.k", f"blocks.{i}.self_attn.v"],
+                    ),
+                )
+            )
             # self_attn.v -> self_attn.o
-            adapter_config.append(AdapterConfig(
-                subgraph_type="ov",
-                mapping=MappingConfig(
-                    source=f"blocks.{i}.self_attn.v",
-                    targets=[f"blocks.{i}.self_attn.o"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="ov",
+                    mapping=MappingConfig(source=f"blocks.{i}.self_attn.v", targets=[f"blocks.{i}.self_attn.o"]),
+                )
+            )
             # ffn.0 (non-fusion: same WanLayerNorm weight=None issue)
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=None,
-                    targets=[f"blocks.{i}.ffn.0"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="norm-linear", mapping=MappingConfig(source=None, targets=[f"blocks.{i}.ffn.0"])
+                )
+            )
             # ffn.2 (non-fusion: no norm source)
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=None,
-                    targets=[f"blocks.{i}.ffn.2"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="norm-linear", mapping=MappingConfig(source=None, targets=[f"blocks.{i}.ffn.2"])
+                )
+            )
             # cross_attn QKV (non-fusion: same WanLayerNorm weight=None issue)
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=None,
-                    targets=[f"blocks.{i}.cross_attn.q",
-                             f"blocks.{i}.cross_attn.k",
-                             f"blocks.{i}.cross_attn.v"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=MappingConfig(
+                        source=None,
+                        targets=[f"blocks.{i}.cross_attn.q", f"blocks.{i}.cross_attn.k", f"blocks.{i}.cross_attn.v"],
+                    ),
+                )
+            )
             # cross_attn.v -> cross_attn.o
-            adapter_config.append(AdapterConfig(
-                subgraph_type="ov",
-                mapping=MappingConfig(
-                    source=f"blocks.{i}.cross_attn.v",
-                    targets=[f"blocks.{i}.cross_attn.o"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="ov",
+                    mapping=MappingConfig(source=f"blocks.{i}.cross_attn.v", targets=[f"blocks.{i}.cross_attn.o"]),
+                )
+            )
         return adapter_config
-    
+
     def get_adapter_config_for_oasq_subgraph(self) -> List[AdapterConfig]:
         adapter_config = []
         task = self.model_args.task
         task_config = TASK_CONFIGS[task]
 
         from wan.configs import WAN_CONFIGS
+
         num_layers = WAN_CONFIGS[task].num_layers
 
         for i in range(num_layers):
             # self_attn QKV (non-fusion: subgraph_fusion NormLinearSubgraphFusion.apply_fusion
             # calls apply_smooth_scale_shift(subgraph.norm, ...) which crashes on
             # WanLayerNorm with elementwise_affine=False → weight=None)
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=None,
-                    targets=[f"blocks.{i}.self_attn.q",
-                             f"blocks.{i}.self_attn.k",
-                             f"blocks.{i}.self_attn.v"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=MappingConfig(
+                        source=None,
+                        targets=[f"blocks.{i}.self_attn.q", f"blocks.{i}.self_attn.k", f"blocks.{i}.self_attn.v"],
+                    ),
+                )
+            )
             # self_attn.v -> self_attn.o
-            adapter_config.append(AdapterConfig(
-                subgraph_type="ov",
-                mapping=MappingConfig(
-                    source=f"blocks.{i}.self_attn.v",
-                    targets=[f"blocks.{i}.self_attn.o"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="ov",
+                    mapping=MappingConfig(source=f"blocks.{i}.self_attn.v", targets=[f"blocks.{i}.self_attn.o"]),
+                )
+            )
             # ffn.0 (non-fusion: same WanLayerNorm weight=None issue)
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=None,
-                    targets=[f"blocks.{i}.ffn.0"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="norm-linear", mapping=MappingConfig(source=None, targets=[f"blocks.{i}.ffn.0"])
+                )
+            )
             # ffn.2 (non-fusion: no norm source)
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=None,
-                    targets=[f"blocks.{i}.ffn.2"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="norm-linear", mapping=MappingConfig(source=None, targets=[f"blocks.{i}.ffn.2"])
+                )
+            )
             # cross_attn QKV (non-fusion: same WanLayerNorm weight=None issue)
-            adapter_config.append(AdapterConfig(
-                subgraph_type="norm-linear",
-                mapping=MappingConfig(
-                    source=None,
-                    targets=[f"blocks.{i}.cross_attn.q",
-                             f"blocks.{i}.cross_attn.k",
-                             f"blocks.{i}.cross_attn.v"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=MappingConfig(
+                        source=None,
+                        targets=[f"blocks.{i}.cross_attn.q", f"blocks.{i}.cross_attn.k", f"blocks.{i}.cross_attn.v"],
+                    ),
+                )
+            )
             # cross_attn.v -> cross_attn.o
-            adapter_config.append(AdapterConfig(
-                subgraph_type="ov",
-                mapping=MappingConfig(
-                    source=f"blocks.{i}.cross_attn.v",
-                    targets=[f"blocks.{i}.cross_attn.o"]
-                )))
+            adapter_config.append(
+                AdapterConfig(
+                    subgraph_type="ov",
+                    mapping=MappingConfig(source=f"blocks.{i}.cross_attn.v", targets=[f"blocks.{i}.cross_attn.o"]),
+                )
+            )
         return adapter_config
 
     def run_calib_inference(self):
@@ -387,12 +395,66 @@ class Wan2Point2Adapter(
                 module.to('cpu')
 
         with (
-                amp.autocast(dtype=self.model_args.param_dtype),
-                torch.no_grad(),
-                no_sync_low_noise(),
-                no_sync_high_noise(),
+            amp.autocast(dtype=self.model_args.param_dtype),
+            torch.no_grad(),
+            no_sync_low_noise(),
+            no_sync_high_noise(),
         ):
             process_model_func()
+
+    def release_auxiliary_models(self) -> None:
+        """Release T5 encoder and VAE after calibration; not needed for layer-wise TLQ."""
+        pipeline_attrs = ('wan_t2v', 'wan_ti2v', 'wan_i2v')
+        released: List[str] = []
+
+        before_alloc = get_device_allocated_memory()
+        before_reserved = get_device_reserved_memory()
+
+        for attr in pipeline_attrs:
+            pipeline = getattr(self, attr, None)
+            if pipeline is None:
+                continue
+
+            text_encoder = getattr(pipeline, 'text_encoder', None)
+            if text_encoder is not None:
+                model = getattr(text_encoder, 'model', None)
+                if model is not None:
+                    model.cpu()
+                del pipeline.text_encoder
+                pipeline.text_encoder = None
+                released.append(f'{attr}.text_encoder')
+
+            vae = getattr(pipeline, 'vae', None)
+            if vae is not None:
+                vae_model = getattr(vae, 'model', None)
+                if vae_model is not None:
+                    vae_model.cpu()
+                for tensor_attr in ('mean', 'std'):
+                    tensor = getattr(vae, tensor_attr, None)
+                    if isinstance(tensor, torch.Tensor):
+                        tensor.cpu()
+                del pipeline.vae
+                pipeline.vae = None
+                released.append(f'{attr}.vae')
+
+        if not released:
+            get_logger().debug("release_auxiliary_models: nothing to release")
+            return
+
+        gc.collect()
+        if hasattr(torch, 'npu'):
+            torch.npu.empty_cache()
+        elif hasattr(torch, 'cuda') and torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+        get_logger().info(
+            "Released auxiliary models %s; device memory allocated %s -> %s, reserved %s -> %s",
+            released,
+            format_memory_size(before_alloc),
+            format_memory_size(get_device_allocated_memory()),
+            format_memory_size(before_reserved),
+            format_memory_size(get_device_reserved_memory()),
+        )
 
     def load_pipeline(self):
         self._load_pipeline()

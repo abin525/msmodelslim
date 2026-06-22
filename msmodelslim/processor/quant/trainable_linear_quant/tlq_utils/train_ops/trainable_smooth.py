@@ -50,9 +50,7 @@ def _resolve_smooth_fusion_layer(module: nn.Module) -> nn.Module:
 
 
 class TrainableSmoothOpConfig(TLQOpConfig):
-    type: Literal["trainable_smooth"] = Field(
-        default="trainable_smooth", description="插件类型：trainable_smooth"
-    )
+    type: Literal["trainable_smooth"] = Field(default="trainable_smooth", description="插件类型：trainable_smooth")
     lr: Optional[float] = Field(default=None, gt=0.0)
     enable_subgraph_type: List[str] = Field(
         default_factory=lambda: list(SMOOTH_SUPPORTED_SUBGRAPH_TYPES),
@@ -68,8 +66,7 @@ class TrainableSmoothOpConfig(TLQOpConfig):
         unknown = [t for t in v if t not in allowed]
         if unknown:
             raise ValueError(
-                f"enable_subgraph_type contains unsupported types {unknown!r}; "
-                f"expected subset of {sorted(allowed)}"
+                f"enable_subgraph_type contains unsupported types {unknown!r}; expected subset of {sorted(allowed)}"
             )
         return v
 
@@ -87,13 +84,8 @@ class TrainableSmoothOp(TLQOp):
     ) -> None:
         super().__init__(config, subgraph)
         if self.subgraph_type not in SMOOTH_SUPPORTED_SUBGRAPH_TYPES:
-            raise UnsupportedError(
-                f"TrainableSmoothOp unsupported subgraph_type: {self.subgraph_type!r}"
-            )
-        if (
-            self.subgraph_type != "non-fusion"
-            and smooth_source_module(self.subgraph) is None
-        ):
+            raise UnsupportedError(f"TrainableSmoothOp unsupported subgraph_type: {self.subgraph_type!r}")
+        if self.subgraph_type != "non-fusion" and smooth_source_module(self.subgraph) is None:
             raise UnsupportedError("TrainableSmoothOp requires a smooth source module")
 
     def bind(self) -> None:
@@ -153,9 +145,7 @@ class TrainableSmoothOp(TLQOp):
         if self.subgraph_type not in SMOOTH_SUPPORTED_SUBGRAPH_TYPES:
             raise UnsupportedError(f"unsupported smooth subgraph_type: {self.subgraph_type!r}")
         if not isinstance(layer, nn.Linear):
-            raise UnsupportedError(
-                f"linear act fusion expects nn.Linear source, got {type(layer).__name__}"
-            )
+            raise UnsupportedError(f"linear act fusion expects nn.Linear source, got {type(layer).__name__}")
         apply_smooth_scale_shift(
             layer,
             inv.view(-1, 1),
@@ -182,9 +172,7 @@ class TrainableSmoothOp(TLQOp):
             if wrapper.x_kernel is not None:
                 wrapper.x_kernel.remove_listeners(self.op_id)
         ref = next(iter(self.target_modules.values())).orig_layer
-        scale = self.train_params[self.PARAM_KEY].to(
-            dtype=ref.weight.dtype, device=ref.weight.device
-        )
+        scale = self.train_params[self.PARAM_KEY].to(dtype=ref.weight.dtype, device=ref.weight.device)
         if self.subgraph_type == "non-fusion":
             self._fuse_non_fusion_activation(scale)
         else:
@@ -202,17 +190,13 @@ class TrainableSmoothOp(TLQOp):
     def _on_weight_quant_input(self, stage: FakeQuantStage, ctx: FakeQuantPipelineContext) -> None:
         if stage != FakeQuantStage.QUANT_INPUT:
             return
-        factor = self._smooth_factor(
-            self._get_scale_tensor(ctx), ctx.working_tensor, for_weight=True
-        )
+        factor = self._smooth_factor(self._get_scale_tensor(ctx), ctx.working_tensor, for_weight=True)
         ctx.set_working_tensor(ctx.working_tensor / factor)
 
     def _on_act_quant_input(self, stage: FakeQuantStage, ctx: FakeQuantPipelineContext) -> None:
         if stage != FakeQuantStage.QUANT_INPUT:
             return
-        factor = self._smooth_factor(
-            self._get_scale_tensor(ctx), ctx.working_tensor, for_weight=False
-        )
+        factor = self._smooth_factor(self._get_scale_tensor(ctx), ctx.working_tensor, for_weight=False)
         ctx.set_working_tensor(ctx.working_tensor * factor)
 
 

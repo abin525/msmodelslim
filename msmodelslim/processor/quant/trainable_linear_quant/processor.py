@@ -19,7 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 import gc
 from typing import Any, Dict, List, Literal, Optional, Set, Tuple
 
@@ -52,10 +51,9 @@ from .tlq_utils.wrapper import (
 )
 from .tlq_utils.op_subgraph import partition_op_subgraphs, subgraph_types_for_op_install
 from .tlq_utils.trainer import TrainableLinearQuantBlockTrainer
-from .data_handler import get_tlq_block_handler, TLQBlockDataHandler, BlockInput
+from .data_handler import get_tlq_block_handler, TLQBlockDataHandler
 
 SUPPORTED_LAYER_TYPES = (torch.nn.Linear,)
-
 
 
 def _linear_layer_qconfig_key(block_name: str, submodule_path: str, m: nn.Module) -> str:
@@ -132,7 +130,8 @@ def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLine
     offset = torch.tensor(orig_layer.zp).reshape(-1)
 
     get_logger().debug(
-        f"Creating fake quantizer: group_size={group_size}, scale_shape={scale.shape}, offset_shape={offset.shape}")
+        f"Creating fake quantizer: group_size={group_size}, scale_shape={scale.shape}, offset_shape={offset.shape}"
+    )
 
     w_q_param = QParam(
         scheme=w_q_scheme,
@@ -141,7 +140,7 @@ def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLine
             "offset": offset,
             "group_size": group_size,
             "axes": -1,
-        }
+        },
     )
     x_q_scheme: QScheme = orig_layer.act_qconfig.to_scheme()
     x_q_param = QParam(scheme=x_q_scheme, ext={})
@@ -149,12 +148,7 @@ def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLine
 
     get_logger().debug(f"Fake quantizer parameters: weight_scheme={w_q_scheme}, activation_scheme={x_q_scheme}")
 
-    return qir.AutoFakeQuantLinear.create(
-        x_q_param,
-        w_q_param,
-        w_q,
-        orig_layer.bias
-    )
+    return qir.AutoFakeQuantLinear.create(x_q_param, w_q_param, w_q, orig_layer.bias)
 
 
 class QuantStrategyConfig(BaseModel):
@@ -270,12 +264,11 @@ class TrainableLinearQuantProcessorConfig(AutoProcessorConfig):
 @logger_setter(prefix="msmodelslim.processor.trainable_linear_quant")
 class TrainableLinearQuantProcessor(AutoSessionProcessor):
     def __init__(
-            self,
-            model: nn.Module,
-            config: TrainableLinearQuantProcessorConfig,
-            adapter: Optional[object] = None,
+        self,
+        model: nn.Module,
+        config: TrainableLinearQuantProcessorConfig,
+        adapter: Optional[object] = None,
     ) -> None:
-
         super().__init__(model)
         self.model = model
         self.config = config
@@ -383,7 +376,9 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         )
 
         all_datas = request.datas
-        get_logger().info(f"TLQ training: {len(all_datas)} samples, {len(all_datas[0][1]) if all_datas else 0} kwarg keys")
+        get_logger().info(
+            f"TLQ training: {len(all_datas)} samples, {len(all_datas[0][1]) if all_datas else 0} kwarg keys"
+        )
 
         if self.quantized_output is not None:
             get_logger().debug("Using quantized output as input for next layer")
@@ -451,9 +446,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             quantized_count += 1
             get_logger().debug(f"Layer '{layer_key}' wrapped for quantization")
 
-        get_logger().info(
-            f"Block wrapping completed: {quantized_count} quantized, {skipped_count} unquantized"
-        )
+        get_logger().info(f"Block wrapping completed: {quantized_count} quantized, {skipped_count} unquantized")
         return wrappers_by_path
 
     def _install_tlq_ops(
@@ -481,17 +474,13 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
                 except UnsupportedError:
                     continue
 
-        get_logger().info(
-            f"TLQ op binding completed: {len(block._tlq_ops)} op instances"
-        )
+        get_logger().info(f"TLQ op binding completed: {len(block._tlq_ops)} op instances")
 
     def build_layer_qconfigs_from_strategies(self) -> Dict[str, LinearQConfig]:
         qconfigs: Dict[str, LinearQConfig] = {}
 
         supported_layers = [
-            name
-            for name, module in self.model.named_modules()
-            if isinstance(module, SUPPORTED_LAYER_TYPES)
+            name for name, module in self.model.named_modules() if isinstance(module, SUPPORTED_LAYER_TYPES)
         ]
 
         get_logger().info(f"Found {len(supported_layers)} supported layers for quantization")
@@ -505,17 +494,14 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
 
         for i, strategy_config in enumerate(self.config.strategies):
             get_logger().debug(
-                f"Processing strategy {i}: include={strategy_config.include}, exclude={strategy_config.exclude}")
+                f"Processing strategy {i}: include={strategy_config.include}, exclude={strategy_config.exclude}"
+            )
             include_set = ConfigSet(strategy_config.include)
             exclude_set = ConfigSet(strategy_config.exclude)
 
             strategy_applied_count = 0
             for layer_name in supported_layers:
-                if (
-                        layer_name in include_set
-                        and layer_name not in exclude_set
-                        and layer_name not in qconfigs
-                ):
+                if layer_name in include_set and layer_name not in exclude_set and layer_name not in qconfigs:
                     qconfigs[layer_name] = strategy_config.qconfig
                     strategy_applied_count += 1
                     get_logger().debug(f"Applied strategy {i} to layer '{layer_name}'")

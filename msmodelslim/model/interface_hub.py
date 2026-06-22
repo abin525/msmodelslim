@@ -104,5 +104,3 @@ __all__ = [
     'AscendV1SaveInterface',  # For AscendV1 save.
     'AscendV1GlobalModelDtypeInterface',  # For global model torch dtype (e.g. Saver deq_scale int64).
 ]
-
-
