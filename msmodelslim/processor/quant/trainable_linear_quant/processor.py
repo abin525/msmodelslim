@@ -126,8 +126,8 @@ def _prepare_block_tlq_training(
 def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLinear:
     w_q_scheme: QScheme = orig_layer.weight_qconfig.to_scheme()
     group_size = orig_layer.weight_qconfig.ext.get("group_size", -1)
-    scale = torch.tensor(orig_layer.scale).reshape(-1)
-    offset = torch.tensor(orig_layer.zp).reshape(-1)
+    scale = torch.tensor(orig_layer.scale).reshape(orig_layer.weight.shape[0], -1)
+    offset = torch.tensor(orig_layer.zp).reshape(orig_layer.weight.shape[0], -1)
 
     get_logger().debug(
         f"Creating fake quantizer: group_size={group_size}, scale_shape={scale.shape}, offset_shape={offset.shape}"
