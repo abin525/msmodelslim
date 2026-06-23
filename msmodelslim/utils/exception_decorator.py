@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details.
 """
 
 import traceback
-from functools import wraps
+from functools import wraps, partial
 
 from typing_extensions import Type
 
@@ -45,6 +45,41 @@ def get_action_report() -> str:
     if UnexpectedError.tips:
         return ACTION_REPORT_IF_TIPS_FAIL
     return ACTION_REPORT
+
+
+class _PicklableWrapper:
+    """Module-level class — picklable by multiprocessing spawn by qualified name."""
+    def __init__(self, func, set_args, err_cls, ms_err_cls, keyword, action):
+        self.func = func
+        self.set_args = set_args
+        self.err_cls = err_cls
+        self.ms_err_cls = ms_err_cls
+        self.keyword = keyword
+        self.action = action
+        wraps(func)(self)
+
+    def __call__(self, *args, **kwargs):
+        try:
+            return self.func(*args, **kwargs)
+        except ModelslimError:
+            raise
+        except self.err_cls as e:
+            if not self.keyword or self.keyword in str(e):
+                args_to_raise = self.set_args if self.set_args else (str(e),)
+                raise self.ms_err_cls(*args_to_raise, action=self.action) from e
+            raise
+        except Exception:
+            raise
+
+    def __reduce__(self):
+        return (
+            _PicklableWrapper,
+            (self.func, self.set_args, self.err_cls, self.ms_err_cls, self.keyword, self.action),
+        )
+
+
+def _exception_handler_wrapper(func, set_args, err_cls, ms_err_cls, keyword, action):
+    return _PicklableWrapper(func, set_args, err_cls, ms_err_cls, keyword, action)
 
 
 def exception_handler(
@@ -111,24 +146,10 @@ def exception_handler(
             self._action = action_local
 
         def __call__(self, func):
-            @wraps(func)
-            def wrapper(*args, **kwargs):
-                try:
-                    return func(*args, **kwargs)
-                except ModelslimError:
-                    # 已是msModelSlim异常，直接抛出
-                    raise
-                except self._err_cls as e:
-                    # 关键字匹配（若设置）
-                    if not self._keyword or self._keyword in str(e):
-                        args_to_raise = self._set_args if self._set_args else (str(e),)
-                        raise self._ms_err_cls(*args_to_raise, action=self._action) from e
-                    raise
-                except Exception:
-                    # 其他类型的异常直接抛出
-                    raise
-
-            return wrapper
+            return _exception_handler_wrapper(
+                func, self._set_args, self._err_cls,
+                self._ms_err_cls, self._keyword, self._action,
+            )
 
         def __enter__(self):
             return self

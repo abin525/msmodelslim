@@ -335,9 +335,12 @@ class HistogramObserver(TorchHistogramObserver):
         if sync:
             _group = group if group is not None else dist.group.WORLD
             self.forward(x)
-            histogram_list = [torch.zeros(self.histogram.shape) for _ in range(dist.get_world_size(_group))]
-            min_val_list = [torch.zeros(self.min_val.shape) for _ in range(dist.get_world_size(_group))]
-            max_val_list = [torch.zeros(self.max_val.shape) for _ in range(dist.get_world_size(_group))]
+            histogram_list = [torch.zeros(self.histogram.shape, device=self.histogram.device)
+                              for _ in range(dist.get_world_size(_group))]
+            min_val_list = [torch.zeros(self.min_val.shape, device=self.min_val.device)
+                            for _ in range(dist.get_world_size(_group))]
+            max_val_list = [torch.zeros(self.max_val.shape, device=self.max_val.device)
+                            for _ in range(dist.get_world_size(_group))]
             dist.all_gather(histogram_list, self.histogram, group=_group)
             dist.all_gather(min_val_list, self.min_val, group=_group)
             dist.all_gather(max_val_list, self.max_val, group=_group)
