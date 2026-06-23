@@ -19,36 +19,33 @@ from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.seed import seed_all
 
 
-
-
 class TrainableLinearQuantBlockTrainer:
     """块级量化参数优化训练（trainable linear quant 路径）。"""
 
     def __init__(
-            self,
-            batch_size: int = 1,
-            iters: int = 2,
-            enable_quanted_input: bool = True,
-            enable_ema_loss: bool = True,
-            lr: float = None,
-            gradient_accumulate_steps: int = 1,
-            amp: bool = False,
-            amp_dtype: torch.dtype = torch.float16,
-            not_use_best_mse: bool = False,
-            dynamic_max_gap: int = -1,
-            lr_scheduler=None,
-            handler: TLQBlockDataHandler = None,
+        self,
+        batch_size: int = 1,
+        iters: int = 2,
+        enable_quanted_input: bool = True,
+        enable_ema_loss: bool = True,
+        lr: float = None,
+        gradient_accumulate_steps: int = 1,
+        amp: bool = False,
+        amp_dtype: torch.dtype = torch.float16,
+        not_use_best_mse: bool = False,
+        dynamic_max_gap: int = -1,
+        lr_scheduler=None,
+        handler: TLQBlockDataHandler = None,
     ):
         self.enable_quanted_input = enable_quanted_input
         self.enable_ema_loss = enable_ema_loss
         self.iters = iters
         if self.iters < 0:
             self.iters = 200
-        if iters == 0:
+        if self.iters == 0:
             self.lr = 5e-3
         else:
             self.lr = lr or (1.0 / self.iters)
-        self.iters = iters
         self.batch_size = batch_size
         self.gradient_accumulate_steps = gradient_accumulate_steps
         self.amp = amp
@@ -84,15 +81,20 @@ class TrainableLinearQuantBlockTrainer:
 
     @torch.enable_grad()
     def train_block(
-            self,
-            block: nn.Module,
-            all_datas: List[BlockInput],
-            float_output: List[BlockOutput],
-            device: str,
-            optimizer_param_groups: List[Dict[str, Any]],
-            tlq_ops: Sequence[TLQOp],
+        self,
+        block: nn.Module,
+        all_datas: List[BlockInput],
+        float_output: List[BlockOutput],
+        device: str,
+        optimizer_param_groups: List[Dict[str, Any]],
+        tlq_ops: Sequence[TLQOp],
     ) -> None:
         seed_all(42)
+        if self.iters == 0:
+            self._save_best_params(tlq_ops)
+            get_logger().info("Training skipped (iters=0), using initialized parameters")
+            return
+
         optimizer = self.optimizer(
             optimizer_param_groups,
             lr=self.lr * self.lr_multiplier,
@@ -119,7 +121,7 @@ class TrainableLinearQuantBlockTrainer:
             total_loss = 0.0
 
             for s in range(self.gradient_accumulate_steps):
-                step_idx = indices[s * self.batch_size: (s + 1) * self.batch_size]
+                step_idx = indices[s * self.batch_size : (s + 1) * self.batch_size]
                 if len(step_idx) == 0:
                     step_idx = indices[:1]
 
@@ -190,8 +192,7 @@ class TrainableLinearQuantBlockTrainer:
         suffix = " (last iter after step)" if self.not_use_best_mse else ""
 
         get_logger().info(
-            f"Training completed for block{suffix}, "
-            f"loss iter 0: {init_loss:.6f} -> iter {best_iter}: {last_loss:.6f}"
+            f"Training completed for block{suffix}, loss iter 0: {init_loss:.6f} -> iter {best_iter}: {last_loss:.6f}"
         )
 
     def to_device(self, inputs, device=torch.device("cpu")):
