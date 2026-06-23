@@ -16,11 +16,15 @@
 # Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
 import torch
+import torch.nn.functional as F
 from torch import nn
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 from transformers import PretrainedConfig
 from transformers.activations import ACT2FN
+from transformers.modeling_flash_attention_utils import FlashAttentionKwargs
+from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
+from transformers.processing_utils import Unpack
 
 
 class LongcatFlashRMSNorm(nn.Module):
@@ -81,9 +85,7 @@ def eager_attention_forward(
         attn_weights = attn_weights + causal_mask
 
     attn_weights = nn.functional.softmax(attn_weights, dim=-1, dtype=torch.float32).to(query.dtype)
-    attn_weights = nn.functional.dropout(
-        attn_weights, p=dropout, training=getattr(module, "training", False)
-    )
+    attn_weights = nn.functional.dropout(attn_weights, p=dropout, training=getattr(module, "training", False))
     attn_output = torch.matmul(attn_weights, value_states)
     attn_output = attn_output.transpose(1, 2).contiguous()
 
@@ -182,7 +184,13 @@ class LongcatFlashMLA(nn.Module):
 
         self.scaling = self.qk_head_dim ** (-0.5)
 
-    def forward(self, hidden_states, position_embeddings, attention_mask=None):
+    def forward(
+        self,
+        hidden_states,
+        position_embeddings,
+        attention_mask=None,
+        **kwargs: Unpack[FlashAttentionKwargs],
+    ):
         batch_size, seq_length = hidden_states.shape[:-1]
         query_shape = (batch_size, seq_length, -1, self.qk_head_dim)
         key_shape = (
@@ -226,14 +234,29 @@ class LongcatFlashMLA(nn.Module):
         query_states = torch.cat([q_pass, q_rot], dim=-1)
         key_states = torch.cat([k_pass, k_rot], dim=-1)
 
-        attn_output, attention_weights = eager_attention_forward(
+        # Pad value states for flash attention when head dims differ
+        if self.config._attn_implementation == "flash_attention_2" and self.qk_head_dim != self.v_head_dim:
+            v_states = F.pad(v_states, [0, self.qk_head_dim - self.v_head_dim])
+
+        # Choose attention interface based on config
+        attention_interface: Callable = eager_attention_forward
+        if self.config._attn_implementation != "eager":
+            attention_interface = ALL_ATTENTION_FUNCTIONS[self.config._attn_implementation]
+
+        attn_output, attention_weights = attention_interface(
             self,
             query_states,
             key_states,
             v_states,
             attention_mask,
+            dropout=0.0 if not self.training else self.attention_dropout,
             scaling=self.scaling,
+            **kwargs,
         )
+
+        # Trim padded dimensions back for flash attention
+        if self.config._attn_implementation == "flash_attention_2" and self.qk_head_dim != self.v_head_dim:
+            attn_output = attn_output[:, :, :, : self.v_head_dim]
 
         attn_output = attn_output.reshape(batch_size, seq_length, -1).contiguous()
         attn_output = self.o_proj(attn_output)
@@ -282,6 +305,7 @@ class LongcatFlashMTPLayer(nn.Module):
         position_embeddings: Tuple[torch.Tensor, torch.Tensor],
         input_embeds: Optional[torch.Tensor] = None,
         attention_mask: Optional[torch.Tensor] = None,
+        **kwargs: Unpack[FlashAttentionKwargs],
     ) -> torch.Tensor:
         """
         Forward method for LongcatFlash MTP Layer
@@ -310,6 +334,7 @@ class LongcatFlashMTPLayer(nn.Module):
             hidden_states=hidden_states,
             position_embeddings=position_embeddings,
             attention_mask=attention_mask,
+            **kwargs,
         )
 
         hidden_states = hidden_states + residual
@@ -344,6 +369,7 @@ class LongCatMultiTokenPredictor(nn.Module):
         previous_hidden_states: torch.Tensor,
         position_embeddings: Tuple[torch.Tensor, torch.Tensor],
         attention_mask: Optional[torch.Tensor] = None,
+        **kwargs: Unpack[FlashAttentionKwargs],
     ) -> torch.Tensor:
         """
         Forward pass for LongCat Multi-Token Predictor
@@ -358,6 +384,7 @@ class LongCatMultiTokenPredictor(nn.Module):
                 previous_hidden_states=previous_hidden_states,
                 position_embeddings=position_embeddings,
                 attention_mask=attention_mask,
+                **kwargs,
             )
 
         hidden_states = self.norm(hidden_states)
