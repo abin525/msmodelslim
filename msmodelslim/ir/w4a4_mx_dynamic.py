@@ -65,6 +65,12 @@ class W4A4MXDynamicPerBlockFakeQuantLinear(AutoFakeQuantLinear):
                 f"expected {n_out} x {n_blocks} = {expected_numel} "
                 f"(weight shape {self.weight.shape}, block_size {self.w_mx_finfo.block_size})"
             )
+        expected_ndim = (2, 3)
+        if self.weight_scale.ndim not in expected_ndim:
+            raise SchemaValidateError(
+                f"weight_scale has {self.weight_scale.ndim} dimensions, "
+                f"expected {expected_ndim} (shape {self.weight_scale.shape} vs expected [{n_out}, {n_blocks}] or [{n_out}, {n_blocks}, 1])"
+            )
 
     def __repr__(self) -> str:
         return f"W4A4MXDynamicPerBlockFakeQuantLinear(symmetric={self.w_scheme.symmetric})"
