@@ -139,6 +139,24 @@ class TestRemoveZeroAndShift(unittest.TestCase):
         self.assertEqual(result.dtype, matrix.dtype)
 
 
+class TestMtpPositionIds(unittest.TestCase):
+    def test_get_mtp_position_ids_matches_megatron_roll(self):
+        from msmodelslim.model.deepseek_v3.mtp_quant_module import get_mtp_position_ids
+
+        seq_len = 8
+        position_ids = get_mtp_position_ids(seq_len, torch.device('cpu'))
+        self.assertTrue(torch.equal(position_ids, torch.tensor([[1, 2, 3, 4, 5, 6, 7, 0]])))
+
+    def test_get_mtp_position_ids_avoids_rope_oob_at_max_seq_len(self):
+        from msmodelslim.model.deepseek_v3.mtp_quant_module import get_mtp_position_ids
+
+        seq_len = 512
+        position_ids = get_mtp_position_ids(seq_len, torch.device('cpu'))
+        self.assertEqual(position_ids.max().item(), seq_len - 1)
+        cos = torch.zeros(seq_len, 64)
+        cos[position_ids]  # should not raise IndexError
+
+
 class TestDeepseekV3RMSNorm(unittest.TestCase):
 
     def setUp(self):

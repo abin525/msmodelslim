@@ -52,6 +52,14 @@ def remove_zero_and_shift(matrix):
     return result.to(matrix)
 
 
+def get_mtp_position_ids(seq_len: int, device: torch.device) -> torch.Tensor:
+    """Roll main-model position ids [0..T-1] into [1..T-1, 0] for MTP RoPE."""
+    position_ids = torch.arange(seq_len, dtype=torch.long, device=device)
+    position_ids = torch.roll(position_ids, shifts=-1, dims=-1)
+    position_ids[-1] = 0
+    return position_ids.unsqueeze(0)
+
+
 class SharedHead(nn.Module):
     def __init__(self, config):
         super().__init__()
