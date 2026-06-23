@@ -75,6 +75,7 @@ T_total = T_compute + T_communication + T_sync
 1. **GPTQ 计算以 CPU 为主** — Hessian 的 Cholesky 分解、矩阵求逆等操作主要在 CPU 上执行，NPU AICore 利用率接近 0%。更多 NPU 卡并不加速 CPU 计算。
 2. **通信开销占比大** — 每层都需要 all_gather（直方图同步）+ all_reduce（Hessian 求和），对于 8B 小模型，通信时间占比较高。
 3. **并行粒度粗** — 当前每层作为一个串行单元，层间并行度有限。
+4. **CPU 绑核问题** — 多卡量化时进程可能被限制在单核上运行，导致严重性能退化（见 §5.2）。
 
 ### 2.4 加速比与模型规模的关系
 
@@ -206,7 +207,60 @@ msmodelslim quant \
 - 单卡能装下的模型优先用单卡
 - 使用 `npu-smi info` 监控 AICore 利用率，确认 NPU 是否在有效计算
 
-### 5.2 NPU AICore 利用率为 0%
+### 5.2 多卡进程 CPU 绑核（进程全挤在同一个核）
+
+**现象**：
+- 多卡量化非常慢，甚至比单卡还慢得多
+- `npu-smi info` 显示 AICore(%) = 0%，但各 rank 的 CPU 利用率极高
+- 使用 `taskset -cp <pid>` 检查发现所有 python 进程的 CPU affinity 列表都只有同一个核（如 `0`）
+
+```bash
+# 检查所有 python 进程的 CPU 亲和性
+# 正常：应有多个核，如 0-255
+# 异常：所有进程都只有 0
+for pid in $(pgrep -f python3); do
+  taskset -cp $pid 2>/dev/null
+done | head -10
+
+输出示例（异常）：
+pid 95774's current affinity list: 0    ← 全在 0 号核！
+pid 95862's current affinity list: 0
+pid 95960's current affinity list: 0
+```
+
+**原因**：
+- 多卡量化使用 `mp.spawn` 启动子进程，子进程默认继承父进程的 CPU affinity
+- HCCL（华为集合通信库）在 `dist.init_process_group(backend='hccl')` 初始化时，会尝试对每个 rank 做 CPU 绑核优化
+- 在某些环境中（如 Docker 容器），HCCL 的绑核逻辑可能将所有 rank 都限制到同一个物理核心上
+- `msmodelslim` 代码本身没有调用任何 `taskset` / `sched_setaffinity` 操作
+
+**影响**：
+- 系统有 256 个 CPU 核，但所有进程只使用 1 个核
+- 配置了 `OMP_NUM_THREADS=64` 时，64 个线程在 1 个核上互相抢时间片，上下文切换开销巨大
+- GPTQ 每层时长从正常的数分钟猛增到约 30 分钟
+
+**解决**：
+```bash
+# 1. 确认当前 shell 的 CPU 亲和性是否正常
+taskset -cp $$
+
+# 2. 如果正常（如 0-255），则启动时显式指定亲和性
+taskset -c 0-255 msmodelslim quant \
+  --device npu:0,1,2,3 \
+  ...
+
+# 3. 或者通过环境变量禁用 HCCL 的 CPU 绑核
+export HCCL_BIND_SOCKET=0
+
+# 4. 运行时监控
+watch -n 5 'ps -eo pid,psr,comm | grep python3'
+```
+
+**预防**：
+- 在多卡量化前先检查父进程的 CPU affinity：`taskset -cp $$`
+- 如果只有 0 号核，先手动放开：`taskset -cp 0-255 $$`
+
+### 5.3 NPU AICore 利用率为 0%
 
 **现象**：量化过程中 `npu-smi info` 显示 AICore(%) = 0。
 
