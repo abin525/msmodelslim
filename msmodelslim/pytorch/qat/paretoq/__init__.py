@@ -3,6 +3,13 @@
 
 import importlib.util
 
+
+def _megatron_tp_layers_available() -> bool:
+    try:
+        return importlib.util.find_spec("megatron.core.tensor_parallel.layers") is not None
+    except (ModuleNotFoundError, AttributeError, ValueError):
+        return False
+
 from msmodelslim.pytorch.qat.paretoq.checkpoint import (
     init_missing_paretoq_weight_clip_vals,
     paretoq_module_load_state_dict_wrapper,
@@ -52,7 +59,7 @@ __all__ = [
     "clear_paretoq_runtime_config",
 ]
 
-if importlib.util.find_spec("megatron.core.tensor_parallel.layers") is not None:
+if _megatron_tp_layers_available():
     from msmodelslim.pytorch.qat.paretoq.parallel_linear import (  # noqa: F401
         ParetoQColumnParallelLinear,
         ParetoQRowParallelLinear,
