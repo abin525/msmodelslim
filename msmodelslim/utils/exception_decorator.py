@@ -54,6 +54,9 @@ def get_action_report() -> str:
     return ACTION_REPORT
 
 
+return ACTION_REPORT
+
+
 def _rebuild_exception_handler_callable(
     func: Callable[..., Any],
     receiver: Optional[Any],
