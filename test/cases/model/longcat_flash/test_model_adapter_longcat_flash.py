@@ -458,9 +458,14 @@ class TestLongCatFlashModelAdapter(unittest.TestCase):
             self.assertIsInstance(request_1, ProcessRequest)
             self.assertEqual(request_1.name, 'model.layers.1')
             self.assertEqual(request_1.module, mock_decoder_1)
+            # Layer offload belongs to the runner. At this point the runner may
+            # already have moved decoder 0 to meta, so the adapter must not move it again.
+            mock_decoder_0.to.assert_not_called()
 
             # Send hidden states back and get MTP request
             request_mtp = result.send(mock_hidden_states)
+
+            mock_decoder_1.to.assert_not_called()
 
             # Verify MTP request
             self.assertIsInstance(request_mtp, ProcessRequest)

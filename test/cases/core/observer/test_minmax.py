@@ -99,3 +99,14 @@ class TestMsMinMaxBlockObserver:
         observer.update(x, sync=False)
         min_val, max_val = observer.get_min_max()
         assert torch.allclose(min_val, torch.tensor([2.0, 3.0]))
+
+    def test_runtime_stats_follow_module_offload_without_entering_state_dict(self):
+        observer = MsMinMaxBlockObserver(MinMaxBlockObserverConfig())
+        observer.update(torch.tensor([[1.0, 2.0], [3.0, 4.0]]), sync=False)
+
+        assert observer.state_dict() == {}
+
+        observer.to("meta")
+
+        assert observer.min_val.device.type == "meta"
+        assert observer.max_val.device.type == "meta"

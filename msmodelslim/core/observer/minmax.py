@@ -159,8 +159,10 @@ class MsMinMaxBlockObserver(nn.Module):
     def __init__(self, config: MinMaxBlockObserverConfig):
         super().__init__()
         self.config = config
-        self.min_val = None
-        self.max_val = None
+        # Runtime statistics must follow the owning module during layer-wise
+        # offload, but must not become serialized quantization parameters.
+        self.register_buffer("min_val", None, persistent=False)
+        self.register_buffer("max_val", None, persistent=False)
 
     def update(
         self,
