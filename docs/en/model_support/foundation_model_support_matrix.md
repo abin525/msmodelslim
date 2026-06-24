@@ -609,8 +609,8 @@ The format of the quantization mode name is `W{weight_bit}A{activation_bit}[C{ca
       <td>GLM-5.1</td>
       <td>transformers==5.2.0</td>
       <td>-</td>
-      <td>√ (quick quantization)</td>
-      <td>√ (quick quantization)</td>
+      <td>√</td>
+      <td>√</td>
       <td>-</td>
       <td>√ (quick quantization)</td>
       <td>√ (quick quantization)</td>
