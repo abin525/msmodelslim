@@ -126,11 +126,26 @@ def _prepare_block_tlq_training(
 def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLinear:
     w_q_scheme: QScheme = orig_layer.weight_qconfig.to_scheme()
     group_size = orig_layer.weight_qconfig.ext.get("group_size", -1)
-    scale = torch.tensor(orig_layer.scale).reshape(orig_layer.weight.shape[0], -1)
-    offset = torch.tensor(orig_layer.zp).reshape(orig_layer.weight.shape[0], -1)
+
+    # Per-block MX quantization: ensure scale/offset have the correct per-block shape.
+    # Some TLQ ops (e.g., trainable_smooth) already compute a per-block scale internally,
+    # so orig_layer.scale may already be [out, n_blocks]. Others start from a per-channel
+    # scalar [out, 1] and expand during training.
+    weight = orig_layer.weight
+    out_features, in_features = weight.shape[0], weight.shape[1]
+    block_size = getattr(w_q_scheme.dtype.mx_finfo, "block_size", group_size)
+    scale = torch.tensor(orig_layer.scale)
+    offset = torch.tensor(orig_layer.zp)
+    if block_size is not None and block_size > 0 and scale.numel() == out_features:
+        n_blocks = (in_features + block_size - 1) // block_size
+        scale = scale.reshape(out_features, 1).expand(out_features, n_blocks).contiguous()
+        offset = offset.reshape(out_features, 1).expand(out_features, n_blocks).contiguous()
+    else:
+        scale = scale.reshape(out_features, -1)
+        offset = offset.reshape(out_features, -1)
 
     get_logger().debug(
-        f"Creating fake quantizer: group_size={group_size}, scale_shape={scale.shape}, offset_shape={offset.shape}"
+        f"Creating fake quantizer: block_size={block_size}, scale_shape={scale.shape}, offset_shape={offset.shape}"
     )
 
     w_q_param = QParam(
@@ -143,8 +158,8 @@ def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLine
         },
     )
     x_q_scheme: QScheme = orig_layer.act_qconfig.to_scheme()
-    x_q_param = QParam(scheme=x_q_scheme, ext={})
-    w_q = QStorage(dtype=w_q_scheme.dtype, value=orig_layer.weight)
+    x_q_param = QParam(scheme=x_q_scheme, ext={"axes": -1})
+    w_q = QStorage(dtype=w_q_scheme.dtype, value=weight)
 
     get_logger().debug(f"Fake quantizer parameters: weight_scheme={w_q_scheme}, activation_scheme={x_q_scheme}")
 

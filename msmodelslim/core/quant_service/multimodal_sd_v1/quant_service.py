@@ -219,7 +219,13 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             else:
                 expert_save_path = config.save_path
 
-            final_process_cfg = copy.copy(config.quant_config.spec.process)
+            # ★ Check per_expert config for per-expert processor overrides
+            per_expert = config.quant_config.spec.multimodal_sd_config.per_expert
+            if per_expert and expert_name in per_expert and per_expert[expert_name].process:
+                final_process_cfg = copy.copy(per_expert[expert_name].process)
+                get_logger().info(f"========== Using per-expert process config for {expert_name} ==========")
+            else:
+                final_process_cfg = copy.copy(config.quant_config.spec.process)
 
             if expert_save_path is not None:
                 get_logger().warning("========== QUANTIZATION: Prepare Save Path ==========")
