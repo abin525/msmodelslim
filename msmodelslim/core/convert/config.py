@@ -18,7 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from msmodelslim.core.convert.types import IRKind
 
-# 产品约束：W8A8_MXFP8 权重仅在昇腾 NPU 上运行，落盘须走 AscendV1，不用 HF/compressed_tensors。
 _MXFP8_TARGET_IR = IRKind.W8A8_MXFP8
 _ASCENDV1_DST_FORMATS = frozenset({"ascendv1", "ascendv1_saver"})
 
@@ -85,6 +84,7 @@ class ConvertDefaults(BaseModel):
     src_format: str = "auto"
     dst_format: str = "ascendv1"
     dst_ir: Optional[IRKind] = None
+    on_unknown_source_ir: Literal["raise", "passthrough"] = "raise"
 
 
 class ParallelConfig(BaseModel):

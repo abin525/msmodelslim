@@ -13,12 +13,23 @@ from msmodelslim.processor.convert.mxfp8_quant import MxFp8QuantProcessor
 _REGISTERED = False
 
 
+def register_convert_processor(processor, router: IRRouter | None = None) -> IRRouter:
+    """向指定或默认 IRRouter 注册单个 convert processor。"""
+    r = router or IRRouter.default()
+    r.register_processor(processor)
+    return r
+
+
 def register_convert_processors(router: IRRouter | None = None) -> IRRouter:
     global _REGISTERED
     r = router or IRRouter.default()
     if _REGISTERED and router is None:
         return r
-    for proc in (DequantToFloatProcessor(), Int4PackedToFloatProcessor(), MxFp8QuantProcessor()):
+    for proc in (
+        DequantToFloatProcessor(),
+        Int4PackedToFloatProcessor(),
+        MxFp8QuantProcessor(),
+    ):
         r.register_processor(proc)
     _REGISTERED = True
     return r

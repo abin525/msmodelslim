@@ -36,6 +36,23 @@ from msmodelslim.core.convert.protocol import (
     IVirtualModelTreeBuilder,
 )
 from msmodelslim.core.convert.edges import RouteConstraints, TransformEdge
+from msmodelslim.core.convert.extend import (
+    CheckpointFormatDetector,
+    ConvertExtensionRegistry,
+    ModuleTensorProbe,
+    SourceIRBinding,
+    detect_checkpoint_profile,
+    get_convert_extension_registry,
+    register_auto_route,
+    register_checkpoint_detector,
+    register_convert_capability,
+    register_module_probe,
+    register_quant_mode,
+    register_source_ir_binding,
+    resolve_auto_route,
+    resolve_quant_mode,
+)
+from msmodelslim.core.convert.quant_mode import CheckpointProfile, QuantMode
 from msmodelslim.core.convert.router import IRRouter
 from msmodelslim.core.convert.tasks import IRResult, IRTask, RoutedTask
 from msmodelslim.core.convert.types import (
@@ -68,6 +85,22 @@ __all__ = [
     "ISaveProcessorAdapter",
     "IVirtualModelTreeBuilder",
     "RouteConstraints",
+    "CheckpointFormatDetector",
+    "CheckpointProfile",
+    "ConvertExtensionRegistry",
+    "ModuleTensorProbe",
+    "QuantMode",
+    "SourceIRBinding",
+    "detect_checkpoint_profile",
+    "get_convert_extension_registry",
+    "register_auto_route",
+    "register_checkpoint_detector",
+    "register_convert_capability",
+    "register_module_probe",
+    "register_quant_mode",
+    "register_source_ir_binding",
+    "resolve_auto_route",
+    "resolve_quant_mode",
     "IRRouter",
     "TransformEdge",
     "IRResult",

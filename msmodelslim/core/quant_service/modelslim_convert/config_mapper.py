@@ -26,6 +26,7 @@ from msmodelslim.core.convert.config import (
     WeightMappingRule,
     WeightOpConfig,
 )
+from msmodelslim.core.convert.extend import get_source_ir_binding, merged_auto_tensor_map
 from msmodelslim.core.convert.types import IRKind
 
 
@@ -173,23 +174,10 @@ def _map_convert_ops(ops: List[ConvertOpConfig]) -> List[WeightOpConfig]:
     return mapped
 
 
-# 源 IR -> (source_format, 额外 tensor 绑定)。决定虚拟树如何绑定权重并供 router 选路。
-_SOURCE_IR_BINDINGS: Dict[IRKind, Tuple[str, Dict[str, str]]] = {
-    IRKind.FP8_BLOCK: (
-        "fp8_block",
-        {"weight": "{module}.weight", "weight_scale_inv": "{module}.weight_scale_inv"},
-    ),
-    IRKind.INT4_PACKED: (
-        "int4_per_group",
-        {
-            "weight_packed": "{module}.weight_packed",
-            "weight_scale": "{module}.weight_scale",
-            "weight_shape": "{module}.weight_shape",
-            "bias": "{module}.bias",
-        },
-    ),
-    IRKind.FLOAT: ("bf16", {"weight": "{module}.weight"}),
-}
+# 源 IR -> (source_format, tensor_map)。由 extend 注册表提供，见 detection/builtin.py。
+def _source_ir_binding(ir_kind: IRKind) -> Tuple[str, Dict[str, str]]:
+    binding = get_source_ir_binding(ir_kind)
+    return binding.source_format, dict(binding.tensor_map)
 
 
 def _infer_source_ir(route: Union[List[IRKind], str]) -> Optional[IRKind]:
@@ -210,12 +198,9 @@ def _module_rule_fields_for_route(
         return (
             None,
             None,
-            {
-                "weight": "{module}.weight",
-                "weight_scale_inv": "{module}.weight_scale_inv",
-            },
+            merged_auto_tensor_map(),
         )
-    source_format, tensor_map = _SOURCE_IR_BINDINGS.get(source_ir, _SOURCE_IR_BINDINGS[IRKind.FLOAT])
+    source_format, tensor_map = _source_ir_binding(source_ir)
     return source_format, source_ir, dict(tensor_map)
 
 

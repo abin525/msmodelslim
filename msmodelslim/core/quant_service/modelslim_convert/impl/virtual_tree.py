@@ -27,7 +27,8 @@ from msmodelslim.core.quant_service.modelslim_convert.virtual_module import (
 )
 from msmodelslim.core.convert.catalog import TensorCatalog
 from msmodelslim.core.convert.config import ConvertConfig, ModuleRule
-from msmodelslim.ir.kernels import WEIGHT_SCALE_INV_SUFFIX
+from msmodelslim.core.convert.constants import WEIGHT_SCALE_INV_SUFFIX
+from msmodelslim.core.convert.extend import get_convert_extension_registry, module_path_suffixes
 from msmodelslim.core.convert.protocol import ConvertContext, IVirtualModelTreeBuilder
 from msmodelslim.core.convert.types import IRKind, SourceIR, TensorRef
 from msmodelslim.infra.io.checkpoint_reader import CheckpointReader
@@ -53,19 +54,20 @@ def _candidate_module_paths(catalog_keys: set[str], rule_match: str) -> list[str
     """
     从 catalog key 反推 module_path，再用 fnmatch 过滤。
 
-    处理 ``*.weight`` 与 ``*.weight_packed`` 结尾的 key。后者用于 INT4 packed
-    权重，转换时再通过 ``weight_scale`` / ``weight_shape`` 反量化到 FLOAT。
+    后缀集合来自 ``ConvertExtensionRegistry`` 已注册模式的 ``tensor_aliases``。
     """
     seen: set[str] = set()
     out: list[str] = []
+    suffixes = module_path_suffixes()
     for key in catalog_keys:
         if key.endswith(WEIGHT_SCALE_INV_SUFFIX):
             continue
-        if key.endswith(".weight"):
-            path = key[: -len(".weight")]
-        elif key.endswith(".weight_packed"):
-            path = key[: -len(".weight_packed")]
-        else:
+        path: str | None = None
+        for suffix in suffixes:
+            if key.endswith(suffix):
+                path = key[: -len(suffix)]
+                break
+        if path is None:
             continue
         if path in seen:
             continue
@@ -78,15 +80,10 @@ def _candidate_module_paths(catalog_keys: set[str], rule_match: str) -> list[str
 def _collect_binding_keys(config: ConvertConfig, catalog_keys: set[str]) -> set[str]:
     """汇总 module_rules 需要 enrich 的 checkpoint tensor key。"""
     keys: set[str] = set()
+    suffixes = module_path_suffixes()
     for rule in config.module_rules:
         for path in _candidate_module_paths(catalog_keys, rule.match):
-            weight_key = f"{path}.weight"
-            if weight_key in catalog_keys:
-                keys.add(weight_key)
-            scale_key = path + WEIGHT_SCALE_INV_SUFFIX
-            if scale_key in catalog_keys:
-                keys.add(scale_key)
-            for suffix in (".weight_packed", ".weight_scale", ".weight_shape", ".bias"):
+            for suffix in suffixes:
                 key = f"{path}{suffix}"
                 if key in catalog_keys:
                     keys.add(key)
@@ -104,49 +101,24 @@ def _resolve_bindings(
     catalog_keys: set[str],
 ) -> dict[str, TensorRef]:
     bindings = bind_tensors_for_module(module_path, rule, catalog_keys)
-    weight_key = f"{module_path}.weight"
-    if not bindings and weight_key in catalog_keys:
-        e = catalog.get(weight_key)
-        bindings["weight"] = TensorRef(
-            "weight",
-            weight_key,
-            e.shard,
-            e.dtype,
-            e.shape,
-            meta=dict(e.meta),
-        )
-        inv_key = module_path + WEIGHT_SCALE_INV_SUFFIX
-        if inv_key in catalog_keys:
-            ie = catalog.get(inv_key)
-            bindings["weight_scale_inv"] = TensorRef(
-                "weight_scale_inv",
-                inv_key,
-                ie.shard,
-                ie.dtype,
-                ie.shape,
-            )
-    else:
-        bindings = {k: _fill_ref(v, catalog) for k, v in bindings.items()}
-    if not bindings:
-        packed_key = f"{module_path}.weight_packed"
-        if packed_key in catalog_keys:
-            for logical, suffix in (
-                ("weight_packed", ".weight_packed"),
-                ("weight_scale", ".weight_scale"),
-                ("weight_shape", ".weight_shape"),
-                ("bias", ".bias"),
-            ):
-                key = f"{module_path}{suffix}"
-                if key in catalog_keys:
-                    e = catalog.get(key)
-                    bindings[logical] = TensorRef(
-                        logical,
-                        key,
-                        e.shard,
-                        e.dtype,
-                        e.shape,
-                        meta=dict(e.meta),
-                    )
+    if bindings:
+        return {k: _fill_ref(v, catalog) for k, v in bindings.items()}
+
+    registry = get_convert_extension_registry()
+    merged_map = registry.merged_auto_tensor_map()
+    for logical, pattern in merged_map.items():
+        key = pattern.replace("{module}", module_path)
+        if key in catalog_keys:
+            e = catalog.get(key)
+            if e is not None:
+                bindings[logical] = TensorRef(
+                    logical,
+                    key,
+                    e.shard,
+                    e.dtype,
+                    e.shape,
+                    meta=dict(e.meta),
+                )
     return bindings
 
 
