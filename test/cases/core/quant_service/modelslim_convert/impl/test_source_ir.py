@@ -5,6 +5,11 @@
 msmodelslim.core.quant_service.modelslim_convert.impl.source_ir 模块的单元测试
 """
 
+import json
+from pathlib import Path
+
+import pytest
+
 from msmodelslim.core.convert.config import ConvertConfig, ModuleRule
 from msmodelslim.core.convert.types import IRKind, TensorRef
 from msmodelslim.core.quant_service.modelslim_convert.impl.source_ir import (
@@ -12,6 +17,13 @@ from msmodelslim.core.quant_service.modelslim_convert.impl.source_ir import (
     infer_source_ir,
 )
 from msmodelslim.core.quant_service.modelslim_convert.virtual_module import ModelFreeLinear
+
+
+def _write_config(tmp_path: Path, payload: dict) -> str:
+    model_dir = tmp_path / "model"
+    model_dir.mkdir(parents=True, exist_ok=True)
+    (model_dir / "config.json").write_text(json.dumps(payload), encoding="utf-8")
+    return str(model_dir)
 
 
 class TestInferSourceIr:
@@ -32,7 +44,11 @@ class TestInferSourceIr:
         result = infer_source_ir(mod, config)
         assert result.kind == IRKind.FP8_BLOCK
 
-    def test_infer_source_ir_return_fp8_when_scale_inv_in_bindings(self):
+    def test_infer_source_ir_return_fp8_when_fp8_checkpoint_and_scale_inv(self, tmp_path: Path):
+        model_path = _write_config(
+            tmp_path,
+            {"quantization_config": {"quant_method": "fp8", "fmt": "e4m3"}},
+        )
         mod = ModelFreeLinear(
             full_name="layers.0.q_proj",
             tensor_bindings={
@@ -42,16 +58,53 @@ class TestInferSourceIr:
                 ),
             },
         )
-        config = ConvertConfig(model_path="/m", save_path="/o")
+        config = ConvertConfig(model_path=model_path, save_path="/o")
         result = infer_source_ir(mod, config)
         assert result.kind == IRKind.FP8_BLOCK
+        assert "checkpoint_profile" in result.evidence
 
-    def test_infer_source_ir_return_float_when_weight_only_binding(self):
+    def test_infer_source_ir_return_float_when_fp8_checkpoint_but_unquantized_layer(self, tmp_path: Path):
+        model_path = _write_config(
+            tmp_path,
+            {"quantization_config": {"quant_method": "fp8", "fmt": "e4m3"}},
+        )
         mod = ModelFreeLinear(
             full_name="layers.0.q_proj",
             tensor_bindings={"weight": TensorRef("weight", "layers.0.q_proj.weight", "s0", "bf16", (2, 2))},
         )
-        config = ConvertConfig(model_path="/m", save_path="/o")
+        config = ConvertConfig(model_path=model_path, save_path="/o")
+        result = infer_source_ir(mod, config)
+        assert result.kind == IRKind.FLOAT
+        assert "checkpoint_profile_unquantized_layer" in result.evidence
+
+    def test_infer_source_ir_return_int4_when_ct_checkpoint_and_weight_packed(self, tmp_path: Path):
+        model_path = _write_config(
+            tmp_path,
+            {
+                "quantization_config": {
+                    "quant_method": "compressed-tensors",
+                    "format": "pack-quantized",
+                    "config_groups": {"group_0": {"weights": {"num_bits": 4}}},
+                },
+            },
+        )
+        mod = ModelFreeLinear(
+            full_name="layers.0.q_proj",
+            tensor_bindings={
+                "weight_packed": TensorRef("weight_packed", "layers.0.q_proj.weight_packed", "s0", "int32", (2, 2)),
+            },
+        )
+        config = ConvertConfig(model_path=model_path, save_path="/o")
+        result = infer_source_ir(mod, config)
+        assert result.kind == IRKind.INT4_PACKED
+
+    def test_infer_source_ir_return_float_when_weight_only_binding(self, tmp_path: Path):
+        model_path = _write_config(tmp_path, {})
+        mod = ModelFreeLinear(
+            full_name="layers.0.q_proj",
+            tensor_bindings={"weight": TensorRef("weight", "layers.0.q_proj.weight", "s0", "bf16", (2, 2))},
+        )
+        config = ConvertConfig(model_path=model_path, save_path="/o")
         result = infer_source_ir(mod, config)
         assert result.kind == IRKind.FLOAT
 
@@ -65,3 +118,37 @@ class TestBindTensorsForModule:
         bindings = bind_tensors_for_module("layers.0.q_proj", rule, keys)
         assert "weight" in bindings
         assert bindings["weight"].key == "layers.0.q_proj.weight"
+
+    def test_bind_tensors_for_module_resolve_weight_scale_inv_alias(self):
+        rule = ModuleRule(match="layers.*", tensor_map={"weight_scale": "{module}.weight_scale"})
+        keys = {"layers.0.q_proj.weight_scale_inv"}
+        bindings = bind_tensors_for_module("layers.0.q_proj", rule, keys)
+        assert bindings["weight_scale_inv"].key == "layers.0.q_proj.weight_scale_inv"
+
+
+class TestResolveQuantMode:
+    """测试 checkpoint 级模式识别"""
+
+    def test_resolve_quant_mode_raise_when_unsupported_quant_method(self, tmp_path: Path):
+        from msmodelslim.core.convert.extend import resolve_quant_mode
+
+        model_path = _write_config(tmp_path, {"quantization_config": {"quant_method": "unknown_fmt"}})
+        cfg = json.loads((Path(model_path) / "config.json").read_text(encoding="utf-8"))
+        with pytest.raises(ValueError, match="unsupported quant_method"):
+            resolve_quant_mode(cfg)
+
+    def test_resolve_quant_mode_raise_when_missing_quant_method(self, tmp_path: Path):
+        from msmodelslim.core.convert.extend import resolve_quant_mode
+
+        model_path = _write_config(tmp_path, {"quantization_config": {"format": "pack-quantized"}})
+        cfg = json.loads((Path(model_path) / "config.json").read_text(encoding="utf-8"))
+        with pytest.raises(ValueError, match="missing quant_method"):
+            resolve_quant_mode(cfg)
+
+    def test_resolve_quant_mode_raise_when_gptq_not_supported(self, tmp_path: Path):
+        from msmodelslim.core.convert.extend import resolve_quant_mode
+
+        model_path = _write_config(tmp_path, {"quantization_config": {"quant_method": "gptq", "bits": 4, "sym": True}})
+        cfg = json.loads((Path(model_path) / "config.json").read_text(encoding="utf-8"))
+        with pytest.raises(ValueError, match="unsupported quant_method"):
+            resolve_quant_mode(cfg)

@@ -4,40 +4,61 @@
 """
 虚拟模块源 IR 推断与 tensor 绑定（convert_design.md §5.3.2）。
 
-``infer_source_ir``：module_rule 显式声明优先，否则按 tensor_bindings 启发式判断 FP8_BLOCK / INT4 / FLOAT。
+识别优先级：module_rule 显式声明 → checkpoint 量化模式 → 模块级多证据判定。
 ``bind_tensors_for_module``：将 ``tensor_map`` 模板 ``{module}`` 展开为 catalog 中的实际 key。
 """
 
 from __future__ import annotations
 
 import fnmatch
+import json
+from functools import lru_cache
+from pathlib import Path
 
 from msmodelslim.core.quant_service.modelslim_convert.virtual_module import ModelFreeModule
 from msmodelslim.core.convert.config import ConvertConfig, ModuleRule
-from msmodelslim.ir.kernels import WEIGHT_SCALE_INV_SUFFIX
+from msmodelslim.core.convert.constants import WEIGHT_SCALE_INV_SUFFIX
+from msmodelslim.core.convert.extend import (
+    detect_checkpoint_profile,
+    get_convert_extension_registry,
+    source_format_for_ir,
+)
 from msmodelslim.core.convert.types import IRKind, SourceIR, TensorRef
 
 
 def infer_source_ir(module: ModelFreeModule, config: ConvertConfig) -> SourceIR:
     """解析虚拟模块的源 IR，供 IRRouter 选路。"""
-    for rule in config.module_rules:
-        if fnmatch.fnmatch(module.full_name, rule.match):
-            if rule.source_ir is not None:
-                return SourceIR(kind=rule.source_ir, source_format=rule.source_format, evidence=["module_rule"])
-            if rule.source_format == "fp8_block":
-                return SourceIR(kind=IRKind.FP8_BLOCK, source_format=rule.source_format, evidence=["module_rule"])
+    rule_ir = _source_ir_from_module_rule(module, config)
+    if rule_ir is not None:
+        return rule_ir
 
+    registry = get_convert_extension_registry()
+    model_cfg = _load_model_config(config.model_path)
+    profile = detect_checkpoint_profile(model_cfg)
     bindings = module.tensor_bindings
-    keys = set(bindings.keys())
-    if "weight_scale_inv" in keys or any(k.endswith("scale_inv") for k in keys):
-        return SourceIR(kind=IRKind.FP8_BLOCK, evidence=["weight_scale_inv"])
-    if "weight_packed" in keys:
-        return SourceIR(kind=IRKind.INT4_PACKED, evidence=["weight_packed"])
-    if "weight" in keys and bindings["weight"].dtype and "float8" in bindings["weight"].dtype.lower():
-        return SourceIR(kind=IRKind.FP8_BLOCK, evidence=[bindings["weight"].dtype])
-    if "weight" in keys:
-        return SourceIR(kind=IRKind.FLOAT, evidence=[bindings["weight"].dtype])
-    return SourceIR(kind=IRKind.UNKNOWN, confidence=0.0)
+
+    kind = registry.decide_module_ir(profile, bindings)
+    if kind == IRKind.UNKNOWN:
+        if config.defaults.on_unknown_source_ir == "passthrough":
+            return SourceIR(
+                kind=IRKind.FLOAT,
+                source_format=source_format_for_ir(IRKind.FLOAT),
+                confidence=0.5,
+                evidence=["unknown_passthrough"],
+            )
+        return SourceIR(kind=IRKind.UNKNOWN, confidence=0.0, evidence=list(profile.evidence))
+
+    evidence = ["checkpoint_profile", *profile.evidence]
+    if kind == IRKind.FLOAT and profile.layout != "float":
+        evidence = ["checkpoint_profile_unquantized_layer", *profile.evidence]
+    alias_hits = _alias_evidence(profile.layout, bindings, registry)
+    evidence.extend(alias_hits)
+
+    return SourceIR(
+        kind=kind,
+        source_format=source_format_for_ir(kind),
+        evidence=evidence,
+    )
 
 
 def bind_tensors_for_module(module_path: str, rule: ModuleRule, catalog_keys: set[str]) -> dict[str, TensorRef]:
@@ -48,10 +69,47 @@ def bind_tensors_for_module(module_path: str, rule: ModuleRule, catalog_keys: se
     for logical, pattern in rule.tensor_map.items():
         key = pattern.replace("{module}", module_path)
         if key not in catalog_keys:
-            if logical == "weight_scale":
+            if logical in ("weight_scale", "weight_scale_inv", "scale"):
                 inv = module_path + WEIGHT_SCALE_INV_SUFFIX
                 if inv in catalog_keys:
                     key, logical = inv, "weight_scale_inv"
+            elif logical == "scale":
+                for suffix in ("weight_scale", "scales"):
+                    candidate = f"{module_path}.{suffix}"
+                    if candidate in catalog_keys:
+                        key = candidate
+                        break
         if key in catalog_keys:
             bindings[logical] = TensorRef(logical_name=logical, key=key, shard="", dtype="", shape=())
     return bindings
+
+
+def _source_ir_from_module_rule(module: ModelFreeModule, config: ConvertConfig) -> SourceIR | None:
+    for rule in config.module_rules:
+        if not fnmatch.fnmatch(module.full_name, rule.match):
+            continue
+        if rule.source_ir is not None:
+            return SourceIR(kind=rule.source_ir, source_format=rule.source_format, evidence=["module_rule"])
+        if rule.source_format == "fp8_block":
+            return SourceIR(kind=IRKind.FP8_BLOCK, source_format=rule.source_format, evidence=["module_rule"])
+    return None
+
+
+def _alias_evidence(layout: str, bindings: dict[str, TensorRef], registry) -> list[str]:
+    mode = registry.get_mode_for_layout(layout)
+    if mode is None:
+        return []
+    hits: list[str] = []
+    keys = set(bindings.keys())
+    for logical in mode.quant_marker_logicals:
+        if logical in keys:
+            hits.append(f"alias_hit={logical}")
+    return hits
+
+
+@lru_cache(maxsize=8)
+def _load_model_config(model_path: str) -> dict:
+    cfg_path = Path(model_path) / "config.json"
+    if not cfg_path.is_file():
+        return {}
+    return json.loads(cfg_path.read_text(encoding="utf-8"))

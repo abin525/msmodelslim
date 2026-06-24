@@ -21,6 +21,7 @@ from msmodelslim.core.convert.config import ConvertRule
 from msmodelslim.core.convert.edges import RouteConstraints
 from msmodelslim.core.convert.protocol import ConvertContext, IRTaskBuilder
 from msmodelslim.core.convert.tasks import IRTask
+from msmodelslim.core.convert.types import IRKind
 
 
 class DefaultIRTaskBuilder(IRTaskBuilder):
@@ -41,6 +42,14 @@ class DefaultIRTaskBuilder(IRTaskBuilder):
                 continue
             rule = _match_convert_rule(name, context.config.convert_rules)
             if rule is None or rule.action != "transform":
+                continue
+            if mod.source_ir.kind == IRKind.UNKNOWN:
+                if context.config.defaults.on_unknown_source_ir == "raise":
+                    raise ValueError(
+                        f"Unknown source IR for module {name!r}; "
+                        f"evidence={mod.source_ir.evidence}. "
+                        "Set explicit source_ir in module_rules or defaults.on_unknown_source_ir=passthrough.",
+                    )
                 continue
             if mod.target_ir is None:
                 mod.target_ir = rule.target_ir
