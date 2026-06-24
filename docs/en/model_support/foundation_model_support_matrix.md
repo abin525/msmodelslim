@@ -592,7 +592,7 @@ The format of the quantization mode name is `W{weight_bit}A{activation_bit}[C{ca
       <td>-</td>
     </tr>
     <tr>
-      <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/GLM-5/README.md">GLM5-MOE series</a></strong></td>
+      <td rowspan="2"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/GLM-5/README.md">GLM5-MOE series</a></strong></td>
       <td>GLM-5</td>
       <td>transformers==5.2.0</td>
       <td>-</td>
@@ -601,6 +601,19 @@ The format of the quantization mode name is `W{weight_bit}A{activation_bit}[C{ca
       <td>-</td>
       <td>-</td>
       <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>GLM-5.1</td>
+      <td>transformers==5.2.0</td>
+      <td>-</td>
+      <td>√ (quick quantization)</td>
+      <td>√ (quick quantization)</td>
+      <td>-</td>
+      <td>√ (quick quantization)</td>
+      <td>√ (quick quantization)</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -620,7 +633,7 @@ The format of the quantization mode name is `W{weight_bit}A{activation_bit}[C{ca
       <td>-</td>
     </tr>
     <tr>
-      <td rowspan="3"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/GLM4-MOE/README.md">GLM4-MOE series</a></strong></td>
+      <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/GLM4-MOE/README.md">GLM4-MOE series</a></strong></td>
       <td>GLM-4.7</td>
       <td>transformers==4.57.3</td>
       <td>-</td>
@@ -634,8 +647,18 @@ The format of the quantization mode name is `W{weight_bit}A{activation_bit}[C{ca
       <td>-</td>
     </tr>
     <tr>
-    </tr>
-    <tr>
+      <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/GLM4-MLA/README.md">GLM4-MLA series</a></strong></td>
+      <td>GLM-4.7-Flash</td>
+      <td>transformers==5.3.0</td>
+      <td>-</td>
+      <td>√ (quick quantization, supported only by sglang)</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
     </tr>
     <tr>
       <td rowspan="1"><strong><a href="https://gitcode.com/Ascend/msmodelslim/blob/master/example/HunYuan/README.md">HunYuan series</a></strong></td>
