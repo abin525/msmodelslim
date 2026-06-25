@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 import os
 import argparse
 import sys
+import torch
 from qwen_vl_utils import process_vision_info
 from transformers import Qwen2_5_VLForConditionalGeneration, AutoProcessor, AutoConfig
 
@@ -66,6 +67,9 @@ if __name__ == '__main__':
 
     # 1.加载模型
     device_map = CPU if args.device_type == CPU else "auto"
+    is_npu_w4a8_lowbit = (
+        args.device_type == NPU and args.w_bit == 4 and args.a_bit == 8 and args.is_lowbit
+    )
     model = Qwen2_5_VLForConditionalGeneration.from_pretrained(args.model_path, 
                                                             device_map=device_map, 
                                                             trust_remote_code=args.trust_remote_code,
@@ -137,6 +141,10 @@ if __name__ == '__main__':
     )
     anti_outlier = AntiOutlier(model, calib_data=calib_data, cfg=anti_config)
     anti_outlier.process()
+
+    # NPU W4A8：异常值抑制保持加载 dtype，校准前再转 float32，规避 bf16/fp32 混除
+    if is_npu_w4a8_lowbit and model.dtype != torch.float32:
+        model = model.to(torch.float32)
 
     # 6.模型量化
     quant_config = QuantConfig(
