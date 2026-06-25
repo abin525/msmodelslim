@@ -1,0 +1,39 @@
+apiversion: modelslim_v1
+metadata:
+  config_id: minimax_m3_w8a8_smooth_rot
+  score: 88
+  verified_model_types:
+    - MiniMax-M3
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+default_w8a8_dynamic: &default_w8a8_dynamic
+  act:
+    scope: "per_token"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_channel"
+    dtype: "int8"
+    symmetric: True
+    method: "minmax"
+
+spec:
+  process:
+    - type: "quarot"
+    - type: "iter_smooth"
+      alpha: 0.5
+      scale_min: 1e-5
+      symmetric: True
+      enable_subgraph_type:
+        - 'norm-linear'
+
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
+
+  dataset: "mix_calib.jsonl"

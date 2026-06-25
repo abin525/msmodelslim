@@ -1,0 +1,23 @@
+apiversion: modelslim_v1
+metadata:
+  config_id: minimax_m3_quarot_compare
+  score: 88
+  verified_model_types:
+    - MiniMax-M3
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+spec:
+  process:
+    - type: compare
+      quarot: true
+      inner:
+        type: quarot
+        block_size: 32
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
+  dataset: "mix_calib.jsonl"
