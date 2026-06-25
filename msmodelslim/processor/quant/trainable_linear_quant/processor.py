@@ -29,7 +29,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 from torch import nn
 
 import msmodelslim.ir as qir
-from msmodelslim.ir.qal import QParam, QStorage, QScheme, QABCRegistry
+from msmodelslim.ir.qal import QDType, QParam, QStorage, QScheme, QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.quantizer.linear import LinearQConfig
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
@@ -123,17 +123,29 @@ def _prepare_block_tlq_training(
     return tlq_ops, param_groups
 
 
+_MX_QDTYPES = frozenset({QDType.MXFP4, QDType.MXFP8})
+
+
+def _resolve_per_block_size(w_q_scheme: QScheme, group_size: int) -> int:
+    """Return block/group size for scale expansion, or -1 if not applicable."""
+    if w_q_scheme.dtype in _MX_QDTYPES:
+        return w_q_scheme.dtype.mx_finfo.block_size
+    if group_size > 0:
+        return group_size
+    return -1
+
+
 def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLinear:
     w_q_scheme: QScheme = orig_layer.weight_qconfig.to_scheme()
     group_size = orig_layer.weight_qconfig.ext.get("group_size", -1)
 
-    # Per-block MX quantization: ensure scale/offset have the correct per-block shape.
-    # Some TLQ ops (e.g., trainable_smooth) already compute a per-block scale internally,
-    # so orig_layer.scale may already be [out, n_blocks]. Others start from a per-channel
-    # scalar [out, 1] and expand during training.
+    # Per-block MX (or per-group INT) quantization: ensure scale/offset have the correct
+    # per-block shape. Some TLQ ops (e.g., trainable_smooth) already compute a per-block
+    # scale internally, so orig_layer.scale may already be [out, n_blocks]. Others start
+    # from a per-channel scalar [out, 1] and expand during training.
     weight = orig_layer.weight
     out_features, in_features = weight.shape[0], weight.shape[1]
-    block_size = getattr(w_q_scheme.dtype.mx_finfo, "block_size", group_size)
+    block_size = _resolve_per_block_size(w_q_scheme, group_size)
     scale = torch.tensor(orig_layer.scale)
     offset = torch.tensor(orig_layer.zp)
     if block_size is not None and block_size > 0 and scale.numel() == out_features:
