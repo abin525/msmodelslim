@@ -26,6 +26,10 @@ class TestResolveAutoRoute:
         route = resolve_auto_route(IRKind.FLOAT, IRKind.W8A8_MXFP8)
         assert route == [IRKind.FLOAT, IRKind.W8A8_MXFP8]
 
+    def test_resolve_auto_route_return_gptq_to_float(self):
+        route = resolve_auto_route(IRKind.GPTQ_INT4, IRKind.FLOAT)
+        assert route == [IRKind.GPTQ_INT4, IRKind.FLOAT]
+
     def test_resolve_auto_route_raise_error_when_pair_not_registered(self):
         with pytest.raises(UnsupportedError, match="No auto route"):
             resolve_auto_route(IRKind.INT4_PACKED, IRKind.W8A8_MXFP8)
@@ -57,6 +61,10 @@ class TestResolveQuantMode:
     def test_resolve_quant_mode_return_fp8_mode(self):
         mode = resolve_quant_mode({"quantization_config": {"quant_method": "fp8", "fmt": "e4m3"}})
         assert mode.name == "fp8_block"
+
+    def test_resolve_quant_mode_return_gptq_mode(self):
+        mode = resolve_quant_mode({"quantization_config": {"quant_method": "gptq", "bits": 4, "sym": True}})
+        assert mode.name == "gptq"
 
     def test_resolve_quant_mode_return_float_mode(self):
         mode = resolve_quant_mode({})
