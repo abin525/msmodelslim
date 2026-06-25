@@ -18,9 +18,13 @@
 | 源 IR | 目标 IR | 说明 | 有损/无损 |
 |-------|---------|------|-----------|
 | `FP8_BLOCK` | `FLOAT` | FP8 block 权重反量化为 BF16 | 无损 |
+| `INT4_PACKED` | `FLOAT` | compressed-tensors W4A16 反量化为 BF16 | 无损 |
+| `GPTQ_INT4` | `FLOAT` | GPTQ 4bit（sym=true/false）反量化为 BF16，支持 g_idx / qzeros | 无损 |
 | `FLOAT` | `W8A8_MXFP8` | BF16/FP16 浮点权重离线 MXFP8 量化 | 有损 |
 
-配置 `route: auto` 时，工具会根据 checkpoint 中张量 dtype 与 `weight_scale_inv` 等字段**自动推断源 IR**，并在 IR 图上选择最短转换路径。例如 FP8 block 权重转 MXFP8 时，实际路径为 `FP8_BLOCK → FLOAT → W8A8_MXFP8`。
+配置 `route: auto` 时，工具会根据 `config.json` 的 `quantization_config` 与 safetensors tensor 后缀**自动推断源 IR**，并在 IR 图上选择最短转换路径。例如 FP8 block 权重转 MXFP8 时，实际路径为 `FP8_BLOCK → FLOAT → W8A8_MXFP8`。
+
+扩展新的量化格式或转换路径，请参阅 [权重转换扩展指南](./convert_integration.md)。
 
 **落盘格式约束**：
 

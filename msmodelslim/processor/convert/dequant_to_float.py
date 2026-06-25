@@ -4,7 +4,7 @@
 """
 IR edge: FP8_BLOCK -> FLOAT (bf16 ``nn.Linear``).
 
-Reuses block dequant kernel from ``ir.kernels.fp8_block``.
+Reuses block dequant kernel from ``processor.convert.kernels.fp8_block``.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import torch
 from torch import nn
 
 from msmodelslim.core.quant_service.modelslim_convert.virtual_module import ModelFreeLinear
-from msmodelslim.ir.kernels import WEIGHT_SCALE_INV_SUFFIX, weight_dequant
+from msmodelslim.processor.convert.kernels.fp8_block import WEIGHT_SCALE_INV_SUFFIX, weight_dequant
 from msmodelslim.core.convert.protocol import ConvertContext
 from msmodelslim.core.convert.types import IRKind, LossLevel
 from msmodelslim.processor.convert.base import BaseConvertProcessor

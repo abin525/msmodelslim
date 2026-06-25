@@ -4,7 +4,7 @@
 """
 FP8 per-block checkpoint kernels (E4M3 weight + block ``weight_scale_inv``).
 
-Used by ``processor/convert`` (FP8_BLOCK → FLOAT) and legacy ``model/*/convert_fp8_to_bf16`` scripts.
+Used by ``DequantToFloatProcessor`` (FP8_BLOCK → FLOAT).
 """
 
 from __future__ import annotations

@@ -98,6 +98,53 @@ class TestInferSourceIr:
         result = infer_source_ir(mod, config)
         assert result.kind == IRKind.INT4_PACKED
 
+    def test_infer_source_ir_return_gptq_when_gptq_checkpoint_and_qweight(self, tmp_path: Path):
+        model_path = _write_config(
+            tmp_path,
+            {"quantization_config": {"quant_method": "gptq", "bits": 4, "sym": True}},
+        )
+        mod = ModelFreeLinear(
+            full_name="layers.0.q_proj",
+            tensor_bindings={
+                "qweight": TensorRef("qweight", "layers.0.q_proj.qweight", "s0", "int32", (2, 2)),
+            },
+        )
+        config = ConvertConfig(model_path=model_path, save_path="/o")
+        result = infer_source_ir(mod, config)
+        assert result.kind == IRKind.GPTQ_INT4
+
+    def test_infer_source_ir_distinguish_int4_and_gptq_with_same_dtype(self, tmp_path: Path):
+        int4_path = _write_config(
+            tmp_path / "int4",
+            {
+                "quantization_config": {
+                    "quant_method": "compressed-tensors",
+                    "format": "pack-quantized",
+                    "config_groups": {"group_0": {"weights": {"num_bits": 4}}},
+                },
+            },
+        )
+        gptq_path = _write_config(
+            tmp_path / "gptq",
+            {"quantization_config": {"quant_method": "gptq", "bits": 4, "sym": True}},
+        )
+        int4_mod = ModelFreeLinear(
+            full_name="layers.0.q_proj",
+            tensor_bindings={
+                "weight_packed": TensorRef("weight_packed", "layers.0.q_proj.weight_packed", "s0", "int32", (2, 2)),
+            },
+        )
+        gptq_mod = ModelFreeLinear(
+            full_name="layers.0.q_proj",
+            tensor_bindings={
+                "qweight": TensorRef("qweight", "layers.0.q_proj.qweight", "s0", "int32", (2, 2)),
+            },
+        )
+        int4_result = infer_source_ir(int4_mod, ConvertConfig(model_path=int4_path, save_path="/o"))
+        gptq_result = infer_source_ir(gptq_mod, ConvertConfig(model_path=gptq_path, save_path="/o"))
+        assert int4_result.kind == IRKind.INT4_PACKED
+        assert gptq_result.kind == IRKind.GPTQ_INT4
+
     def test_infer_source_ir_return_float_when_weight_only_binding(self, tmp_path: Path):
         model_path = _write_config(tmp_path, {})
         mod = ModelFreeLinear(
@@ -143,12 +190,4 @@ class TestResolveQuantMode:
         model_path = _write_config(tmp_path, {"quantization_config": {"format": "pack-quantized"}})
         cfg = json.loads((Path(model_path) / "config.json").read_text(encoding="utf-8"))
         with pytest.raises(ValueError, match="missing quant_method"):
-            resolve_quant_mode(cfg)
-
-    def test_resolve_quant_mode_raise_when_gptq_not_supported(self, tmp_path: Path):
-        from msmodelslim.core.convert.extend import resolve_quant_mode
-
-        model_path = _write_config(tmp_path, {"quantization_config": {"quant_method": "gptq", "bits": 4, "sym": True}})
-        cfg = json.loads((Path(model_path) / "config.json").read_text(encoding="utf-8"))
-        with pytest.raises(ValueError, match="unsupported quant_method"):
             resolve_quant_mode(cfg)
