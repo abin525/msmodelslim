@@ -129,6 +129,62 @@ class Int4PackedQuantMode(QuantMode):
         )
 
 
+@dataclass
+class GptqQuantMode(QuantMode):
+    name: str = "gptq"
+    quant_method: str = "gptq"
+    source_ir: IRKind = IRKind.GPTQ_INT4
+    layout: str = "gptq"
+    source_format: str = "gptq_int4"
+    tensor_aliases: dict[str, frozenset[str]] = field(
+        default_factory=lambda: {
+            "qweight": frozenset({"qweight"}),
+            "scales": frozenset({"scales", "weight_scale"}),
+            "qzeros": frozenset({"qzeros", "weight_zero_point"}),
+            "g_idx": frozenset({"g_idx", "weight_g_idx"}),
+            "bias": frozenset({"bias"}),
+        },
+    )
+    quant_marker_logicals: frozenset[str] = field(
+        default_factory=lambda: frozenset({"qweight"}),
+    )
+
+    def validate_config(self, cfg: dict, qcfg: dict | None) -> None:
+        if qcfg is None:
+            raise ValueError("quantization_config is required for gptq convert")
+        bits = int(qcfg.get("bits", 0))
+        if bits != 4:
+            raise ValueError(f"unsupported gptq bits: {bits!r}; only 4-bit is supported for convert")
+
+    def build_profile(self, cfg: dict, qcfg: dict | None) -> CheckpointProfile:
+        if qcfg is None:
+            raise ValueError("quantization_config is required for gptq convert")
+        bits = int(qcfg.get("bits", 4))
+        sym = _resolve_gptq_symmetric(qcfg)
+        return CheckpointProfile(
+            layout=self.layout,
+            quant_method=self.quant_method,
+            num_bits=bits,
+            sym=sym,
+            desc_act=bool(qcfg.get("desc_act", False)),
+            group_size=int(qcfg.get("group_size", 128)),
+            evidence=(
+                "quant_method=gptq",
+                f"bits={bits}",
+                f"sym={sym}",
+                f"desc_act={bool(qcfg.get('desc_act', False))}",
+            ),
+        )
+
+
+def _resolve_gptq_symmetric(qcfg: dict) -> bool:
+    if "sym" in qcfg:
+        return bool(qcfg["sym"])
+    if "symmetric" in qcfg:
+        return bool(qcfg["symmetric"])
+    return True
+
+
 def register_builtin_extensions(registry: ConvertExtensionRegistry | None = None) -> None:
     from msmodelslim.core.convert.extend import get_convert_extension_registry
 
@@ -136,7 +192,7 @@ def register_builtin_extensions(registry: ConvertExtensionRegistry | None = None
     if reg._builtin_loaded:
         return
 
-    for mode in (FloatQuantMode(), Fp8BlockQuantMode(), Int4PackedQuantMode()):
+    for mode in (FloatQuantMode(), Fp8BlockQuantMode(), Int4PackedQuantMode(), GptqQuantMode()):
         reg.register_quant_mode(mode)
 
     reg.register_source_ir_binding(
@@ -163,12 +219,26 @@ def register_builtin_extensions(registry: ConvertExtensionRegistry | None = None
         ),
     )
     reg.register_source_ir_binding(
+        IRKind.GPTQ_INT4,
+        SourceIRBinding(
+            source_format="gptq_int4",
+            tensor_map={
+                "qweight": "{module}.qweight",
+                "scales": "{module}.scales",
+                "qzeros": "{module}.qzeros",
+                "g_idx": "{module}.g_idx",
+                "bias": "{module}.bias",
+            },
+        ),
+    )
+    reg.register_source_ir_binding(
         IRKind.FLOAT,
         SourceIRBinding(source_format="bf16", tensor_map={"weight": "{module}.weight"}),
     )
 
     reg.register_auto_route(IRKind.FP8_BLOCK, IRKind.FLOAT, [IRKind.FP8_BLOCK, IRKind.FLOAT])
     reg.register_auto_route(IRKind.INT4_PACKED, IRKind.FLOAT, [IRKind.INT4_PACKED, IRKind.FLOAT])
+    reg.register_auto_route(IRKind.GPTQ_INT4, IRKind.FLOAT, [IRKind.GPTQ_INT4, IRKind.FLOAT])
     reg.register_auto_route(
         IRKind.FP8_BLOCK,
         IRKind.W8A8_MXFP8,
