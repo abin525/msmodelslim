@@ -171,6 +171,13 @@ class ConvertExtensionRegistry:
         self._ensure_builtin()
         return self._layout_modes.get(layout)
 
+    def get_mode_for_source_ir(self, ir_kind: IRKind) -> QuantMode | None:
+        self._ensure_builtin()
+        for mode in self._quant_modes.values():
+            if mode.source_ir == ir_kind:
+                return mode
+        return None
+
     def resolve_quant_mode(self, cfg: dict) -> QuantMode:
         self._ensure_builtin()
         qcfg = cfg.get("quantization_config")
@@ -239,6 +246,21 @@ class ConvertExtensionRegistry:
         for probe in self._module_probes:
             kind = probe.probe(bindings)
             if kind is not None:
+                return kind
+        return None
+
+    def infer_module_ir_from_bindings(self, bindings: dict[str, TensorRef]) -> IRKind | None:
+        """无 checkpoint 量化配置时，仅凭模块 tensor_bindings 推断源 IR。"""
+        self._ensure_builtin()
+        probed = self.probe_module_bindings(bindings)
+        if probed is not None:
+            return probed
+        stub = CheckpointProfile(layout="float")
+        for mode in self._layout_modes.values():
+            if mode.layout == "float":
+                continue
+            kind = mode.decide_module_ir(stub, bindings)
+            if kind not in (IRKind.UNKNOWN, IRKind.FLOAT):
                 return kind
         return None
 

@@ -18,7 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 
-GPTQ int4 -> FLOAT convert processor tests.
+msmodelslim.processor.convert.kernels.gptq_int4 模块的单元测试
 """
 
 from __future__ import annotations
@@ -36,8 +36,10 @@ from msmodelslim.processor.convert.kernels.gptq_int4 import (
 )
 
 
-class TestGptqDequant:
-    def test_gptq_dequant_symmetric_without_qzeros(self):
+class TestGptqDequantToLinearWeight:
+    """测试 gptq_dequant_to_linear_weight 函数"""
+
+    def test_gptq_dequant_to_linear_weight_return_float_weight_when_symmetric_without_qzeros(self):
         in_features, out_features, group_size = 128, 64, 32
         num_groups = in_features // group_size
         qweight = torch.zeros(in_features // 8, out_features, dtype=torch.int32)
@@ -58,7 +60,7 @@ class TestGptqDequant:
         assert weight.dtype == torch.float32
         assert torch.allclose(weight[0, 0], torch.tensor(0.0), atol=1e-4)
 
-    def test_gptq_dequant_symmetric_ignores_qzeros_placeholder(self):
+    def test_gptq_dequant_to_linear_weight_return_same_result_when_symmetric_with_qzeros_placeholder(self):
         """sym=true 时即使 checkpoint 带 qzeros 占位，也不走 qzeros 路径。"""
         in_features, out_features, group_size = 128, 64, 32
         num_groups = in_features // group_size
@@ -89,7 +91,7 @@ class TestGptqDequant:
         )
         assert torch.allclose(with_qzeros, without_qzeros, rtol=0, atol=1e-4)
 
-    def test_gptq_dequant_asymmetric_requires_qzeros(self):
+    def test_gptq_dequant_to_linear_weight_raise_value_error_when_asymmetric_without_qzeros(self):
         qweight = torch.zeros(16, 8, dtype=torch.int32)
         scales = torch.ones(4, 8, dtype=torch.float16)
         g_idx = torch.zeros(128, dtype=torch.int32)
@@ -104,8 +106,8 @@ class TestGptqDequant:
                 quant_cfg={},
             )
 
-    def test_gptq_dequant_matches_original_bf16_fused_expert(self):
-        """与原始 BF16  fused expert 权重对比（Qwen3.5 MoE gate/up/down）。"""
+    def test_gptq_dequant_to_linear_weight_match_bf16_reference_when_fused_expert_checkpoint_given(self):
+        """与原始 BF16 fused expert 权重对比（Qwen3.5 MoE gate/up/down）。"""
         bf16_path = Path("/data/models/Qwen3.5-35B-A3B")
         gptq_path = Path("/data/models/Qwen3.5-35B-A3B-GPTQ-Int4")
         if not bf16_path.is_dir() or not gptq_path.is_dir():
@@ -159,7 +161,7 @@ class TestGptqDequant:
             assert cos >= 0.98, f"{proj}: cosine {cos:.4f} too low vs original BF16"
             assert max_diff <= 0.05, f"{proj}: max_diff {max_diff:.4f} too large vs original BF16"
 
-    def test_gptq_dequant_asymmetric_uses_qzeros(self):
+    def test_gptq_dequant_to_linear_weight_return_expected_weight_when_asymmetric_with_qzeros(self):
         qweight = torch.zeros(16, 8, dtype=torch.int32)
         qweight[0, 0] = (3 << 0) | (5 << 4)
         scales = torch.ones(4, 8, dtype=torch.float32) * 2.0

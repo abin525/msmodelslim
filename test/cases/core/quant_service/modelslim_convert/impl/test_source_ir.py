@@ -79,6 +79,21 @@ class TestInferSourceIr:
         assert result.kind == IRKind.FP8_BLOCK
         assert "checkpoint_profile" in result.evidence
 
+    def test_infer_source_ir_return_fp8_when_scale_inv_in_bindings_without_config(self):
+        mod = ModelFreeLinear(
+            full_name="layers.0.q_proj",
+            tensor_bindings={
+                "weight": TensorRef("weight", "layers.0.q_proj.weight", "s0", "float8_e4m3fn", (2, 2)),
+                "weight_scale_inv": TensorRef(
+                    "weight_scale_inv", "layers.0.q_proj.weight_scale_inv", "s0", "bf16", (1, 1)
+                ),
+            },
+        )
+        config = ConvertConfig(model_path="/m", save_path="/o")
+        result = infer_source_ir(mod, config)
+        assert result.kind == IRKind.FP8_BLOCK
+        assert "module_bindings" in result.evidence
+
     def test_infer_source_ir_return_float_when_fp8_checkpoint_but_unquantized_layer(self, tmp_path: Path):
         model_path = _write_config(
             tmp_path,

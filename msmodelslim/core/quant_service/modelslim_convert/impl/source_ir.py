@@ -54,6 +54,13 @@ def infer_source_ir(module: ModelFreeModule, config: ConvertConfig) -> SourceIR:
     bindings = module.tensor_bindings
 
     kind = registry.decide_module_ir(profile, bindings)
+    binding_inferred = False
+    if kind == IRKind.FLOAT and profile.layout == "float":
+        binding_kind = registry.infer_module_ir_from_bindings(bindings)
+        if binding_kind is not None:
+            kind = binding_kind
+            binding_inferred = True
+
     if kind == IRKind.UNKNOWN:
         if config.defaults.on_unknown_source_ir == "passthrough":
             return SourceIR(
@@ -64,10 +71,16 @@ def infer_source_ir(module: ModelFreeModule, config: ConvertConfig) -> SourceIR:
             )
         return SourceIR(kind=IRKind.UNKNOWN, confidence=0.0, evidence=list(profile.evidence))
 
-    evidence = ["checkpoint_profile", *profile.evidence]
-    if kind == IRKind.FLOAT and profile.layout != "float":
-        evidence = ["checkpoint_profile_unquantized_layer", *profile.evidence]
-    alias_hits = _alias_evidence(profile.layout, bindings, registry)
+    if binding_inferred:
+        mode = registry.get_mode_for_source_ir(kind)
+        layout = mode.layout if mode is not None else profile.layout
+        evidence = ["module_bindings", *profile.evidence]
+    else:
+        layout = profile.layout
+        evidence = ["checkpoint_profile", *profile.evidence]
+        if kind == IRKind.FLOAT and profile.layout != "float":
+            evidence = ["checkpoint_profile_unquantized_layer", *profile.evidence]
+    alias_hits = _alias_evidence(layout, bindings, registry)
     evidence.extend(alias_hits)
 
     return SourceIR(
