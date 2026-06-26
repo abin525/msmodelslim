@@ -6,7 +6,7 @@
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://modelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)。
 - transformers版本需要配置安装5.3.0版本：
 
   ```bash
@@ -27,7 +27,7 @@
 
 ## 一键量化生成量化权重
 
-一键量化命令参考[《一键量化使用指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/)。
+一键量化命令参考[《一键量化使用指南》](https://modelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/)。
 
 ### <span id="glm-47-flash-w8a8量化">GLM-4.7-Flash 一键量化命令示例</span>
 
