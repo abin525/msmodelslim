@@ -17,7 +17,7 @@
 
 | 模型系列 | 模型版本 | HuggingFace链接 | W4A4 MXFP4 | W8A8 MXFP8 | 稀疏量化 | KV Cache | 量化命令 |
 |---------|---------|----------------|------------|------------|---------|----------|----------|
-| **LongCat-Flash** | LongCat-Flash-Chat | [LongCat-Flash-Chat](https://huggingface.co/LongCat-AI/LongCat-Flash-Chat) | ✅ |  |  |  | [W4A4 MXFP4](#longcat-flash-chat-w4a4-mxfp4量化) |
+| **LongCat-Flash** | LongCat-Flash-Chat | [LongCat-Flash-Chat](https://huggingface.co/meituan-longcat/LongCat-Flash-Chat) | ✅ |  |  |  | [W4A4 MXFP4](#longcat-flash-chat-w4a4-mxfp4量化) |
 
 >[!NOTE]
 >
