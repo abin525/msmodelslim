@@ -153,8 +153,9 @@ def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLine
         scale = scale.reshape(out_features, 1).expand(out_features, n_blocks).contiguous()
         offset = offset.reshape(out_features, 1).expand(out_features, n_blocks).contiguous()
     else:
-        scale = scale.reshape(out_features, -1)
-        offset = offset.reshape(out_features, -1)
+        # Align with autoround: per-channel scale is 1D so ascendv1 export unsqueeze(-1) yields (out, 1).
+        scale = scale.reshape(out_features, -1).squeeze(1)
+        offset = offset.reshape(out_features, -1).squeeze(1)
 
     get_logger().debug(
         f"Creating fake quantizer: block_size={block_size}, scale_shape={scale.shape}, offset_shape={offset.shape}"
