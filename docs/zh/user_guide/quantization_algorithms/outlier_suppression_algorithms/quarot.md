@@ -188,6 +188,45 @@ spec:
 | down_proj_online_layers | 指定使用在线旋转的down层 | `array[int]` | 用于指定哪些层的down_proj使用在线旋转，类型为由层索引组成的列表        | `[]`       |
 | export_extra_info       | 是否导出全局旋转信息     | `bool`       | 为 True 时注入相应 HookIR；若使用 ascend_v1_saver，会在量化权重路径下生成 optional 目录保存额外 safetensors（含 QuaRot 全局旋转矩阵），并在 quant_model_description.json 中追加描述字段；为 False 则不导出 | `True`     |
 
+### 离线自检配置
+
+QuaRot提供`quarot_self_check`处理器，用于在不修改模型权重的情况下读取适配器的旋转映射，检查期望旋转目标是否存在，并把旋转目标摘要写入Context。该能力适合在适配DeepSeek-V3/R1等模型时快速发现`get_rotate_map`漏配、目标名拼写错误或旋转方向异常等问题。
+
+YAML配置示例如下：
+
+```yaml
+spec:
+  process:
+    - type: "quarot_self_check"          # 固定为 `quarot_self_check`，用于指定QuaRot离线自检处理器。
+      block_size: -1                     # 与QuaRot处理器保持一致，取值范围为-1或大于0的2的幂。
+      expected_targets:                  # 可选，列出必须出现在旋转映射中的模块名。
+        - "model.layers.0.self_attn.q_a_proj"
+        - "model.layers.0.self_attn.o_proj"
+      compare_targets:                   # 可选，限定需要采集并对比hidden state的线性层范围。
+        - "model.layers.0.self_attn.q_a_proj"
+      fail_on_missing: True              # 为True时，如果expected_targets中存在漏配目标，则直接报错。
+      atol: 1.0e-5                       # hidden state反旋转比对的绝对误差阈值。
+      rtol: 1.0e-5                       # hidden state反旋转比对的相对误差阈值。
+```
+
+字段说明如下：
+
+| 字段名           | 作用             | 类型            | 说明                                           | 默认值                  |
+|---------------|----------------|---------------|----------------------------------------------|----------------------|
+| type          | 处理器类型标识        | `string`      | 固定值，用于标识这是QuaRot离线自检处理器                    | `"quarot_self_check"` |
+| block_size    | 旋转矩阵的对角块大小     | `int`         | 与QuaRot处理器含义一致，取值范围为-1或大于0的2的幂             | `-1`                 |
+| expected_targets | 期望旋转目标列表       | `array[string]` | 可选，填写必须由适配器返回的模块名，用于定位漏配目标                | `[]`                 |
+| compare_targets | hidden state对比范围    | `array[string]` | 可选，填写需要采集并对比的线性层模块名；为空时默认按QuaRot旋转目标采集 | `[]`                 |
+| fail_on_missing | 漏配时是否报错        | `bool`        | 为True时，发现`expected_targets`漏配会抛出异常；为False时仅记录告警 | `False`              |
+| atol          | 绝对误差阈值         | `float`       | 用于`check_quarot_hidden_states`反旋转比对                | `1.0e-5`             |
+| rtol          | 相对误差阈值         | `float`       | 用于`check_quarot_hidden_states`反旋转比对                | `1.0e-5`             |
+
+如果需要对已采集的hidden state做离线校验，可调用`check_quarot_hidden_states`。该接口会按旋转方向对量化/旋转后的hidden state执行反旋转，并与参考hidden state比较；当旋转配置缺失、hidden state缺失、维度不匹配或反旋转后误差超过阈值时，会在返回结果的`anomalies`字段中给出异常目标和原因，并通过日志输出异常点位。
+
+如果需要使用自构建dummy数据执行前向并采集线性层输出，可调用`check_models_hidden_states`。该接口会基于`compare_targets`或QuaRot旋转目标注册线性层forward hook，分别运行参考模型和QuaRot处理后模型的dummy前向，再执行反旋转对比，适合在接入DeepSeek-V3/R1等模型时缩短“生成权重后再接推理框架验证”的排查链路。若`compare_targets`中配置的模块未被采集到，接口会返回`missing_reference_hidden_state`或`missing_rotated_hidden_state`异常，避免配置错误时误判为通过。
+
+自检能力的本地验证范围和复验命令可参考[QuaRot离线自检自验报告](./quarot_self_check_test_report.md)。
+
 ## 模型适配
 
 ### 接口与数据结构
