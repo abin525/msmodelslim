@@ -57,6 +57,11 @@ class TestIsAllowedIp:
         """IPv6 链路本地地址应判定为允许"""
         assert req_module._is_allowed_ipv6("fe80::1") is True
 
+    def test_is_allowed_ipv6_return_true_when_documentation_prefix(self):
+        """RFC 9637 文档前缀 3fff::/20 应判定为允许"""
+        assert req_module._is_allowed_ipv6("3fff::1") is True
+        assert req_module._is_allowed_ipv6("3fff:0058:0212::1") is True
+
     def test_is_allowed_ipv6_return_false_when_public(self):
         """公网 IPv6 应判定为不允许"""
         assert req_module._is_allowed_ipv6("2001:4860:4860::8888") is False
@@ -101,6 +106,10 @@ class TestValidateSafeHost:
     def test_validate_safe_host_return_private_when_rfc1918(self):
         """内网 IP 应通过校验"""
         assert req_module.validate_safe_host("10.1.2.3") == "10.1.2.3"
+
+    def test_validate_safe_host_return_ipv6_when_documentation_prefix(self):
+        """3fff::/20 文档 IPv6 应通过校验"""
+        assert req_module.validate_safe_host("3fff:0058:0212::1") == "3fff:58:212::1"
 
     def test_validate_safe_host_raises_when_public_ip(self):
         """公网 IP 应抛出 SecurityError"""
