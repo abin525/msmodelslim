@@ -31,7 +31,7 @@ pip install transformers==4.43.1
 
 ### 2.5 准备校准数据
 
-传统量化方式需要准备校准数据文件（`.jsonl` 格式），用于量化过程中的校准。示例数据文件位于 `example/common/` 目录下，如 `boolq.jsonl`、`teacher_qualification.jsonl` 等。
+传统量化方式需要准备校准数据文件（`.jsonl` 格式），用于量化过程中的校准。示例数据文件位于 [`example/common/`](../../../example/common/) 目录下，如 [`boolq.jsonl`](../../../example/common/boolq.jsonl)、[`teacher_qualification.jsonl`](../../../example/common/teacher_qualification.jsonl) 等。
 
 ## 3. 量化方式选择
 
@@ -115,8 +115,8 @@ python3 example/Qwen/quant_qwen.py \
 
 **说明：**
 
-- 不同模型的量化脚本位于 `example/` 目录下对应的模型子目录中，如 `example/Qwen/quant_qwen.py`、`example/Llama/quant_llama.py` 等
-- 各模型的具体量化参数和最佳实践请参考对应模型目录下的 README.md 文件
+- 不同模型的量化脚本位于 [`example/`](../../../example/) 目录下对应的模型子目录中，如 [`example/Qwen/quant_qwen.py`](../../../example/Qwen/quant_qwen.py)、[`example/Llama/quant_llama.py`](../../../example/Llama/quant_llama.py) 等。
+- 各模型的具体量化参数和最佳实践请参考对应模型目录下的 README.md 文件。
 - 如果需要使用 NPU 多卡量化，请先配置环境变量：
 
   ```shell
@@ -242,8 +242,8 @@ for output in outputs:
 
 可通过[大模型支持矩阵](../user_guide/model_support/foundation_model_support_matrix.md)查看不同模型的支持情况：
 
-- 标记了`一键量化`的模型支持一键量化方式
-- 所有在 `example/` 目录下有量化脚本的模型都支持传统量化方式
+- 标记了`一键量化`的模型支持一键量化方式。
+- 所有在 [`example/`](../../../example/) 目录下有量化脚本的模型都支持传统量化方式。
 
 ### 6.2 大模型量化建议
 
