@@ -147,6 +147,8 @@ flowchart TB
 
 ### 接入步骤
 
+按以下步骤为量化算法接入多卡量化完备性支持：
+
 1. **声明支持**：重写 `support_distributed()` 返回 `True`（基类默认为 `False`）。
 2. **注入 DistHelper**：在 `preprocess` 创建并注入 Observer / StatsCollector 等组件。
 3. **识别需全局一致的量**：明确本算法中哪些变量（如激活值统计量/量化参数/平滑系数）需要在各 rank 上保持一致。
@@ -278,13 +280,13 @@ with DistributedTaskScheduler(self.model, disable_parallel=True) as scheduler:
 
 ### 接入步骤
 
-**前置**：先完成 [完备性支持：接入多卡量化](#完备性支持接入多卡量化) 的适配和验证。
+1. 先完成 [完备性支持：接入多卡量化](#完备性支持接入多卡量化) 的适配和验证。
 
-1. **封装子任务函数（`fn`）**：将可拆分逻辑封装为 Processor 方法（如 `self._worker_fn`）。
+2. **封装子任务函数（`fn`）**：将可拆分逻辑封装为 Processor 方法（如 `self._worker_fn`）。
 
-2. **提交任务（`submit`）**：在 `with DistributedTaskScheduler(self.model, ...)` 内通过 `submit` 方法提交任务。
+3. **提交任务（`submit`）**：在 `with DistributedTaskScheduler(self.model, ...)` 内通过 `submit` 方法提交任务。
 
-3. **执行调度（`run`）**：各 rank 在同一 `with` 中完成全部 `submit` 后调用 `scheduler.run()`，由 DTS 自动分发并执行子任务，调用同步方法。
+4. **执行调度（`run`）**：各 rank 在同一 `with` 中完成全部 `submit` 后调用 `scheduler.run()`，由 DTS 自动分发并执行子任务，调用同步方法。
 
 **注意事项**
 
