@@ -53,6 +53,8 @@ __all__ = [
     "FloatSparseProcessor",
     "QuaRotProcessorConfig",
     "QuaRotProcessor",
+    "QuaRotSelfCheckProcessorConfig",
+    "QuaRotSelfCheckProcessor",
     'FlatQuantProcessorConfig',
     'FlatQuantProcessor',
     "AWQProcessorConfig",
@@ -86,7 +88,12 @@ from .quant.attention import DynamicCacheProcessorConfig, DynamicCacheQuantProce
 from .quant.autoround import AutoroundQuantProcessor
 from .quant.fa3 import FA3QuantProcessorConfig, FA3QuantProcessor
 from .quant.linear import LinearProcessorConfig, LinearQuantProcessor
-from .quarot import QuaRotProcessor, QuaRotProcessorConfig
+from .quarot import (
+    QuaRotProcessor,
+    QuaRotProcessorConfig,
+    QuaRotSelfCheckProcessor,
+    QuaRotSelfCheckProcessorConfig,
+)
 from .adapt_rotation import AdaptRotationProcessor, AdaptRotationProcessorConfig
 from .sparse.float_sparse import FloatSparseProcessorConfig, FloatSparseProcessor
 from .flat_quant import FlatQuantProcessorConfig, FlatQuantProcessor
