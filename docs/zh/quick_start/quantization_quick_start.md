@@ -31,7 +31,7 @@ pip install transformers==4.43.1
 
 ### 2.5 准备校准数据
 
-传统量化方式需要准备校准数据文件（`.jsonl` 格式），用于量化过程中的校准。示例数据文件位于 `example/common/` 目录下，如 `boolq.jsonl`、`teacher_qualification.jsonl` 等。
+传统量化方式需要准备校准数据文件（`.jsonl` 格式），用于量化过程中的校准。示例数据文件位于 [`example/common/`](../../../example/common/) 目录下，如 [`boolq.jsonl`](../../../example/common/boolq.jsonl)、[`teacher_qualification.jsonl`](../../../example/common/teacher_qualification.jsonl) 等。
 
 ## 3. 量化方式选择
 
@@ -115,8 +115,8 @@ python3 example/Qwen/quant_qwen.py \
 
 **说明：**
 
-- 不同模型的量化脚本位于 `example/` 目录下对应的模型子目录中，如 `example/Qwen/quant_qwen.py`、`example/Llama/quant_llama.py` 等
-- 各模型的具体量化参数和最佳实践请参考对应模型目录下的 README.md 文件
+- 不同模型的量化脚本位于 [`example/`](../../../example/) 目录下对应的模型子目录中，如 [`example/Qwen/quant_qwen.py`](../../../example/Qwen/quant_qwen.py)、[`example/Llama/quant_llama.py`](../../../example/Llama/quant_llama.py) 等。
+- 各模型的具体量化参数和最佳实践请参考对应模型目录下的 README.md 文件。
 - 如果需要使用 NPU 多卡量化，请先配置环境变量：
 
   ```shell
@@ -242,8 +242,8 @@ for output in outputs:
 
 可通过[大模型支持矩阵](../user_guide/model_support/foundation_model_support_matrix.md)查看不同模型的支持情况：
 
-- 标记了`一键量化`的模型支持一键量化方式
-- 所有在 `example/` 目录下有量化脚本的模型都支持传统量化方式
+- 标记了`一键量化`的模型支持一键量化方式。
+- 所有在 [`example/`](../../../example/) 目录下有量化脚本的模型都支持传统量化方式。
 
 ### 6.2 大模型量化建议
 
@@ -262,16 +262,16 @@ for output in outputs:
 
 A: 可以尝试以下方法：
 
-1. 使用逐层量化，在一键量化中默认生效，传统量化中不支持
-2. 使用 CPU 进行量化（`--device cpu` 或 `--device_type cpu`，速度较慢但显存占用低）
+1. 使用逐层量化，在一键量化中默认生效，传统量化中不支持。
+2. 使用 CPU 进行量化（`--device cpu` 或 `--device_type cpu`，速度较慢但显存占用低）。
 
 **Q: 量化后的模型精度下降明显怎么办？**
 
 A: 可以尝试：
 
-1. 使用更高精度的量化类型（如从 w4a8 改为 w8a8）
-2. 参考 `msmodelslim/lab_practice`路径下模型对应的最佳实践配置
-3. 检查离群值抑制算法、量化策略、校准数据集等是否合适，参考[量化精度调优指南](../case_studies/quantization_precision_tuning_guide.md)
+1. 使用更高精度的量化类型（如从 w4a8 改为 w8a8）。
+2. 参考 [`msmodelslim/lab_practice`](../../../lab_practice/) 路径下模型对应的最佳实践配置。
+3. 检查离群值抑制算法、量化策略、校准数据集等是否合适，参考[量化精度调优指南](../case_studies/quantization_precision_tuning_guide.md)。
 
 **Q: 如何验证量化效果？**
 
@@ -281,12 +281,12 @@ A: 可以使用推理框架在线/离线推理，在相同输入下对比量化�
 
 A: 量化方式选择建议：
 
-- 如果模型支持一键量化，建议使用一键量化
-- 如果模型不支持一键量化，建议使用传统量化（已停止演进）
+- 如果模型支持一键量化，建议使用一键量化。
+- 如果模型不支持一键量化，建议使用传统量化（已停止演进）。
 
 **Q: 一键量化和传统量化生成的权重文件有什么区别？**
 
 A: 两种方式生成的权重文件格式相同，都可以用于推理。主要区别在于：
 
-- 一键量化使用最佳实践配置，可能包含一些优化
+- 一键量化使用最佳实践配置，可能包含一些优化。
 - 传统量化支持生成MindIE推理框架独占格式，可用于老版本兼容；一键量化支持AscendV1格式（关于该格式的更多信息，请参考 [AscendV1Config](../../../msmodelslim/core/quant_service/modelslim_v1/save/ascendv1.py) 中的说明），可用于多框架（MindIE、vllm-ascend、SGLang）使用。
