@@ -57,11 +57,15 @@ DualScale 方案通过两个量化器协同实现双尺度量化，两者均通�
 1. **权重双尺度量化器**（`MXWeightDualScaleMinmax`，继承 `AutoWeightQuantizer`）：在权重初始化阶段完成静态量化。
    - 内层封装一个 `QScope.PER_BLOCK` 的 mxfp4 量化器，用于执行内层 block 量化。
    - `init_weight` 流程：
-     - 按 `axes` 与 `dual_block_size` 将权重重塑为块状；
-     - 通过 `MsMinMaxBlockObserver` 统计每个外层块的最大值，计算外层尺度 $S_{dual\_w} = \frac{\max(|W_{block}|)}{\text{MXFP4\_MAX\_NORMAL}}$（其中 `MXFP4_MAX_NORMAL = 6.0`）；
-     - 权重除以 $S_{dual\_w}$ 后交由内层量化器进行 mxfp4 量化存储；
-     - 外层尺度 $S_{dual\_w}$ 以参数形式保存在 `q_param.ext['dual_scale']` 中。
-   - `forward`（反量化）流程：内层反量化 → 重塑为块状 → 乘以 $S_{dual\_w}$ 恢复外层尺度 → 还原原始形状。
+     1. 按 `axes` 与 `dual_block_size` 将权重重塑为块状；
+     2. 通过 `MsMinMaxBlockObserver` 统计每个外层块的最大值，计算外层尺度 $S_{dual\_w} = \frac{\max(|W_{block}|)}{\text{MXFP4\_MAX\_NORMAL}}$（其中 `MXFP4_MAX_NORMAL = 6.0`）；
+     3. 权重除以 $S_{dual\_w}$ 后交由内层量化器进行 mxfp4 量化存储；
+     4. 外层尺度 $S_{dual\_w}$ 以参数形式保存在 `q_param.ext['dual_scale']` 中。
+   - `forward`（反量化）流程：
+     1. 调用内层量化器完成内层反量化；
+     2. 将结果重塑为块状；
+     3. 乘以 $S_{dual\_w}$ 恢复外层尺度；
+     4. 还原原始形状后返回。
 
 2. **激活双尺度量化器**（`MXActDualScaleMinmax`，继承 `AutoActQuantizer`）：data-free 量化，`is_data_free` 返回 `True`。
    - `forward` 直接返回输入 `x`（伪量化，实际量化在推理阶段由硬件完成）；
@@ -130,7 +134,7 @@ DualScale 方案通过两个量化器协同实现双尺度量化，两者均通�
 | dtype           | 量化数据类型  | `"mxfp4"`       | mxFP4 格式量化                             | `"mxfp4"`     |
 | symmetric       | 是否对称量化  | `True`, `False` | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整 | `True`        |
 | method          | 量化方法    | `"dualscale"`   | dualscale: 二级量化算法                      | `"dualscale"` |
-| dual_block_size | block大小 | `"int"`         | dual_block_size: block大小               | `512`         |
+| ext             | 扩展配置    | `object`        | 包含 DualScale 特有的配置参数                  | [见下方详细配置](#ext-dualscale扩展配置) |
 
 #### qconfig.weight (权重量化配置)
 
@@ -142,4 +146,12 @@ DualScale 方案通过两个量化器协同实现双尺度量化，两者均通�
 | dtype           | 量化数据类型  | `"mxfp4"`       | mxFP4 格式量化                             | `"mxfp4"`     |
 | symmetric       | 是否对称量化  | `True`, `False` | true: 对称量化，零点为0<br/>false: 非对称量化，零点可调整 | `True`        |
 | method          | 量化方法    | `"dualscale"`   | dualscale: 二级量化算法                      | `"dualscale"` |
-| dual_block_size | block大小 | `"int"`         | dual_block_size: block大小               | `512`         |
+| ext             | 扩展配置    | `object`        | 包含 DualScale 特有的配置参数                  | [见下方详细配置](#ext-dualscale扩展配置) |
+
+#### ext (DualScale扩展配置)
+
+**作用**: 配置 DualScale 算法特有的参数。
+
+| 参数名             | 作用      | 类型     | 说明                                | 示例值  |
+|-----------------|---------|--------|-----------------------------------|-------|
+| dual_block_size | block大小 | `int`  | dual_block_size: block大小          | `512` |
