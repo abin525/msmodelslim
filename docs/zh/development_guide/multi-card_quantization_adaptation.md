@@ -59,7 +59,7 @@ msmodelslim quant \
 
 基于以上概念，多卡量化解决的核心问题即“如何在各 rank 仅持有部分校准集的情况下，最终输出与持有完整校准集时等价的模型量化权重？”。解决该问题的核心思路是我们对量化算法收集的激活张量或计算的统计值在合适的时机进行跨卡同步，从而得到与持有完整校准集时等价的激活采集或统计效果。
 
-以 **FA3 量化**为例：各 rank 对本地校准分片前向时，`_FA3PerHeadObserver` 统计各 head 的局部 `min`、`max`；然后通过集合通信对各 rank 的局部统计值做归约，从而得到与全量校准等价的全局`min`、`max`。详细适配步骤见 [适配案例：FA3Quant](#适配案例fa3quant)。
+以 **FA3 量化**为例：各 rank 对本地校准分片前向时，`_FA3PerHeadObserver` 统计各 head 的局部 `min`、`max`；然后通过集合通信对各 rank 的局部统计值做归约，从而得到与全量校准等价的全局`min`、`max`。详细适配步骤见 [适配案例：FA3Quant](#fa3quant)。
 
 ```mermaid
 flowchart TB
@@ -147,6 +147,8 @@ flowchart TB
 
 ### 接入步骤
 
+按以下步骤为量化算法接入多卡量化完备性支持：
+
 1. **声明支持**：重写 `support_distributed()` 返回 `True`（基类默认为 `False`）。
 2. **注入 DistHelper**：在 `preprocess` 创建并注入 Observer / StatsCollector 等组件。
 3. **识别需全局一致的量**：明确本算法中哪些变量（如激活值统计量/量化参数/平滑系数）需要在各 rank 上保持一致。
@@ -154,7 +156,7 @@ flowchart TB
    * **Observer**：在校准前向的 `update` 中传入 `sync=True`（常结合 `DistHelper.is_shared` 判断）；在 `update` 内部调用 `sync_base_operation` 等对累计统计量做跨 rank 规约。
    * **Processor**：校准前向在 hook 中**仅做本地激活采集**；在 `postprocess` 里调用 `sync_gather_tensor_lists` 等合并各 rank 数据，再计算或规约全局统计量。
 
-### 适配案例：FA3Quant
+### 适配案例：FA3Quant {#fa3quant}
 
 以 [`FA3QuantProcessor`](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/processor/quant/fa3/processor.py) 的多卡量化适配为例。FA3 在默认的 `per_head` 配置下依赖校准前向收集各 head 的 min/max，再据此生成 IR `FakeQuantActivationPerHead`；多卡适配的目标是：**各 rank 得到与全量校准等价的 per-head 量化参数**。
 
@@ -277,6 +279,8 @@ with DistributedTaskScheduler(self.model, disable_parallel=True) as scheduler:
 | `default_module_state_sync` | **模块级默认同步**：以**执行该任务的 rank**（`record.executor_rank`）上的参数与 buffer 为源广播到各 rank，使各 rank 状态一致。 |
 
 ### 接入步骤
+
+完成完备性支持适配后，按以下步骤接入分布式任务调度器以进一步提升多卡量化效率：
 
 **前置**：先完成 [完备性支持：接入多卡量化](#完备性支持接入多卡量化) 的适配和验证。
 
