@@ -27,7 +27,6 @@ import pytest
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
-from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.core.quant_service.multimodal_sd_v1.legacy_pipeline_interface import (
     LegacyMultimodalPipelineInterface,
 )
