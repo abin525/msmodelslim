@@ -29,6 +29,8 @@ __all__ = [
     "AttentionMSEAnalysisInterface",
     "BinaryOperatorModelWiseProcessorConfig",
     "BinaryOperatorModelWiseProcessor",
+    "ActivationCollectorProcessorConfig",
+    "ActivationCollectorProcessor",
 ]
 
 from .binary_operator.metrics.attention_mse.interface import AttentionMSEAnalysisInterface
@@ -47,4 +49,8 @@ from .binary_operator_layer_wise.processor import (
 from .binary_operator_model_wise.processor import (
     BinaryOperatorModelWiseProcessorConfig,
     BinaryOperatorModelWiseProcessor,
+)
+from .activation_collector.processor import (
+    ActivationCollectorProcessorConfig,
+    ActivationCollectorProcessor,
 )
