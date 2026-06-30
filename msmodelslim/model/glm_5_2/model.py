@@ -570,18 +570,6 @@ class MLA(nn.Module):
         mask: Optional[torch.Tensor],
         prev_topk_indices: Optional[torch.Tensor] = None,
     ):
-        """
-        Forward pass for the Multi-Head Latent Attention (MLA) Layer.
-
-        Args:
-            x (torch.Tensor): Input tensor of shape (batch_size, seq_len, dim).
-            start_pos (int): Starting position in the sequence for caching.
-            freqs_cis (torch.Tensor): Precomputed complex exponential values for rotary embeddings.
-            mask (Optional[torch.Tensor]): Mask tensor to exclude certain positions from attention.
-
-        Returns:
-            torch.Tensor: Output tensor with the same shape as the input.
-        """
         bsz, seqlen, _ = x.size()
         end_pos = start_pos + seqlen
         qr = self.q_a_layernorm(self.q_a_proj(x))
@@ -646,28 +634,12 @@ class MLP(nn.Module):
     """
 
     def __init__(self, dim: int, inter_dim: int, reduce_output: bool = True):
-        """
-        Initializes the MLP layer.
-
-        Args:
-            dim (int): Input and output dimensionality.
-            inter_dim (int): Hidden layer dimensionality.
-        """
         super().__init__()
         self.gate_proj = nn.Linear(dim, inter_dim, bias=False)
         self.down_proj = nn.Linear(inter_dim, dim, bias=False)
         self.up_proj = nn.Linear(dim, inter_dim, bias=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Forward pass for the MLP layer.
-
-        Args:
-            x (torch.Tensor): Input tensor.
-
-        Returns:
-            torch.Tensor: Output tensor after MLP computation.
-        """
         return self.down_proj((F.silu(self.gate_proj(x).float()) * self.up_proj(x).float()).type_as(x))
 
 
@@ -687,12 +659,6 @@ class Gate(nn.Module):
     """
 
     def __init__(self, args: ModelArgs):
-        """
-        Initializes the Gate module.
-
-        Args:
-            args (ModelArgs): Model arguments containing gating parameters.
-        """
         super().__init__()
         self.dim = args.hidden_size
         self.topk = args.num_experts_per_tok
@@ -706,15 +672,6 @@ class Gate(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
-        """
-        Forward pass for the gating mechanism.
-
-        Args:
-            x (torch.Tensor): Input tensor.
-
-        Returns:
-            Tuple[torch.Tensor, torch.Tensor]: Routing weights and selected expert indices.
-        """
         scores = linear(x.float(), self.weight.float())
         if self.score_func == "softmax":
             scores = scores.softmax(dim=-1)
@@ -751,28 +708,12 @@ class Expert(nn.Module):
     """
 
     def __init__(self, dim: int, inter_dim: int):
-        """
-        Initializes the Expert layer.
-
-        Args:
-            dim (int): Input and output dimensionality.
-            inter_dim (int): Hidden layer dimensionality.
-        """
         super().__init__()
         self.gate_proj = nn.Linear(dim, inter_dim, bias=False)
         self.down_proj = nn.Linear(inter_dim, dim, bias=False)
         self.up_proj = nn.Linear(dim, inter_dim, bias=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Forward pass for the Expert layer.
-
-        Args:
-            x (torch.Tensor): Input tensor.
-
-        Returns:
-            torch.Tensor: Output tensor after expert computation.
-        """
         return self.down_proj((F.silu(self.gate_proj(x).float()) * self.up_proj(x).float()).type_as(x))
 
 
@@ -791,12 +732,6 @@ class MoE(nn.Module):
     """
 
     def __init__(self, args: ModelArgs):
-        """
-        Initializes the MoE module.
-
-        Args:
-            args (ModelArgs): Model arguments containing MoE parameters.
-        """
         super().__init__()
         self.dim = args.hidden_size
         self.n_routed_experts = args.n_routed_experts
@@ -818,15 +753,6 @@ class MoE(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Forward pass for the MoE module.
-
-        Args:
-            x (torch.Tensor): Input tensor.
-
-        Returns:
-            torch.Tensor: Output tensor after expert routing and computation.
-        """
         # DP模式：需要gather不同rank的输入（因为每个rank有完整模型但处理不同数据）
         # TP模式：不需要gather（因为不同rank处理不同的张量分片和专家，输入已经按专家路由）
         if WORLD_SIZE > 1 and USE_DP_MODE:
@@ -887,13 +813,6 @@ class Block(nn.Module):
     """
 
     def __init__(self, layer_id: int, args: ModelArgs):
-        """
-        Initializes the Transformer block.
-
-        Args:
-            layer_id (int): Layer index in the transformer.
-            args (ModelArgs): Model arguments containing block parameters.
-        """
         super().__init__()
         self.layer_id = layer_id
         self.self_attn = MLA(args, layer_id=layer_id)
@@ -912,18 +831,6 @@ class Block(nn.Module):
         prev_topk_indices: Optional[torch.Tensor] = None,
         topk_collector: Optional[Any] = None,
     ) -> torch.Tensor:
-        """
-        Forward pass for the Transformer block.
-
-        Args:
-            x (torch.Tensor): Input tensor.
-            start_pos (int): Starting position in the sequence.
-            freqs_cis (torch.Tensor): Precomputed complex exponential values for rotary embeddings.
-            mask (Optional[torch.Tensor]): Mask tensor to exclude certain positions from attention.
-
-        Returns:
-            torch.Tensor: Output tensor after block computation.
-        """
         if residual is None:
             x, residual = self.input_layernorm(x), x
         else:
@@ -951,12 +858,6 @@ class GLMMOEModel(nn.Module):
     """
 
     def __init__(self, args: ModelArgs):
-        """
-        Initializes the Transformer model.
-
-        Args:
-            args (ModelArgs): Model arguments containing transformer parameters.
-        """
         global WORLD_SIZE, RANK
         WORLD_SIZE = dist.get_world_size() if dist.is_initialized() else 1
         RANK = dist.get_rank() if dist.is_initialized() else 0
@@ -972,16 +873,6 @@ class GLMMOEModel(nn.Module):
 
     @torch.inference_mode()
     def forward(self, tokens: torch.Tensor, start_pos: int = 0):
-        """
-        Forward pass for the Transformer model.
-
-        Args:
-            tokens (torch.Tensor): Input tensor of token IDs with shape (batch_size, seq_len).
-            start_pos (int, optional): Starting position in the sequence for rotary embeddings. Defaults to 0.
-
-        Returns:
-            torch.Tensor: Logits tensor of shape (batch_size, vocab_size).
-        """
         seqlen = tokens.size(1)
         freqs_cis = self.freqs_cis[start_pos : start_pos + seqlen]
         mask = torch.full((seqlen, seqlen), float("-inf"), device=tokens.device).triu_(1) if seqlen > 1 else None
@@ -1014,12 +905,6 @@ class Transformer(nn.Module):
     """
 
     def __init__(self, args: ModelArgs):
-        """
-        Initializes the Transformer model.
-
-        Args:
-            args (ModelArgs): Model arguments containing transformer parameters.
-        """
         super().__init__()
         self.model = GLMMOEModel(args)
         self.lm_head = nn.Linear(args.hidden_size, args.vocab_size, dtype=torch.float32, bias=False)
@@ -1027,16 +912,6 @@ class Transformer(nn.Module):
 
     @torch.inference_mode()
     def forward(self, tokens: torch.Tensor, start_pos: int = 0):
-        """
-        Forward pass for the Transformer model.
-
-        Args:
-            tokens (torch.Tensor): Input tensor of token IDs with shape (batch_size, seq_len).
-            start_pos (int, optional): Starting position in the sequence for rotary embeddings. Defaults to 0.
-
-        Returns:
-            torch.Tensor: Logits tensor of shape (batch_size, vocab_size).
-        """
         h, _ = self.model(tokens, start_pos)
         logits = self.lm_head(h[:, -1].float())
         # TP模式：需要all_gather logits（因为词表被切分）
