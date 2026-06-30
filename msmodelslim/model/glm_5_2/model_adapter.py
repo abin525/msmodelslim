@@ -31,6 +31,7 @@ from einops import rearrange
 from safetensors import safe_open
 from torch import distributed as dist
 from torch import nn
+import torch.nn.functional as F
 from tqdm import tqdm
 
 from msmodelslim import ir as qir
@@ -620,11 +621,76 @@ class GLM52ModelAdapter(  # pylint: disable=too-many-ancestors
                 root_module.set_submodule('fa3_k', FA3QuantPlaceHolder(ratio=0.9999))
             _wrap_indexer_forward(module)
 
+        # ---- knope int8 quantization simulation for kv_cache compression ----
+        # Reference: SFA int8 KV quant sparse attention (kv_cache_quant_mode=3)
+        # Quantization is per-tile with tile_size=128, symmetric int8
+        KNOPE_TILE_SIZE = 128
+
+        def _wrap_kvcache_compress(mla_mod: nn.Module):
+            """Simulate knope int8 quantization by fake-quantizing kv latent
+            in kv_a_layernorm output, which is the data stored in kv_cache.
+            Uses per-tile symmetric int8 quantization (tile_size=128)
+            to match SFA kv_cache_quant_mode=3.
+            """
+
+            def _fake_quant_int8_per_tile(x: torch.Tensor, tile_size: int = KNOPE_TILE_SIZE) -> torch.Tensor:
+                """Per-tile symmetric int8 quantize-dequantize.
+                Aligns with SFA kv_cache_quant_mode=3 behavior.
+                """
+                orig_shape = x.shape
+                last_dim = orig_shape[-1]
+                # Pad last dim to tile_size boundary if needed
+                pad_len = (tile_size - last_dim % tile_size) % tile_size
+                if pad_len > 0:
+                    x = F.pad(x, (0, pad_len))
+                # Reshape to tiles
+                x_tiled = x.reshape(*x.shape[:-1], -1, tile_size)
+                # Per-tile scale
+                amax = x_tiled.abs().amax(dim=-1, keepdim=True).clamp(min=1e-12)
+                scale = amax / 127.0
+                x_quant = torch.clamp(torch.round(x_tiled / scale), -128, 127)
+                x_dequant = (x_quant * scale).reshape(*x.shape[:-1], -1)
+                # Remove padding
+                return x_dequant[..., :last_dim].reshape(orig_shape)
+
+            def _knope_quant_hook(_module, _input, output):
+                return _fake_quant_int8_per_tile(output)
+
+            mla_mod.kv_a_layernorm.register_forward_hook(_knope_quant_hook)
+
+        for name, module in root_module.named_modules():
+            module_type = module.__class__.__name__
+
+            if module_type not in ["MLA"]:
+                continue
+
+            full_name = f"{root_name}.{name}" if root_name else name
+            if not should_inject(full_name):
+                continue
+
+            if name != "":
+                root_module.set_submodule(f'{name}.knope_quant', FA3QuantPlaceHolder(ratio=0.9999))
+            else:
+                root_module.set_submodule('knope_quant', FA3QuantPlaceHolder(ratio=0.9999))
+            _wrap_kvcache_compress(module)
+
     def get_attention_module_cls(self) -> str:
         return "MLA"
 
     def get_attention_output_extractor(self) -> Callable[[Union[tuple, torch.Tensor]], torch.Tensor]:
         return lambda x: x
+
+    @staticmethod
+    def _extract_layer_index(name: str) -> Optional[int]:
+        """Extract layer index from module name like 'model.layers.0.self_attn'."""
+        parts = name.split('.')
+        for i, part in enumerate(parts):
+            if part == 'layers' and i + 1 < len(parts):
+                try:
+                    return int(parts[i + 1])
+                except ValueError:
+                    return None
+        return None
 
     def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
         global_rotation, norm_weight = None, None
@@ -695,6 +761,21 @@ class GLM52ModelAdapter(  # pylint: disable=too-many-ancestors
             description_file = os.path.join(save_directory, "quant_model_description.json")
             description_data = json_safe_load(description_file, check_user_stat=False)
             description_data["indexer_quant_type"] = "INT8_DYNAMIC"
+            json_safe_dump(description_data, description_file, indent=2, check_user_stat=False)
+
+        # Mark which layers have knope_quant applied
+        knope_quant_layers = []
+        for name, module in model.named_modules():
+            if not hasattr(module, 'knope_quant'):
+                continue
+            layer_idx = self._extract_layer_index(name)
+            if layer_idx is not None and layer_idx not in knope_quant_layers:
+                knope_quant_layers.append(layer_idx)
+        if knope_quant_layers:
+            description_file = os.path.join(save_directory, "quant_model_description.json")
+            description_data = json_safe_load(description_file, check_user_stat=False)
+            description_data["knope_quant_layers"] = sorted(knope_quant_layers)
+            description_data["knope_quant_type"] = "INT8_PER_TILE"
             json_safe_dump(description_data, description_file, indent=2, check_user_stat=False)
 
     def _load_config(self, trust_remote_code=False) -> object:
