@@ -1069,10 +1069,22 @@ class Wan2_2BaseModelAdapter(
             sub.bind_module(module)
             adapters[expert_name] = sub
         self._expert_adapters = adapters
+    
+    def _create_expert_sub_adapter(self, expert_name: str) -> Wan2_2ExpertSubAdapter:
+        """
+        工厂方法：按 expert_name 返回子适配器实例。
+        子类可覆盖，返回自定义的 low/high 子适配器实现。
+        """
+        if expert_name == "low_noise_model":
+            return Wan2_2LowNoiseSubAdapter(self, expert_name)
+        if expert_name == "high_noise_model":
+            return Wan2_2HighNoiseSubAdapter(self, expert_name)
+        return Wan2_2ExpertSubAdapter(self, expert_name)
+```
 
+expert_sub_adapter.py（独立文件）:
 
-# expert_sub_adapter.py（独立文件）
-
+```python
 class Wan2_2ExpertSubAdapter(OnlineQuaRotInterface, FA3QuantAdapterInterface):
     """
     单专家量化代理。必须显式继承扩展接口（不能仅靠 __getattr__），
