@@ -23,13 +23,21 @@ from msmodelslim.core.context.interface import IContextFactory, IContext
 
 
 class ContextFactory(IContextFactory):
-    def __init__(self, enable_debug: bool = False):
+    def __init__(self, enable_debug: bool = False, context_type: str = "default",
+                 save_path: str = None):
         """Initialize ContextFactory with debug setting.
 
         Args:
             enable_debug: Whether to enable debug recording in created contexts.
+            context_type: Context implementation type, ``"default"`` for legacy
+                Local/Shared dict context, ``"adaptive"`` for the tiered-cache
+                adaptive context. Defaults to ``"default"`` (legacy behavior).
+            save_path: Quantization weight save path, used by adaptive context to
+                infer the disk cache root directory.
         """
         self.enable_debug = enable_debug
+        self.context_type = context_type
+        self.save_path = save_path
 
     def create(self, is_distributed: bool = False) -> IContext:
         """Create a context instance.
@@ -38,8 +46,17 @@ class ContextFactory(IContextFactory):
             is_distributed: Whether to create a distributed context for multi-process scenarios.
 
         Returns:
-            IContext: A context instance (LocalDictContext or SharedDictContext).
+            IContext: A context instance (LocalDictContext, SharedDictContext,
+            AdaptiveContext or AdaptiveSharedContext).
         """
+        if self.context_type == "adaptive":
+            from msmodelslim.core.context.adaptive_context import AdaptiveContextFactory
+            factory = AdaptiveContextFactory(
+                enable_debug=self.enable_debug,
+                context_type="adaptive",
+                save_path=self.save_path,
+            )
+            return factory.create(is_distributed=is_distributed)
 
         if is_distributed:
             from msmodelslim.core.context.shared_dict_context.context import SharedDictContext
