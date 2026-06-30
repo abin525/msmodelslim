@@ -881,14 +881,14 @@ def _qwen3_5_moe_get_ln_fuse_map(config):
             ln_linear_map[f"model.language_model.layers.{layer_idx}.input_layernorm"] = [
                 f"model.language_model.layers.{layer_idx}.self_attn.q_proj",
                 f"model.language_model.layers.{layer_idx}.self_attn.k_proj",
-                f"model.language_model.layers{layer_idx}.self_attn.v_proj",
+                f"model.language_model.layers.{layer_idx}.self_attn.v_proj",
             ]
         elif "linear_attention" in layer_type:
             ln_linear_map[f"model.language_model.layers.{layer_idx}.input_layernorm"] = [
                 f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_qkv",
                 f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_z",
-                f"model.language_model.layers{layer_idx}.linear_attn.in_proj_b",
-                f"model.language_model.layers{layer_idx}.linear_attn.in_proj_a",
+                f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_b",
+                f"model.language_model.layers.{layer_idx}.linear_attn.in_proj_a",
             ]
 
         # MoE experts: poist_attention_layernorm -> gate_proj + up+proj for all experts
