@@ -1,10 +1,10 @@
-# SD3-Medium量化使用说明
+﻿# SD3-Medium量化使用说明
 
 当前仅支持对SD3模型的transformer部分进行W8A8静态量化。
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/install_guide/install_guide/)。
 
 ## 支持的模型版本与量化策略
 

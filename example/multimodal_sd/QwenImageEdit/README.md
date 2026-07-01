@@ -1,4 +1,4 @@
-# Qwen Image Edit 量化使用说明
+﻿# Qwen Image Edit 量化使用说明
 
 ## Qwen Image Edit 模型介绍
 
@@ -6,7 +6,7 @@
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/install_guide/install_guide/)。
 - 浮点推理环境与依赖请参考[魔乐 Qwen-Image-Edit-2509](https://modelers.cn/models/MindIE/Qwen-Image-Edit-2509) 及 [README](https://modelers.cn/models/MindIE/Qwen-Image-Edit-2509/blob/main/README.md)，确保在量化前可正常完成浮点推理（需从推理工程仓加载 `qwenimage_edit` 等模块）。
 
 ## 支持的模型版本与量化策略
@@ -20,6 +20,7 @@
 - ✅ 表示该量化策略已通过 msModelSlim 官方验证，功能完整、性能稳定，建议优先采用。
 - 空格表示该量化策略暂未通过 msModelSlim 官方验证，用户可根据实际需求进行配置尝试，但量化效果和功能稳定性无法得到官方保证。
 - 点击量化命令列中的链接可跳转到对应的具体量化命令。
+- 推荐使用MindIE-SD [3.0.0版本](https://gitcode.com/Ascend/MindIE-SD)
 
 ## Qwen Image Edit 量化支持
 
@@ -34,7 +35,9 @@ Qwen-Image-Edit-2509 的 Transformer 部分基于扩散与 Transformer 结构，
 
 ### <span id="qwen-image-edit-2509-fa3w8a8动态量化">Qwen-Image-Edit-2509 FA3+W8A8 动态量化</span>
 
-#### 使用 config_path 参数指定配置文件进行一键量化
+#### 使用 quant_type 参数进行一键量化
+
+W8A8(MXFP8)+FA3(FP8动态)
 
 ```bash
 msmodelslim quant \
@@ -42,25 +45,9 @@ msmodelslim quant \
     --save_path /path/to/qwen_image_edit_quantized_weights \
     --device npu \
     --model_type Qwen-Image-Edit-2509 \
-    --config_path lab_practice/qwen_image_edit/qwen-image-edit-w8a8f8-mxfp.yaml \
+    --quant_type w8a8f8 \
     --trust_remote_code True
 ```
-
-### 一键量化命令参数说明
-
-一键量化参数基本说明可参考：[一键量化参数说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E5%8F%82%E6%95%B0%E8%AF%B4%E6%98%8E)。
-
-针对 Qwen-Image-Edit-2509，补充说明如下：
-
-| 参数名称 | 解释 | 是否可选 | 范围 |
-|----------|------|----------|------|
-| model_path | 浮点权重目录（需包含 `transformer` 子目录及 Pipeline 所需文件，与 MindIE 推理仓一致） | 必选 | 类型：Str |
-| save_path | 量化权重保存路径 | 必选 | 类型：Str |
-| device | 量化设备 | 必选 | 1. 类型：Str <br>2. 仅支持 `npu` |
-| model_type | 模型名称 | 必选 | 1. 类型：Str <br>2. 大小写敏感，需配置为 `qwen_image_edit` |
-| config_path | 指定配置路径 | 与 `quant_type` 二选一 | 1. 类型：Str <br>2. 配置文件格式为 yaml <br>3. 建议优先使用最佳实践库中已验证配置 [qwen-image-edit-w8a8f8-mxfp.yaml](../../../lab_practice/qwen_image_edit/qwen-image-edit-w8a8f8-mxfp.yaml)；若自定义配置，msModelSlim 不为量化结果负责 |
-| quant_type | 量化类型 | 与 `config_path` 二选一 | 1. 类型：Str <br>2. 当前Qwen-Image-Edit模型仅支持config_path |
-| trust_remote_code | 是否信任自定义代码 | 可选 | 类型：Bool，默认 False；加载自定义代码时建议设为 `True`（请确保代码来源可靠） |
 
 ## 配置文件说明
 
@@ -72,9 +59,17 @@ msmodelslim quant \
 apiversion: multimodal_sd_modelslim_v1
 
 metadata:
-  config_id: qwen-image-edit-mxw8a8
-  verified_model_types:
-    - Qwen-Image-Edit-2509
+  config_id: qwen-image-edit-w8a8f8-mxfp
+  score: 90
+  verified_tags:
+    Qwen-Image-Edit-2509:
+      - - MindIE-SD
+        - Atlas_350
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    fa_quant: True
 
 default_w8a8_dynamic: &default_w8a8_dynamic
   act:
@@ -82,15 +77,11 @@ default_w8a8_dynamic: &default_w8a8_dynamic
     dtype: "mxfp8"
     symmetric: True
     method: "minmax"
-    ext:
-      axes: -1
   weight:
     scope: "per_block"
     dtype: "mxfp8"
     symmetric: True
     method: "minmax"
-    ext:
-      axes: -1
 
 spec:
   process:
@@ -122,6 +113,20 @@ spec:
 
 ### 关键配置参数
 
+#### 元数据 (metadata)
+
+- **config_id**：配置标识，与文件名 `qwen-image-edit-w8a8f8-mxfp` 对应。
+- **score**：官方验证评分，数值越高表示该配置在验证场景下表现越稳定。
+- **verified_tags**：已验证的模型类型及对接环境标签；当前 `Qwen-Image-Edit-2509` 对应 MindIE-SD 推理与 Atlas_350 设备。
+- **label**：量化能力标签，便于检索与对照：
+  - `w_bit` / `a_bit`：权重与激活位宽（均为 8）。
+  - `is_sparse`：是否稀疏量化（当前为 `False`）。
+  - `fa_quant`：是否启用 FA 量化（当前为 `True`，与下方 `fa3_quant` 流程一致）。
+
+#### 默认 W8A8 动态量化锚点 (default_w8a8_dynamic)
+
+- **act** / **weight**：线性层 W8A8 动态量化，`per_block` + `mxfp8` + `minmax`，供 `linear_quant` 通过 YAML 锚点 `*default_w8a8_dynamic` 引用。
+
 #### 量化配置 (process)
 
 - **linear_quant**：对线性层等进行 W8A8（mxfp8）动态量化；`exclude` 中模式用于排除部分子模块，以稳定精度。
@@ -140,14 +145,14 @@ spec:
   - `img_paths`：输入图像路径（多图可用逗号分隔等约定，以推理仓为准）。
   - `prompt_file`：提示词文件路径。
 
-更细的协议说明见：[一键量化配置协议说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E9%87%8F%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8D%8F%E8%AE%AE%E8%AF%A6%E8%A7%A3)。
+更细的协议说明见：[一键量化配置协议说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/user_guide/feature_guide/quick_quantization_v1/usage/#6-%E9%87%8F%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8D%8F%E8%AE%AE%E8%AF%A6%E8%A7%A3)。
 
 ## FAQ
 
-**现象：量化时报错无法导入 `qwenimage_edit`。**  
+**现象：量化时报错无法导入 `qwenimage_edit`。**
 **解决方案：** 请按 [MindIE/Qwen-Image-Edit-2509](https://modelers.cn/models/MindIE/Qwen-Image-Edit-2509) 将推理工程置于 Python 路径或按说明安装，使 `qwenimage_edit.transformer_qwenimage`、`qwenimage_edit.pipeline_qwenimage_edit_plus` 可被正常导入。
 
-**现象：如何自定义量化配置？**  
+**现象：如何自定义量化配置？**
 **解决方案：** 可在 `process` 中调整 `exclude`/`include`、量化 dtype 与范围等；自定义配置需自行验证精度与兼容性，官方仅对最佳实践库中已验证配置提供保证。
 
 ## 附录
@@ -156,5 +161,5 @@ spec:
 
 - [Qwen-Image-Edit-2509（Hugging Face）](https://huggingface.co/Qwen/Qwen-Image-Edit-2509)
 - [Qwen-Image-Edit-2509模型仓库](https://modelers.cn/models/MindIE/Qwen-Image-Edit-2509)
-- [一键量化配置协议说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E9%87%8F%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8D%8F%E8%AE%AE%E8%AF%A6%E8%A7%A3)
-- [逐层量化特性说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96%E5%8F%8A%E5%88%86%E5%B8%83%E5%BC%8F%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96)
+- [一键量化配置协议说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/user_guide/feature_guide/quick_quantization_v1/usage/#6-%E9%87%8F%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8D%8F%E8%AE%AE%E8%AF%A6%E8%A7%A3)
+- [逐层量化特性说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/user_guide/feature_guide/quick_quantization_v1/usage/#51-%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96%E5%8F%8A%E5%88%86%E5%B8%83%E5%BC%8F%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96)

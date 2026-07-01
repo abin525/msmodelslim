@@ -1,4 +1,4 @@
-# InternLM2 量化案例
+﻿# InternLM2 量化案例
 
 ## 模型介绍
 
@@ -6,7 +6,7 @@
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/getting_started/install_guide.md)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide/install_guide.md)。
 
 ## 支持的模型版本与量化策略
 
@@ -26,8 +26,8 @@
 
 ### 量化参数说明
 
-| 参数名 | 含义 | 默认值 | 使用方法 | 
-| ------ | ---- | --- | -------- | 
+| 参数名 | 含义 | 默认值 | 使用方法 |
+| ------ | ---- | --- | -------- |
 | model_path | 浮点权重路径 | 无默认值 | 必选参数；<br>输入InternLM2权重目录路径。 |
 | save_directory | 量化权重路径 | 无默认值 | 必选参数；<br>输出量化结果目录路径。 |
 | part_file_size | 生成量化权重文件大小，单位是GB | 无默认值 | 可选参数；<br>生成量化权重文件大小，请用户自定义单个量化权重文件的最大限制。|
@@ -40,7 +40,7 @@
 | device_type | device类型 | cpu | 可选值：['cpu', 'npu']。 |
 | fraction | 模型权重稀疏量化过程中被保护的异常值占比  |0.01| 取值范围[0.01,0.1]。|
 | act_method | 激活值量化方法 | 1 |(1) 1代表Label-Free场景的min-max量化方式。 <br>(2) 2代表Label-Free场景的histogram量化方式。 <br>(3) 3代表Label-Free场景的自动混合量化方式，LLM大模型场景下推荐使用。|
-| co_sparse	| 是否开启稀疏量化功能 | False | True: 使用稀疏量化功能；<br>False: 不使用稀疏量化功能。 |
+| co_sparse | 是否开启稀疏量化功能 | False | True：使用稀疏量化功能；<br>False：不使用稀疏量化功能。 |
 | anti_method | 离群值抑制参数 | 无默认值 |'m1': SmoothQuant算法。<br>'m2': SmoothQuant加强版算法，推荐使用。<br>'m3': AWQ算法。<br>'m4': smooth优化算法 。<br>'m5': CBQ量化算法。<br>默认为m2。|
 | disable_level | L自动回退等级 | L0 | 配置示例如下：<br>'L0'：默认值，不执行回退。<br>'L1'：回退1层。<br>'L2'：回退2层。<br>'L3'：回退3层。<br>'L4'：回退4层。<br>'L5'：回退5层。|
 | do_smooth | 是否启动smooth量化功能 | False | True: 开启smooth量化功能；<br>False: 不开启smooth量化功能。 |
@@ -80,7 +80,7 @@
 
 - 若加载自定义模型，调用`from_pretrained`函数时要指定`trust_remote_code=True`让修改后的自定义代码文件能够正确的被加载。(请确保加载的自定义代码文件的安全性)
 
-### InternLM2-20B 
+### InternLM2-20B
 
 #### <span id="internlm2-20b-w8a8量化">InternLM2-20B W8A8量化</span>
 

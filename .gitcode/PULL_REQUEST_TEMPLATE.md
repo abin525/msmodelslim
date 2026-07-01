@@ -1,41 +1,69 @@
-感谢您贡献的Pull Request！
-在提交之前，请务必阅读 [CONTRIBUTING.md](https://gitcode.com/Ascend/msmodelslim/blob/master/CONTRIBUTING.md)。
+# PR 提交说明
 
-Thanks for sending a pull request!
-BEFORE SUBMITTING, PLEASE READ [CONTRIBUTING.md](https://gitcode.com/Ascend/msmodelslim/blob/master/CONTRIBUTING.md).
+提交前请阅读 [CONTRIBUTING.md](https://gitcode.com/Ascend/msmodelslim/blob/master/docs/zh/contributing/contributing_guide.md)，开发者文档：[模型接入指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/development_guide/integrating_models)
 
-## PR描述 (What this PR does / why we need it?)
+PR 标题前缀：[Feature]、[Bugfix]、[Doc]、[Test]（与 CONTRIBUTING 一致）
 
-- 请明确说明您提交PR的变更内容。本部分旨在概述所做的变更，以及此PR是如何解决该问题的。请尽可能地提供有助于评审人员更高效、更快速完成检视审查的实用说明。
-- 请说明为何需要这些更改，例如具体的使用场景或bug描述。
-- 关联issue号（如果有）。
+## 1. 影响面评估
 
-- Please clarify what changes you are proposing. The purpose of this section is to outline the changes and how this PR fixes the issue. If possible, please consider writing useful notes for better and faster reviews in your PR.
-- Please clarify why the changes are needed. For instance, the use case and bug description.
-- Related issue number (if any)
+**接口变更（按需）：** 无
 
+> 备注：若无变更请保留「无」；涉及 CLI、API、YAML 等请在此项补充说明。
 
-## 面向用户的变更 (Does this PR introduce _any_ user-facing change)?
-- 请注意，这里指的是**任何**面向用户的变更，包括但不限于API、用户界面或其他使用方式上的变更。
+**输出件变更（按需）：** 无
 
-- Note that it means *any* user-facing change including all aspects such as API, interface or other behavior changes.
+> 备注：若无变更请保留「无」；涉及导出格式、产物路径等请在此项补充说明。
 
+**非兼容变更（按需）：** 无
 
+> 备注：若无变更请保留「无」；若有非兼容变更请说明迁移方式。
 
-## 功能验证 (How was this patch tested?)
+**SIG 评审结论（按需）：** 无
 
-请确认CI已通过增量及存量的单元测试用例。
-如果本次测试方式与常规单元测试不同，请详细说明您的测试步骤(最好提供完整的可复现的操作路径及关键截图)，以便Committer能够快速复现验证，也便于后续的维护。
-如果未添加测试，请说明未添加的原因，以及为何难添加测试。
+> 提醒：非兼容、安全风险等高危 PR 须经 SIG 评审后合入；无则保留「无」。
 
-- [_] 功能自验
-- [_] 本地自验截图(涉及个人标识符等敏感信息请注意脱敏)
-- [_] 新增/变更内容是否已新增/适配UT测试用例看护
+## 2. 修改描述
 
-CI passed with new added/existing test.
-If it was tested in a way different from regular unit tests, please clarify how you tested step by step, ideally copy and paste-able, so that other reviewers can test and check, and descendants can verify in the future.
-If tests were not added, please describe why they were not added and/or why it was difficult to add.
+**修改背景（可选）：**（问题现象、使用场景等）
 
-- [_] Self-verification of the feature.
-- [_] Screenshot of local self-verification (please anonymize any sensitive information such as personal identifiers)
-- [_] Have new or modified unit test (UT) cases been added or adapted to cover the newly added or changed content?
+**修改目的：**（本 PR 要达成什么目标）
+
+**修改内容：**（按「概念 - 变化」分条，示例：core/算法：新增 SmoothQuant 离群值抑制）
+
+（在此填写）
+
+**概念域参考（填写提示）：**
+
+- cli：命令行 quant / analyze / tune
+- app：最佳实践量化、量化分析、精度反馈自动调优等
+- core：算法、量化服务、调度、张量量化、调优策略、最佳实践、上下文等
+- infra：模型适配、调优计划/历史/缓存、测评服务等
+- utils：日志、错误处理、插件等
+
+## 3. 功能验证
+
+冒烟由 CI 门禁检查，无需填写「冒烟是否通过」。
+
+- [ ] 功能自验
+- [ ] 本地自验用例截图（请勿包含个人信息；可附复现命令）
+
+**复现步骤（可选）：**
+
+```bash
+# 在此粘贴可复现命令
+```
+
+## 4. 自检（请逐项确认，不适用标 N/A）
+
+**典型安全编码问题**
+
+- [ ] 是否已校验外部数据
+- [ ] 是否未采集或打印敏感信息
+- [ ] 是否已正确设置文件权限
+- [ ] 是否充分考虑浮点运算溢出、除零等异常场景
+- [ ] 是否已对正则表达式做 ReDos 检查
+
+**DT**
+
+- [ ] 是否具备 UT 测试用例看护（路径：用例路径；未添加请说明原因）
+- [ ] 是否需要添加冒烟：否（若「是」请说明冒烟场景及对应用途）

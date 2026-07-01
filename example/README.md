@@ -1,4 +1,4 @@
-# msModelSlim 推荐实践集
+﻿# msModelSlim 推荐实践集
 
 msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模型和多模态生成模型的量化实践案例，帮助用户快速上手模型量化功能。
 
@@ -12,6 +12,8 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
 - **[HunYuan](./HunYuan/)** - HunYuan 系列模型量化说明
 - **[InternLM2](./InternLM2/)** - InternLM2 系列模型量化说明
 - **[Llama](./Llama/)** - LLaMA 系列模型量化说明
+- **[LongCat-Flash](./longcat_flash/)** - LongCat-Flash 系列模型量化说明
+- **[MiniMax-M2](./MiniMax-M2/)** - MiniMax-M2 系列模型量化说明
 - **[Qwen](./Qwen/)** - Qwen 系列模型量化说明
 - **[Qwen3_5](./Qwen3_5/)** - Qwen3.5 系列模型量化说明
 - **[Qwen3-MOE](./Qwen3-MOE/)** - Qwen3-MOE 系列模型量化说明
@@ -32,6 +34,9 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
   - Qwen3-Omni 系列模型
   - GLM-4.6V 模型
   - Kimi-K2.5 模型
+  - Kimi-K2.6 模型
+  - InternVL3.5 系列模型
+  - InternVL3.5-MoE 系列模型
 
 ### 多模态生成模型量化说明
 
@@ -50,7 +55,7 @@ msModelSlim 推荐实践集提供了各种大语言模型、多模态理解模�
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../docs/zh/getting_started/install_guide.md)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../docs/zh/install_guide/install_guide.md)。
 - 不同模型系列可能依赖特定的版本，请参考各模型目录下的具体说明。
 
 ### 使用多卡量化功能

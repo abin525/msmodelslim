@@ -1,4 +1,4 @@
-# DeepSeek 量化说明
+﻿# DeepSeek 量化说明
 
 ## 模型介绍
 
@@ -14,30 +14,34 @@
 - [DeepSeek-V3](https://github.com/deepseek-ai/DeepSeek-V3) 是一款性能卓越的混合专家（MoE）语言模型，整体参数规模达到 6710
   亿，其中每个 token 激活的参数量为 37 亿。该模型在架构设计、训练框架、预训练和后训练过程中进行了多项创新和优化。
 
+- [DeepSeek-V3.1-Terminus](https://huggingface.co/deepseek-ai/DeepSeek-V3.1-Terminus) 是 DeepSeek-V3.1 系列更新模型，模型结构与 DeepSeek-V3 保持一致，在保持原有能力基础上改善语言一致性、异常字符等问题，并优化 Code Agent 与 Search Agent 能力。msModelSlim 已适配 DeepSeek-V3.1-Terminus 面向 vLLM Ascend 推理的 W8A8C8 与 W4A4C8 一键量化最佳实践。
+
 - [DeepSeek-R1](https://github.com/deepseek-ai/DeepSeek-R1) 通过纯强化学习、真实奖励机制和 GRPO
   算法，展示了在无需人类干预的情况下实现复杂任务的能力。具体来说，DeepSeek-R1 通过大规模强化学习技术，仅需少量标注数据即可显著提升模型性能。
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/getting_started/install_guide.md)。
-- 对于DeepSeek-V3系列/DeepSeek-R1系列模型，由于模型比较大，请先完成"
-  运行前必检"（[DeepSeek-V3运行前必检](#deepseek-v3-运行前必检) / [DeepSeek-R1运行前必检](#deepseek-r1-运行前必检)）。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../docs/zh/install_guide/install_guide.md)。
+- 对于DeepSeek-V3系列/DeepSeek-R1系列/DeepSeek-V4系列模型，由于模型比较大，请先完成"
+  运行前必检"（[DeepSeek-V3运行前必检](#deepseek-v3-运行前必检) / [DeepSeek-R1运行前必检](#deepseek-r1-运行前必检) / [deepseek-v4运行前必检](#deepseek-v4-运行前必检)）。
 - 由于模型量化对显存要求较高，请确保在单卡显存不低于64G的环境下执行。
 
 ## 支持的模型版本与量化策略
 
-| 模型系列               | 模型版本                       | HuggingFace链接                                                                          | W8A8 | W8A16 | W4A8 | W8A8C8 | W4A8C8 | 稀疏量化 | KV Cache | Attention | FA3量化 | MTP量化 | 量化命令                                                                                                                                                                                                                                      |
-|--------------------|----------------------------|----------------------------------------------------------------------------------------|------|-------|------|--------|--------|------|----------|-----------|-------|-------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **DeepSeek-V2**    | DeepSeek-V2-Lite-Chat-16B  | [DeepSeek-V2-Lite-Chat-16B](https://huggingface.co/deepseek-ai/DeepSeek-V2-Lite-Chat)  | ✅    | ✅     |      |        |        |      |          |           |       |       | [W8A8](#deepseek-v2-w8a8-dynamic量化) / [W8A16](#deepseek-v2-w8a16量化)                                                                                                                                                                       |
-|                    | DeepSeek-V2-Lite-Chat-236B | [DeepSeek-V2-Lite-Chat-236B](https://huggingface.co/deepseek-ai/DeepSeek-V2-Lite-Chat) | ✅    | ✅     |      |        |        |      |          |           |       |       | [W8A8](#deepseek-v2-w8a8-dynamic量化) / [W8A16](#deepseek-v2-w8a16量化)                                                                                                                                                                       |
-| **DeepSeek-Coder** | DeepSeek-Coder-33B         | [DeepSeek-Coder-33B](https://huggingface.co/deepseek-ai/deepseek-coder-33b-instruct)   | ✅    | ✅     |      | ✅      |        |      |          |           |       |       | [W8A8](#deepseek-coder-33b-w8a8量化) / [W8A16](#deepseek-coder-33b-w8a16量化) / [W8A8C8](#deepseek-coder-33b-w8a8c8量化)                                                                                                                        |
-| **DeepSeek-V3**    | DeepSeek-V3                | [DeepSeek-V3](https://huggingface.co/deepseek-ai/DeepSeek-V3)                          | ✅    |       |      |        |        |      |          |           | ✅     |       | [W8A8](#deepseek-v3-w8a8-混合量化mlaw8a8量化moew8a8-dynamic量化) / [FA3](#deepseek-v3-w8a8-fa3-混合量化)                                                                                                                                              |
-|                    | DeepSeek-V3.1              | [DeepSeek-V3.1](https://huggingface.co/deepseek-ai/DeepSeek-V3.1)                    | ✅    |       | ✅    | ✅      | ✅      |      |          |           |       | ✅     | [W8A8](#deepseek-v31-w8a8-混合量化--mtp-量化) / [W8A8C8](#deepseek-v31-w8a8c8-混合量化--mtp-量化) / [W4A8](#deepseek-v31-w4a8-混合量化) / [W4A8C8](#deepseek-v31-w4a8c8) / [MTP量化](#deepseek-v31-w8a8c8-混合量化--mtp-量化)                                      |
-|                    | DeepSeek-V3.2-Exp          | [DeepSeek-V3.2-Exp](https://huggingface.co/deepseek-ai/DeepSeek-V3.2-Exp)            | ✅    |       | ✅    |        |        |      |          |           |       |       | [W8A8](#deepseek-v32-w8a8) / [W4A8](#deepseek-v32-w4a8)                                                                                                                                                                                                                |
-|                    | DeepSeek-V3.2              | [DeepSeek-V3.2](https://huggingface.co/deepseek-ai/DeepSeek-V3.2)                      | ✅    |       |      |        |        |      |          |           |       |       | [W8A8](#deepseek-v32-w8a8-quarot)                                                                                                                                                                                                                                             |
-| **DeepSeek-V4** | DeepSeek-V4-Flash         | [DeepSeek-V4-Flash](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash)   | ✅    |       |      |        |        |      |          |           |       |       | [W8A8](#deepseek-v4-w8a8-quarot)
-| **DeepSeek-R1**    | DeepSeek-R1                | [DeepSeek-R1](https://huggingface.co/deepseek-ai/DeepSeek-R1)                          | ✅    |       | ✅    |        |        |      |          |           | ✅     | ✅     | [W8A8](#deepseek-r1-w8a8-混合量化) / [W4A8](#deepseek-r1-w4a8-混合量化) / [W8A8动态](#deepseek-r1-w8a8-动态量化) / [FA3](#deepseek-r1-w8a8-fa3-混合量化) / [MTP量化](#deepseek-r1-w8a8-混合量化--mtp-量化)                                                          |
-|                    | DeepSeek-R1-0528           | [DeepSeek-R1-0528](https://huggingface.co/deepseek-ai/DeepSeek-R1-0528)                | ✅    |       | ✅    | ✅      | ✅      |      |          |           | ✅     | ✅     | [W8A8](#deepseek-r1-0528-w8a8-混合量化--mtp-量化) / [W4A8](#deepseek-r1-0528-w4a8-per-channel量化) / [W8A8C8](#deepseek-r1-0528-w8a8c8-混合量化--mtp-量化) / [W4A8C8](#deepseek-r1-0528-w4a8c8-per-channel量化) / [MTP量化](#deepseek-r1-0528-w8a8-混合量化--mtp-量化) |
+| 模型系列               | 模型版本                       | HuggingFace链接                                                                          | W8A8 | W8A16 | W4A8 | W8A8C8 | W4A8C8 | W4A4C8 | 稀疏量化 | KV Cache | Attention | FA3量化 | MTP量化 | 量化命令                                                                                                                                                                                                                                      |
+|--------------------|----------------------------|----------------------------------------------------------------------------------------|------|-------|------|--------|--------|--------|------|----------|-----------|-------|-------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **DeepSeek-V2**    | DeepSeek-V2-Lite-Chat-16B  | [DeepSeek-V2-Lite-Chat-16B](https://huggingface.co/deepseek-ai/DeepSeek-V2-Lite-Chat)  | ✅    | ✅     |      |        |        |        |      |          |           |       |       | [W8A8](#deepseek-v2-w8a8-dynamic量化) / [W8A16](#deepseek-v2-w8a16量化)                                                                                                                                                                       |
+|                    | DeepSeek-V2-Lite-Chat-236B | [DeepSeek-V2-Lite-Chat-236B](https://huggingface.co/deepseek-ai/DeepSeek-V2-Lite-Chat) | ✅    | ✅     |      |        |        |        |      |          |           |       |       | [W8A8](#deepseek-v2-w8a8-dynamic量化) / [W8A16](#deepseek-v2-w8a16量化)                                                                                                                                                                       |
+| **DeepSeek-Coder** | DeepSeek-Coder-33B         | [DeepSeek-Coder-33B](https://huggingface.co/deepseek-ai/deepseek-coder-33b-instruct)   | ✅    | ✅     |      | ✅      |        |        |      |          |           |       |       | [W8A8](#deepseek-coder-33b-w8a8量化) / [W8A16](#deepseek-coder-33b-w8a16量化) / [W8A8C8](#deepseek-coder-33b-w8a8c8量化)                                                                                                                        |
+| **DeepSeek-V3**    | DeepSeek-V3                | [DeepSeek-V3](https://huggingface.co/deepseek-ai/DeepSeek-V3)                          | ✅    |       |      |        |        |        |      |          |           | ✅     |       | [W8A8](#deepseek-v3-w8a8-混合量化mlaw8a8量化moew8a8-dynamic量化) / [FA3](#deepseek-v3-w8a8-fa3-混合量化)                                                                                                                                              |
+|                    | DeepSeek-V3.1              | [DeepSeek-V3.1](https://huggingface.co/deepseek-ai/DeepSeek-V3.1)                    | ✅    |       | ✅    | ✅      | ✅      |        |      |          |           |       | ✅     | [W8A8](#deepseek-v31-w8a8-混合量化--mtp-量化) / [W8A8C8](#deepseek-v31-w8a8c8-混合量化--mtp-量化) / [W4A8](#deepseek-v31-w4a8-混合量化) / [W4A8C8](#deepseek-v31-w4a8c8) / [MTP量化](#deepseek-v31-w8a8c8-混合量化--mtp-量化)                                      |
+|                    | DeepSeek-V3.1-Terminus     | [DeepSeek-V3.1-Terminus](https://huggingface.co/deepseek-ai/DeepSeek-V3.1-Terminus)    |      |       |      | ✅      |        | ✅      |      |          |           | ✅     |       | [W8A8C8](#deepseek-v31-terminus-w8a8c8量化) / [W4A4C8](#deepseek-v31-terminus-w4a4c8量化)                                                                                                                                                                  |
+|                    | DeepSeek-V3.2-Exp          | [DeepSeek-V3.2-Exp](https://huggingface.co/deepseek-ai/DeepSeek-V3.2-Exp)            | ✅    |       | ✅    |        |        |        |      |          |           |       |       | [W8A8](#deepseek-v32-w8a8) / [W4A8](#deepseek-v32-w4a8)                                                                                                                                                                                                                |
+|                    | DeepSeek-V3.2              | [DeepSeek-V3.2](https://huggingface.co/deepseek-ai/DeepSeek-V3.2)                      | ✅    |       |      |        |        |        |      |          |           |       |       | [W8A8](#deepseek-v32-w8a8-quarot)                                                                                                                                                                                                                                             |
+| **DeepSeek-V4** | DeepSeek-V4-Flash         | [DeepSeek-V4-Flash](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash)   | ✅    |       |      |        |        |        |      |          |           |       |       | [W8A8](#deepseek-v4-w8a8-quarot) |
+|                    | DeepSeek-V4-Pro           | [DeepSeek-V4-Pro](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro)     | ✅    |       | ✅    |        |        |        |      |          |           |       |       | [W8A8](#deepseek-v4-pro-w8a8-quarot) / [W4A8](#deepseek-v4-pro-w4a8-quarot) |
+| **DeepSeek-R1**    | DeepSeek-R1                | [DeepSeek-R1](https://huggingface.co/deepseek-ai/DeepSeek-R1)                          | ✅    |       | ✅    |        |        |        |      |          |           | ✅     | ✅     | [W8A8](#deepseek-r1-w8a8-混合量化) / [W4A8](#deepseek-r1-w4a8-混合量化) / [W8A8动态](#deepseek-r1-w8a8-动态量化) / [FA3](#deepseek-r1-w8a8-fa3-混合量化) / [MTP量化](#deepseek-r1-w8a8-混合量化--mtp-量化)                                                          |
+|                    | DeepSeek-R1-0528           | [DeepSeek-R1-0528](https://huggingface.co/deepseek-ai/DeepSeek-R1-0528)                | ✅    |       | ✅    | ✅      | ✅      |        |      |          |           | ✅     | ✅     | [W8A8](#deepseek-r1-0528-w8a8-混合量化--mtp-量化) / [W4A8](#deepseek-r1-0528-w4a8-per-channel量化) / [W8A8C8](#deepseek-r1-0528-w8a8c8-混合量化--mtp-量化) / [W4A8C8](#deepseek-r1-0528-w4a8c8-per-channel量化) / [MTP量化](#deepseek-r1-0528-w8a8-混合量化--mtp-量化) |
 
 **说明：**
 
@@ -53,8 +57,8 @@
 
 ### quant_deepseek.py 量化参数说明
 
-| 参数名                 | 含义                             | 默认值                         | 使用方法                                                                                                                      | 
-|---------------------|--------------------------------|-----------------------------|---------------------------------------------------------------------------------------------------------------------------| 
+| 参数名                 | 含义                             | 默认值                         | 使用方法                                                                                                                      |
+|---------------------|--------------------------------|-----------------------------|---------------------------------------------------------------------------------------------------------------------------|
 | model_path          | 浮点权重路径                         | 无默认值                        | 必选参数；<br>输入DeepSeek权重目录路径。                                                                                                |
 | save_directory      | 量化权重路径                         | 无默认值                        | 必选参数；<br>输出量化结果目录路径。                                                                                                      |
 | part_file_size      | 生成量化权重文件大小，单位是GB               | 5                           | 可选参数；<br>生成量化权重文件大小，默认5GB。                                                                                                |
@@ -211,8 +215,6 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
   python3 quant_deepseek_w8a8.py --model_path ${model_path} --save_path ${save_path} --batch_size 4 --fa_quant --trust_remote_code True
   ```
 
-### DeepSeek-V3.1系列
-
 #### <span id="deepseek-v31-w8a8-混合量化--mtp-量化">DeepSeek-V3.1 W8A8 混合量化 + MTP 量化</span>
 
 - 生成DeepSeek-V3.1 W8A8 混合量化 + MTP 量化
@@ -269,7 +271,35 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
    --trust_remote_code True
   ```
 
-### DeepSeek-V3.2系列
+#### <span id="deepseek-v31-terminus-w8a8c8量化">DeepSeek-V3.1-Terminus W8A8C8 量化</span>
+
+- 生成DeepSeek-V3.1-Terminus 模型 W8A8C8 量化权重
+
+  ```shell
+  msmodelslim quant \
+   --model_path ${model_path} \
+   --save_path ${save_path} \
+   --model_type DeepSeek-V3.1-Terminus \
+   --quant_type w8a8c8 \
+   --trust_remote_code True
+  ```
+
+该一键量化命令匹配使用的量化配置文件为[deepseekv31_terminus_w8a8c8.yaml](../../lab_practice/deepseek_v3/deepseekv31_terminus_w8a8c8.yaml)，可以在其中查看具体的量化策略。
+
+#### <span id="deepseek-v31-terminus-w4a4c8量化">DeepSeek-V3.1-Terminus W4A4C8 量化</span>
+
+- 生成DeepSeek-V3.1-Terminus 模型 W4A4C8 量化权重
+
+  ```shell
+  msmodelslim quant \
+   --model_path ${model_path} \
+   --save_path ${save_path} \
+   --model_type DeepSeek-V3.1-Terminus \
+   --quant_type w4a4c8 \
+   --trust_remote_code True
+  ```
+
+该一键量化命令匹配使用的量化配置文件为[deepseekv31_terminus_w4a4c8.yaml](../../lab_practice/deepseek_v3/deepseekv31_terminus_w4a4c8.yaml)，可以在其中查看具体的量化策略。
 
 #### <span id="deepseek-v32-w8a8">DeepSeek-V3.2-Exp(含MTP层) W8A8 混合量化</span>
 
@@ -293,7 +323,7 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
    --trust_remote_code True
   ```
 
-##### <span id="deepseek-v32-w8a8-quarot">DeepSeek-V3.2(含MTP层) W8A8 混合量化</span>
+#### <span id="deepseek-v32-w8a8-quarot">DeepSeek-V3.2(含MTP层) W8A8 混合量化</span>
 
   ```shell
   msmodelslim quant \
@@ -306,6 +336,14 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
 
 ### DeepSeek-V4系列
 
+#### <span id="deepseek-v4-运行前必检">运行前必检</span>
+
+- 需安装4.48.2版本的transformers:
+
+  ```bash
+  pip install transformers==4.48.2
+  ```
+
 #### <span id="deepseek-v4-w8a8-quarot">DeepSeek-V4-Flash(含MTP层) W8A8 动态量化</span>
 
   ```shell
@@ -314,6 +352,30 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
    --save_path ${save_path} \
    --model_type DeepSeek-V4-Flash \
    --quant_type w8a8 \
+   --trust_remote_code True
+  ```
+
+#### <span id="deepseek-v4-pro-w8a8-quarot">DeepSeek-V4-Pro(含MTP层) W8A8 动态量化</span>
+
+  ```shell
+  msmodelslim quant \
+   --model_path ${model_path} \
+   --save_path ${save_path} \
+   --model_type DeepSeek-V4-Pro \
+   --quant_type w8a8 \
+   --device npu:0,1,2,3 \
+   --trust_remote_code True
+  ```
+
+#### <span id="deepseek-v4-pro-w4a8-quarot">DeepSeek-V4-Pro(含MTP层) W4A8 动态量化</span>
+
+  ```shell
+  msmodelslim quant \
+   --model_path ${model_path} \
+   --save_path ${save_path} \
+   --model_type DeepSeek-V4-Pro \
+   --quant_type w4a8 \
+   --device npu:0,1,2,3 \
    --trust_remote_code True
   ```
 
@@ -369,7 +431,7 @@ python3 quant_deepseek_w8a8.py --model_path ${model_path} --save_path ${save_pat
   ```shell
   # 下面命令默认使用 10 条校准集
   python3 quant_deepseek_w4a8.py --model_path ${model_path} --save_path ${save_path} --trust_remote_code True
-  
+
   # 如果想要获取更高的精度，可以使用 50 条校准集，如果显存够用可以尝试 16 batch_size 加载校准集
   python3 quant_deepseek_w4a8.py --model_path ${model_path} --save_path ${save_path} --anti_dataset ../common/deepseek_anti_prompt_50.json --calib_dataset ../common/deepseek_calib_prompt_50.json  --batch_size 16 --trust_remote_code True
   ```
@@ -381,8 +443,6 @@ python3 quant_deepseek_w8a8.py --model_path ${model_path} --save_path ${save_pat
   ```shell
   python3 quant_deepseek_w8a8.py --model_path ${model_path} --save_path ${save_path} --batch_size 4 --quant_mtp mix --trust_remote_code True
   ```
-
-### DeepSeek-R1-0528系列
 
 #### <span id="deepseek-r1-0528-w4a8-per-channel量化">DeepSeek-R1-0528(含MTP层) W4A8 per-channel量化(非MTP层的路由专家采用w4a8 per-channel动态量化，其他线性层均采用w8a8动态量化)</span>
 
@@ -441,7 +501,9 @@ python3 quant_deepseek_w8a8.py --model_path ${model_path} --save_path ${save_pat
   --trust_remote_code True
   ```
 
-#### DeepSeek-V3/R1量化QA
+## FAQ
+
+### DeepSeek-V3/R1量化QA
 
 - Q：报错 This modeling file requires the following packages that were not found in your environment： flash_attn. Run '
   pip install flash_attn'

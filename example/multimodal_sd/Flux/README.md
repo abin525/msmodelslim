@@ -1,12 +1,12 @@
-# FLUX 量化使用说明
+﻿# FLUX 量化使用说明
 
 FLUX的推理量化依赖于FLUX.1-dev推理工程仓：[MindIE/FLUX.1-dev](https://modelers.cn/models/MindIE/FLUX.1-dev)，根据该工程仓完成配置后，使用以下示例代码进行量化。
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://gitcode.com/Ascend/msmodelslim/blob/master/docs/zh/install_guide/install_guide.md)。
 - 硬件支持：Atlas 800I A2
-- 软件支持：FLUX.1-dev推理工程仓，commit ID `12e09174353b1bd57bf7fcb80386f59b09fbbefe`
+- 软件支持：FLUX.1-dev推理工程仓
 
 **注意**：diffusers仅支持>=0.33.0,<=0.33.1
 
@@ -14,10 +14,10 @@ FLUX的推理量化依赖于FLUX.1-dev推理工程仓：[MindIE/FLUX.1-dev](http
 
 - 克隆工程仓代码；
 
-- 执行 `git checkout 12e09174353b1bd57bf7fcb80386f59b09fbbefe` 切换至指定版本；
+- 非一键量化需要执行 `git checkout 12e09174353b1bd57bf7fcb80386f59b09fbbefe` 切换至指定版本；
 
 - 完成后续配置与量化步骤。
-  
+
 **注意**：未使用指定版本可能导致兼容性问题或功能异常。
 
 ## 支持的模型版本与量化策略
@@ -176,9 +176,9 @@ quant_model(model, session_cfg)
 
 ### <span id="flux-fa3-quantization">FLUX FA3+W8A8动态量化</span>
 
-该模型的FA3+W8A8动态量化已经集成至一键量化。
+#### 使用quant_type参数进行一键量化
 
-#### 使用config_path参数指定配置文件进行一键量化
+W8A8(MXFP8)+FA3(FP8动态)
 
 ```bash
 msmodelslim quant \
@@ -186,11 +186,13 @@ msmodelslim quant \
     --save_path /path/to/flux1_quantized_weights \
     --device npu \
     --model_type FLUX.1-dev \
-    --config_path /lab_practice/flux1/flux1_w8a8f8_mxfp.yaml \
+    --quant_type w8a8f8 \
     --trust_remote_code True
 ```
 
 #### 脚本量化启动命令
+
+W8A8(INT8)+FA3(INT8静态)
 
 我们提供了完整的量化启动脚本示例：[Flux/inference_flux.py](./inference_flux.py)，其启动命令可参考(请提前确保calib_prompts.txt权限不大于'0o640')：
 
@@ -430,7 +432,7 @@ quant_model(model, session_cfg)
 | height | 图像生成的高度 | 可选。<br>数据类型：整型。默认值1024。|
 | infer_steps | Flux图像推理步数 | 可选。<br>数据类型：整型。默认值50。|
 | seed | 设置提示词随机种子 | 可选。<br>数据类型：整型。默认值42。|
-| use_cache | 是否开启dit cache近似优化 | 可选。<br>数据类型：布尔型。默认值False。。只有显式传入 --use_cache 则变为True。|
+| use_cache | 是否开启dit cache近似优化 | 可选。<br>数据类型：布尔型。默认值False。只有显式传入 --use_cache 则变为True。|
 | batch_size | 指定prompt的batch size | 可选。<br>数据类型：整型。默认值1。<br>说明：大于1时以list形式送入pipeline。|
 | device_type | device类型 | 可选。<br>数据类型：字符串。默认值'A2-64g'。<br>可选值：'A2-32g-single'、'A2-32g-dual'或'A2-64g'。|
 | do_quant | 是否进行量化 | 必选。<br>数据类型：布尔型。默认False，即不启动量化。只有显式传入 --do_quant 则变为True，在进行Flux.1-dev模型推理量化时，必须使能该参数。|

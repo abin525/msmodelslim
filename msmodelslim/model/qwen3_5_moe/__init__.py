@@ -27,19 +27,3 @@ This module provides v1 framework support for Qwen3-VL-MoE models with:
 - Multimodal calibration dataset handling
 - Memory-efficient processing
 """
-
-__all__ = [
-    'Qwen3_5ModelAdapter',
-    'Qwen3_5MoeExpertMLP',
-    'Qwen3_5MoeTopKRouter',
-    'Qwen3_5MoeSparseMoeBlockWithMLP',
-    'convert_experts_to_mlp',
-]
-
-from .model_adapter import Qwen3_5ModelAdapter
-from .moe_utils import (
-    Qwen3_5MoeExpertMLP,
-    Qwen3_5MoeTopKRouter,
-    Qwen3_5MoeSparseMoeBlockWithMLP,
-    convert_experts_to_mlp,
-)

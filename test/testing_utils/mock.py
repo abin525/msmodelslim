@@ -19,9 +19,9 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 import json
 import os
+import shutil
 import stat
 import sys
 import yaml
@@ -54,10 +54,33 @@ def _mock_yaml_safe_load(path, *args, **kwargs):
         return yaml.safe_load(file)
 
 
+def _mock_yaml_safe_dump(obj, path, extensions=("yml", "yaml"), check_user_stat=True):
+    """Mock yaml_safe_dump that persists YAML for infra unit tests."""
+    write_path = _mock_get_valid_write_path(path, extensions, check_user_stat)
+    default_mode = stat.S_IWUSR | stat.S_IRUSR  # 600
+    with os.fdopen(os.open(write_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode=default_mode), "w") as yaml_file:
+        yaml.safe_dump(obj, yaml_file, sort_keys=False)
+
+
 def _mock_json_safe_load(path, *args, **kwargs):
     """Mock json_safe_load function that reads json file from path and converts to dict"""
     with open(path, 'r', encoding='utf-8') as file:
         return json.load(file)
+
+
+def _mock_safe_copy_file(src_path, dest_path, **kwargs):
+    shutil.copy2(src_path, dest_path, follow_symlinks=False)
+
+
+class _MockSafeWriteUmask:
+    def __init__(self, umask=None):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
 
 
 def mock_kia_library():
@@ -74,10 +97,13 @@ def mock_security_library():
     sys.modules['msmodelslim.utils.security.path'].json_safe_dump = _mock_json_safe_dump
     sys.modules['msmodelslim.utils.security.path'].json_safe_load = _mock_json_safe_load
     sys.modules['msmodelslim.utils.security.path'].yaml_safe_load = _mock_yaml_safe_load
+    sys.modules['msmodelslim.utils.security.path'].yaml_safe_dump = _mock_yaml_safe_dump
     sys.modules['msmodelslim.utils.security.path'].get_valid_write_path = _mock_get_valid_write_path
     sys.modules['msmodelslim.utils.security.path'].get_valid_path = _mock_get_valid_write_path
     sys.modules['msmodelslim.utils.security.path'].get_valid_read_path = _mock_get_valid_write_path
     sys.modules['msmodelslim.utils.security.path'].get_write_directory = _mock_get_valid_write_path
+    sys.modules['msmodelslim.utils.security.path'].safe_copy_file = _mock_safe_copy_file
+    sys.modules['msmodelslim.utils.security.path'].SafeWriteUmask = _MockSafeWriteUmask
 
     sys.modules['ascend_utils.common.security.path'] = MagicMock()
     sys.modules['ascend_utils.common.security.path'].json_safe_dump = _mock_json_safe_dump

@@ -1,4 +1,4 @@
-# Wan2.1 量化使用说明
+﻿# Wan2.1 量化使用说明
 
 ## Wan2.1 模型介绍
 
@@ -10,7 +10,7 @@ Wan2.1是阿里巴巴发布的一套全面且开放的视频基础模型，它�
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/getting_started/install_guide/)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/install_guide/install_guide/)。
 
 ## 支持的模型版本与量化策略
 
@@ -97,7 +97,7 @@ msmodelslim quant \
 
 ### 一键量化命令参数说明
 
-一键量化参数基本说明可参考：[一键量化参数说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E5%8F%82%E6%95%B0%E8%AF%B4%E6%98%8E)
+一键量化参数基本说明可参考：[一键量化参数说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/user_guide/feature_guide/quick_quantization_v1/usage/#42-%E5%8F%82%E6%95%B0%E8%AF%B4%E6%98%8E)
 
 针对Wan2.1模型，有不同的限制：
 
@@ -188,16 +188,29 @@ spec:
 
 ## FAQ
 
-问题：是否支持w8a8静态量化？  
+问题：是否支持w8a8静态量化？
 解决方案: 可以修改配置文件中的process部分，调整qconfig.act.scope为"per_tensor"启动静态量化，但精度损失严重，不推荐。
 
-现象：如何自定义量化配置？  
+现象：如何自定义量化配置？
 解决方案：可以修改配置文件中的process部分，调整量化参数和层选择策略。
+
+问题：在Atlas 350 加速卡环境上量化Wan2.1-14B失败，报错 `RuntimeError: Current device only support aclnn operator, but current operator npu_layer_norm_eval do not have aclnn implementation`？
+解决方案：Atlas 350 加速卡产品需要设置以下环境变量来解决算子兼容性问题：
+
+```bash
+export ENABLE_LAYERNORM_SCALE_SHIFT=1
+export ENABLE_FUSED_VAE_RMSNORM=1
+export ENABLE_FAST_LAYERNORM=1
+export ENABLE_FAST_GELU=1
+export ENABLE_ROPE_BF16=1
+```
+
+设置完成后重新执行量化命令即可正常量化。
 
 ## 附录
 
 ### 相关资源
 
 - [Wan2.1模型仓库](https://modelers.cn/models/MindIE/Wan2.1)
-- [一键量化配置协议说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E9%87%8F%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8D%8F%E8%AE%AE%E8%AF%A6%E8%A7%A3)
-- [逐层量化特性说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/feature_guide/quick_quantization_v1/usage/#%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96%E5%8F%8A%E5%88%86%E5%B8%83%E5%BC%8F%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96)
+- [一键量化配置协议说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/user_guide/feature_guide/quick_quantization_v1/usage/#6-%E9%87%8F%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8D%8F%E8%AE%AE%E8%AF%A6%E8%A7%A3)
+- [逐层量化特性说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/user_guide/feature_guide/quick_quantization_v1/usage/#51-%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96%E5%8F%8A%E5%88%86%E5%B8%83%E5%BC%8F%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96)
