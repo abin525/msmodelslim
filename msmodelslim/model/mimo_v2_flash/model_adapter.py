@@ -2,14 +2,21 @@
 # -*- coding: UTF-8 -*-
 
 """
-MiMo-V2-Flash 模型适配器
-适用于 Xiaomi MiMo-V2-Flash 模型
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
-模型特点：
-1. Hybrid Attention: 通过 hybrid_layer_pattern 交替 Full Attention 和 Sliding Window Attention
-2. MoE 混合: 48层中44层使用 MoE (256 experts, 8 per token)，4层使用标准 MLP
-3. 非对称 Head Dim: Q/K=192, V=128
-4. 两套 RoPE: 普通 RoPE 和 SWA RoPE
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
 """
 
 import os
