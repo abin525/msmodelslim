@@ -55,4 +55,4 @@ spec:
 
 - 《[一键量化使用指南](../feature_guide/quick_quantization_v1/usage.md)》 — save 配置详解
 - 《[一键量化生成结果](../feature_guide/quick_quantization_v1/quantization_result.md)》 — 输出文件概览（QuaRot、debug 等）
-- 《[权重在加速库/MindIE 中的使用](../../case_studies/quantization_weight_use_cases_in_acceleration_and_mindie_torch.md)》
+- 《[权重在加速库/MindIE 中的使用](../../best_practices/quantization_weight_use_cases_in_acceleration_and_mindie_torch.md)》
