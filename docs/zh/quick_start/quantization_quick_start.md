@@ -161,7 +161,9 @@ python3 example/Qwen/quant_qwen.py \
 └── vocab.json                            # 原始词汇映射文件（部分模型）
 ```
 
-> 传统量化方式不会生成 `best_practice.yaml` 文件，其他文件内容与一键量化基本一致。
+>[!NOTE]
+>
+>传统量化方式不会生成 `best_practice.yaml` 文件，其他文件内容与一键量化基本一致。
 
 ### 4.3 文件说明
 
