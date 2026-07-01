@@ -719,6 +719,7 @@ multimodal_vlm_modelslim_v1是专门为多模态视觉语言模型（VLM）设�
 
 - Qwen2.5-Omni系列：Qwen2.5-Omni-7B 等多模态端到端模型（文本/图像/音频/视频）
 - Qwen3-VL-MoE系列：Qwen3-VL-235B-A22B、Qwen3-VL-30B-A3B等多模态模型
+- Gemma4-MoE系列：gemma-4-26B-A4B-it 等多模态 MoE 模型
 - 其他多模态VLM模型：请参考《[多模态模型支持列表](../../model_support/foundation_model_support_matrix.md#多模态模型支持列表)》
 
 **配置特点**:
@@ -847,6 +848,7 @@ calib_data.jsonl 示例：
 
 - Qwen2.5-Omni模型W8A8量化：[qwen2_5_omni_thinker_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/qwen2_5_omni_thinker/qwen2_5_omni_thinker_w8a8.yaml)
 - Qwen3-VL-MoE模型W8A8混合量化：[qwen3_vl_moe_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/qwen3_vl_moe/qwen3_vl_moe_w8a8.yaml)
+- Gemma4-MoE模型W8A8动态量化：[gemma4_moe_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/gemma4_moe/gemma4_moe_w8a8.yaml)
 
 ### 5.5 modelslim_v0 配置说明
 
