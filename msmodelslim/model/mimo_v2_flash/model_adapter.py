@@ -110,7 +110,7 @@ class MiMoV2FlashAdapter(TransformersModel,
         yield from transformers_generated_forward_func(model, inputs)
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
-        return self._enable_kv_cache(model, need_kv_cache)
+        self._enable_kv_cache(model, need_kv_cache)
 
     # ==================== Layer-wise Helpers ====================
     def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
