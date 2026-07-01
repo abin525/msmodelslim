@@ -1,4 +1,4 @@
-<h1 align="center"> msModelSlim</h1>
+<h1 align="center"> <del>MindStudio ModelSlim</del> msModelSlim</h1>
 <div align="center">
   <br />
   <img src="docs/assets/modelslim_slogan.png" alt="msModelSlim Slogan" width="300" />
