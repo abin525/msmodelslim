@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Literal, TYPE_CHECKING
+from typing import Callable, Dict, List, Literal, TYPE_CHECKING
 
 import torch
 from torch import nn
@@ -60,6 +60,16 @@ def validate_trainable_linear_qconfig(q: LinearQConfig) -> None:
         ensure_tlq_kernel_registered(q.act, role="act")
 
 
+def _apply_pre_hook_to_tensor(hook: object, module: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """执行 ``orig_layer`` 上的 pre-hook，兼容返回 ``Tensor`` 或 ``(Tensor,)``。"""
+    hook_result = hook(module, (x,))
+    if hook_result is None:
+        return x
+    if isinstance(hook_result, tuple):
+        return hook_result[0]
+    return hook_result
+
+
 class TrainableLinearQuantWrapper(nn.Module):
     """可训练 Linear 包装：通过 ``w_kernel`` / ``x_kernel`` 执行伪量化。"""
 
@@ -78,6 +88,7 @@ class TrainableLinearQuantWrapper(nn.Module):
         self.train_with_act_quant = train_with_act_quant
         self._act_train_ops: List[TLQOp] = []
         self._weight_train_ops: List[TLQOp] = []
+        self._forward_act_transforms: List[Callable[[torch.Tensor], torch.Tensor]] = []
 
         self.w_kernel = create_tlq_kernel(linear_qconfig.weight)
         self.x_kernel = None
@@ -92,6 +103,28 @@ class TrainableLinearQuantWrapper(nn.Module):
             if op not in self._weight_train_ops:
                 self._weight_train_ops.append(op)
 
+    def register_forward_act_transform(
+        self,
+        fn: Callable[[torch.Tensor], torch.Tensor],
+    ) -> None:
+        """注册前向激活变换（如 SmoothQuant ``×s``），与 act fake-quant 开关无关。"""
+        if fn not in self._forward_act_transforms:
+            self._forward_act_transforms.append(fn)
+
+    def unregister_forward_act_transform(
+        self,
+        fn: Callable[[torch.Tensor], torch.Tensor],
+    ) -> None:
+        try:
+            self._forward_act_transforms.remove(fn)
+        except ValueError:
+            pass
+
+    def _apply_forward_act_transforms(self, x: torch.Tensor) -> torch.Tensor:
+        for fn in self._forward_act_transforms:
+            x = fn(x)
+        return x
+
     def _collect_train_params(self, side: TrainTensorSide) -> Dict[str, torch.Tensor]:
         """合并本侧已注册 Op 的 ``train_params``，供 ``fake_quantize`` 的 ``train_tensors`` 使用。"""
         ops = self._act_train_ops if side == "act" else self._weight_train_ops
@@ -103,7 +136,9 @@ class TrainableLinearQuantWrapper(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.orig_layer._forward_pre_hooks:
             for hook in self.orig_layer._forward_pre_hooks.values():
-                x = hook(self.orig_layer, (x,))[0]
+                x = _apply_pre_hook_to_tensor(hook, self.orig_layer, x)
+
+        x = self._apply_forward_act_transforms(x)
 
         train_tensors_act = self._collect_train_params("act")
         if self.x_kernel is not None and self.train_with_act_quant:

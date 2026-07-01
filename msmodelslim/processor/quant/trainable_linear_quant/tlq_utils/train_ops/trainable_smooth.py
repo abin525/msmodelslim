@@ -49,12 +49,29 @@ def _resolve_smooth_fusion_layer(module: nn.Module) -> nn.Module:
     return module
 
 
+def get_non_fusion_smooth_hook_scales(module: nn.Module) -> Optional[torch.Tensor]:
+    """返回 ``module`` 上首个 ``NonFusionSmoothQuantHookIR`` 的 scale，若无则 ``None``。"""
+    for hook in module._forward_pre_hooks.values():
+        if isinstance(hook, NonFusionSmoothQuantHookIR):
+            return hook.scales
+    return None
+
+
 @torch.no_grad()
-def _remove_non_fusion_smooth_hooks(layer: nn.Module) -> None:
-    """移除 layer 上已有的 NonFusionSmoothQuantHookIR（如 OASQ 预注册），避免 finalize 重复 hook。"""
-    for hook in list(layer._forward_pre_hooks.values()):
+def remove_non_fusion_smooth_hooks(module: nn.Module) -> int:
+    """移除 ``NonFusionSmoothQuantHookIR``；调用方须保证 ``s`` 已写入 ``module.weight``。"""
+    removed = 0
+    for hook in list(module._forward_pre_hooks.values()):
         if isinstance(hook, NonFusionSmoothQuantHookIR):
             hook.remove_hook()
+            removed += 1
+    return removed
+
+
+def _register_non_fusion_smooth_hook(layer: nn.Module, scales: torch.Tensor) -> None:
+    hook_ir = NonFusionSmoothQuantHookIR(scales.clone())
+    hook_handle = layer.register_forward_pre_hook(hook_ir)
+    hook_ir.set_hook_handle(hook_handle)
 
 
 class TrainableSmoothOpConfig(TLQOpConfig):
@@ -80,7 +97,7 @@ class TrainableSmoothOpConfig(TLQOpConfig):
 
 
 class TrainableSmoothOp(TLQOp):
-    """可训练 Smooth：训练期在子图 target 上 W/s + X×s；finalize 在 source 或 hook 上 act 迁移。"""
+    """可训练 Smooth：训练期 ``W/s``（weight listener）+ ``×s``（forward act transform）；finalize 写入 source 或 hook。"""
 
     PARAM_KEY = SMOOTH_SCALE_KEY
     SUPPORTED_SUBGRAPH_TYPES = SMOOTH_SUPPORTED_SUBGRAPH_TYPES
@@ -107,8 +124,7 @@ class TrainableSmoothOp(TLQOp):
         for wrapper in self.target_modules.values():
             wrapper.register_train_op(self, side="both")
             wrapper.w_kernel.add_listener(self._on_weight_quant_input, op_id=self.op_id)
-            if wrapper.x_kernel is not None:
-                wrapper.x_kernel.add_listener(self._on_act_quant_input, op_id=self.op_id)
+            wrapper.register_forward_act_transform(self.apply_forward_act_smooth)
 
     def _listener_smooth_scale(self, scale: torch.Tensor) -> torch.Tensor:
         """1D smooth scale；OV/GQA 时按 head 数展开。"""
@@ -163,23 +179,32 @@ class TrainableSmoothOp(TLQOp):
 
     @torch.no_grad()
     def _fuse_non_fusion_activation(self, scale: torch.Tensor) -> None:
-        """finalize：无 source 时在每个 linear 上注册 act hook（与 W/s 权重配合）。"""
+        """finalize：non-fusion 激活侧 smooth hook 与训练图对齐。
+
+        - 无 prior hook（仅 trainable_smooth）：注册 ``s_t``，配合 ``Q(W/s_t)``。
+        - 有 prior hook ``s_o``（OASQ 等）：合并为 ``s_o/s_t``，等价训练期 ``(x/s_o)×s_t``。
+        """
         if not isinstance(self.subgraph, NonFusionSubgraph):
             raise UnsupportedError("expected NonFusionSubgraph for non-fusion finalize")
-        inv_scales = 1.0 / scale.reshape(-1).clamp(min=SMOOTH_SCALE_EPS)
+        s_t = scale.reshape(-1).clamp(min=SMOOTH_SCALE_EPS)
         for linear in self.subgraph.linears:
             layer = _resolve_smooth_fusion_layer(linear)
-            _remove_non_fusion_smooth_hooks(layer)
-            hook_ir = NonFusionSmoothQuantHookIR(inv_scales)
-            hook_handle = layer.register_forward_pre_hook(hook_ir)
-            hook_ir.set_hook_handle(hook_handle)
+            prior_s = get_non_fusion_smooth_hook_scales(layer)
+            if prior_s is not None:
+                merged = (prior_s.to(device=s_t.device, dtype=s_t.dtype) / s_t).clamp(
+                    min=SMOOTH_SCALE_EPS
+                )
+                remove_non_fusion_smooth_hooks(layer)
+                _register_non_fusion_smooth_hook(layer, merged.detach().clone())
+                continue
+            remove_non_fusion_smooth_hooks(layer)
+            _register_non_fusion_smooth_hook(layer, s_t.detach().clone())
 
     @torch.no_grad()
     def unbind(self) -> None:
         for wrapper in self.target_modules.values():
             wrapper.w_kernel.remove_listeners(self.op_id)
-            if wrapper.x_kernel is not None:
-                wrapper.x_kernel.remove_listeners(self.op_id)
+            wrapper.unregister_forward_act_transform(self.apply_forward_act_smooth)
         ref = next(iter(self.target_modules.values())).orig_layer
         scale = self.train_params[self.PARAM_KEY].to(dtype=ref.weight.dtype, device=ref.weight.device)
         if self.subgraph_type == "non-fusion":
@@ -193,20 +218,19 @@ class TrainableSmoothOp(TLQOp):
 
     def _get_scale_tensor(self, ctx: FakeQuantPipelineContext) -> torch.Tensor:
         scale = ctx.train_tensors[self.PARAM_KEY]
-        scale.data.clamp_(min=SMOOTH_SCALE_EPS)
-        return scale
+        return scale.clamp(min=SMOOTH_SCALE_EPS)
+
+    def apply_forward_act_smooth(self, x: torch.Tensor) -> torch.Tensor:
+        """前向激活 SmoothQuant 迁移 ``×s_t``（与 ``W/s_t`` 成对，不依赖 act fake-quant）。"""
+        scale = self.train_params[self.PARAM_KEY].clamp(min=SMOOTH_SCALE_EPS)
+        factor = self._smooth_factor(scale, x, for_weight=False)
+        return x * factor
 
     def _on_weight_quant_input(self, stage: FakeQuantStage, ctx: FakeQuantPipelineContext) -> None:
         if stage != FakeQuantStage.QUANT_INPUT:
             return
         factor = self._smooth_factor(self._get_scale_tensor(ctx), ctx.working_tensor, for_weight=True)
         ctx.set_working_tensor(ctx.working_tensor / factor)
-
-    def _on_act_quant_input(self, stage: FakeQuantStage, ctx: FakeQuantPipelineContext) -> None:
-        if stage != FakeQuantStage.QUANT_INPUT:
-            return
-        factor = self._smooth_factor(self._get_scale_tensor(ctx), ctx.working_tensor, for_weight=False)
-        ctx.set_working_tensor(ctx.working_tensor * factor)
 
 
 def _get_trainable_smooth_tlq_op_plugin():
