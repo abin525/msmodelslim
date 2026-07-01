@@ -24,6 +24,7 @@ from msmodelslim.processor.anti_outlier.common.scale_computation import (
 )
 from msmodelslim.processor.anti_outlier.common.subgraph_fusion import apply_smooth_scale_shift
 from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.plugin import register_plugin
 from ..kernels.base import FakeQuantStage
 from ..kernels.context import FakeQuantPipelineContext
@@ -72,6 +73,13 @@ def _register_non_fusion_smooth_hook(layer: nn.Module, scales: torch.Tensor) -> 
     hook_ir = NonFusionSmoothQuantHookIR(scales.clone())
     hook_handle = layer.register_forward_pre_hook(hook_ir)
     hook_ir.set_hook_handle(hook_handle)
+
+
+def _scale_dbg(scale: Optional[torch.Tensor]) -> str:
+    if scale is None:
+        return "none"
+    s = scale.detach().float().reshape(-1).cpu()
+    return f"min={float(s.min()):.4g},max={float(s.max()):.4g},mean={float(s.mean()):.4g}"
 
 
 class TrainableSmoothOpConfig(TLQOpConfig):
@@ -125,6 +133,18 @@ class TrainableSmoothOp(TLQOp):
             wrapper.register_train_op(self, side="both")
             wrapper.w_kernel.add_listener(self._on_weight_quant_input, op_id=self.op_id)
             wrapper.register_forward_act_transform(self.apply_forward_act_smooth)
+        if isinstance(self.subgraph, NonFusionSubgraph):
+            names = self.subgraph.linear_names or []
+            for idx, linear in enumerate(self.subgraph.linears):
+                layer = _resolve_smooth_fusion_layer(linear)
+                name = names[idx] if idx < len(names) and names[idx] else self.op_id
+                s_o = get_non_fusion_smooth_hook_scales(layer)
+                get_logger().info(
+                    "[trainable_smooth] bind %s s_o(%s) s_t_init(%s)",
+                    name,
+                    _scale_dbg(s_o),
+                    _scale_dbg(self._smooth_scale),
+                )
 
     def _listener_smooth_scale(self, scale: torch.Tensor) -> torch.Tensor:
         """1D smooth scale；OV/GQA 时按 head 数展开。"""
@@ -187,16 +207,31 @@ class TrainableSmoothOp(TLQOp):
         if not isinstance(self.subgraph, NonFusionSubgraph):
             raise UnsupportedError("expected NonFusionSubgraph for non-fusion finalize")
         s_t = scale.reshape(-1).clamp(min=SMOOTH_SCALE_EPS)
-        for linear in self.subgraph.linears:
+        names = self.subgraph.linear_names or []
+        for idx, linear in enumerate(self.subgraph.linears):
             layer = _resolve_smooth_fusion_layer(linear)
+            name = names[idx] if idx < len(names) and names[idx] else self.op_id
             prior_s = get_non_fusion_smooth_hook_scales(layer)
             if prior_s is not None:
                 merged = (prior_s.to(device=s_t.device, dtype=s_t.dtype) / s_t).clamp(
                     min=SMOOTH_SCALE_EPS
                 )
+                get_logger().info(
+                    "[trainable_smooth] finalize %s s_o(%s) s_t(%s) s(%s)",
+                    name,
+                    _scale_dbg(prior_s),
+                    _scale_dbg(s_t),
+                    _scale_dbg(merged),
+                )
                 remove_non_fusion_smooth_hooks(layer)
                 _register_non_fusion_smooth_hook(layer, merged.detach().clone())
                 continue
+            get_logger().info(
+                "[trainable_smooth] finalize %s s_o(none) s_t(%s) s(%s)",
+                name,
+                _scale_dbg(s_t),
+                _scale_dbg(s_t),
+            )
             remove_non_fusion_smooth_hooks(layer)
             _register_non_fusion_smooth_hook(layer, s_t.detach().clone())
 
