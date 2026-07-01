@@ -102,6 +102,7 @@ python3 example/Qwen/quant_qwen.py [ARGS]
 **示例 1：Qwen2.5-7B-Instruct W8A8 量化**
 
 > **注意：** 传统量化方式需要**通过源码安装 msModelSlim**。执行以下命令克隆代码并进入源码目录：
+>
 > ```bash
 > git clone https://gitcode.com/Ascend/msmodelslim.git
 > cd msmodelslim
