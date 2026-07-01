@@ -1,10 +1,10 @@
-# msModelSlim 使用指南
+# MindStudio ModelSlim 使用指南
 
 <br>
 
 ## 1. 功能概述
 
-**msModelSlim** 是昇腾生态下的高性能模型压缩工具，支持稠密LLM、MoE及多模态模型的量化与压缩，开发者可通过Python API快速调优并导出适配MindIE、vLLM-Ascend等框架的模型，在昇腾AI处理器上高效部署。
+**MindStudio ModelSlim（msModelSlim）** 是昇腾生态下的高性能模型压缩工具，支持稠密LLM、MoE及多模态模型的量化与压缩，开发者可通过Python API快速调优并导出适配MindIE、vLLM-Ascend等框架的模型，在昇腾AI处理器上高效部署。
 
 msModelSlim 提供以下核心功能模块，可根据实际需求选择使用：
 
