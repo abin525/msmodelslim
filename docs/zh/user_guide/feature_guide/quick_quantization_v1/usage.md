@@ -225,7 +225,7 @@ msmodelslim quant --device npu:0,1,2,3 ...
 | 算法名称 | 处理器类型 | 支持状态 | 说明 |
 |----------|----------|---------|------|
 | Iterative Smooth | iter_smooth | ✅ 支持 | 完全支持分布式执行 |
-| Flex Smooth Quant | flex_smooth_quant | ✅ 支持 | 完全支持分布式执行 |
+| Flex Smooth Quant | flex_smooth | ✅ 支持 | 完全支持分布式执行 |
 | Flex AWQ SSZ | flex_awq_ssz | ✅ 支持 | 完全支持分布式执行 |
 | QuaRot | quarot | ✅ 支持 | 完全支持分布式执行 |
 | Online QuaRot | online_quarot | ✅ 支持 | 完全支持分布式执行 |
