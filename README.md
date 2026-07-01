@@ -1,7 +1,7 @@
-<h1 align="center"> msModelSlim</h1>
+<h1 align="center"> MindStudio ModelSlim</h1>
 <div align="center">
   <br />
-  <img src="docs/assets/modelslim_slogan.png" alt="msModelSlim Slogan" width="300" />
+  <img src="docs/assets/modelslim_slogan.png" alt="MindStudio ModelSlim Slogan" width="300" />
   <p align="center">
     <em>Simple, fast, and lean—msModelSlim is all you need.</em>
   </p>
@@ -86,7 +86,7 @@
 
 ## 📖 简介
 
-**msModelSlim** 是昇腾生态下的高性能模型压缩工具，支持稠密LLM、MoE及多模态模型的量化与压缩，开发者可通过 msModelSlim 工具快速调优并导出适配 MindIE、vLLM-Ascend 等框架的模型，在昇腾AI处理器上实现高效部署。
+**MindStudio ModelSlim（msModelSlim）** 是昇腾生态下的高性能模型压缩工具，支持稠密LLM、MoE及多模态模型的量化与压缩，开发者可通过ModelSlim工具快速调优并导出适配MindIE、vLLM-Ascend等框架的模型，在昇腾AI处理器上实现高效部署。
 
 ## ⚙️ 功能介绍
 
