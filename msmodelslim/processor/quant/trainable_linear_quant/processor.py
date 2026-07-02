@@ -238,6 +238,13 @@ class BlockTrainConfig(BaseModel):
         default="float16",
         description="AMP 精度类型：float16 或 bfloat16",
     )
+    loss_type: Literal["l1", "custom_outlier"] = Field(
+        default="l1",
+        description=(
+            "块级训练损失：l1（与 autoround 一致，L1Loss reduction=none）、"
+            "custom_outlier（0.3*全量 L1 + 0.7*3σ 内区域 L1）"
+        ),
+    )
 
     def to_trainer_init_kwargs(self) -> Dict[str, Any]:
         dtype_map = {"float16": torch.float16, "bfloat16": torch.bfloat16}
@@ -253,6 +260,7 @@ class BlockTrainConfig(BaseModel):
             "not_use_best_mse": self.not_use_best_mse,
             "dynamic_max_gap": -1,
             "lr_scheduler": None,
+            "loss_type": self.loss_type,
         }
 
 

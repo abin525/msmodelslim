@@ -12,6 +12,12 @@ import torch
 from torch import autocast
 from torch import nn
 
+from .loss_functions import (
+    TLQLossType,
+    get_elementwise_loss_fn,
+    loss_tensor_pairs,
+    masked_mean_loss,
+)
 from .sign_sgd import SignSGD
 from .train_ops.base import TLQOp
 from ..data_handler import TLQBlockDataHandler, BlockInput, BlockOutput
@@ -104,6 +110,7 @@ class TrainableLinearQuantBlockTrainer:
         dynamic_max_gap: int = -1,
         lr_scheduler=None,
         handler: TLQBlockDataHandler = None,
+        loss_type: TLQLossType = "l1",
     ):
         self.enable_quanted_input = enable_quanted_input
         self.enable_ema_loss = enable_ema_loss
@@ -124,6 +131,8 @@ class TrainableLinearQuantBlockTrainer:
         self.lr_scheduler = lr_scheduler
         self.lr_multiplier = 5
         self.handler = handler
+        self.loss_type = loss_type
+        self._elementwise_loss_fn = get_elementwise_loss_fn(loss_type)
 
     @staticmethod
     def get_optimizer():
@@ -157,7 +166,7 @@ class TrainableLinearQuantBlockTrainer:
         *,
         backward: bool,
     ) -> float:
-        """在 ``indices`` 上计算 mean L1 loss；``backward=True`` 时累加梯度。"""
+        """在 ``indices`` 上计算 mean block loss；``backward=True`` 时累加梯度。"""
         gas = max(self.gradient_accumulate_steps, 1)
         total_loss = 0.0
         ctx = torch.enable_grad() if backward else torch.no_grad()
@@ -169,7 +178,7 @@ class TrainableLinearQuantBlockTrainer:
 
                 batched = self.handler.batch_inputs([all_datas[j] for j in step_idx])
                 args, kwargs = batched
-                current_output = self.handler.extract_hidden_states(float_output[step_idx[0]]).to(device)
+                current_output_raw = float_output[step_idx[0]]
 
                 input_hidden = self.handler.extract_input_hidden_states(batched)
                 if input_hidden.device != torch.device(device):
@@ -179,21 +188,32 @@ class TrainableLinearQuantBlockTrainer:
                 device_type = torch.device(device).type
                 if self.amp:
                     with autocast(device_type=device_type, dtype=self.amp_dtype):  # pragma: no cover
-                        output_q = block(*args, **kwargs)
+                        output_q_raw = block(*args, **kwargs)
                 else:
-                    output_q = block(*args, **kwargs)
-                output_q = self.handler.extract_hidden_states(output_q)
-                output_q = self.to_device(output_q, device)
+                    output_q_raw = block(*args, **kwargs)
+                output_q_raw = self.to_device(output_q_raw, device)
+                current_output_raw = self.to_device(current_output_raw, device)
 
-                if self.amp:
-                    with autocast(device_type=device.split(":")[0], dtype=self.amp_dtype):
-                        loss = torch.nn.functional.l1_loss(output_q, current_output, reduction='none')
-                else:
-                    loss = torch.nn.functional.l1_loss(
-                        output_q.to(torch.float32), current_output.to(torch.float32), reduction='none'
-                    )
-                loss_mask = self.handler.get_loss_mask(batched, output_q)
-                loss = (loss * loss_mask.unsqueeze(-1)).sum() / loss_mask.sum() / loss.shape[-1]
+                tensor_pairs = loss_tensor_pairs(self.handler, output_q_raw, current_output_raw)
+                loss_mask = self.handler.get_loss_mask(
+                    batched,
+                    tensor_pairs[0][0],
+                )
+
+                loss = None
+                for output_q, current_output in tensor_pairs:
+                    if self.amp:
+                        with autocast(device_type=device.split(":")[0], dtype=self.amp_dtype):
+                            elem_loss = self._elementwise_loss_fn(output_q, current_output)
+                    else:
+                        elem_loss = self._elementwise_loss_fn(
+                            output_q.to(torch.float32),
+                            current_output.to(torch.float32),
+                        )
+                    pair_loss = masked_mean_loss(elem_loss, loss_mask)
+                    loss = pair_loss if loss is None else loss + pair_loss
+                loss = loss / len(tensor_pairs)
+
                 if backward:
                     self.scale_loss_and_backward(loss)
                 total_loss += loss.detach().item() if not backward else loss.item()
