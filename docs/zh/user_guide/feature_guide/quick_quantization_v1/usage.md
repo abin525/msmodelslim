@@ -49,7 +49,7 @@ msmodelslim quant [ARGS]
 
 **注意事项**：
 
-1.最佳实践库中的配置文件放在 [`msmodelslim/lab_practice`](../../../../../lab_practice/) 中。
+1.最佳实践库中的配置文件放在 `msmodelslim/lab_practice` 中。
 
 2.一键量化搜索最佳实践策略yaml的搜索优先级如下（优先级从高到低）：
 
@@ -342,7 +342,6 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 | AWQ | 离群值抑制 | [AWQ 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/awq_smooth.md#yaml-配置示例) | [配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/awq_smooth.md#yaml-配置字段详解) |
 | KV Smooth | 离群值抑制 | [KV Smooth 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/kv_smooth.md#yaml配置示例) | [KV Smooth 配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/kv_smooth.md#yaml配置字段详解) |
 | QuaRot | 离群值抑制 | [QuaRot 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/quarot.md#yaml配置示例) | [QuaRot 配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/quarot.md#yaml配置字段详解) |
-| Online QuaRot | 离群值抑制 | [Online QuaRot 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/quarot.md#yaml配置示例) | [Online QuaRot 配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/quarot.md#yaml配置字段详解) |
 | Adapt Rotation | 离群值抑制 | [Adapt Rotation 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/adapt_rotation.md#yaml-配置示例) | [配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/adapt_rotation.md#yaml-配置字段详解) |
 | linear_quant | 量化 | [线性量化配置示例](../../quantization_algorithms/quantization_algorithms/linear_quant.md#yaml配置示例) | [线性量化配置字段详解](../../quantization_algorithms/quantization_algorithms/linear_quant.md#yaml配置字段详解) |
 | group | 量化 | [group 配置示例](group.md#42-yaml配置示例) | [group 配置字段详解](group.md#43-yaml配置字段详解) |
@@ -350,6 +349,7 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 | FA3 Quant | 量化 | [FA3 Quant 配置示例](../../quantization_algorithms/quantization_algorithms/fa3_quant.md#yaml配置示例) | [FA3 Quant 配置字段详解](../../quantization_algorithms/quantization_algorithms/fa3_quant.md#yaml配置字段详解) |
 | Float Sparse | 量化 | [Float Sparse 配置示例](../../quantization_algorithms/quantization_algorithms/float_sparse.md#yaml配置示例) | [Float Sparse 配置字段详解](../../quantization_algorithms/quantization_algorithms/float_sparse.md#yaml配置字段详解) |
 | AutoRound | 量化 | [AutoRound 配置示例](../../quantization_algorithms/quantization_algorithms/autoround.md#yaml配置示例) | [AutoRound 配置字段详解](../../quantization_algorithms/quantization_algorithms/autoround.md#yaml配置字段详解) |
+| SVDQuant (W4A4方案) | 综合方案 | [SVDQuant 配置示例](../../quantization_algorithms/quantization_algorithms/svdquant.md#yaml配置示例) | [SVDQuant 配置字段详解](../../quantization_algorithms/quantization_algorithms/svdquant.md#yaml配置字段详解) |
 
 #### 6.2.5 save - 保存器配置字段
 
@@ -671,7 +671,7 @@ spec:
       sample_steps: 50             # 采样步数
 ```
 
-#### 6.3.6 dataset - 校准数据集配置
+#### 6.3.6 dataset - 校准数据集配置 {#multimodal-sd-dataset}
 
 **作用**: 指定校准样本，供重构路径 `handle_dataset` / Legacy 路径 `run_calib_inference` 使用。
 
@@ -839,8 +839,8 @@ calib_data.jsonl 示例：
 
 #### 6.4.7 使用示例
 
-- Qwen2.5-Omni模型W8A8量化：[qwen2_5_omni_thinker_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/26.1.0/lab_practice/qwen2_5_omni_thinker/qwen2_5_omni_thinker_w8a8.yaml)
-- Qwen3-VL-MoE模型W8A8混合量化：[qwen3_vl_moe_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/26.1.0/lab_practice/qwen3_vl_moe/qwen3_vl_moe_w8a8.yaml)
+- Qwen2.5-Omni模型W8A8量化：[qwen2_5_omni_thinker_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/qwen2_5_omni_thinker/qwen2_5_omni_thinker_w8a8.yaml)
+- Qwen3-VL-MoE模型W8A8混合量化：[qwen3_vl_moe_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/qwen3_vl_moe/qwen3_vl_moe_w8a8.yaml)
 
 ### 6.5 modelslim_v0 配置说明
 
@@ -894,4 +894,4 @@ modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成�
 
 **Q5: 如何做量化精度调优？**
 
-量化精度调优可参考[量化精度调优指导](../../../best_practices/quantization_precision_tuning_guide.md)
+量化精度调优可参考[量化精度调优指导](../../../case_studies/quantization_precision_tuning_guide.md)
