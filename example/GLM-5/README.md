@@ -39,7 +39,7 @@
 msmodelslim quant \
   --model_path ${MODEL_PATH} \
   --save_path ${SAVE_PATH} \
-  --device npu:0 \
+  --device npu \
   --model_type GLM-5 \
   --quant_type w8a8 \
   --trust_remote_code True
@@ -54,7 +54,7 @@ msmodelslim quant \
 msmodelslim quant \
   --model_path ${MODEL_PATH} \
   --save_path ${SAVE_PATH} \
-  --device npu:0 \
+  --device npu \
   --model_type GLM-5 \
   --quant_type w4a8 \
   --trust_remote_code True
@@ -71,7 +71,7 @@ msmodelslim quant \
 msmodelslim quant \
   --model_path ${MODEL_PATH} \
   --save_path ${SAVE_PATH} \
-  --device npu:0 \
+  --device npu \
   --model_type GLM-5.1 \
   --quant_type w8a8 \
   --trust_remote_code True
@@ -86,7 +86,7 @@ msmodelslim quant \
 msmodelslim quant \
   --model_path ${MODEL_PATH} \
   --save_path ${SAVE_PATH} \
-  --device npu:0 \
+  --device npu \
   --model_type GLM-5.1 \
   --quant_type w4a8 \
   --trust_remote_code True
@@ -101,7 +101,7 @@ msmodelslim quant \
 msmodelslim quant \
   --model_path ${MODEL_PATH} \
   --save_path ${SAVE_PATH} \
-  --device npu:0 \
+  --device npu \
   --model_type GLM-5.1 \
   --quant_type w8a8c8 \
   --trust_remote_code True
@@ -116,7 +116,7 @@ msmodelslim quant \
 msmodelslim quant \
   --model_path ${MODEL_PATH} \
   --save_path ${SAVE_PATH} \
-  --device npu:0 \
+  --device npu \
   --model_type GLM-5.1 \
   --quant_type w4a8c8 \
   --trust_remote_code True
@@ -127,16 +127,18 @@ msmodelslim quant \
 
 #### GLM-5.1 W4A4C8 (mxfp4)量化
 
-**注意：该量化类型不支持一键量化，需要使用配置文件路径方式。**
+**注意：该量化类型需要使用配置文件路径方式进行一键量化。**
 
 ``` bash
 msmodelslim quant \
   --model_path ${MODEL_PATH} \
   --save_path ${SAVE_PATH} \
-  --device npu:0 \
-  --config_path ../../lab_practice/glm_5/glm_5_1_w4a4c8_mxfp4.yaml \
-  --trust_remote_code True
+  --device npu \
+  --model_type GLM-5.1 \
+  --quant_type w4a4c8 \
+  --trust_remote_code True \
+  --tag vLLM_Ascend Atlas_350
 ```
 
 - 其中`MODEL_PATH`为GLM-5.1模型的路径，`SAVE_PATH`为量化后的权重保存路径。
-- 由于该量化类型不支持一键量化，需要通过`--config_path`参数指定量化配置文件[glm_5_1_w4a4c8_mxfp4.yaml](../../lab_practice/glm_5/glm_5_1_w4a4c8_mxfp4.yaml)，可以在其中查看具体的量化策略。
+- 该一键量化命令匹配使用的量化配置文件为[glm_5_1_w4a4c8_mxfp4.yaml](../../lab_practice/glm_5/glm_5_1_w4a4c8_mxfp4.yaml)，可以在其中查看具体的量化策略。
