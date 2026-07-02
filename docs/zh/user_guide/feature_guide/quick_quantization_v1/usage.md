@@ -49,7 +49,7 @@ msmodelslim quant [ARGS]
 
 **注意事项**：
 
-1.最佳实践库中的配置文件放在 `msmodelslim/lab_practice` 中。
+1.最佳实践库中的配置文件放在 [`msmodelslim/lab_practice`](../../../../../lab_practice/) 中。
 
 2.一键量化搜索最佳实践策略yaml的搜索优先级如下（优先级从高到低）：
 
@@ -671,7 +671,7 @@ spec:
       sample_steps: 50             # 采样步数
 ```
 
-#### 6.3.6 dataset - 校准数据集配置 {#multimodal-sd-dataset}
+#### 6.3.6 dataset - 校准数据集配置
 
 **作用**: 指定校准样本，供重构路径 `handle_dataset` / Legacy 路径 `run_calib_inference` 使用。
 
@@ -839,8 +839,8 @@ calib_data.jsonl 示例：
 
 #### 6.4.7 使用示例
 
-- Qwen2.5-Omni模型W8A8量化：[qwen2_5_omni_thinker_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/qwen2_5_omni_thinker/qwen2_5_omni_thinker_w8a8.yaml)
-- Qwen3-VL-MoE模型W8A8混合量化：[qwen3_vl_moe_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/master/lab_practice/qwen3_vl_moe/qwen3_vl_moe_w8a8.yaml)
+- Qwen2.5-Omni模型W8A8量化：[qwen2_5_omni_thinker_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/26.1.0/lab_practice/qwen2_5_omni_thinker/qwen2_5_omni_thinker_w8a8.yaml)
+- Qwen3-VL-MoE模型W8A8混合量化：[qwen3_vl_moe_w8a8.yaml](https://gitcode.com/Ascend/msmodelslim/blob/26.1.0/lab_practice/qwen3_vl_moe/qwen3_vl_moe_w8a8.yaml)
 
 ### 6.5 modelslim_v0 配置说明
 
@@ -894,4 +894,4 @@ modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成�
 
 **Q5: 如何做量化精度调优？**
 
-量化精度调优可参考[量化精度调优指导](../../../case_studies/quantization_precision_tuning_guide.md)
+量化精度调优可参考[量化精度调优指导](../../../best_practices/quantization_precision_tuning_guide.md)
