@@ -18,6 +18,74 @@ from ..data_handler import TLQBlockDataHandler, BlockInput, BlockOutput
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.seed import seed_all
 
+_TLQ_LOG_INTERVAL = 5
+
+
+def _should_log_tlq_iter(iter_idx: int, *, saved: bool) -> bool:
+    """每 ``_TLQ_LOG_INTERVAL`` iter 或 checkpoint 保存时打印。"""
+    if saved:
+        return True
+    return iter_idx % _TLQ_LOG_INTERVAL == 0
+
+
+def _param_stats_dbg(tensor: torch.Tensor) -> str:
+    s = tensor.detach().float().reshape(-1).cpu()
+    return f"min={float(s.min()):.4g},max={float(s.max()):.4g},mean={float(s.mean()):.4g}"
+
+
+def _checkpoint_params(op: TLQOp) -> Dict[str, torch.Tensor]:
+    """部署将使用的 checkpoint 参数（``best_params`` 优先）。"""
+    if op.best_params is not None:
+        return op.best_params
+    return {k: v.detach() for k, v in op.train_params.items()}
+
+
+@torch.no_grad()
+def _log_tlq_checkpoint_params(tlq_ops: Sequence[TLQOp], checkpoint_iter: int) -> None:
+    """训练结束：打印将 deploy 的 minmax_tune / round_tune checkpoint 参数统计。"""
+    for op in sorted(tlq_ops, key=lambda o: o.op_id):
+        kind = getattr(op.config, "type", "")
+        if kind not in ("minmax_tune", "round_tune"):
+            continue
+        params = _checkpoint_params(op)
+        if kind == "minmax_tune":
+            parts = [f"{k}({_param_stats_dbg(v)})" for k, v in sorted(params.items())]
+            get_logger().info(
+                "[tlq_checkpoint] iter=%d %s minmax_tune %s",
+                checkpoint_iter,
+                op.op_id.rsplit(".", 1)[0],
+                " ".join(parts),
+            )
+        else:
+            v = params.get("value")
+            if v is None:
+                continue
+            get_logger().info(
+                "[tlq_checkpoint] iter=%d %s round_tune value(%s)",
+                checkpoint_iter,
+                op.op_id.rsplit(".", 1)[0],
+                _param_stats_dbg(v),
+            )
+
+
+def _log_tlq_debug(tlq_ops: Sequence[TLQOp], iter_idx: int, *, post: bool = False) -> None:
+    """ffn.0 上 smooth_scale vs max_scale 对照（pre=grad，post=live）。"""
+    for op in tlq_ops:
+        kind = getattr(op.config, "type", "")
+        if "ffn.0" not in op.op_id or kind not in ("trainable_smooth", "minmax_tune"):
+            continue
+        p = next(iter(op.train_params.values()))
+        if post:
+            s = p.detach().float().reshape(-1).cpu()
+            get_logger().info(
+                "[tlq_debug] iter=%d post %s live(min=%.4g,max=%.4g,mean=%.4g)",
+                iter_idx, kind, float(s.min()), float(s.max()), float(s.mean()),
+            )
+        else:
+            g = p.grad
+            gn = -1.0 if g is None else float(g.norm())
+            get_logger().info("[tlq_debug] iter=%d pre %s grad_norm=%.4g", iter_idx, kind, gn)
+
 
 class TrainableLinearQuantBlockTrainer:
     """块级量化参数优化训练（trainable linear quant 路径）。"""
@@ -79,47 +147,21 @@ class TrainableLinearQuantBlockTrainer:
         for op in tlq_ops:
             op.save_best_params()
 
-    @torch.enable_grad()
-    def train_block(
+    def _iter_mean_loss(
         self,
         block: nn.Module,
         all_datas: List[BlockInput],
         float_output: List[BlockOutput],
         device: str,
-        optimizer_param_groups: List[Dict[str, Any]],
-        tlq_ops: Sequence[TLQOp],
-    ) -> None:
-        seed_all(42)
-        if self.iters == 0:
-            self._save_best_params(tlq_ops)
-            get_logger().info("Training skipped (iters=0), using initialized parameters")
-            return
-
-        optimizer = self.optimizer(
-            optimizer_param_groups,
-            lr=self.lr * self.lr_multiplier,
-            weight_decay=0,
-        )
-
-        if self.lr_scheduler is None:
-            lr_schedule = torch.optim.lr_scheduler.LinearLR(
-                optimizer, start_factor=1.0, end_factor=0.0, total_iters=self.iters
-            )
-        else:
-            lr_schedule = copy.deepcopy(self.lr_scheduler)
-
-        nsamples = len(all_datas)
-        samples_per_iter = min(nsamples, self.batch_size * self.gradient_accumulate_steps)
-        last_best_iter = 0
-        best_loss = torch.finfo(torch.float).max
-        ema_beta = 0.7
-        window_size = 5
-        loss_history = deque(maxlen=window_size)
-
-        for i in range(self.iters):
-            indices = torch.randperm(nsamples)[:samples_per_iter]
-            total_loss = 0.0
-
+        indices: torch.Tensor,
+        *,
+        backward: bool,
+    ) -> float:
+        """在 ``indices`` 上计算 mean L1 loss；``backward=True`` 时累加梯度。"""
+        gas = max(self.gradient_accumulate_steps, 1)
+        total_loss = 0.0
+        ctx = torch.enable_grad() if backward else torch.no_grad()
+        with ctx:
             for s in range(self.gradient_accumulate_steps):
                 step_idx = indices[s * self.batch_size : (s + 1) * self.batch_size]
                 if len(step_idx) == 0:
@@ -152,31 +194,90 @@ class TrainableLinearQuantBlockTrainer:
                     )
                 loss_mask = self.handler.get_loss_mask(batched, output_q)
                 loss = (loss * loss_mask.unsqueeze(-1)).sum() / loss_mask.sum() / loss.shape[-1]
-                self.scale_loss_and_backward(loss)
-                total_loss += loss.item()
+                if backward:
+                    self.scale_loss_and_backward(loss)
+                total_loss += loss.detach().item() if not backward else loss.item()
+        return total_loss / gas
+
+    @torch.enable_grad()
+    def train_block(
+        self,
+        block: nn.Module,
+        all_datas: List[BlockInput],
+        float_output: List[BlockOutput],
+        device: str,
+        optimizer_param_groups: List[Dict[str, Any]],
+        tlq_ops: Sequence[TLQOp],
+    ) -> None:
+        seed_all(42)
+        if self.iters == 0:
+            self._save_best_params(tlq_ops)
+            get_logger().info("Training skipped (iters=0), using initialized parameters")
+            return
+
+        optimizer = self.optimizer(
+            optimizer_param_groups,
+            lr=self.lr * self.lr_multiplier,
+            weight_decay=0,
+        )
+
+        if self.lr_scheduler is None:
+            lr_schedule = torch.optim.lr_scheduler.LinearLR(
+                optimizer, start_factor=1.0, end_factor=0.0, total_iters=self.iters
+            )
+        else:
+            lr_schedule = copy.deepcopy(self.lr_scheduler)
+
+        nsamples = len(all_datas)
+        samples_per_iter = min(nsamples, self.batch_size * self.gradient_accumulate_steps)
+        gas = max(self.gradient_accumulate_steps, 1)
+        last_best_iter = 0
+        last_saved_iter = -1
+        best_loss = torch.finfo(torch.float).max
+        ema_beta = 0.7
+        window_size = 5
+        loss_history = deque(maxlen=window_size)
+
+        for i in range(self.iters):
+            indices = torch.randperm(nsamples)[:samples_per_iter]
+            if i == 0:
+                optimizer.zero_grad(set_to_none=True)
+
+            mean_loss = self._iter_mean_loss(
+                block, all_datas, float_output, device, indices, backward=True
+            )
+            saved_this_iter = False
+            avg_loss = mean_loss
 
             if i == 0:
-                init_loss = total_loss
+                init_loss = mean_loss
                 self._save_best_params(tlq_ops)
+                last_saved_iter = 0
+                saved_this_iter = True
                 if self.enable_ema_loss:
-                    best_loss = total_loss / max(self.gradient_accumulate_steps, 1)
+                    best_loss = mean_loss
 
             if self.enable_ema_loss:
-                total_val = total_loss / max(self.gradient_accumulate_steps, 1)
-                loss_history.append(total_val)
+                loss_history.append(mean_loss)
                 avg_loss = sum(loss_history) / len(loss_history)
-                new_best_loss = ema_beta * best_loss + (1 - ema_beta) * avg_loss
-                if avg_loss < best_loss:
-                    best_loss = new_best_loss
-                    if not self.not_use_best_mse:
-                        self._save_best_params(tlq_ops)
-                        last_best_iter = i
-            else:
+                if not self.not_use_best_mse and avg_loss < best_loss:
+                    best_loss = ema_beta * best_loss + (1 - ema_beta) * avg_loss
+                    self._save_best_params(tlq_ops)
+                    last_best_iter = i
+                    last_saved_iter = i
+                    saved_this_iter = True
+            elif not self.not_use_best_mse:
+                total_loss = mean_loss * gas
                 if total_loss < best_loss:
                     best_loss = total_loss
-                    if not self.not_use_best_mse:
-                        self._save_best_params(tlq_ops)
-                        last_best_iter = i
+                    self._save_best_params(tlq_ops)
+                    last_best_iter = i
+                    last_saved_iter = i
+                    saved_this_iter = True
+
+            log_this_iter = _should_log_tlq_iter(i, saved=saved_this_iter)
+            if log_this_iter:
+                _log_tlq_debug(tlq_ops, i)
 
             if not self.not_use_best_mse:
                 if 0 < self.dynamic_max_gap <= i - last_best_iter:
@@ -186,14 +287,31 @@ class TrainableLinearQuantBlockTrainer:
 
             if self.not_use_best_mse and i == self.iters - 1:
                 self._save_best_params(tlq_ops)
+                last_saved_iter = i
+                saved_this_iter = True
 
-        best_iter = self.iters - 1 if self.not_use_best_mse else self.iters
-        last_loss = best_loss if not self.not_use_best_mse else total_loss / max(self.gradient_accumulate_steps, 1)
+            if log_this_iter:
+                _log_tlq_debug(tlq_ops, i, post=True)
+                get_logger().info(
+                    "[tlq_train] iter=%d/%d mean_loss=%.6f avg_loss=%.6f best=%.6f save=%s",
+                    i,
+                    self.iters - 1,
+                    mean_loss,
+                    avg_loss,
+                    best_loss,
+                    "yes" if saved_this_iter else "no",
+                )
+
+        best_iter = self.iters - 1 if self.not_use_best_mse else last_best_iter
+        last_loss = best_loss if not self.not_use_best_mse else mean_loss
         suffix = " (last iter after step)" if self.not_use_best_mse else ""
 
         get_logger().info(
-            f"Training completed for block{suffix}, loss iter 0: {init_loss:.6f} -> iter {best_iter}: {last_loss:.6f}"
+            f"Training completed for block{suffix}, "
+            f"loss iter 0: {init_loss:.6f} -> iter {best_iter}: {last_loss:.6f} "
+            f"(checkpoint saved at iter {last_saved_iter})"
         )
+        _log_tlq_checkpoint_params(tlq_ops, last_saved_iter)
 
     def to_device(self, inputs, device=torch.device("cpu")):
         if inputs is None:

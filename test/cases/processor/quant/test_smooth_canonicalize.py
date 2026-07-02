@@ -47,6 +47,7 @@ class TestTrainableSmoothNonFusionFinalize(unittest.TestCase):
         subgraph = NonFusionSubgraph(linears=[linear], linear_names=["fc"])
         op = object.__new__(TrainableSmoothOp)
         op.subgraph = subgraph
+        op.subgraph_type = "non-fusion"
         op.target_modules = {}
         return op
 
