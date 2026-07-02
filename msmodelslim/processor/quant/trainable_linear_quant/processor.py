@@ -223,6 +223,13 @@ class BlockTrainConfig(BaseModel):
             "为 false 时按训练 loss 选取最优 iter 快照"
         ),
     )
+    enable_ema_loss: bool = Field(
+        default=True,
+        description=(
+            "为 true 时用最近若干 iter mean_loss 滑动平均（avg_loss）与 EMA best 选 checkpoint；"
+            "为 false 时用当轮 total_loss 与历史最小值比较（与 autoround 非 EMA 路径一致）"
+        ),
+    )
     amp: bool = Field(
         default=False,
         description="是否启用自动混合精度（autocast）训练",
@@ -238,7 +245,7 @@ class BlockTrainConfig(BaseModel):
             "batch_size": 1,
             "iters": self.iters,
             "enable_quanted_input": self.enable_quanted_input,
-            "enable_ema_loss": True,
+            "enable_ema_loss": self.enable_ema_loss,
             "lr": self.lr,
             "gradient_accumulate_steps": self.gradient_accumulate_steps,
             "amp": self.amp,
@@ -266,7 +273,7 @@ class TrainableLinearQuantProcessorConfig(AutoProcessorConfig):
         default_factory=BlockTrainConfig,
         description=(
             "块级可训练量化超参：iters、gradient_accumulate_steps、enable_quanted_input、"
-            "train_with_act_quant、lr（或 learning_rate）；各 OP 可单独配置 lr 覆盖全局值；其余由框架默认"
+            "train_with_act_quant、enable_ema_loss、lr（或 learning_rate）；各 OP 可单独配置 lr 覆盖全局值；其余由框架默认"
         ),
     )
 
