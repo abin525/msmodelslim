@@ -25,6 +25,7 @@
 | Qwen2.5-VL-72B-Instruct | [Qwen2.5-VL-72B-Instruct](https://huggingface.co/Qwen/Qwen2.5-VL-72B-Instruct/tree/main) | W8A8静态量化 | MindIE 2.2.RC1及之后版本支持<br>vLLM Ascend v0.10.2rc2及之后版本支持 | [W8A8静态量化(m2)](#11-qwen25-vl-w8a8静态量化-异常值抑制算法使用m2) |
 | Qwen2.5-VL-7B-Instruct | [Qwen2.5-VL-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/tree/main) | W4A8动态量化 | MindIE当前不支持<br>vLLM Ascend当前不支持 | [W4A8动态量化](#13-qwen25-vl-w4a8动态量化-异常值抑制算法使用m4) |
 | Qwen2.5-VL-72B-Instruct | [Qwen2.5-VL-72B-Instruct](https://huggingface.co/Qwen/Qwen2.5-VL-72B-Instruct/tree/main) | W4A8动态量化 | MindIE当前不支持<br>vLLM Ascend当前不支持 | [W4A8动态量化](#13-qwen25-vl-w4a8动态量化-异常值抑制算法使用m4) |
+| Qwen2.5-VL-32B-Instruct | [Qwen2.5-VL-32B-Instruct](https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/tree/main) | W8A8 + MXFP8 静态量化 | MindIE 待支持<br>vLLM Ascend 支持中 | [W8A8 + MXFP8 静态量化](#14-qwen25-vl-32b-instruct-w8a8-mxfp8-静态量化) |
 
 **说明：**
 
@@ -78,6 +79,21 @@
   ```shell
   python quant_qwen2_5vl.py  --model_path {浮点权重路径} --calib_images {校准图片路径}  --save_directory {量化权重保存路径} --w_bit 4 --a_bit 8 --act_method 1 --device_type npu --trust_remote_code True --anti_method m4 --open_outlier False --is_dynamic True --is_lowbit True --group_size 256
   ```
+
+#### 1.4 Qwen2.5-VL-32B-Instruct W8A8 MXFP8 静态量化
+
+该模型的量化已经集成至《一键量化》文档中的"[参数说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#42-参数说明)"章节内容，具体量化命令参考如下：
+
+```shell
+msmodelslim quant \
+    --model_path /path/to/qwen2_5_vl_float_weights \
+    --save_path /path/to/qwen2_5_vl_quantized_weights \
+    --device npu \
+    --model_type Qwen2.5-VL-32B-Instruct \
+    --quant_type w8a8 \
+    --tag vLLM_Ascend Atlas_350 \
+    --trust_remote_code True
+```
 
 ## 附录
 
