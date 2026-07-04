@@ -30,6 +30,7 @@ Qwen-Image-Edit-2509 的 Transformer 部分基于扩散与 Transformer 结构，
 
 - **逐层量化**: 支持逐层处理，大幅降低内存占用
 - **单卡量化**: 结合逐层量化特性，由于模型量化对显存要求较高，请确保在单卡显存不低于64G的环境下执行。
+
 ## 量化命令
 
 ### <span id="qwen-image-edit-2509-w8a8f8动态量化">Qwen-Image-Edit-2509 W8A8F8 动态量化</span>
