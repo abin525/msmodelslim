@@ -79,7 +79,7 @@ model_adapter_plugins = []
 entry_section = config["ModelAdapterEntryPoints"]
 
 for group, models in config.items("ModelAdapter"):
-    model_list = [m.strip() for m in models.split(",")]
+    model_list = list(dict.fromkeys([group] + [m.strip() for m in models.split(",")]))
     if group in entry_section:
         entry_point = entry_section[group]
     else:
@@ -87,6 +87,8 @@ for group, models in config.items("ModelAdapter"):
         continue
 
     for model in model_list:
+        if not model:
+            continue
         model_adapter_plugins.append(f"{model}={entry_point}")
 
 # 从 config.ini 读取插件配置

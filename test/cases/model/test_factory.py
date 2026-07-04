@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+import json
 from pathlib import Path
 from unittest.mock import Mock, patch
 from importlib.metadata import EntryPoints, EntryPoint
@@ -39,6 +40,13 @@ def make_entry_point(name):
     ep = Mock(spec=EntryPoint)
     ep.name = name
     ep.load.return_value = DummyAdapter
+    return ep
+
+
+def make_loader_entry_point(name, loader_cls):
+    ep = Mock(spec=EntryPoint)
+    ep.name = name
+    ep.load.return_value = loader_cls
     return ep
 
 
@@ -129,3 +137,88 @@ def test_create_loader_entrypoint_should_use_loader_flow(mock_adapter_entry_poin
     model = PluginModelFactory().create("loader-model", Path("/tmp/path"))
     assert isinstance(model, DummyAdapter)
     assert model.model_type == "loader-model"
+
+
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
+def test_create_with_duplicate_loader_entrypoints_should_select_matching_loader(mock_adapter_entry_points):
+    PluginModelFactory._model_map = None
+
+    class MismatchLoader(AdapterLoaderInterface):
+        def __init__(self):
+            self._is_match = False
+
+        def precheck(self, model_type: str, model_path: Path) -> None:
+            self._is_match = False
+
+        def load(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
+            raise AssertionError("mismatched loader should not be selected")
+
+    class MatchLoader(AdapterLoaderInterface):
+        def __init__(self):
+            self._is_match = False
+
+        def precheck(self, model_type: str, model_path: Path) -> None:
+            self._is_match = True
+
+        def load(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
+            return DummyAdapter(f"{model_type}-matched", model_path, trust_remote_code)
+
+    eps = EntryPoints([
+        make_loader_entry_point("same-model", MismatchLoader),
+        make_loader_entry_point("same-model", MatchLoader),
+    ])
+    mock_adapter_entry_points.return_value.select.return_value = eps
+
+    model = PluginModelFactory().create("same-model", Path("/tmp/path"))
+
+    assert isinstance(model, DummyAdapter)
+    assert model.model_type == "same-model-matched"
+
+
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
+def test_create_with_auto_model_type_should_read_config_json(mock_adapter_entry_points, tmp_path):
+    PluginModelFactory._model_map = None
+
+    class DummyLoader(AdapterLoaderInterface):
+        def precheck(self, model_type: str, model_path: Path) -> None:
+            return None
+
+        def load(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
+            return DummyAdapter(model_type, model_path, trust_remote_code)
+
+    (tmp_path / "config.json").write_text(
+        json.dumps({"model_type": "qwen3_moe"}),
+        encoding="utf-8",
+    )
+    ep_loader = make_loader_entry_point("qwen3_moe", DummyLoader)
+    mock_adapter_entry_points.return_value.select.return_value = EntryPoints([ep_loader])
+
+    model = PluginModelFactory().create(None, tmp_path)
+
+    assert isinstance(model, DummyAdapter)
+    assert model.model_type == "qwen3_moe"
+
+
+@patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
+def test_create_with_unknown_model_type_should_use_config_json_when_supported(
+        mock_adapter_entry_points, tmp_path):
+    PluginModelFactory._model_map = None
+
+    class DummyLoader(AdapterLoaderInterface):
+        def precheck(self, model_type: str, model_path: Path) -> None:
+            return None
+
+        def load(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
+            return DummyAdapter(model_type, model_path, trust_remote_code)
+
+    (tmp_path / "config.json").write_text(
+        json.dumps({"model_type": "qwen3-moe"}),
+        encoding="utf-8",
+    )
+    ep_loader = make_loader_entry_point("qwen3_moe", DummyLoader)
+    mock_adapter_entry_points.return_value.select.return_value = EntryPoints([ep_loader])
+
+    model = PluginModelFactory().create("unknown-model", tmp_path)
+
+    assert isinstance(model, DummyAdapter)
+    assert model.model_type == "qwen3_moe"
