@@ -34,6 +34,7 @@ from msmodelslim.utils.logging import get_logger
 MODEL_ADAPTER_ENTRY_POINTS = "msmodelslim.model_adapter.plugins"
 
 DEFAULT = "default"
+MODEL_TYPE_NORMALIZE_PATTERN = re.compile(r"[^0-9a-z]+")
 
 
 class PluginModelFactory(IModelFactory):
@@ -61,7 +62,7 @@ class PluginModelFactory(IModelFactory):
 
     @staticmethod
     def _normalize_model_type(model_type: str) -> str:
-        return re.sub(r"[^0-9a-z]+", "_", model_type.lower()).strip("_")
+        return MODEL_TYPE_NORMALIZE_PATTERN.sub("_", model_type.lower()).strip("_")
 
     @staticmethod
     def _is_auto_model_type(model_type: str) -> bool:
@@ -168,7 +169,12 @@ class PluginModelFactory(IModelFactory):
 
             if isinstance(loaded_obj, AdapterLoaderInterface):
                 loader = loaded_obj
-                loader.precheck(model_type=model_type, model_path=model_path)
+                try:
+                    loader.precheck(model_type=model_type, model_path=model_path)
+                except VersionError as e:
+                    if first_version_error is None:
+                        first_version_error = e
+                    continue
                 if getattr(loader, "_is_match", True):
                     return loader.load(
                         model_type=model_name,
@@ -199,15 +205,15 @@ class PluginModelFactory(IModelFactory):
                 f"but got {type(loaded_obj)}."
             )
 
+        if first_version_error is not None:
+            raise first_version_error
+
         if first_mismatch_loader is not None:
             return first_mismatch_loader.load(
                 model_type=model_name,
                 model_path=model_path,
                 trust_remote_code=trust_remote_code,
             )
-
-        if first_version_error is not None:
-            raise first_version_error
 
         raise UnsupportedError(f"No usable adapter entry point found for '{model_type}'.")
 
@@ -224,13 +230,13 @@ class PluginModelFactory(IModelFactory):
         if resolved_model_type not in model_map:
             if DEFAULT in model_map:
                 get_logger().warning(
-                    f"Model adapter '{resolved_model_type}' not found, trying default adapter..."
+                    f"Model adapter '{resolved_model_type or 'auto'}' not found, trying default adapter..."
                 )
-                model_name = model_type
+                model_name = model_type if model_type is not None else DEFAULT
                 resolved_model_type = DEFAULT
             else:
                 raise UnsupportedError(
-                    f"No adapter found for '{resolved_model_type}' and no default adapter registered. "
+                    f"No adapter found for '{resolved_model_type or 'auto'}' and no default adapter registered. "
                     f"Registered adapters: {list(model_map.keys())}"
                 )
         return self._create_from_entry_points(
