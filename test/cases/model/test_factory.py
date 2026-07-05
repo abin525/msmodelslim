@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import json
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -53,8 +54,7 @@ def make_loader_entry_point(name, loader_cls):
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.check_plugin")
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.set_plugin")
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
-def test_create_valid_model(
-        mock_plugin_entry_points, mock_set_plugin, mock_check_plugin):
+def test_create_valid_model(mock_plugin_entry_points, mock_set_plugin, mock_check_plugin):
     mock_check_plugin.return_value = None
     PluginModelFactory._model_map = None
     ep = make_entry_point("deepseek")
@@ -74,9 +74,7 @@ def test_create_valid_model(
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.get_logger")
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.check_plugin")
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.set_plugin")
-def test_create_fallback_default(
-        mock_set_plugin, mock_check_plugin, mock_logger,
-        mock_adapter_entry_points):
+def test_create_fallback_default(mock_set_plugin, mock_check_plugin, mock_logger, mock_adapter_entry_points):
     # Only default exists
     PluginModelFactory._model_map = None
     ep_default = make_entry_point(DEFAULT)
@@ -95,7 +93,8 @@ def test_create_fallback_default(
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.check_plugin")
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.set_plugin")
 def test_create_with_none_model_type_should_use_default_name(
-        mock_set_plugin, mock_check_plugin, mock_adapter_entry_points):
+    mock_set_plugin, mock_check_plugin, mock_adapter_entry_points
+):
     PluginModelFactory._model_map = None
     ep_default = make_entry_point(DEFAULT)
     mock_adapter_entry_points.return_value.select.return_value = EntryPoints([ep_default])
@@ -121,8 +120,7 @@ def test_no_adapter_registered_should_raise(mock_entry_points):
 
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.check_plugin")
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
-def test_adapter_entrypoint_should_load_before_dependency_check(
-        mock_adapter_entry_points, mock_check_plugin):
+def test_adapter_entrypoint_should_load_before_dependency_check(mock_adapter_entry_points, mock_check_plugin):
     PluginModelFactory._model_map = None
 
     ep_adapter = make_entry_point("deepseek")
@@ -180,10 +178,12 @@ def test_create_with_duplicate_loader_entrypoints_should_select_matching_loader(
         def load(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
             return DummyAdapter(f"{model_type}-matched", model_path, trust_remote_code)
 
-    eps = EntryPoints([
-        make_loader_entry_point("same-model", MismatchLoader),
-        make_loader_entry_point("same-model", MatchLoader),
-    ])
+    eps = EntryPoints(
+        [
+            make_loader_entry_point("same-model", MismatchLoader),
+            make_loader_entry_point("same-model", MatchLoader),
+        ]
+    )
     mock_adapter_entry_points.return_value.select.return_value = eps
 
     model = PluginModelFactory().create("same-model", Path("/tmp/path"))
@@ -213,10 +213,12 @@ def test_create_with_loader_precheck_version_error_should_try_next_loader(mock_a
         def load(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
             return DummyAdapter(f"{model_type}-matched", model_path, trust_remote_code)
 
-    eps = EntryPoints([
-        make_loader_entry_point("same-model", FailingLoader),
-        make_loader_entry_point("same-model", MatchLoader),
-    ])
+    eps = EntryPoints(
+        [
+            make_loader_entry_point("same-model", FailingLoader),
+            make_loader_entry_point("same-model", MatchLoader),
+        ]
+    )
     mock_adapter_entry_points.return_value.select.return_value = eps
 
     model = PluginModelFactory().create("same-model", Path("/tmp/path"))
@@ -228,7 +230,8 @@ def test_create_with_loader_precheck_version_error_should_try_next_loader(mock_a
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.DependencyChecker.check_plugin")
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
 def test_create_should_raise_version_error_before_mismatch_loader_fallback(
-        mock_adapter_entry_points, mock_check_plugin):
+    mock_adapter_entry_points, mock_check_plugin
+):
     PluginModelFactory._model_map = None
 
     class MismatchLoader(AdapterLoaderInterface):
@@ -241,10 +244,12 @@ def test_create_should_raise_version_error_before_mismatch_loader_fallback(
         def load(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
             raise AssertionError("mismatch loader should not hide a dependency error")
 
-    eps = EntryPoints([
-        make_loader_entry_point("same-model", MismatchLoader),
-        make_entry_point("same-model"),
-    ])
+    eps = EntryPoints(
+        [
+            make_loader_entry_point("same-model", MismatchLoader),
+            make_entry_point("same-model"),
+        ]
+    )
     mock_adapter_entry_points.return_value.select.return_value = eps
     mock_check_plugin.side_effect = VersionError("dependency mismatch")
 
@@ -277,8 +282,7 @@ def test_create_with_auto_model_type_should_read_config_json(mock_adapter_entry_
 
 
 @patch("msmodelslim.model.plugin_factory.plugin_model_factory.entry_points")
-def test_create_with_unknown_model_type_should_use_config_json_when_supported(
-        mock_adapter_entry_points, tmp_path):
+def test_create_with_unknown_model_type_should_use_config_json_when_supported(mock_adapter_entry_points, tmp_path):
     PluginModelFactory._model_map = None
 
     class DummyLoader(AdapterLoaderInterface):

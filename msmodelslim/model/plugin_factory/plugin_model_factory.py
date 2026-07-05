@@ -18,6 +18,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import json
 import re
 import sys
@@ -51,8 +52,9 @@ class PluginModelFactory(IModelFactory):
             for ep in eps:
                 cls._model_map.setdefault(ep.name, []).append(ep)
             get_logger().info(
-                f"Found {sum(len(eps) for eps in cls._model_map.values())} model adapters: "
-                f"{list(cls._model_map.keys())}"
+                "Found %s model adapters: %s",
+                sum(len(eps) for eps in cls._model_map.values()),
+                list(cls._model_map.keys()),
             )
         return cls._model_map
 
@@ -131,19 +133,16 @@ class PluginModelFactory(IModelFactory):
         return loaded_obj
 
     def _create_from_adapter_class(
-            self,
-            adapter_class,
-            model_type: str,
-            model_name: str,
-            model_path: Path,
-            trust_remote_code: bool,
+        self,
+        adapter_class,
+        model_type: str,
+        model_name: str,
+        model_path: Path,
+        trust_remote_code: bool,
     ):
         plugin_name = self._plugin_name(model_type)
         if plugin_name in msmodelslim_config.model_adapter_dependencies:
-            DependencyChecker.set_plugin(
-                plugin_name,
-                msmodelslim_config.model_adapter_dependencies[plugin_name]
-            )
+            DependencyChecker.set_plugin(plugin_name, msmodelslim_config.model_adapter_dependencies[plugin_name])
         DependencyChecker.set_plugin(plugin_name, get_require_packages(adapter_class))
         DependencyChecker.check_plugin(plugin_name)
 
@@ -154,12 +153,12 @@ class PluginModelFactory(IModelFactory):
         )
 
     def _create_from_entry_points(
-            self,
-            model_type: str,
-            model_name: str,
-            model_path: Path,
-            trust_remote_code: bool,
-            adapter_entry_points: list,
+        self,
+        model_type: str,
+        model_name: str,
+        model_path: Path,
+        trust_remote_code: bool,
+        adapter_entry_points: list,
     ) -> IModel:
         first_mismatch_loader = None
         first_version_error = None
@@ -218,10 +217,10 @@ class PluginModelFactory(IModelFactory):
         raise UnsupportedError(f"No usable adapter entry point found for '{model_type}'.")
 
     def create(
-            self,
-            model_type: str,
-            model_path: Path,
-            trust_remote_code: bool = False,
+        self,
+        model_type: str,
+        model_path: Path,
+        trust_remote_code: bool = False,
     ) -> IModel:
         model_map = self._get_model_map()
         resolved_model_type = self._resolve_model_type(model_type, model_path, model_map)
@@ -230,7 +229,8 @@ class PluginModelFactory(IModelFactory):
         if resolved_model_type not in model_map:
             if DEFAULT in model_map:
                 get_logger().warning(
-                    f"Model adapter '{resolved_model_type or 'auto'}' not found, trying default adapter..."
+                    "Model adapter '%s' not found, trying default adapter...",
+                    resolved_model_type or "auto",
                 )
                 model_name = model_type if model_type is not None else DEFAULT
                 resolved_model_type = DEFAULT
