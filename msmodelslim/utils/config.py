@@ -77,9 +77,11 @@ def load_model_adapter_dependencies(
                     f"Invalid JSON for model {model_type}: {dep_str}"
                 ) from e
 
-            model_list = [m.strip() for m in models.split(",")]
+            model_list = list(dict.fromkeys([model_type] + [m.strip() for m in models.split(",")]))
 
             for model in model_list:
+                if not model:
+                    continue
                 deps[f"{MODEL_ADAPTER_ENTRY_POINTS}:{model}"] = model_dependency
 
     return deps
