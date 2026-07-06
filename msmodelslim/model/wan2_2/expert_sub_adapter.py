@@ -29,7 +29,6 @@ from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface
 from msmodelslim.processor.quarot import OnlineQuaRotInterface
 from ..interface_hub import (
     IterSmoothInterface,
-    OASQInterface,
 )
 
 if TYPE_CHECKING:
@@ -41,7 +40,6 @@ class Wan2_2ExpertSubAdapter(
     OnlineQuaRotInterface,
     FA3QuantAdapterInterface,
     IterSmoothInterface,
-    OASQInterface,
 ):
     """
     Wan2.2 内部 expert 子适配器（不注册 model_type）。
@@ -89,9 +87,6 @@ class Wan2_2ExpertSubAdapter(
 
     def get_adapter_config_for_subgraph(self) -> None:
         return self._parent.get_adapter_config_for_subgraph(self._module.num_layers)
-
-    def get_adapter_config_for_oasq_subgraph(self):
-        return self._parent.get_adapter_config_for_oasq_subgraph()
 
 
 class Wan2_2LowNoiseSubAdapter(Wan2_2ExpertSubAdapter):

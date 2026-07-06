@@ -59,7 +59,6 @@ from ..interface_hub import (
     MultimodalSDPipelineInterface,
     OnlineQuaRotInterface,
     IterSmoothInterface,
-    OASQInterface,
 )
 
 MAX_RECURSION_DEPTH = 20
@@ -98,7 +97,6 @@ class Wan2Point2Adapter(
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
     IterSmoothInterface,
-    OASQInterface,
 ):
     def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
         super().__init__(model_type, model_path, trust_remote_code)
@@ -187,65 +185,6 @@ class Wan2Point2Adapter(
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         pass
-
-    def get_adapter_config_for_oasq_subgraph(self) -> List[AdapterConfig]:
-        adapter_config = []
-        task = self.model_args.task
-
-        from wan.configs import WAN_CONFIGS
-
-        num_layers = WAN_CONFIGS[task].num_layers
-
-        for i in range(num_layers):
-            # self_attn QKV (non-fusion: subgraph_fusion NormLinearSubgraphFusion.apply_fusion
-            # calls apply_smooth_scale_shift(subgraph.norm, ...) which crashes on
-            # WanLayerNorm with elementwise_affine=False → weight=None)
-            adapter_config.append(
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=MappingConfig(
-                        source=None,
-                        targets=[f"blocks.{i}.self_attn.q", f"blocks.{i}.self_attn.k", f"blocks.{i}.self_attn.v"],
-                    ),
-                )
-            )
-            # self_attn.v -> self_attn.o
-            adapter_config.append(
-                AdapterConfig(
-                    subgraph_type="ov",
-                    mapping=MappingConfig(source=f"blocks.{i}.self_attn.v", targets=[f"blocks.{i}.self_attn.o"]),
-                )
-            )
-            # ffn.0 (non-fusion: same WanLayerNorm weight=None issue)
-            adapter_config.append(
-                AdapterConfig(
-                    subgraph_type="norm-linear", mapping=MappingConfig(source=None, targets=[f"blocks.{i}.ffn.0"])
-                )
-            )
-            # ffn.2 (non-fusion: no norm source)
-            adapter_config.append(
-                AdapterConfig(
-                    subgraph_type="norm-linear", mapping=MappingConfig(source=None, targets=[f"blocks.{i}.ffn.2"])
-                )
-            )
-            # cross_attn QKV (non-fusion: same WanLayerNorm weight=None issue)
-            adapter_config.append(
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=MappingConfig(
-                        source=None,
-                        targets=[f"blocks.{i}.cross_attn.q", f"blocks.{i}.cross_attn.k", f"blocks.{i}.cross_attn.v"],
-                    ),
-                )
-            )
-            # cross_attn.v -> cross_attn.o
-            adapter_config.append(
-                AdapterConfig(
-                    subgraph_type="ov",
-                    mapping=MappingConfig(source=f"blocks.{i}.cross_attn.v", targets=[f"blocks.{i}.cross_attn.o"]),
-                )
-            )
-        return adapter_config
 
     def run_calib_inference(self):
         from wan.configs import SIZE_CONFIGS, MAX_AREA_CONFIGS

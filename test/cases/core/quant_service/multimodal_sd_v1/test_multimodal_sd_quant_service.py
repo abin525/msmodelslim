@@ -193,7 +193,7 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
         assert call_kw["generate_func"] == self.model_adapter.run_calib_inference
         assert call_kw["models"] == model
         assert call_kw["dump_config"] == self.mock_quant_spec.multimodal_sd_config.dump_config
-        mock_to_device.assert_called_once_with("raw_calib_data", self.device.value)
+        mock_to_device.assert_called_once_with("raw_calib_data", "cpu")
         # 保存配置与Runner处理
         expert_save_path1 = self.save_path.joinpath("model1")
         expert_save_path2 = self.save_path.joinpath("model2")
@@ -245,7 +245,7 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
         assert call_kw["generate_func"] == self.model_adapter.run_calib_inference
         assert call_kw["models"] == model
         assert call_kw["dump_config"] == self.mock_quant_spec.multimodal_sd_config.dump_config
-        mock_to_device.assert_called_once_with("raw_calib_data", self.device.value)
+        mock_to_device.assert_called_once_with("raw_calib_data", "cpu")
         # 保存配置与Runner处理
         expert_save_path1 = self.save_path
         for save_cfg in self.mock_quant_spec.save:
@@ -341,6 +341,7 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
         mock_to_device.assert_called_once()
         call_args = mock_to_device.call_args[0]
         assert call_args[0] == {"": None}
+        assert call_args[1] == "cpu"
 
     @patch("builtins.input", return_value="n")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
@@ -363,6 +364,8 @@ class TestQuantProcessPerExpert:
     """Per-expert processor override tests"""
 
     def setup_method(self):
+        from contextlib import nullcontext
+
         self.dataset_loader = Mock()
         self.mock_quant_spec = MagicMock()
         self.mock_quant_spec.multimodal_sd_config.model_extra = {"model_config": "test_config"}
@@ -394,6 +397,13 @@ class TestQuantProcessPerExpert:
         self.model_adapter.model_args = Mock()
         self.model_adapter.model_args.task_config = 'mock_task'
         self.model_adapter.transformer = Mock()
+        expert_adapter = Mock()
+        expert_adapter.quantization_context.return_value = nullcontext()
+        self.model_adapter.get_expert_adapter.return_value = expert_adapter
+        self.model_adapter.prepare_calib_data.return_value = {
+            "low_noise_model": "raw_data",
+            "high_noise_model": "raw_data",
+        }
         self.save_path = Path("/test/save")
         self.device = DeviceType.NPU
 
@@ -498,3 +508,30 @@ class TestQuantProcessPerExpert:
         save_cfgs = [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.save]
         expected_calls = default_cfgs + save_cfgs + default_cfgs + save_cfgs
         assert add_processor_calls == expected_calls
+
+
+class TestQuantServiceMemoryHelpers:
+    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.to_device")
+    def test_prepare_calib_data_for_quant_keeps_cpu(self, mock_to_device):
+        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_service import _prepare_calib_data_for_quant
+
+        raw = {"low": [1, 2]}
+        mock_to_device.return_value = raw
+        assert _prepare_calib_data_for_quant(raw) is raw
+        mock_to_device.assert_called_once_with(raw, "cpu")
+
+    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service._empty_device_cache")
+    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.gc.collect")
+    def test_offload_inactive_expert_models(self, mock_gc_collect, mock_empty_cache):
+        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_service import _offload_inactive_expert_models
+
+        active = Mock()
+        inactive = Mock()
+        models = {"active": active, "inactive": inactive}
+
+        _offload_inactive_expert_models(models, "active")
+
+        inactive.cpu.assert_called_once()
+        active.cpu.assert_not_called()
+        mock_gc_collect.assert_called_once()
+        mock_empty_cache.assert_called_once()

@@ -278,12 +278,13 @@ class OASQProcessor(BaseSmoothProcessor):
                 get_logger().warning("Failed to replace norm module %s: %s", norm_name, e)
 
     def _validate_adapter_interface(self, adapter: object) -> None:
-        """Validate that the adapter implements IterSmoothInterface."""
+        """Validate that the adapter implements IterSmoothInterface (via OASQInterface alias)."""
         if not isinstance(adapter, OASQInterface):
             get_logger().warning(
-                '%s does not implement OASQInterface. Fallback to default model adapter logic (hook-based auto-detect). '
-                'To use model-specific config, ensure %s inherits from OASQInterface and implements the methods defined by the interface',
+                '%s does not implement IterSmoothInterface. Fallback to default model adapter logic (hook-based auto-detect). '
+                'To use model-specific config, ensure %s inherits from IterSmoothInterface and implements '
+                'get_adapter_config_for_subgraph()',
                 adapter.__class__.__name__,
-                adapter.__class__.__name__
+                adapter.__class__.__name__,
             )
             self.is_defalut_adapter = True
