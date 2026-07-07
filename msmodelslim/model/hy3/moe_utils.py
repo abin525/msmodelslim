@@ -2,7 +2,25 @@
 # -*- coding: UTF-8 -*-
 
 """
-Hy-V3 MoE utilities for quantization.
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+
+"""
+Hy3 MoE utilities for quantization.
 
 Convert fused 3D expert Parameters (gate_up_proj / down_proj) into per-expert
 nn.Linear modules so modelslim_v1 linear_quant can quantize routed experts.
@@ -19,13 +37,13 @@ from transformers.activations import ACT2FN
 from msmodelslim.utils.logging import get_logger
 
 __all__ = [
-    "HyV3ExpertMLP",
-    "UnstackedHyV3MoE",
-    "convert_hyv3_moe_to_unstacked",
+    "Hy3ExpertMLP",
+    "UnstackedHy3MoE",
+    "convert_hy3_moe_to_unstacked",
 ]
 
 
-class HyV3ExpertMLP(nn.Module):
+class Hy3ExpertMLP(nn.Module):
     """Single expert MLP with separate gate_proj, up_proj, and down_proj layers."""
 
     def __init__(self, hidden_dim: int, intermediate_dim: int, act_fn):
@@ -39,8 +57,8 @@ class HyV3ExpertMLP(nn.Module):
         return self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))
 
 
-class UnstackedHyV3MoE(nn.Module):
-    """Drop-in replacement for HYV3MoE with per-expert nn.Linear modules.
+class UnstackedHy3MoE(nn.Module):
+    """Drop-in replacement for HY3MoE with per-expert nn.Linear modules.
 
     Module names match the floating-point checkpoint layout:
     ``router.gate``, ``expert_bias``, ``shared_mlp``.
@@ -70,7 +88,7 @@ class UnstackedHyV3MoE(nn.Module):
 
         with patch.object(nn.Linear, "reset_parameters", lambda _self: None):
             self.experts = nn.ModuleList(
-                [HyV3ExpertMLP(hidden_dim, intermediate_dim, act_fn) for _ in range(num_experts)]
+                [Hy3ExpertMLP(hidden_dim, intermediate_dim, act_fn) for _ in range(num_experts)]
             )
         self.experts.to(device=device, dtype=dtype)
 
@@ -116,11 +134,11 @@ class UnstackedHyV3MoE(nn.Module):
         return hidden_states.reshape(batch_size, seq_len, hidden_dim)
 
 
-def convert_hyv3_moe_to_unstacked(original_moe: nn.Module, config) -> UnstackedHyV3MoE:
-    """Convert fused HYV3Experts Parameters into per-expert nn.Linear modules."""
+def convert_hy3_moe_to_unstacked(original_moe: nn.Module, config) -> UnstackedHy3MoE:
+    """Convert fused HY3Experts Parameters into per-expert nn.Linear modules."""
     t0 = time.time()
     device = original_moe.experts.gate_up_proj.device
-    new_moe = UnstackedHyV3MoE(config, original_moe)
+    new_moe = UnstackedHy3MoE(config, original_moe)
     gate_up = original_moe.experts.gate_up_proj
     down = original_moe.experts.down_proj
 
@@ -135,7 +153,7 @@ def convert_hyv3_moe_to_unstacked(original_moe: nn.Module, config) -> UnstackedH
     del original_moe.experts
 
     get_logger().debug(
-        "Converted HYV3MoE to unstacked experts on %s in %.2fs (num_experts=%s)",
+        "Converted HY3MoE to unstacked experts on %s in %.2fs (num_experts=%s)",
         device,
         time.time() - t0,
         config.num_experts,
