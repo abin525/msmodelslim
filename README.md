@@ -4,7 +4,7 @@
   <img src="docs/assets/modelslim_slogan.png" alt="MindStudio ModelSlim Slogan" width="300" />
   <p align="center">
     <em>Simple, fast, and lean—msModelSlim is all you need.</em>
-  </p>
+  </p>1
   <p><b><span style="font-size:24px;">昇腾模型压缩工具</span></b></p>
   <!-- 用分隔线替代背景 -->
 
