@@ -1,3 +1,24 @@
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+
 import os
 import time
 from collections import defaultdict
@@ -14,16 +35,14 @@ from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.security import json_safe_load, get_valid_read_path, MAX_READ_FILE_SIZE_32G
 from ..common.layer_wise_forward import (
     transformers_generated_forward_func,
-    generated_decoder_layer_visit_func,
 )
 from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import (
     ModelInfoInterface,
-    ModelSlimPipelineInterfaceV0,
     ModelSlimPipelineInterfaceV1,
 )
 from transformers.models.hy_v3.modeling_hy_v3 import HYV3MoE
-from .moe_utils import UnstackedHyV3MoE, convert_hyv3_moe_to_unstacked
+from .moe_utils import UnstackedHy3MoE, convert_hy3_moe_to_unstacked
 
 
 def _promote_expert_bias_to_parameters(model: nn.Module) -> None:
@@ -119,14 +138,13 @@ def _resolve_unstack_device() -> Optional[str]:
 
 
 @logger_setter()
-class HyV3ModelAdapter(
+class Hy3ModelAdapter(  # pylint: disable=too-many-ancestors
     DefaultModelAdapter,
     ModelInfoInterface,
-    ModelSlimPipelineInterfaceV0,
     ModelSlimPipelineInterfaceV1,
 ):
     """
-    Hy-V3 (HF Transformers) 模型适配器。
+    Hy3 (HF Transformers) 模型适配器。
 
     与 Qwen3 MoE 适配器对齐的调度能力（逐层 visit、标准 Transformers forward、KV 开关），
     支持 checkpoint 中 ``model.layers.{num_hidden_layers}`` 的 MTP 模块加载、
@@ -137,7 +155,7 @@ class HyV3ModelAdapter(
         return self.model_type
 
     def get_model_pedigree(self) -> str:
-        return "hy_v3"
+        return "hy3"
 
     def get_hidden_dim(self):
         return self.config.hidden_size
@@ -160,16 +178,13 @@ class HyV3ModelAdapter(
         target_len = self.config.num_hidden_layers
         if getattr(self.config, "mlp_layer_types", None) is None:
             first_k = getattr(self.config, "first_k_dense_replace", 1)
-            self.config.mlp_layer_types = (
-                ["dense"] * first_k + ["sparse"] * (target_len - first_k)
-            )
+            self.config.mlp_layer_types = ["dense"] * first_k + ["sparse"] * (target_len - first_k)
         elif len(self.config.mlp_layer_types) < target_len:
             extra = target_len - len(self.config.mlp_layer_types)
             self.config.mlp_layer_types.extend(["sparse"] * extra)
 
         get_logger().info(
-            "MTP enabled: expanded num_hidden_layers from %d to %d "
-            "(MTP layer at index %d)",
+            "MTP enabled: expanded num_hidden_layers from %d to %d (MTP layer at index %d)",
             original_layers,
             self.config.num_hidden_layers,
             original_layers,
@@ -177,7 +192,7 @@ class HyV3ModelAdapter(
 
     def _ensure_layer_moe_unstacked(self, layer: nn.Module, layer_idx: int) -> None:
         """Unstack one MoE layer on NPU (if available) right before layer-wise quant."""
-        if isinstance(layer.mlp, UnstackedHyV3MoE):
+        if isinstance(layer.mlp, UnstackedHy3MoE):
             return
         if not isinstance(layer.mlp, HYV3MoE):
             return
@@ -190,7 +205,7 @@ class HyV3ModelAdapter(
             device or "cpu",
         )
         mlp = layer.mlp.to(device) if device else layer.mlp
-        layer.mlp = convert_hyv3_moe_to_unstacked(mlp, self.config)
+        layer.mlp = convert_hy3_moe_to_unstacked(mlp, self.config)
         get_logger().info(
             "MoE unstack layer %d done in %.1fs on %s",
             layer_idx,
