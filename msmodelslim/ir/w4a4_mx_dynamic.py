@@ -24,8 +24,9 @@ from torch import nn as nn
 from torch.nn import functional as F
 
 from msmodelslim.ir.api import calculate_qparam, fake_quantize, dequantize
-from msmodelslim.ir.qal import QABCRegistry, QScope, QScheme,  QParam, QStorage, QDType
+from msmodelslim.ir.qal import QABCRegistry, QScope, QScheme, QParam, QStorage, QDType
 from msmodelslim.ir import AutoFakeQuantLinear
+from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import logger_setter
 
 from msmodelslim.ir import mxfp4_per_block_sym
@@ -34,22 +35,10 @@ from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserver
 from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
 
 
-@QABCRegistry.multi_register(
-    dispatch_key=[
-        (mxfp4_per_block_sym, mxfp4_per_block_sym)
-    ],
-    abc_type=AutoFakeQuantLinear
-)
+@QABCRegistry.multi_register(dispatch_key=[(mxfp4_per_block_sym, mxfp4_per_block_sym)], abc_type=AutoFakeQuantLinear)
 @logger_setter()
 class W4A4MXDynamicPerBlockFakeQuantLinear(AutoFakeQuantLinear):
-
-    def __init__(
-            self,
-            x_q_param: QParam,
-            w_q_param: QParam,
-            w_q: QStorage,
-            bias: torch.Tensor
-    ):
+    def __init__(self, x_q_param: QParam, w_q_param: QParam, w_q: QStorage, bias: torch.Tensor):
         super().__init__()
         self.w_scheme = w_q_param.scheme
         self.w_mx_finfo = w_q_param.scheme.dtype.mx_finfo
@@ -67,6 +56,22 @@ class W4A4MXDynamicPerBlockFakeQuantLinear(AutoFakeQuantLinear):
         minmax_config = MinMaxBlockObserverConfig(axes=self.x_axes)
         self.x_minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
 
+        n_out = self.weight.shape[0]
+        n_blocks = self.weight.shape[1] // self.w_mx_finfo.block_size
+        expected_numel = n_out * n_blocks
+        if self.weight_scale.numel() != expected_numel:
+            raise SchemaValidateError(
+                f"weight_scale has {self.weight_scale.numel()} elements, "
+                f"expected {n_out} x {n_blocks} = {expected_numel} "
+                f"(weight shape {self.weight.shape}, block_size {self.w_mx_finfo.block_size})"
+            )
+        expected_ndim = (2, 3)
+        if self.weight_scale.ndim not in expected_ndim:
+            raise SchemaValidateError(
+                f"weight_scale has {self.weight_scale.ndim} dimensions, "
+                f"expected {expected_ndim} (shape {self.weight_scale.shape} vs expected [{n_out}, {n_blocks}] or [{n_out}, {n_blocks}, 1])"
+            )
+
     def __repr__(self) -> str:
         return f"W4A4MXDynamicPerBlockFakeQuantLinear(symmetric={self.w_scheme.symmetric})"
 
@@ -79,10 +84,11 @@ class W4A4MXDynamicPerBlockFakeQuantLinear(AutoFakeQuantLinear):
         self.x_minmax_block_observer.update(x, shared_exp_axes=shared_exp_axes)
         x_min_val, x_max_val = self.x_minmax_block_observer.get_min_max()
         x_q_param = calculate_qparam(
-            x_min_val, x_max_val,
+            x_min_val,
+            x_max_val,
             q_dtype=self.x_scheme.dtype,
             q_scope=self.x_scheme.scope,
-            symmetric=self.x_scheme.symmetric
+            symmetric=self.x_scheme.symmetric,
         )
         x_q_dq = fake_quantize(QStorage(QDType.FLOAT, x), x_q_param)
         x_q_dq.value = undo_reshape_to_blocks(x_q_dq.value, padded_shape, orig_shape, axes)
@@ -94,9 +100,19 @@ class W4A4MXDynamicPerBlockFakeQuantLinear(AutoFakeQuantLinear):
         w_q_storage.value, _, w_orig_shape, w_padded_shape = reshape_to_blocks(
             w_q_storage.value, axes, self.w_mx_finfo.block_size
         )
-        w_q_param = QParam(scheme=QScheme(scope=QScope.PER_BLOCK, dtype=QDType.MXFP4, symmetric=True),
-                           ext={"scale": self.weight_scale.data})
+        # Squeeze trailing 1s to match weight_scale ndim for dequantize broadcast
+        while w_q_storage.value.ndim > self.weight_scale.data.ndim and w_q_storage.value.shape[-1] == 1:
+            w_q_storage.value = w_q_storage.value.squeeze(-1)
+        w_scale = self.weight_scale.data
+        while w_scale.ndim < w_q_storage.value.ndim:
+            w_scale = w_scale.unsqueeze(-1)
+        w_q_param = QParam(
+            scheme=QScheme(scope=QScope.PER_BLOCK, dtype=QDType.MXFP4, symmetric=True),
+            ext={"scale": w_scale},
+        )
         weight_q_dq = dequantize(w_q_storage, w_q_param)
+        while weight_q_dq.value.ndim < len(w_padded_shape):
+            weight_q_dq.value = weight_q_dq.value.unsqueeze(-1)
         weight_q_dq.value = undo_reshape_to_blocks(weight_q_dq.value, w_padded_shape, w_orig_shape, axes)
 
         return F.linear(x_q_dq.value, weight_q_dq.value, self.bias)
