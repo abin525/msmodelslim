@@ -229,6 +229,84 @@ class IterSmoothScaleCalculator(BaseScaleCalculator):
         return o_scales, v_scales
 
 
+class OASQScaleCalculator(BaseScaleCalculator):
+    """Scale calculator for OASQ
+
+    Features:
+    - Uses max_iters to control Iterative OASQ Approach
+    """
+
+    def __init__(
+        self,
+        base_z_threshold: float = 2.5,
+        target_outlier_min: float = 0.01,
+        target_outlier_max: float = 0.15,
+        max_iters: int = 8,
+        z_step: float = 0.2,
+    ):
+        self.base_z_threshold = base_z_threshold
+        self.target_outlier_min = target_outlier_min
+        self.target_outlier_max = target_outlier_max
+        self.max_iters = max_iters
+        self.z_step = z_step
+
+    @torch.no_grad()
+    def compute_smooth_scale(self, a_scale: torch.Tensor, w_scale: torch.Tensor, **kwargs) -> torch.Tensor:
+        a = a_scale.to(torch.float32)
+        w = w_scale.to(torch.float32).view(-1)
+        mean = a.mean()
+        std = a.std(unbiased=False) + 1e-6
+        z_thr = self.base_z_threshold
+        best_scales = None
+        best_z = z_thr
+        best_outlier_ratio = 0.0
+        for _ in range(self.max_iters):
+            z_scores = (a - mean) / std
+            outlier_mask = torch.abs(z_scores) > z_thr
+            outlier_ratio = outlier_mask.float().mean().item()
+            scales = torch.ones_like(a)
+            normal_mask = ~outlier_mask
+            # normal channels
+            scales[normal_mask] = torch.sqrt(w[normal_mask] / torch.sqrt(a[normal_mask]) + 1e-6)
+            # outlier channels
+            scales[outlier_mask] = torch.log1p(w[outlier_mask] / torch.log1p(a[outlier_mask]) + 1e-6)
+            scales = scales / (scales.mean() + 1e-6)
+            get_logger().info("[OASQ] z_thr=%.3f, outlier_ratio=%.4f", z_thr, outlier_ratio)
+            if best_scales is None:
+                best_scales = scales.clone()
+                best_z = z_thr
+                best_outlier_ratio = outlier_ratio
+            if self.target_outlier_min <= outlier_ratio <= self.target_outlier_max:
+                best_scales = scales.clone()
+                best_z = z_thr
+                best_outlier_ratio = outlier_ratio
+                break
+            if outlier_ratio > self.target_outlier_max:
+                z_thr += self.z_step
+            elif outlier_ratio < self.target_outlier_min:
+                z_thr -= self.z_step
+
+        return best_scales
+
+    @torch.no_grad()
+    def compute_ov_scales(
+        self,
+        a_scale: torch.Tensor,
+        w_scale: torch.Tensor,
+        num_attention_heads: int,
+        num_key_value_heads: int,
+        **kwargs
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        scales = self.compute_smooth_scale(a_scale, w_scale)
+        total_dim = scales.numel()
+        head_dim = total_dim // num_attention_heads
+        scales = scales.reshape(num_attention_heads, head_dim)
+        o_scales = scales.mean(dim=1)
+        kv_head_dim = total_dim // num_key_value_heads
+        v_scales = scales.reshape(num_key_value_heads, kv_head_dim).mean(dim=1)
+        return o_scales, v_scales
+
+
 class FlexSmoothScaleCalculator(BaseScaleCalculator):
     """Scale calculator for FlexSmoothQuant
     
