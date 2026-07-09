@@ -22,7 +22,7 @@ from msmodelslim.utils.exception import UnsupportedError
 from .wrapper import TrainableLinearQuantWrapper
 
 if TYPE_CHECKING:
-    from .train_ops.base import TLQOp, TLQOpConfig
+    from .ops.base import TLQOp, TLQOpConfig
 
 
 def subgraph_types_for_op_install(
@@ -125,7 +125,7 @@ def partition_op_subgraphs(
     adapter_configs: Sequence[AdapterConfig],
     adapter: Optional[object] = None,
 ) -> List[Subgraph]:
-    """按 Op 启用的 subgraph 类型划分安装子图（须先 ``_wrap_block_linears``）。"""
+    """按 Op 启用的 subgraph 类型划分安装子图（须先 wrap block linears）。"""
     wrapped_paths = set(wrappers_by_path)
     subgraphs: List[Subgraph] = []
     seen: set[str] = set()

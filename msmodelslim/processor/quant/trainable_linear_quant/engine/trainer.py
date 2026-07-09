@@ -19,8 +19,8 @@ from .loss_functions import (
     masked_mean_loss,
 )
 from .sign_sgd import SignSGD
-from .train_ops.base import TLQOp
-from ..data_handler import TLQBlockDataHandler, BlockInput, BlockOutput
+from .ops.base import TLQOp
+from ..session.data import TLQBlockDataHandler, BlockInput, BlockOutput
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.seed import seed_all
 
@@ -100,7 +100,6 @@ class TrainableLinearQuantBlockTrainer:
         self,
         batch_size: int = 1,
         iters: int = 2,
-        enable_quanted_input: bool = True,
         enable_ema_loss: bool = True,
         lr: float = None,
         gradient_accumulate_steps: int = 1,
@@ -112,7 +111,6 @@ class TrainableLinearQuantBlockTrainer:
         handler: TLQBlockDataHandler = None,
         loss_type: TLQLossType = "l1",
     ):
-        self.enable_quanted_input = enable_quanted_input
         self.enable_ema_loss = enable_ema_loss
         self.iters = iters
         if self.iters < 0:
