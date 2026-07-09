@@ -23,6 +23,7 @@ See the Mulan PSL v2 for more details.
 # pylint: disable=logging-fstring-interpolation,too-many-ancestors,consider-merging-isinstance,arguments-renamed,consider-using-from-import,attribute-defined-outside-init,invalid-envvar-default,logging-not-lazy,too-many-lines,unnecessary-comprehension,simplifiable-if-expression
 
 import argparse
+import gc
 import logging
 import os
 import random
@@ -46,11 +47,16 @@ from msmodelslim.model.common.layer_wise_forward import (
 )
 from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
+from msmodelslim.utils.memory import (
+    format_memory_size,
+    get_device_allocated_memory,
+    get_device_reserved_memory,
+)
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from ..interface_hub import (
     ModelInfoInterface,
-    LegacyMultimodalPipelineInterface,
+    MultimodalSDPipelineInterface,
     OnlineQuaRotInterface,
     IterSmoothInterface,
 )
@@ -87,7 +93,7 @@ TASK_CONFIGS = {
 class Wan2Point2Adapter(
     BaseModelAdapter,
     ModelInfoInterface,
-    LegacyMultimodalPipelineInterface,
+    MultimodalSDPipelineInterface,
     FA3QuantAdapterInterface,
     OnlineQuaRotInterface,
     IterSmoothInterface,
@@ -273,6 +279,60 @@ class Wan2Point2Adapter(
             no_sync_high_noise(),
         ):
             process_model_func()
+
+    def release_auxiliary_models(self) -> None:
+        """Release T5 encoder and VAE after calibration; not needed for layer-wise TLQ."""
+        pipeline_attrs = ('wan_t2v', 'wan_ti2v', 'wan_i2v')
+        released: List[str] = []
+
+        before_alloc = get_device_allocated_memory()
+        before_reserved = get_device_reserved_memory()
+
+        for attr in pipeline_attrs:
+            pipeline = getattr(self, attr, None)
+            if pipeline is None:
+                continue
+
+            text_encoder = getattr(pipeline, 'text_encoder', None)
+            if text_encoder is not None:
+                model = getattr(text_encoder, 'model', None)
+                if model is not None:
+                    model.cpu()
+                del pipeline.text_encoder
+                pipeline.text_encoder = None
+                released.append(f'{attr}.text_encoder')
+
+            vae = getattr(pipeline, 'vae', None)
+            if vae is not None:
+                vae_model = getattr(vae, 'model', None)
+                if vae_model is not None:
+                    vae_model.cpu()
+                for tensor_attr in ('mean', 'std'):
+                    tensor = getattr(vae, tensor_attr, None)
+                    if isinstance(tensor, torch.Tensor):
+                        tensor.cpu()
+                del pipeline.vae
+                pipeline.vae = None
+                released.append(f'{attr}.vae')
+
+        if not released:
+            get_logger().debug("release_auxiliary_models: nothing to release")
+            return
+
+        gc.collect()
+        if hasattr(torch, 'npu'):
+            torch.npu.empty_cache()
+        elif hasattr(torch, 'cuda') and torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+        get_logger().info(
+            "Released auxiliary models %s; device memory allocated %s -> %s, reserved %s -> %s",
+            released,
+            format_memory_size(before_alloc),
+            format_memory_size(get_device_allocated_memory()),
+            format_memory_size(before_reserved),
+            format_memory_size(get_device_reserved_memory()),
+        )
 
     def load_pipeline(self):
         self._load_pipeline()
