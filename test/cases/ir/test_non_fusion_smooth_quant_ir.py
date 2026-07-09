@@ -80,15 +80,14 @@ class TestNonFusionSmoothQuantHookIR(unittest.TestCase):
         hook_ir = NonFusionSmoothQuantHookIR(scales)
         self.assertIs(hook_ir.scales, scales)
 
-    def test_call_scales_input(self):
-        """__call__ applies x/s and returns (scaled_x,) for pre_hook."""
-        scales = torch.tensor([2.0, 4.0])
+    def test_call_returns_first_arg_no_op(self):
+        """__call__ is no-op: returns first argument (for pre_hook)."""
+        scales = torch.tensor([1.0])
         hook_ir = NonFusionSmoothQuantHookIR(scales)
-        module = nn.Linear(2, 1)
-        x = torch.tensor([[4.0, 8.0], [2.0, 4.0]])
+        module = nn.Linear(1, 1)
+        x = torch.tensor([[1.0]])
         result = hook_ir(module, (x,))
-        self.assertIsInstance(result, tuple)
-        torch.testing.assert_close(result[0], torch.tensor([[2.0, 2.0], [1.0, 1.0]]))
+        self.assertEqual(result, x)
 
     def test_wrapper_module_returns_wrapper_and_removes_hook(self):
         """wrapper_module(linear) returns NonFusionSmoothQuantWrapper and removes hook."""

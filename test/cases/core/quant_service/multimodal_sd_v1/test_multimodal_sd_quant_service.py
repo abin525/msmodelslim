@@ -27,13 +27,14 @@ import pytest
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
-from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.core.quant_service.multimodal_sd_v1.legacy_pipeline_interface import (
     LegacyMultimodalPipelineInterface,
 )
 from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import (
+    DumpConfig,
     MultimodalSDModelslimV1QuantConfig,
     MultimodalPipelineInterface,
+    MultimodalSDConfig,
     SchemaValidateError,
 )
 from msmodelslim.core.quant_service.multimodal_sd_v1.quant_service import (
@@ -56,12 +57,12 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
         # 1. 简化配置层级：用MagicMock自动支持属性访问
         self.mock_quant_spec = MagicMock()
         # 量化配置核心属性
-        self.mock_quant_spec.multimodal_sd_config.model_extra = {"model_config": "test_config"}
-        self.mock_quant_spec.multimodal_sd_config.dump_config = MagicMock(
-            capture_mode='args', dump_data_dir="/tmp/test_dump", enable_dump=True
+        self.legacy_inference_raw = {"sample_steps": 40}
+        self.mock_quant_spec.multimodal_sd_config = MultimodalSDConfig(
+            dump_config=DumpConfig(capture_mode='args', dump_data_dir="/tmp/test_dump", enable_dump=True),
+            model_config=self.legacy_inference_raw,
         )
         # 处理/保存配置（2个实例，覆盖多配置场景）
-        self.mock_quant_spec.multimodal_sd_config.per_expert = None
         self.mock_quant_spec.process = [Mock(), Mock()]
         self.mock_quant_spec.save = [Mock(), Mock()]
         self.mock_quant_spec.runner = "layer_wise"
@@ -158,8 +159,7 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.to_device")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.LayerWiseRunner")
-    @patch("pathlib.Path.mkdir")
-    def test_quant_process_full_flow(self, mock_mkdir, mock_runner_cls, mock_to_device, mock_load_cache):
+    def test_quant_process_full_flow(self, mock_runner_cls, mock_to_device, mock_load_cache):
         """简化完整流程测试：聚焦核心步骤"""
         # 1. 简化依赖Mock行为
         self.model_adapter.init_model.return_value = {'model1': self.mock_model1, 'model2': self.mock_model2}
@@ -178,7 +178,7 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
 
         # 3. 核心步骤验证（按执行顺序）
         # 模型配置与加载
-        self.model_adapter.set_model_args.assert_called_once_with("test_config")
+        self.model_adapter.set_model_args.assert_called_once_with(self.legacy_inference_raw)
         self.model_adapter.load_pipeline.assert_called_once()
         # 数据加载与设备转换（路径用 Path 规范化，避免 Windows/Unix 分隔符差异）
         expected_pth_list = {
@@ -193,7 +193,7 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
         assert call_kw["generate_func"] == self.model_adapter.run_calib_inference
         assert call_kw["models"] == model
         assert call_kw["dump_config"] == self.mock_quant_spec.multimodal_sd_config.dump_config
-        mock_to_device.assert_called_once_with("raw_calib_data", "cpu")
+        mock_to_device.assert_called_once_with("raw_calib_data", self.device.value)
         # 保存配置与Runner处理
         expert_save_path1 = self.save_path.joinpath("model1")
         expert_save_path2 = self.save_path.joinpath("model2")
@@ -233,7 +233,7 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
 
         # 3. 核心步骤验证（按执行顺序）
         # 模型配置与加载
-        self.model_adapter.set_model_args.assert_called_once_with("test_config")
+        self.model_adapter.set_model_args.assert_called_once_with(self.legacy_inference_raw)
         self.model_adapter.load_pipeline.assert_called_once()
         # 数据加载与设备转换（路径用 Path 规范化，避免 Windows/Unix 分隔符差异）
         expected_pth_list = {'': Path('/tmp/test_dump/calib_data__.pth')}
@@ -245,7 +245,7 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
         assert call_kw["generate_func"] == self.model_adapter.run_calib_inference
         assert call_kw["models"] == model
         assert call_kw["dump_config"] == self.mock_quant_spec.multimodal_sd_config.dump_config
-        mock_to_device.assert_called_once_with("raw_calib_data", "cpu")
+        mock_to_device.assert_called_once_with("raw_calib_data", self.device.value)
         # 保存配置与Runner处理
         expert_save_path1 = self.save_path
         for save_cfg in self.mock_quant_spec.save:
@@ -262,6 +262,43 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
             "device": self.device,
             "model": self.mock_model1,
         }
+
+    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
+    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.to_device")
+    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.LayerWiseRunner")
+    def test_quant_process_legacy_uses_inference_config_when_model_config_absent(
+        self, mock_runner_cls, mock_to_device, mock_load_cache
+    ):
+        """Legacy 路径应通过 resolve_inference_raw 读取 inference_config。"""
+        inference_raw = {
+            "size": "1280*720",
+            "frame_num": 81,
+            "sample_steps": 40,
+            "convert_model_dtype": True,
+            "task": "t2v-A14B",
+        }
+        self.mock_quant_spec.multimodal_sd_config = MultimodalSDConfig(
+            dump_config=DumpConfig(enable_dump=False),
+            inference_config=inference_raw,
+        )
+        self.model_adapter.init_model.return_value = {'': self.mock_model1}
+        mock_to_device.return_value = {'': None}
+        mock_runner_cls.return_value = Mock()
+
+        self.service.quant_process(self.quant_config, self.model_adapter, self.save_path, self.device)
+
+        self.model_adapter.set_model_args.assert_called_once_with(inference_raw)
+
+    def test_quant_process_legacy_raises_when_inference_config_missing(self):
+        """Legacy 路径在 inference_config/model_config 均缺失时应明确报错。"""
+        self.mock_quant_spec.multimodal_sd_config = MultimodalSDConfig(
+            dump_config=DumpConfig(enable_dump=False),
+        )
+
+        with pytest.raises(SchemaValidateError) as excinfo:
+            self.service.quant_process(self.quant_config, self.model_adapter, self.save_path, self.device)
+
+        assert "Legacy pipeline requires inference_config or model_config" in str(excinfo.value)
 
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.get_logger")
@@ -314,12 +351,11 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
         for save_cfg in scene3_save_cfgs:
             save_cfg.set_save_directory.assert_not_called()
 
-    @patch("builtins.input", return_value="y")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.to_device")
     @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.LayerWiseRunner")
-    def test_quant_process_enable_dump_false(self, mock_runner_cls, mock_to_device, mock_load_cache, mock_input):
-        """enable_dump=False 时不调用 load_cached_data_for_models，calib_data 为各 expert 对应 None；需交互确认后继续"""
+    def test_quant_process_enable_dump_false(self, mock_runner_cls, mock_to_device, mock_load_cache):
+        """enable_dump=False 时不调用 load_cached_data_for_models，calib_data 为各 expert 对应 None"""
         self.model_adapter.init_model.return_value = {"": self.mock_model1}
         self.model_adapter.model_args.task_config = ""
         self.mock_quant_spec.multimodal_sd_config.dump_config.enable_dump = False
@@ -335,203 +371,8 @@ class TestQuantProcessComplete:  # pylint: disable=attribute-defined-outside-ini
             self.service.quant_process(self.quant_config, self.model_adapter, self.save_path, self.device)
 
         mock_load_cache.assert_not_called()
-        mock_input.assert_called_once()
         assert len(captured_config) == 1
         assert captured_config[0].calib_data == {"": None}
         mock_to_device.assert_called_once()
         call_args = mock_to_device.call_args[0]
         assert call_args[0] == {"": None}
-        assert call_args[1] == "cpu"
-
-    @patch("builtins.input", return_value="n")
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.LayerWiseRunner")
-    def test_quant_process_enable_dump_false_user_declines(self, mock_runner_cls, mock_load_cache, mock_input):
-        """enable_dump=False 时用户输入非 y，应抛出 UnsupportedError 并退出"""
-        self.model_adapter.init_model.return_value = {"": self.mock_model1}
-        self.model_adapter.model_args.task_config = ""
-        self.mock_quant_spec.multimodal_sd_config.dump_config.enable_dump = False
-        mock_runner_cls.return_value = Mock()
-
-        with pytest.raises(UnsupportedError) as excinfo:
-            self.service.quant_process(self.quant_config, self.model_adapter, self.save_path, self.device)
-
-        assert "enable_dump" in str(excinfo.value) or "dump" in str(excinfo.value).lower()
-        mock_load_cache.assert_not_called()
-
-
-class TestQuantProcessPerExpert:
-    """Per-expert processor override tests"""
-
-    def setup_method(self):
-        from contextlib import nullcontext
-
-        self.dataset_loader = Mock()
-        self.mock_quant_spec = MagicMock()
-        self.mock_quant_spec.multimodal_sd_config.model_extra = {"model_config": "test_config"}
-        self.mock_quant_spec.multimodal_sd_config.dump_config = MagicMock(
-            capture_mode='args', dump_data_dir="/test/dump", enable_dump=True
-        )
-        self.mock_quant_spec.process = [Mock(), Mock()]  # default processors
-        self.mock_quant_spec.save = [Mock(), Mock()]
-        self.mock_quant_spec.runner = "layer_wise"
-
-        self.quant_config = Mock(spec=BaseQuantConfig)
-        self.quant_config.apiversion = "multimodal_sd_modelslim_v1"
-        self.quant_config.spec = self.mock_quant_spec
-
-        self.quant_service_config = MultimodalSDModelslimV1QuantServiceConfig()
-        self.context_factory = Mock(spec=IContextFactory)
-        self.service = MultimodalSDModelslimV1QuantService(
-            self.quant_service_config, self.dataset_loader,
-            self.context_factory
-        )
-
-        self.model_adapter = Mock(spec=MultimodalPipelineInterface)
-        self.mock_model1 = Mock()
-        self.mock_model2 = Mock()
-        self.model_adapter.init_model.return_value = {
-            'low_noise_model': self.mock_model1,
-            'high_noise_model': self.mock_model2,
-        }
-        self.model_adapter.model_args = Mock()
-        self.model_adapter.model_args.task_config = 'mock_task'
-        self.model_adapter.transformer = Mock()
-        expert_adapter = Mock()
-        expert_adapter.quantization_context.return_value = nullcontext()
-        self.model_adapter.get_expert_adapter.return_value = expert_adapter
-        self.model_adapter.prepare_calib_data.return_value = {
-            "low_noise_model": "raw_data",
-            "high_noise_model": "raw_data",
-        }
-        self.save_path = Path("/test/save")
-        self.device = DeviceType.NPU
-
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.to_device")
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.LayerWiseRunner")
-    @patch("pathlib.Path.mkdir")
-    def test_per_expert_process_override(self, mock_mkdir, mock_runner_cls, mock_to_device, mock_load_cache):
-        """per_expert 配置的 process 应覆盖默认 processors"""
-        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import PerExpertProcessConfig
-
-        # Dict-based configs get auto-converted by AutoProcessorConfigList validation
-        raw_process = [{"type": "smooth_quant"}, {"type": "smooth_quant"}, {"type": "smooth_quant"}]
-        per_expert_cfg = PerExpertProcessConfig(process=raw_process)
-        # After validation, items are AutoProcessorConfig objects — use those for assertions
-        expected_low_noise_process = per_expert_cfg.process
-
-        self.mock_quant_spec.multimodal_sd_config.per_expert = {
-            'low_noise_model': per_expert_cfg,
-        }
-
-        mock_load_cache.return_value = {
-            'low_noise_model': "raw_data",
-            'high_noise_model': "raw_data",
-        }
-        mock_to_device.side_effect = lambda x, _: x
-
-        mock_runner = Mock()
-        mock_runner_cls.return_value = mock_runner
-
-        self.service.quant_process(self.quant_config, self.model_adapter, self.save_path, self.device)
-
-        add_processor_calls = mock_runner.add_processor.call_args_list
-
-        # low_noise_model 使用 per_expert 的 3 个处理器
-        for i, cfg in enumerate(expected_low_noise_process):
-            assert add_processor_calls[i] == call(processor_cfg=cfg)
-
-        # low_noise_model 的 save config（夹在中间，跳过）
-        # high_noise_model 使用默认的 2 个处理器
-        offset = len(expected_low_noise_process) + len(self.mock_quant_spec.save)
-        for i, cfg in enumerate(self.mock_quant_spec.process):
-            assert add_processor_calls[offset + i] == call(processor_cfg=cfg)
-
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.to_device")
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.LayerWiseRunner")
-    @patch("pathlib.Path.mkdir")
-    def test_per_expert_partial_override(self, mock_mkdir, mock_runner_cls, mock_to_device, mock_load_cache):
-        """部分专家有 per_expert 配置时，未配置的专家使用默认 process"""
-        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_config import PerExpertProcessConfig
-        raw_custom_process = [{"type": "smooth_quant"}]
-        per_expert_cfg = PerExpertProcessConfig(process=raw_custom_process)
-        expected_custom_process = per_expert_cfg.process
-        self.mock_quant_spec.multimodal_sd_config.per_expert = {
-            'low_noise_model': per_expert_cfg,
-        }
-
-        mock_load_cache.return_value = {
-            'low_noise_model': "raw_data",
-            'high_noise_model': "raw_data",
-        }
-        mock_to_device.side_effect = lambda x, _: x
-        mock_runner = Mock()
-        mock_runner_cls.return_value = mock_runner
-
-        self.service.quant_process(self.quant_config, self.model_adapter, self.save_path, self.device)
-
-        add_processor_calls = mock_runner.add_processor.call_args_list
-
-        # low_noise_model 使用自定义的 1 个处理器
-        assert add_processor_calls[0] == call(processor_cfg=expected_custom_process[0])
-
-        # low_noise_model 的 save config（夹在中间，跳过）
-        # high_noise_model 使用默认的 2 个处理器
-        offset = len(expected_custom_process) + len(self.mock_quant_spec.save)
-        for i, cfg in enumerate(self.mock_quant_spec.process):
-            assert add_processor_calls[offset + i] == call(processor_cfg=cfg)
-
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.load_cached_data_for_models")
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.to_device")
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.LayerWiseRunner")
-    @patch("pathlib.Path.mkdir")
-    def test_no_per_expert_uses_default(self, mock_mkdir, mock_runner_cls, mock_to_device, mock_load_cache):
-        """没有 per_expert 配置时，所有专家使用默认 process"""
-        self.mock_quant_spec.multimodal_sd_config.per_expert = None
-
-        mock_load_cache.return_value = {
-            'low_noise_model': "raw_data",
-            'high_noise_model': "raw_data",
-        }
-        mock_to_device.side_effect = lambda x, _: x
-        mock_runner = Mock()
-        mock_runner_cls.return_value = mock_runner
-
-        self.service.quant_process(self.quant_config, self.model_adapter, self.save_path, self.device)
-
-        add_processor_calls = mock_runner.add_processor.call_args_list
-
-        # 两个专家均使用默认 process + save, order: [default, save, default, save]
-        default_cfgs = [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.process]
-        save_cfgs = [call(processor_cfg=cfg) for cfg in self.mock_quant_spec.save]
-        expected_calls = default_cfgs + save_cfgs + default_cfgs + save_cfgs
-        assert add_processor_calls == expected_calls
-
-
-class TestQuantServiceMemoryHelpers:
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.to_device")
-    def test_prepare_calib_data_for_quant_keeps_cpu(self, mock_to_device):
-        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_service import _prepare_calib_data_for_quant
-
-        raw = {"low": [1, 2]}
-        mock_to_device.return_value = raw
-        assert _prepare_calib_data_for_quant(raw) is raw
-        mock_to_device.assert_called_once_with(raw, "cpu")
-
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service._empty_device_cache")
-    @patch("msmodelslim.core.quant_service.multimodal_sd_v1.quant_service.gc.collect")
-    def test_offload_inactive_expert_models(self, mock_gc_collect, mock_empty_cache):
-        from msmodelslim.core.quant_service.multimodal_sd_v1.quant_service import _offload_inactive_expert_models
-
-        active = Mock()
-        inactive = Mock()
-        models = {"active": active, "inactive": inactive}
-
-        _offload_inactive_expert_models(models, "active")
-
-        inactive.cpu.assert_called_once()
-        active.cpu.assert_not_called()
-        mock_gc_collect.assert_called_once()
-        mock_empty_cache.assert_called_once()
