@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, MutableSequence, Optional, Tuple
 
 import torch
 
@@ -72,17 +72,43 @@ class TLQBlockDataHandler(ABC):
         """
         ...
 
+    def capture_for_propagation(self, block_output: BlockOutput) -> torch.Tensor:
+        """从 block 输出中提取应传给下一 block 的 hidden states。"""
+        return self.extract_hidden_states(block_output)
+
+    def inject_hidden_states(self, block_input: BlockInput, hidden: torch.Tensor) -> None:
+        """将 hidden states 写回 ``block_input``（就地修改，兼容 runner 可变 datas）。"""
+        ...
+
+    def propagate_outputs_to_inputs(
+        self,
+        datas: MutableSequence[BlockInput],
+        propagation_outputs: List[BlockOutput],
+    ) -> None:
+        """用上一层量化输出替换当前 block 各 sample 的主输入 hidden states。"""
+        for data, out in zip(datas, propagation_outputs):
+            hidden = self.capture_for_propagation(out)
+            self.inject_hidden_states(data, hidden)
+
+    def format_capture_outputs(self, outputs: List[BlockOutput]) -> List[BlockOutput]:
+        """前向捕获后规范化输出列表（默认原样返回）。"""
+        return list(outputs)
+
+    def restore_request_outputs(self, pipeline_outputs: List[BlockOutput]) -> List[BlockOutput]:
+        """将 pipeline 输出还原为 ``request.outputs`` 形态。"""
+        return list(pipeline_outputs)
+
 
 class DefaultTLQBlockDataHandler(TLQBlockDataHandler):
     """默认 block 数据格式处理器。
 
     假设：
-    - ``args[0]`` 是主输入 tensor
+    - ``args[0]`` 是主输入 tensor，或 ``args[0][0]`` 为嵌套结构中的主 tensor
     - block forward 返回单个 Tensor，或 tuple/list 且第一个元素是 hidden states
     """
 
     def extract_input_hidden_states(self, block_input: BlockInput) -> torch.Tensor:
-        return block_input[0][0]
+        return self._primary_input_tensor(block_input)
 
     def extract_hidden_states(self, block_output: Any) -> torch.Tensor:
         if isinstance(block_output, (tuple, list)):
@@ -90,6 +116,33 @@ class DefaultTLQBlockDataHandler(TLQBlockDataHandler):
         if isinstance(block_output, torch.Tensor):
             return block_output
         raise TypeError(f"Unexpected block output type: {type(block_output)}")
+
+    def inject_hidden_states(self, block_input: BlockInput, hidden: torch.Tensor) -> None:
+        args, _kwargs = block_input
+        first = args[0]
+        if isinstance(first, torch.Tensor):
+            block_input[0][0] = hidden  # type: ignore[index]
+            return
+        if isinstance(first, (list, tuple)) and len(first) > 0:
+            block_input[0][0][0] = hidden  # type: ignore[index]
+            return
+        raise TypeError(
+            f"Cannot inject hidden states into args[0] of type {type(first).__name__}"
+        )
+
+    @staticmethod
+    def _primary_input_tensor(block_input: BlockInput) -> torch.Tensor:
+        args, _kwargs = block_input
+        first = args[0]
+        if isinstance(first, torch.Tensor):
+            return first
+        if isinstance(first, (list, tuple)) and len(first) > 0:
+            nested = first[0]
+            if isinstance(nested, torch.Tensor):
+                return nested
+        raise TypeError(
+            f"Cannot extract primary input tensor from args[0] of type {type(first).__name__}"
+        )
 
     def get_loss_mask(
         self,
