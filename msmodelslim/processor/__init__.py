@@ -45,6 +45,8 @@ __all__ = [
     "LoadProcessor",
     "GroupProcessorConfig",
     "GroupProcessor",
+    "CompareProcessorConfig",
+    "CompareProcessor",
     "DynamicCacheProcessorConfig",
     "DynamicCacheQuantProcessor",
     "FA3QuantProcessorConfig",
@@ -81,6 +83,7 @@ from .anti_outlier import (
 )
 from .base import AutoProcessorConfig
 from .container.group import GroupProcessorConfig, GroupProcessor
+from .container.compare import CompareProcessorConfig, CompareProcessor
 from .memory.load import LoadProcessorConfig, LoadProcessor
 from .quant.attention import DynamicCacheProcessorConfig, DynamicCacheQuantProcessor
 from .quant.autoround import AutoroundQuantProcessor
