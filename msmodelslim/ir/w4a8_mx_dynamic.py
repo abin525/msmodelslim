@@ -61,6 +61,18 @@ class W4A8MXDynamicPerBlockFakeQuantLinear(AutoFakeQuantLinear):
         self.weight = nn.Parameter(w_q.value, requires_grad=False)
         self.bias = nn.Parameter(bias, requires_grad=False) if bias is not None else None
 
+        if self.weight.ndim != 2:
+            raise ValueError(f"weight must be 2D [out, in], got {self.weight.shape}")
+        out_features = self.weight.shape[0]
+        if self.bias is not None and self.bias.ndim != 1:
+            raise ValueError(f"bias must be 1D, got {self.bias.shape}")
+        if self.bias is not None and self.bias.shape[0] != out_features:
+            raise ValueError(f"bias dim 0 ({self.bias.shape[0]}) != weight dim 0 ({out_features})")
+        if self.weight_scale.ndim not in (2, 3):
+            raise ValueError(f"weight_scale must be 2D or 3D, got {self.weight_scale.shape}")
+        if self.weight_scale.shape[0] != out_features:
+            raise ValueError(f"weight_scale dim 0 ({self.weight_scale.shape[0]}) != weight dim 0 ({out_features})")
+
         minmax_config = MinMaxBlockObserverConfig(axes=self.x_axes)
         self.x_minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
 
@@ -91,9 +103,17 @@ class W4A8MXDynamicPerBlockFakeQuantLinear(AutoFakeQuantLinear):
         w_q_storage.value, _, w_orig_shape, w_padded_shape = reshape_to_blocks(
             w_q_storage.value, axes, self.w_mx_finfo.block_size
         )
+        # Squeeze trailing 1s to match weight_scale ndim for dequantize broadcast
+        while w_q_storage.value.ndim > self.weight_scale.data.ndim and w_q_storage.value.shape[-1] == 1:
+            w_q_storage.value = w_q_storage.value.squeeze(-1)
+        w_scale = self.weight_scale.data
+        while w_scale.ndim < w_q_storage.value.ndim:
+            w_scale = w_scale.unsqueeze(-1)
         w_q_param = QParam(scheme=QScheme(scope=QScope.PER_BLOCK, dtype=QDType.MXFP4, symmetric=True),
-                           ext={"scale": self.weight_scale.data})
+                           ext={"scale": w_scale})
         weight_q_dq = dequantize(w_q_storage, w_q_param)
+        while weight_q_dq.value.ndim < len(w_padded_shape):
+            weight_q_dq.value = weight_q_dq.value.unsqueeze(-1)
         weight_q_dq.value = undo_reshape_to_blocks(weight_q_dq.value, w_padded_shape, w_orig_shape, axes)
 
         return F.linear(x_q_dq.value, weight_q_dq.value, self.bias)
