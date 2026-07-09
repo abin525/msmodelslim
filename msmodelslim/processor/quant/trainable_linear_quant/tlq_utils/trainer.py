@@ -229,109 +229,114 @@ class TrainableLinearQuantBlockTrainer:
         optimizer_param_groups: List[Dict[str, Any]],
         tlq_ops: Sequence[TLQOp],
     ) -> None:
-        seed_all(42)
-        if self.iters == 0:
-            self._save_best_params(tlq_ops)
-            get_logger().info("Training skipped (iters=0), using initialized parameters")
-            return
-
-        optimizer = self.optimizer(
-            optimizer_param_groups,
-            lr=self.lr * self.lr_multiplier,
-            weight_decay=0,
-        )
-
-        if self.lr_scheduler is None:
-            lr_schedule = torch.optim.lr_scheduler.LinearLR(
-                optimizer, start_factor=1.0, end_factor=0.0, total_iters=self.iters
-            )
-        else:
-            lr_schedule = copy.deepcopy(self.lr_scheduler)
-
-        nsamples = len(all_datas)
-        samples_per_iter = min(nsamples, self.batch_size * self.gradient_accumulate_steps)
-        gas = max(self.gradient_accumulate_steps, 1)
-        last_best_iter = 0
-        last_saved_iter = -1
-        best_loss = torch.finfo(torch.float).max
-        ema_beta = 0.7
-        window_size = 5
-        loss_history = deque(maxlen=window_size)
-
-        for i in range(self.iters):
-            indices = torch.randperm(nsamples)[:samples_per_iter]
-            if i == 0:
-                optimizer.zero_grad(set_to_none=True)
-
-            mean_loss = self._iter_mean_loss(
-                block, all_datas, float_output, device, indices, backward=True
-            )
-            saved_this_iter = False
-            avg_loss = mean_loss
-
-            if i == 0:
-                init_loss = mean_loss
+        prev_deterministic = torch.are_deterministic_algorithms_enabled()
+        try:
+            seed_all(42)
+            torch.use_deterministic_algorithms(True)
+            if self.iters == 0:
                 self._save_best_params(tlq_ops)
-                last_saved_iter = 0
-                saved_this_iter = True
-                if self.enable_ema_loss:
-                    best_loss = mean_loss
+                get_logger().info("Training skipped (iters=0), using initialized parameters")
+                return
 
-            if self.enable_ema_loss:
-                loss_history.append(mean_loss)
-                avg_loss = sum(loss_history) / len(loss_history)
-                if not self.not_use_best_mse and avg_loss < best_loss:
-                    best_loss = ema_beta * best_loss + (1 - ema_beta) * avg_loss
-                    self._save_best_params(tlq_ops)
-                    last_best_iter = i
-                    last_saved_iter = i
-                    saved_this_iter = True
-            elif not self.not_use_best_mse:
-                total_loss = mean_loss * gas
-                if total_loss < best_loss:
-                    best_loss = total_loss
-                    self._save_best_params(tlq_ops)
-                    last_best_iter = i
-                    last_saved_iter = i
-                    saved_this_iter = True
+            optimizer = self.optimizer(
+                optimizer_param_groups,
+                lr=self.lr * self.lr_multiplier,
+                weight_decay=0,
+            )
 
-            log_this_iter = _should_log_tlq_iter(i, saved=saved_this_iter)
-            if log_this_iter:
-                _log_tlq_debug(tlq_ops, i)
-
-            if not self.not_use_best_mse:
-                if 0 < self.dynamic_max_gap <= i - last_best_iter:
-                    break
-
-            self.step(optimizer, lr_schedule)
-
-            if self.not_use_best_mse and i == self.iters - 1:
-                self._save_best_params(tlq_ops)
-                last_saved_iter = i
-                saved_this_iter = True
-
-            if log_this_iter:
-                _log_tlq_debug(tlq_ops, i, post=True)
-                get_logger().info(
-                    "[tlq_train] iter=%d/%d mean_loss=%.6f avg_loss=%.6f best=%.6f save=%s",
-                    i,
-                    self.iters - 1,
-                    mean_loss,
-                    avg_loss,
-                    best_loss,
-                    "yes" if saved_this_iter else "no",
+            if self.lr_scheduler is None:
+                lr_schedule = torch.optim.lr_scheduler.LinearLR(
+                    optimizer, start_factor=1.0, end_factor=0.0, total_iters=self.iters
                 )
+            else:
+                lr_schedule = copy.deepcopy(self.lr_scheduler)
 
-        best_iter = self.iters - 1 if self.not_use_best_mse else last_best_iter
-        last_loss = best_loss if not self.not_use_best_mse else mean_loss
-        suffix = " (last iter after step)" if self.not_use_best_mse else ""
+            nsamples = len(all_datas)
+            samples_per_iter = min(nsamples, self.batch_size * self.gradient_accumulate_steps)
+            gas = max(self.gradient_accumulate_steps, 1)
+            last_best_iter = 0
+            last_saved_iter = -1
+            best_loss = torch.finfo(torch.float).max
+            ema_beta = 0.7
+            window_size = 5
+            loss_history = deque(maxlen=window_size)
 
-        get_logger().info(
-            f"Training completed for block{suffix}, "
-            f"loss iter 0: {init_loss:.6f} -> iter {best_iter}: {last_loss:.6f} "
-            f"(checkpoint saved at iter {last_saved_iter})"
-        )
-        _log_tlq_checkpoint_params(tlq_ops, last_saved_iter)
+            for i in range(self.iters):
+                indices = torch.randperm(nsamples)[:samples_per_iter]
+                if i == 0:
+                    optimizer.zero_grad(set_to_none=True)
+
+                mean_loss = self._iter_mean_loss(
+                    block, all_datas, float_output, device, indices, backward=True
+                )
+                saved_this_iter = False
+                avg_loss = mean_loss
+
+                if i == 0:
+                    init_loss = mean_loss
+                    self._save_best_params(tlq_ops)
+                    last_saved_iter = 0
+                    saved_this_iter = True
+                    if self.enable_ema_loss:
+                        best_loss = mean_loss
+
+                if self.enable_ema_loss:
+                    loss_history.append(mean_loss)
+                    avg_loss = sum(loss_history) / len(loss_history)
+                    if not self.not_use_best_mse and avg_loss < best_loss:
+                        best_loss = ema_beta * best_loss + (1 - ema_beta) * avg_loss
+                        self._save_best_params(tlq_ops)
+                        last_best_iter = i
+                        last_saved_iter = i
+                        saved_this_iter = True
+                elif not self.not_use_best_mse:
+                    total_loss = mean_loss * gas
+                    if total_loss < best_loss:
+                        best_loss = total_loss
+                        self._save_best_params(tlq_ops)
+                        last_best_iter = i
+                        last_saved_iter = i
+                        saved_this_iter = True
+
+                log_this_iter = _should_log_tlq_iter(i, saved=saved_this_iter)
+                if log_this_iter:
+                    _log_tlq_debug(tlq_ops, i)
+
+                if not self.not_use_best_mse:
+                    if 0 < self.dynamic_max_gap <= i - last_best_iter:
+                        break
+
+                self.step(optimizer, lr_schedule)
+
+                if self.not_use_best_mse and i == self.iters - 1:
+                    self._save_best_params(tlq_ops)
+                    last_saved_iter = i
+                    saved_this_iter = True
+
+                if log_this_iter:
+                    _log_tlq_debug(tlq_ops, i, post=True)
+                    get_logger().info(
+                        "[tlq_train] iter=%d/%d mean_loss=%.6f avg_loss=%.6f best=%.6f save=%s",
+                        i,
+                        self.iters - 1,
+                        mean_loss,
+                        avg_loss,
+                        best_loss,
+                        "yes" if saved_this_iter else "no",
+                    )
+
+            best_iter = self.iters - 1 if self.not_use_best_mse else last_best_iter
+            last_loss = best_loss if not self.not_use_best_mse else mean_loss
+            suffix = " (last iter after step)" if self.not_use_best_mse else ""
+
+            get_logger().info(
+                f"Training completed for block{suffix}, "
+                f"loss iter 0: {init_loss:.6f} -> iter {best_iter}: {last_loss:.6f} "
+                f"(checkpoint saved at iter {last_saved_iter})"
+            )
+            _log_tlq_checkpoint_params(tlq_ops, last_saved_iter)
+        finally:
+            torch.use_deterministic_algorithms(prev_deterministic)
 
     def to_device(self, inputs, device=torch.device("cpu")):
         if inputs is None:
