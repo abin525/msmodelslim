@@ -46,7 +46,7 @@ def seed_all(seed=1234, mode=False):
         if cuda_version is not None and version.parse(cuda_version) >= version.parse("10.2"):
             os.environ['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'
         os.environ['HCCL_DETERMINISTIC'] = str(mode)
-        torch.use_deterministic_algorithms(False)
+        torch.use_deterministic_algorithms(True)
         if is_gpu:
             torch.cuda.manual_seed_all(seed)
             torch.cuda.manual_seed(seed)
