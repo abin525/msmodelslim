@@ -24,6 +24,8 @@ __all__ = [
     "AdaptRotationProcessorConfig",
     "AutoProcessorConfig",
     "AutoroundQuantProcessor",
+    "TrainableLinearQuantProcessor",
+    "TrainableLinearQuantProcessorConfig",
     "UnaryAnalysisProcessorConfig",
     "UnaryAnalysisProcessor",
     "BinaryAnalysisProcessorConfig",
@@ -36,6 +38,8 @@ __all__ = [
     "SmoothQuantProcessor",
     "IterSmoothProcessorConfig",
     "IterSmoothProcessor",
+    "OASQProcessor",
+    "OASQProcessorConfig",
     "FlexSmoothQuantProcessorConfig",
     "FlexSmoothQuantProcessor",
     "FlexAWQSSZProcessorConfig",
@@ -45,6 +49,8 @@ __all__ = [
     "LoadProcessor",
     "GroupProcessorConfig",
     "GroupProcessor",
+    "CompareProcessorConfig",
+    "CompareProcessor",
     "DynamicCacheProcessorConfig",
     "DynamicCacheQuantProcessor",
     "FA3QuantProcessorConfig",
@@ -74,6 +80,8 @@ from .anti_outlier import (
     SmoothQuantProcessor,
     IterSmoothProcessorConfig,
     IterSmoothProcessor,
+    OASQProcessor,
+    OASQProcessorConfig,
     FlexSmoothQuantProcessorConfig,
     FlexSmoothQuantProcessor,
     FlexAWQSSZProcessorConfig,
@@ -81,9 +89,14 @@ from .anti_outlier import (
 )
 from .base import AutoProcessorConfig
 from .container.group import GroupProcessorConfig, GroupProcessor
+from .container.compare import CompareProcessorConfig, CompareProcessor
 from .memory.load import LoadProcessorConfig, LoadProcessor
 from .quant.attention import DynamicCacheProcessorConfig, DynamicCacheQuantProcessor
-from .quant.autoround import AutoroundQuantProcessor
+from .quant.autoround import AutoProcessorConfig, AutoroundQuantProcessor
+from .quant.trainable_linear_quant import (
+    TrainableLinearQuantProcessor,
+    TrainableLinearQuantProcessorConfig,
+)
 from .quant.fa3 import FA3QuantProcessorConfig, FA3QuantProcessor
 from .quant.linear import LinearProcessorConfig, LinearQuantProcessor
 from .quarot import QuaRotProcessor, QuaRotProcessorConfig
