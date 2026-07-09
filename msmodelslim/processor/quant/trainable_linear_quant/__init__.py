@@ -2,7 +2,12 @@
 # -*- coding: UTF-8 -*-
 """Trainable linear quant processor (TLQ)."""
 
-from .tlq_utils import (
+from .config import (
+    BlockTrainConfig,
+    QuantStrategyConfig,
+    TrainableLinearQuantProcessorConfig,
+)
+from .engine import (
     MinmaxTuneOpConfig,
     RoundTuneOpConfig,
     TrainableSmoothOpConfig,
@@ -17,13 +22,7 @@ from .tlq_utils import (
     create_tlq_kernel,
     ensure_tlq_kernel_registered,
 )
-
-from .processor import (
-    BlockTrainConfig,
-    QuantStrategyConfig,
-    TrainableLinearQuantProcessor,
-    TrainableLinearQuantProcessorConfig,
-)
+from .processor import TrainableLinearQuantProcessor
 from .interface import TrainableLinearQuantInterface
 
 __all__ = [
