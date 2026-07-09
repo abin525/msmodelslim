@@ -65,7 +65,7 @@ Qwen3-VL-MoE 是阿里云 Qwen 团队推出的大规模多模态视觉语言 Mix
 ### 逐层量化
 
 - **内存优化**: 支持逐层加载、量化、offload 的流程，显著降低显存占用
-- **单卡支持**: 结合逐层量化特性，由于模型量化对显存要求较高，请确保在单卡显存不低于64G的环境下执行。
+- **单卡支持**: 结合逐层量化特性，可在 Atlas 800I A2 (64G) 设备上完成大模型量化
 
 ## 生成量化权重
 
@@ -129,6 +129,6 @@ msmodelslim quant \
 - [multimodal_vlm_modelslim_v1 配置详解](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#62-modelslim_v1-配置详解)
 - [一键量化配置协议说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#6-量化配置协议详解)
 - [逐层量化特性说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#51-逐层量化及分布式逐层量化)
-- [QuaRot 算法说明](../../../docs/zh/user_guide/quantization_algorithms/outlier_suppression_algorithms/quarot.md)
-- [Iterative Smooth 算法说明](../../../docs/zh/user_guide/quantization_algorithms/outlier_suppression_algorithms/iterative_smooth.md)
-- [LinearQuantProcess 线性层量化处理器说明](../../../docs/zh/user_guide/quantization_algorithms/quantization_algorithms/linear_quant.md)
+- [QuaRot 算法说明](../../../docs/zh/quantization_algorithms/outlier_suppression_algorithms/quarot.md)
+- [Iterative Smooth 算法说明](../../../docs/zh/quantization_algorithms/outlier_suppression_algorithms/iterative_smooth.md)
+- [LinearQuantProcess 线性层量化处理器说明](../../../docs/zh/quantization_algorithms/quantization_algorithms/linear_quant.md)
