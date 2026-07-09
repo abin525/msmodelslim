@@ -316,5 +316,5 @@ A: 不影响。调试模式仅在量化完成后保存上下文信息，不会�
 ## 8. 相关文档
 
 - 《[一键量化完整指南](usage.md)》
-- 《[量化精度调优指南](../../../best_practices/quantization_precision_tuning_guide.md)》
+- 《[量化精度调优指南](../../../case_studies/quantization_precision_tuning_guide.md)》
 - 《[敏感层分析模块](../sensitive_layer_analysis/usage.md)》

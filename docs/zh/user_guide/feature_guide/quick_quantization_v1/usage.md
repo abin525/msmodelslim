@@ -45,11 +45,11 @@ toc_depth: 3
 msmodelslim quant [ARGS]
 ```
 
-指定`--quant_type`参数时，系统将根据指定需求，在最佳实践库中匹配到最佳配置从而实施量化；指定`--config_path`参数时，将直接使用用户指定的配置，不会匹配最佳实践库。
+用户输入命令后，系统将根据指定需求，在最佳实践库中匹配到最佳配置从而实施量化。
 
 **注意事项**：
 
-1.最佳实践库中的配置文件放在 [`msmodelslim/lab_practice`](../../../../../lab_practice/) 中。
+1.最佳实践库中的配置文件放在 `msmodelslim/lab_practice` 中。
 
 2.一键量化搜索最佳实践策略yaml的搜索优先级如下（优先级从高到低）：
 
@@ -73,9 +73,9 @@ msmodelslim quant [ARGS]
 |model_path|必选| 模型路径。<br>类型：Str。                                                                                                                                                                                                                                                                                          |
 |save_path|必选| 量化权重保存路径。<br>类型：Str。                                                                                                                                                                                                                                                                                      |
 |device|可选| 量化设备。<br>1. 类型：Str。 <br>2. 参考值：'npu','npu:0,1,2,3','cpu'。 <br>3. 默认值为"npu"（单设备）。<br>4. 当配置文件启用分布式逐层量化，且指定多个设备时（如：'npu:0,1,2,3'），系统启动DP逐层量化，请确定配置的算法是否支持分布式执行，配置方式及算法支持详见[逐层量化及分布式逐层量化](#51-逐层量化及分布式逐层量化)。                                                                                                    |
-|model_type|必选| 模型名称。<br>1. 类型：Str。 <br>2. 大小写敏感，请参考《[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md)》。                                                                                                                                                                                                  |
+|model_type|必选| 模型名称。<br>1. 类型：Str。 <br>2. 大小写敏感，请参考《[大模型支持矩阵](../../../model_support/foundation_model_support_matrix.md)》。                                                                                                                                                                                                  |
 |config_path|与"quant_type"不共存。| 指定配置路径。<br>1. 类型：Str。 <br>2. 配置文件格式为yaml。<br>3. 当前只支持最佳实践库中已验证的配置，若自定义配置，msModelSlim不为量化结果负责。配置指导可参考[量化配置协议详解](#6-量化配置协议详解)。 <br> 4. 用户选用config_path后，tag参数无效。                                                                                                                                              |
-|quant_type|与"config_path"不共存| 量化类型。<br>w4a4, w4a8, w4a4c8, w4a4f8, w4a8c8, w8a16, w8a8, w8a8s, w8a8c8, w8a8f8, w4a4f4, w16a16s，请参考《[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md)》。                                                                                                                                                                |
+|quant_type|与"config_path"不共存| 量化类型。<br>w4a8, w4a8c8, w8a8, w8a8s, w8a8c8, w8a8f8, w8a16, w16a16s，请参考《[大模型支持矩阵](../../../model_support/foundation_model_support_matrix.md)》。                                                                                                                                                                |
 |tag|可选| 校验指定场景标签。<br>1. 类型：Str。<br> 2. 大小写不敏感，支持多个标签，用空格分割；支持用户确定地指定一种场景。<br> 3. 当前支持两类标签，每一类别可指定一种场景：指定使用的推理引擎，包含MindIE、vLLM-Ascend、SGLang等；指定推理用的硬件形态，包含Atlas_A2_Inference、Atlas_A3_Inference、Atlas_A2_Training、Atlas_A3_Training、Atlas_300I_Duo、CPU等。 <br> 4. 如果未找到已验证当前场景的配置，则与用户交互，询问是否采用匹配 quant_type 或 model_type 的量化配置。 |
 |debug|可选| 启用调试模式。<br>1. 类型：Bool，默认值：False。 <br>2. 启用后会在量化完成时自动保存量化过程中的上下文信息到 `save_path/debug_info` 目录，用于问题排查和算法分析，详见《[调试模式使用指南](debug_mode.md)》。                                                                                                                                                                   |
 |trust_remote_code|可选| 是否信任自定义代码。<br>1. 类型：Bool，默认值：False。 <br>2. 请确保加载的自定义代码文件的安全性，设置为True有安全风险。                                                                                                                                                                                                                                |
@@ -209,7 +209,7 @@ msmodelslim quant --device npu:0,1,2,3 ...
 
 #### 5.1.6 模型适配
 
-逐层量化支持范围参考[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md) 中支持一键量化的模型。
+逐层量化支持范围参考[大模型支持矩阵](../../../model_support/foundation_model_support_matrix.md) 中支持一键量化的模型。
 分布式逐层量化继承自逐层量化，因此支持所有逐层量化适配的大语言模型。
 
 **注意**：DP逐层量化暂不支持多模态模型。多模态模型请使用单卡逐层量化（`layer_wise`）。
@@ -218,7 +218,7 @@ msmodelslim quant --device npu:0,1,2,3 ...
 
 逐层量化（`layer_wise`）已支持 modelslim_v1 架构下的所有算法。
 
-分布式逐层量化（`dp_layer_wise`）目前支持以下算法：
+分布式逐层量化（`dp_layer_wise`）目前仅支持以下呈现的算法：
 
 **离群值抑制算法**
 
@@ -226,10 +226,6 @@ msmodelslim quant --device npu:0,1,2,3 ...
 |----------|----------|---------|------|
 | Iterative Smooth | iter_smooth | ✅ 支持 | 完全支持分布式执行 |
 | Flex Smooth Quant | flex_smooth | ✅ 支持 | 完全支持分布式执行 |
-| Flex AWQ SSZ | flex_awq_ssz | ✅ 支持 | 完全支持分布式执行 |
-| QuaRot | quarot | ✅ 支持 | 完全支持分布式执行 |
-| Online QuaRot | online_quarot | ✅ 支持 | 完全支持分布式执行 |
-| Adapt Rotation | adapt_rotation | ✅ 支持 | 完全支持分布式执行 |
 
 **量化算法**
 
@@ -237,8 +233,6 @@ msmodelslim quant --device npu:0,1,2,3 ...
 |----------|---------|---------|------|
 | MinMax | minmax | ✅ 支持 | 完全支持分布式执行 |
 | SSZ | ssz | ✅ 支持 | 完全支持分布式执行 |
-| CeilX | ceil_x | ✅ 支持 | 完全支持分布式执行 |
-| FA3 Quant | fa3_quant | ✅ 支持 | 完全支持分布式执行 |
 
 ## 6. 量化配置协议详解
 
@@ -317,7 +311,7 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 
 **执行顺序**: 按 `prior` 中阶段顺序依次执行，全部完成后再执行 `spec.process` 主流程。前置阶段与主流程共享同一模型实例，前置阶段可通过上下文（Context）将结果传给主流程中的处理器。
 
-**典型用法**: 使用 [Adapt Rotation](../../quantization_algorithms/outlier_suppression_algorithms/adapt_rotation.md) 时，将 Stage1 放在 `prior` 的某一阶段的 `process` 中并配置该阶段的 `dataset`，将 Stage2 与后续量化放在 `spec.process` 中。示例见 Adapt Rotation 文档中的 YAML 配置示例。
+**典型用法**: 使用 [Adapt Rotation](../../../quantization_algorithms/outlier_suppression_algorithms/adapt_rotation.md) 时，将 Stage1 放在 `prior` 的某一阶段的 `process` 中并配置该阶段的 `dataset`，将 Stage2 与后续量化放在 `spec.process` 中。示例见 Adapt Rotation 文档中的 YAML 配置示例。
 
 #### 6.2.4 process - 处理器配置字段
 
@@ -335,25 +329,25 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 
 | 处理器 | 处理器类型 | 配置示例 | 配置字段详解 |
 | :--- | :--- | :--- | :--- |
-| SmoothQuant | 离群值抑制 | [SmoothQuant 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/smooth_quant.md#yaml配置示例) | [配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/smooth_quant.md#yaml配置字段详解) |
-| Iterative Smooth | 离群值抑制 | [Iterative Smooth 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/iterative_smooth.md#yaml配置示例) | [配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/iterative_smooth.md#yaml配置字段详解) |
-| Flex Smooth Quant | 离群值抑制 | [Flex Smooth Quant 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/flex_smooth_quant.md#yaml配置示例) | [配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/flex_smooth_quant.md#yaml配置字段详解) |
-| Flex AWQ SSZ | 离群值抑制 | [Flex AWQ SSZ 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/flex_awq_ssz.md#yaml配置示例) | [配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/flex_awq_ssz.md#yaml配置字段详解) |
-| AWQ | 离群值抑制 | [AWQ 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/awq_smooth.md#yaml-配置示例) | [配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/awq_smooth.md#yaml-配置字段详解) |
-| KV Smooth | 离群值抑制 | [KV Smooth 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/kv_smooth.md#yaml配置示例) | [KV Smooth 配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/kv_smooth.md#yaml配置字段详解) |
-| QuaRot | 离群值抑制 | [QuaRot 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/quarot.md#yaml配置示例) | [QuaRot 配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/quarot.md#yaml配置字段详解) |
-| Adapt Rotation | 离群值抑制 | [Adapt Rotation 配置示例](../../quantization_algorithms/outlier_suppression_algorithms/adapt_rotation.md#yaml-配置示例) | [配置字段详解](../../quantization_algorithms/outlier_suppression_algorithms/adapt_rotation.md#yaml-配置字段详解) |
-| linear_quant | 量化 | [线性量化配置示例](../../quantization_algorithms/quantization_algorithms/linear_quant.md#yaml配置示例) | [线性量化配置字段详解](../../quantization_algorithms/quantization_algorithms/linear_quant.md#yaml配置字段详解) |
+| SmoothQuant | 离群值抑制 | [SmoothQuant 配置示例](../../../quantization_algorithms/outlier_suppression_algorithms/smooth_quant.md#yaml配置示例) | [配置字段详解](../../../quantization_algorithms/outlier_suppression_algorithms/smooth_quant.md#yaml配置字段详解) |
+| Iterative Smooth | 离群值抑制 | [Iterative Smooth 配置示例](../../../quantization_algorithms/outlier_suppression_algorithms/iterative_smooth.md#yaml配置示例) | [配置字段详解](../../../quantization_algorithms/outlier_suppression_algorithms/iterative_smooth.md#yaml配置字段详解) |
+| Flex Smooth Quant | 离群值抑制 | [Flex Smooth Quant 配置示例](../../../quantization_algorithms/outlier_suppression_algorithms/flex_smooth_quant.md#yaml配置示例) | [配置字段详解](../../../quantization_algorithms/outlier_suppression_algorithms/flex_smooth_quant.md#yaml配置字段详解) |
+| Flex AWQ SSZ | 离群值抑制 | [Flex AWQ SSZ 配置示例](../../../quantization_algorithms/outlier_suppression_algorithms/flex_awq_ssz.md#yaml配置示例) | [配置字段详解](../../../quantization_algorithms/outlier_suppression_algorithms/flex_awq_ssz.md#yaml配置字段详解) |
+| KV Smooth | 离群值抑制 | [KV Smooth 配置示例](../../../quantization_algorithms/outlier_suppression_algorithms/kv_smooth.md#yaml配置示例) | [KV Smooth 配置字段详解](../../../quantization_algorithms/outlier_suppression_algorithms/kv_smooth.md#yaml配置字段详解) |
+| QuaRot | 离群值抑制 | [QuaRot 配置示例](../../../quantization_algorithms/outlier_suppression_algorithms/quarot.md#yaml配置示例) | [QuaRot 配置字段详解](../../../quantization_algorithms/outlier_suppression_algorithms/quarot.md#yaml配置字段详解) |
+| linear_quant | 量化 | [线性量化配置示例](../../../quantization_algorithms/quantization_algorithms/linear_quant.md#yaml配置示例) | [线性量化配置字段详解](../../../quantization_algorithms/quantization_algorithms/linear_quant.md#yaml配置字段详解) |
 | group | 量化 | [group 配置示例](group.md#42-yaml配置示例) | [group 配置字段详解](group.md#43-yaml配置字段详解) |
-| KVCache Quant | 量化 | [KVCache Quant 配置示例](../../quantization_algorithms/quantization_algorithms/kvcache_quant.md#yaml配置示例) | [KVCache Quant 配置字段详解](../../quantization_algorithms/quantization_algorithms/kvcache_quant.md#yaml配置字段详解) |
-| FA3 Quant | 量化 | [FA3 Quant 配置示例](../../quantization_algorithms/quantization_algorithms/fa3_quant.md#yaml配置示例) | [FA3 Quant 配置字段详解](../../quantization_algorithms/quantization_algorithms/fa3_quant.md#yaml配置字段详解) |
-| Float Sparse | 量化 | [Float Sparse 配置示例](../../quantization_algorithms/quantization_algorithms/float_sparse.md#yaml配置示例) | [Float Sparse 配置字段详解](../../quantization_algorithms/quantization_algorithms/float_sparse.md#yaml配置字段详解) |
-| AutoRound | 量化 | [AutoRound 配置示例](../../quantization_algorithms/quantization_algorithms/autoround.md#yaml配置示例) | [AutoRound 配置字段详解](../../quantization_algorithms/quantization_algorithms/autoround.md#yaml配置字段详解) |
-| SVDQuant (W4A4方案) | 综合方案 | [SVDQuant 配置示例](../../quantization_algorithms/quantization_algorithms/svdquant.md#yaml配置示例) | [SVDQuant 配置字段详解](../../quantization_algorithms/quantization_algorithms/svdquant.md#yaml配置字段详解) |
+| KVCache Quant | 量化 | [KVCache Quant 配置示例](../../../quantization_algorithms/quantization_algorithms/kvcache_quant.md#yaml配置示例) | [KVCache Quant 配置字段详解](../../../quantization_algorithms/quantization_algorithms/kvcache_quant.md#yaml配置字段详解) |
+| FA3 Quant | 量化 | [FA3 Quant 配置示例](../../../quantization_algorithms/quantization_algorithms/fa3_quant.md#yaml配置示例) | [FA3 Quant 配置字段详解](../../../quantization_algorithms/quantization_algorithms/fa3_quant.md#yaml配置字段详解) |
+| Float Sparse | 量化 | [Float Sparse 配置示例](../../../quantization_algorithms/quantization_algorithms/float_sparse.md#yaml配置示例) | [Float Sparse 配置字段详解](../../../quantization_algorithms/quantization_algorithms/float_sparse.md#yaml配置字段详解) |
+| AutoRound | 量化 | [AutoRound 配置示例](../../../quantization_algorithms/quantization_algorithms/autoround.md#yaml配置示例) | [AutoRound 配置字段详解](../../../quantization_algorithms/quantization_algorithms/autoround.md#yaml配置字段详解) |
+| LAOS (W4A4方案) | 综合方案 | [LAOS 配置示例](../../../quantization_algorithms/quantization_algorithms/laos.md#yaml配置示例) | [LAOS 配置字段详解](../../../quantization_algorithms/quantization_algorithms/laos.md#yaml配置字段详解) |
+| SVDQuant (W4A4方案) | 综合方案 | [SVDQuant 配置示例](../../../quantization_algorithms/quantization_algorithms/svdquant.md#yaml配置示例) | [SVDQuant 配置字段详解](../../../quantization_algorithms/quantization_algorithms/svdquant.md#YAML配置字段详解) |
+| DualScale | 量化 | [DualScale 配置示例](../../../quantization_algorithms/quantization_algorithms/dual_scale.md#yaml配置示例) | [DualScale 配置字段详解](../../../quantization_algorithms/quantization_algorithms/dual_scale.md#yaml配置字段详解) |
 
 #### 6.2.5 save - 保存器配置字段
 
-**作用**: 定义量化结果的保存器列表。modelslim_v1 当前支持 `ascendv1_saver`（昇腾推理，默认）、`compressed_tensors`（vLLM 等 HF 生态）两种保存器，格式对比请参见《[格式支持矩阵](../../quantization_formats/README.md)》。
+**作用**: 定义量化结果的保存器列表。modelslim_v1 当前支持 `ascendv1_saver`（昇腾推理，默认）、`compressed_tensors`（vLLM 等 HF 生态）两种保存器，格式对比请参见《[格式支持矩阵](../../../quantization_formats/README.md)》。
 
 ##### 6.2.5.1 ascendv1_saver
 
@@ -377,7 +371,7 @@ spec:
 
 ##### 6.2.5.2 compressed_tensors
 
-**作用**: 保存为 [compressed-tensors](../../quantization_formats/compressed_tensors.md) 格式，面向 HuggingFace 生态推理框架（如 vLLM）。量化元数据写入 `config.json` 的 `quantization_config` 字段，权重写入 `model*.safetensors`。
+**作用**: 保存为 [compressed-tensors](../../../quantization_formats/compressed_tensors.md) 格式，面向 HuggingFace 生态推理框架（如 vLLM）。量化元数据写入 `config.json` 的 `quantization_config` 字段，权重写入 `model*.safetensors`。
 
 **适用场景**:
 
@@ -405,7 +399,7 @@ spec:
 - 当前仅支持线性层量化，不支持 KV Cache 量化。
 - 不支持分布式导出。
 
-格式协议与张量命名请参见《[compressed-tensors 格式说明](../../quantization_formats/compressed_tensors.md)》。
+格式协议与张量命名请参见《[compressed-tensors 格式说明](../../../quantization_formats/compressed_tensors.md)》。
 
 **完整配置示例**（W8A8 静态量化 + compressed-tensors 保存）:
 
@@ -609,7 +603,7 @@ spec:
 
 | 字段名 | 作用 | 说明                                                                                                            | 可选值 |
 |--------|------|---------------------------------------------------------------------------------------------------------------|--------|
-| enable_dump | 是否启用 dump | **Legacy 路径**：为 **False** 时不 load/dump，各专家 `calib_data` 直接置为 `None`（YAML 已显式配置，无需二次确认）。**重构路径**：量化服务将校准准备委托给适配器 `prepare_calib_data`；通常配合 `dump_data_dir` 下按专家命名的 pth——文件齐全则加载，缺失则浮点 dump。纯动态量化（如 W8A8 MXFP8）可设 `False` 且不依赖 pth，但量化时仍须为每个专家保留 `calib_data` 的 key | True（默认）/ False |
+| enable_dump | 是否启用 dump | **Legacy 路径**：为 **False** 时不 load/dump，并**交互式确认**（输入 y 继续）后各专家 `calib_data` 置为 `None`。**重构路径**：量化服务将校准准备委托给适配器 `prepare_calib_data`；通常配合 `dump_data_dir` 下按专家命名的 pth——文件齐全则加载，缺失则浮点 dump。纯动态量化（如 W8A8 MXFP8）可设 `False` 且不依赖 pth，但量化时仍须为每个专家保留 `calib_data` 的 key | True（默认）/ False |
 | capture_mode | 数据捕获模式 | 指定如何捕获模型的输入数据                                                                                                 | 当前仅支持"args"，其他模式待后续扩展 |
 | dump_data_dir | 校准数据目录 | 检索与保存 pth 的根目录；空字符串时使用权重 `save_path`。重构路径下按专家生成文件名 `calib_data_<task_config>_<expert_name>.pth`（如 `calib_data_t2v-A14B_low_noise_model.pth`）。**全部 pth 已存在则直接加载；任一缺失则执行浮点推理 dump 后写入** | 字符串路径 |
 
@@ -623,7 +617,7 @@ spec:
 - 双专家 Wan2.2：`calib_data_<task_config>_low_noise_model.pth`、`calib_data_<task_config>_high_noise_model.pth`
 - 量化阶段要求 `init_model()` 返回的每个专家在 `calib_data` 中均有对应 **key**；缺 key 将 fail-fast。`calib_data[expert]=None` 表示该专家无 dump 张量（如全动态量化），仍须保留 key。
 
-**Legacy 路径补充**：`enable_dump=False` 时不会 load/dump，各专家 `calib_data` 直接置为 `None`；Legacy 缓存文件名仍为 `calib_data_<task_config>_<expert>.pth`（与重构命名一致），不再使用单一 `calib_data.pth`。
+**Legacy 路径补充**：`enable_dump=False` 时不会 load/dump，并会**交互式确认**是否继续；Legacy 缓存文件名仍为 `calib_data_<task_config>_<expert>.pth`（与重构命名一致），不再使用单一 `calib_data.pth`。
 
 ##### 6.3.5.2 inference_config - 推理参数配置（推荐）
 
@@ -671,7 +665,7 @@ spec:
       sample_steps: 50             # 采样步数
 ```
 
-#### 6.3.6 dataset - 校准数据集配置
+#### 6.3.6 dataset - 校准数据集配置 {#multimodal-sd-dataset}
 
 **作用**: 指定校准样本，供重构路径 `handle_dataset` / Legacy 路径 `run_calib_inference` 使用。
 
@@ -860,7 +854,7 @@ modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成�
 ### 7.1 相关资料
 
 - 对于过大的模型，可以参考[逐层量化及分布式逐层量化](#51-逐层量化及分布式逐层量化)使用逐层量化，能够明显降低显存使用。
-- 对于一键量化支持的多种算法，可以参考[一键量化V1架构支持的算法](../../quantization_algorithms/README.md)。
+- 对于一键量化支持的多种算法，可以参考[一键量化V1架构支持的算法](../../../quantization_algorithms/README.md)。
 
 ### 7.2 常见问题
 
@@ -894,4 +888,4 @@ modelslim_v0量化服务主要由Calibrator、AntiOutlier等旧版接口组成�
 
 **Q5: 如何做量化精度调优？**
 
-量化精度调优可参考[量化精度调优指导](../../../best_practices/quantization_precision_tuning_guide.md)
+量化精度调优可参考[量化精度调优指导](../../../case_studies/quantization_precision_tuning_guide.md)
