@@ -19,288 +19,28 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-import gc
-from typing import Any, Dict, List, Literal, Optional, Set, Tuple
-
-from collections import defaultdict
+from typing import Dict, List, Optional
 
 import torch
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, SerializeAsAny
 from torch import nn
 
-import msmodelslim.ir as qir
-from msmodelslim.ir.qal import QDType, QParam, QStorage, QScheme, QABCRegistry
+from msmodelslim.ir.qal import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
-from msmodelslim.core.quantizer.linear import LinearQConfig
-from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
-from msmodelslim.utils.config_map import ConfigSet
-from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.processor.base import AutoSessionProcessor
 from msmodelslim.utils.logging import logger_setter, get_logger
-from msmodelslim.core.graph.adapter_filter import filter_adapter_configs_for_processor
-from .tlq_utils.train_ops import (
-    MinmaxTuneOpConfig,
-    RoundTuneOpConfig,
-    TLQOp,
-    TLQOpConfig,
-    create_tlq_op,
-    load_tlq_op_class,
+
+from .config import StrategyResolver, TrainableLinearQuantProcessorConfig
+from .engine.trainer import TrainableLinearQuantBlockTrainer
+from .phases import BlockFinalizer, BlockSetup
+from .phases.training import TLQTrainingContextFactory
+from .session import (
+    BlockForwardCapture,
+    BlockOutput,
+    BlockTLQContext,
+    ForwardCapturePolicy,
+    TLQBlockDataHandler,
+    get_tlq_block_handler,
 )
-from .tlq_utils.wrapper import (
-    TrainableLinearQuantWrapper,
-    linear_qconfig_should_quantize,
-)
-from .tlq_utils.op_subgraph import partition_op_subgraphs, subgraph_types_for_op_install
-from .tlq_utils.trainer import TrainableLinearQuantBlockTrainer
-from .data_handler import get_tlq_block_handler, TLQBlockDataHandler
-
-SUPPORTED_LAYER_TYPES = (torch.nn.Linear,)
-
-
-def _linear_layer_qconfig_key(block_name: str, submodule_path: str, m: nn.Module) -> str:
-    cached = getattr(m, "name", None)
-    if isinstance(cached, str) and cached:
-        return cached
-    if block_name and submodule_path:
-        return f"{block_name}.{submodule_path}"
-    return block_name or submodule_path
-
-
-def _get_block_tlq_ops(block: nn.Module) -> List[TLQOp]:
-    ops = getattr(block, "_tlq_ops", None)
-    if not isinstance(ops, list):
-        raise RuntimeError("block has no TLQ ops installed; run preprocess first")
-    return ops
-
-
-def _build_optimizer_param_groups(
-    ops: List[TLQOp],
-    *,
-    global_lr: float,
-    lr_multiplier: float,
-) -> List[Dict[str, Any]]:
-    buckets: Dict[float, List[torch.nn.Parameter]] = defaultdict(list)
-    seen: Set[int] = set()
-    for op in ops:
-        lr = getattr(op.config, "lr", None) or global_lr
-        for p in op.train_params.values():
-            pid = id(p)
-            if pid in seen:
-                continue
-            seen.add(pid)
-            buckets[float(lr)].append(p)
-    if not buckets:
-        return [{"params": []}]
-    if len(buckets) == 1:
-        lr = next(iter(buckets))
-        params = buckets[lr]
-        if abs(lr - global_lr) < 1e-12:
-            groups: List[Dict[str, Any]] = [{"params": params}]
-        else:
-            groups = [{"params": params, "lr": lr}]
-    else:
-        groups = [{"params": buckets[lr], "lr": lr} for lr in sorted(buckets)]
-    scaled: List[Dict[str, Any]] = []
-    for g in groups:
-        if "lr" in g:
-            scaled.append({**g, "lr": g["lr"] * lr_multiplier})
-        else:
-            scaled.append(g)
-    return scaled
-
-
-def _prepare_block_tlq_training(
-    block: nn.Module,
-    *,
-    global_lr: float,
-    lr_multiplier: float,
-) -> Tuple[List[TLQOp], List[Dict[str, Any]]]:
-    tlq_ops = _get_block_tlq_ops(block)
-    param_groups = _build_optimizer_param_groups(
-        tlq_ops,
-        global_lr=global_lr,
-        lr_multiplier=lr_multiplier,
-    )
-    return tlq_ops, param_groups
-
-
-_MX_QDTYPES = frozenset({QDType.MXFP4, QDType.MXFP8})
-
-
-def _resolve_per_block_size(w_q_scheme: QScheme, group_size: int) -> int:
-    """Return block/group size for scale expansion, or -1 if not applicable."""
-    if w_q_scheme.dtype in _MX_QDTYPES:
-        return w_q_scheme.dtype.mx_finfo.block_size
-    if group_size > 0:
-        return group_size
-    return -1
-
-
-def _create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLinear:
-    w_q_scheme: QScheme = orig_layer.weight_qconfig.to_scheme()
-    group_size = orig_layer.weight_qconfig.ext.get("group_size", -1)
-
-    # Per-block MX (or per-group INT) quantization: ensure scale/offset have the correct
-    # per-block shape. Some TLQ ops (e.g., trainable_smooth) already compute a per-block
-    # scale internally, so orig_layer.scale may already be [out, n_blocks]. Others start
-    # from a per-channel scalar [out, 1] and expand during training.
-    weight = orig_layer.weight
-    out_features, in_features = weight.shape[0], weight.shape[1]
-    block_size = _resolve_per_block_size(w_q_scheme, group_size)
-    scale = torch.tensor(orig_layer.scale)
-    offset = torch.tensor(orig_layer.zp)
-    if block_size is not None and block_size > 0 and scale.numel() == out_features:
-        n_blocks = (in_features + block_size - 1) // block_size
-        scale = scale.reshape(out_features, 1).expand(out_features, n_blocks).contiguous()
-        offset = offset.reshape(out_features, 1).expand(out_features, n_blocks).contiguous()
-    else:
-        # Align with autoround: per-channel scale is 1D so ascendv1 export unsqueeze(-1) yields (out, 1).
-        scale = scale.reshape(out_features, -1).squeeze(1)
-        offset = offset.reshape(out_features, -1).squeeze(1)
-
-    get_logger().debug(
-        f"Creating fake quantizer: block_size={block_size}, scale_shape={scale.shape}, offset_shape={offset.shape}"
-    )
-
-    w_q_param = QParam(
-        scheme=w_q_scheme,
-        ext={
-            "scale": scale,
-            "offset": offset,
-            "group_size": group_size,
-            "axes": -1,
-        },
-    )
-    x_q_scheme: QScheme = orig_layer.act_qconfig.to_scheme()
-    x_q_param = QParam(scheme=x_q_scheme, ext={"axes": -1})
-    w_q = QStorage(dtype=w_q_scheme.dtype, value=weight)
-
-    get_logger().debug(f"Fake quantizer parameters: weight_scheme={w_q_scheme}, activation_scheme={x_q_scheme}")
-
-    return qir.AutoFakeQuantLinear.create(x_q_param, w_q_param, w_q, orig_layer.bias)
-
-
-class QuantStrategyConfig(BaseModel):
-    qconfig: LinearQConfig = Field(description="量化配置")
-    include: List[str] = Field(default_factory=lambda: ["*"], description="包含的模块名称")
-    exclude: List[str] = Field(default_factory=list, description="排除的模块名称")
-
-
-class BlockTrainConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
-
-    iters: int = Field(
-        default=10,
-        ge=0,
-        description="块级训练迭代次数；为 0 时 Trainer 使用其内部固定学习率分支",
-    )
-    gradient_accumulate_steps: int = Field(
-        default=8,
-        ge=1,
-        description="梯度累加步数，用于在有限显存下调节等效 batch",
-    )
-    enable_quanted_input: bool = Field(
-        default=False,
-        description="前向是否使用已量化激活作为输入（与浮点 teacher 路径相对）",
-    )
-    train_with_act_quant: bool = Field(
-        default=False,
-        description=(
-            "块级训练前向是否对激活做伪量化（经 x_kernel）；"
-            "false 与 autoround 的 train_with_act_quant=False 一致；"
-            "导出 IR 仍由 qconfig.act 决定，不受此项影响"
-        ),
-    )
-    lr: Optional[float] = Field(
-        default=None,
-        gt=0.0,
-        validation_alias=AliasChoices("lr", "learning_rate"),
-        description="全局基础学习率；未指定时为 1.0 / iters（iters=0 时为 5e-3）",
-    )
-    not_use_best_mse: bool = Field(
-        default=False,
-        description=(
-            "为 true 时在最后一轮 optimizer.step 之后保存可训练参数（不用 EMA 最优 iter）；"
-            "为 false 时按训练 loss 选取最优 iter 快照"
-        ),
-    )
-    enable_ema_loss: bool = Field(
-        default=True,
-        description=(
-            "为 true 时用最近若干 iter mean_loss 滑动平均（avg_loss）与 EMA best 选 checkpoint；"
-            "为 false 时用当轮 total_loss 与历史最小值比较（与 autoround 非 EMA 路径一致）"
-        ),
-    )
-    amp: bool = Field(
-        default=False,
-        description="是否启用自动混合精度（autocast）训练",
-    )
-    amp_dtype: str = Field(
-        default="float16",
-        description="AMP 精度类型：float16 或 bfloat16",
-    )
-    loss_type: Literal["l1", "custom_outlier"] = Field(
-        default="l1",
-        description=(
-            "块级训练损失：l1（与 autoround 一致，L1Loss reduction=none）、"
-            "custom_outlier（0.3*全量 L1 + 0.7*3σ 内区域 L1）"
-        ),
-    )
-
-    def to_trainer_init_kwargs(self) -> Dict[str, Any]:
-        dtype_map = {"float16": torch.float16, "bfloat16": torch.bfloat16}
-        return {
-            "batch_size": 1,
-            "iters": self.iters,
-            "enable_quanted_input": self.enable_quanted_input,
-            "enable_ema_loss": self.enable_ema_loss,
-            "lr": self.lr,
-            "gradient_accumulate_steps": self.gradient_accumulate_steps,
-            "amp": self.amp,
-            "amp_dtype": dtype_map.get(self.amp_dtype, torch.float16),
-            "not_use_best_mse": self.not_use_best_mse,
-            "dynamic_max_gap": -1,
-            "lr_scheduler": None,
-            "loss_type": self.loss_type,
-        }
-
-
-def _default_tlq_op_configs() -> List[TLQOpConfig]:
-    return [MinmaxTuneOpConfig(), RoundTuneOpConfig()]
-
-
-class TrainableLinearQuantProcessorConfig(AutoProcessorConfig):
-    type: Literal["trainable_linear_quant"] = Field(default="trainable_linear_quant", description="处理器类型标识")
-    operations: List[SerializeAsAny[TLQOpConfig]] = Field(
-        default_factory=_default_tlq_op_configs,
-        min_length=1,
-        description="可训练量化管线 OP 配置列表；每项含 type，其余字段由各插件定义",
-        validation_alias=AliasChoices("operations", "ops"),
-    )
-    strategies: List[QuantStrategyConfig] = Field(default_factory=list, description="量化策略配置列表")
-    train_config: BlockTrainConfig = Field(
-        default_factory=BlockTrainConfig,
-        description=(
-            "块级可训练量化超参：iters、gradient_accumulate_steps、enable_quanted_input、"
-            "train_with_act_quant、enable_ema_loss、lr（或 learning_rate）；各 OP 可单独配置 lr 覆盖全局值；其余由框架默认"
-        ),
-    )
-
-    @field_validator("operations", mode="before")
-    @classmethod
-    def _operations_before(cls, v: Any) -> Any:
-        if v is None:
-            return _default_tlq_op_configs()
-        if isinstance(v, dict) and "type" in v:
-            v = [v]
-        if not isinstance(v, list):
-            return _default_tlq_op_configs()
-        out: List[TLQOpConfig] = []
-        for item in v:
-            if isinstance(item, TLQOpConfig):
-                out.append(item)
-            else:
-                out.append(TLQOpConfig.model_validate(item))
-        return out
 
 
 @QABCRegistry.register(dispatch_key=TrainableLinearQuantProcessorConfig, abc_class=AutoSessionProcessor)
@@ -321,12 +61,22 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._train_operation_configs = list(config.operations)
 
         self.device = torch.device("cpu")
-        self.layer_qconfigs = self.build_layer_qconfigs_from_strategies()
+        self.layer_qconfigs = StrategyResolver(model, config.strategies).resolve()
 
-        self.float_output = None
-        self.quantized_output = None
+        self._sessions: Dict[str, BlockTLQContext] = {}
+        self._propagation_outputs: Optional[List[BlockOutput]] = None
         self._global_adapter_configs: List = []
+        self._block_setup: Optional[BlockSetup] = None
+        self._block_finalizer: Optional[BlockFinalizer] = None
         self._handler: TLQBlockDataHandler = get_tlq_block_handler(adapter)
+        self._forward_capture = BlockForwardCapture(
+            self._handler,
+            default_policy=ForwardCapturePolicy.preprocess_default(),
+        )
+        self._training_factory = TLQTrainingContextFactory(
+            self.train_config,
+            self._handler,
+        )
 
     def support_distributed(self) -> bool:
         return False
@@ -334,10 +84,16 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
     def pre_run(self) -> None:
         for n, m in self.model.named_parameters():
             m.requires_grad_(False)
-        for n, m in self.model.named_modules():
-            if isinstance(m, SUPPORTED_LAYER_TYPES):
-                m.name = n
         self._global_adapter_configs = self._load_global_adapter_configs()
+        self._block_setup = BlockSetup(
+            model=self.model,
+            operation_configs=self._train_operation_configs,
+            layer_qconfigs=self.layer_qconfigs,
+            train_with_act_quant=self.config.train_with_act_quant,
+            global_adapter_configs=self._global_adapter_configs,
+            adapter=self.adapter,
+            strict_op_install=self.config.strict_op_install,
+        )
         get_logger().debug(
             "Loaded %d global adapter subgraph configs",
             len(self._global_adapter_configs),
@@ -349,71 +105,49 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         raw = self.adapter.get_adapter_config_for_subgraph()
         return raw if isinstance(raw, list) else []
 
-    def _adapter_configs_for_block(
-        self,
-        op_config: TLQOpConfig,
-        block_name: str,
-    ) -> List:
-        if not hasattr(op_config, "enable_subgraph_type"):
-            return []
-        return filter_adapter_configs_for_processor(
-            self._global_adapter_configs,
-            op_config,
-            block_name,
-        )
-
-    def _run_forward_cpu_outputs(self, request: BatchProcessRequest) -> None:
-        outputs = []
-        for data in request.datas:
-            args, kwargs = data
-            if args or kwargs:
-                output = request.module(*args, **kwargs)
-                if isinstance(output, (tuple, list)):
-                    outputs.append(tuple(o.cpu() if isinstance(o, torch.Tensor) else o for o in output))
-                elif isinstance(output, torch.Tensor):
-                    outputs.append(output.cpu())
-                else:
-                    outputs.append(output)
-                gc.collect()
-                if hasattr(torch, 'npu'):
-                    torch.npu.empty_cache()
-        request.outputs = outputs
+    def _get_session(self, block_name: str) -> BlockTLQContext:
+        ctx = self._sessions.get(block_name)
+        if ctx is None:
+            raise RuntimeError(
+                f"no TLQ session for block {block_name!r}; run preprocess first"
+            )
+        return ctx
 
     def preprocess(self, request: BatchProcessRequest) -> None:
-        self.device = str(next(request.module.parameters()).device)
+        param_device = next(request.module.parameters()).device
+        self.device = str(param_device)
+        self._block_finalizer = BlockFinalizer(self.device)
 
-        self._log_npu_mem("BEFORE_FORWARD")
-        self._run_forward_cpu_outputs(request)
-        self._log_npu_mem("AFTER_FORWARD")
-        self.float_output = request.outputs
-        self._forward_outputs = request.outputs
-        request.outputs = None
-        gc.collect()
-        if hasattr(torch, 'npu'):
-            torch.npu.empty_cache()
-        self._log_npu_mem("AFTER_CLEANUP")
-        get_logger().info(f"Captured {len(self.float_output)} float outputs")
+        ctx = BlockTLQContext(
+            block_name=request.name,
+            device=torch.device(param_device),
+        )
+        teacher_outputs = self._forward_capture.capture_and_cleanup(
+            request,
+            policy=ForwardCapturePolicy.preprocess_default(),
+        )
+        ctx.teacher_outputs = teacher_outputs
+        ctx.pipeline_outputs = list(teacher_outputs)
+        get_logger().info(f"Captured {len(ctx.teacher_outputs)} float outputs")
 
         with torch.device(device=self.device):
-            wrappers_by_path = self._wrap_block_linears(request.name, request.module)
-            self._install_tlq_ops(request.name, request.module, wrappers_by_path)
-        self._log_npu_mem("AFTER_WRAPPING")
+            if self._block_setup is None:
+                raise RuntimeError("BlockSetup not initialized; run pre_run first")
+            self._block_setup.setup_block(request.name, request.module, ctx)
 
-    def _log_npu_mem(self, tag: str) -> None:
-        if hasattr(torch, 'npu'):
-            allocated = torch.npu.memory_allocated() / 1024**3
-            reserved = torch.npu.memory_reserved() / 1024**3
-            get_logger().info(f"[MEM {tag}] allocated={allocated:.2f}GB, reserved={reserved:.2f}GB")
+        self._sessions[request.name] = ctx
+        BlockForwardCapture._log_npu_mem("AFTER_WRAPPING")
 
     def process(self, request: BatchProcessRequest) -> None:
-        self._log_npu_mem("BEFORE_TRAINING")
+        BlockForwardCapture._log_npu_mem("BEFORE_TRAINING")
         get_logger().info(f"Starting quantization training with {self.train_config.iters} iterations")
 
+        ctx = self._get_session(request.name)
         trainer_kwargs = self.train_config.to_trainer_init_kwargs()
         trainer_kwargs["handler"] = self._handler
         trainer = TrainableLinearQuantBlockTrainer(**trainer_kwargs)
-        tlq_ops, optimizer_param_groups = _prepare_block_tlq_training(
-            request.module,
+        training = self._training_factory.create(
+            ctx,
             global_lr=trainer.lr,
             lr_multiplier=trainer.lr_multiplier,
         )
@@ -423,174 +157,45 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             f"TLQ training: {len(all_datas)} samples, {len(all_datas[0][1]) if all_datas else 0} kwarg keys"
         )
 
-        if self.quantized_output is not None:
+        if self._propagation_outputs is not None:
             get_logger().debug("Using quantized output as input for next layer")
 
         trainer.train_block(
             block=request.module,
             all_datas=all_datas,
-            float_output=self.float_output,
+            float_output=ctx.teacher_outputs,
             device=self.device,
-            optimizer_param_groups=optimizer_param_groups,
-            tlq_ops=tlq_ops,
+            optimizer_param_groups=training.optimizer_param_groups,
+            tlq_ops=training.tlq_ops,
         )
 
     def postprocess(self, request: BatchProcessRequest) -> None:
-        if self.quantized_output is not None:
-            get_logger().debug("Replacing input with quantized output from previous layer")
-            for data, out_q in zip(request.datas, self.quantized_output):
-                data[0][0][0] = out_q
+        ctx = self._get_session(request.name)
 
-        if self.train_config.enable_quanted_input:
+        if self._propagation_outputs is not None:
+            get_logger().debug("Replacing input with quantized output from previous layer")
+            self._handler.propagate_outputs_to_inputs(request.datas, self._propagation_outputs)
+
+        if self.config.enable_quanted_input:
             get_logger().debug("Running forward pass with quantized input...")
-            self._run_forward_if_need(request)
-            self.quantized_output = request.outputs
-            get_logger().debug(f"Generated {len(self.quantized_output)} quantized outputs")
+            self._propagation_outputs = self._forward_capture.capture_to_request(
+                request,
+                policy=ForwardCapturePolicy.quanted_input_default(),
+            )
+            get_logger().debug(
+                f"Generated {len(self._propagation_outputs)} quantized outputs"
+            )
 
         get_logger().debug("Applying best parameters and unwrapping blocks...")
+        if self._block_finalizer is None:
+            self._block_finalizer = BlockFinalizer(self.device)
         with torch.no_grad(), torch.device(device=self.device):
-            self._finalize_block_quant(request.name, request.module)
+            self._block_finalizer.finalize(request.name, request.module, ctx)
 
-        request.outputs = self._forward_outputs
+        request.outputs = self._handler.restore_request_outputs(ctx.pipeline_outputs)
 
     def post_run(self) -> None:
-        for n, m in self.model.named_modules():
-            if hasattr(m, "name"):
-                delattr(m, "name")
-
-    def _wrap_block_linears(
-        self,
-        block_name: str,
-        block: nn.Module,
-    ) -> Dict[str, TrainableLinearQuantWrapper]:
-        wrappers_by_path: Dict[str, TrainableLinearQuantWrapper] = {}
-        quantized_count = 0
-        skipped_count = 0
-
-        for n, m in block.named_modules():
-            if not isinstance(m, SUPPORTED_LAYER_TYPES):
-                continue
-            layer_key = _linear_layer_qconfig_key(block_name, n, m)
-            qc = self.layer_qconfigs.get(layer_key)
-            if qc is None:
-                continue
-            if not linear_qconfig_should_quantize(qc):
-                skipped_count += 1
-                get_logger().debug(f"Layer '{layer_key}' skipped quantization (qconfig above threshold)")
-                continue
-            wrapper = TrainableLinearQuantWrapper(
-                m,
-                linear_qconfig=qc,
-                train_with_act_quant=self.train_config.train_with_act_quant,
-            )
-            wrapper.layer_path = layer_key
-            block.set_submodule(n, wrapper)
-            wrappers_by_path[layer_key] = wrapper
-            quantized_count += 1
-            get_logger().debug(f"Layer '{layer_key}' wrapped for quantization")
-
-        get_logger().info(f"Block wrapping completed: {quantized_count} quantized, {skipped_count} unquantized")
-        return wrappers_by_path
-
-    def _install_tlq_ops(
-        self,
-        block_name: str,
-        block: nn.Module,
-        wrappers_by_path: Dict[str, TrainableLinearQuantWrapper],
-    ) -> None:
-        block._tlq_ops = []
-        for op_config in self._train_operation_configs:
-            op_cls = load_tlq_op_class(op_config)
-            adapter_configs = self._adapter_configs_for_block(op_config, block_name)
-            op_subgraphs = partition_op_subgraphs(
-                subgraph_types_for_op_install(op_cls, op_config),
-                model=self.model,
-                wrappers_by_path=wrappers_by_path,
-                adapter_configs=adapter_configs,
-                adapter=self.adapter,
-            )
-            for subgraph in op_subgraphs:
-                try:
-                    op = create_tlq_op(op_config, subgraph=subgraph)
-                    op.bind()
-                    block._tlq_ops.append(op)
-                except UnsupportedError:
-                    continue
-
-        get_logger().info(f"TLQ op binding completed: {len(block._tlq_ops)} op instances")
-
-    def build_layer_qconfigs_from_strategies(self) -> Dict[str, LinearQConfig]:
-        qconfigs: Dict[str, LinearQConfig] = {}
-
-        supported_layers = [
-            name for name, module in self.model.named_modules() if isinstance(module, SUPPORTED_LAYER_TYPES)
-        ]
-
-        get_logger().info(f"Found {len(supported_layers)} supported layers for quantization")
-        get_logger().debug(f"Supported layers: {supported_layers}")
-
-        if not self.config.strategies:
-            get_logger().warning("No quantization strategies configured; no layer will receive a trainable qconfig")
-            return qconfigs
-
-        get_logger().info(f"Processing {len(self.config.strategies)} quantization strategies")
-
-        for i, strategy_config in enumerate(self.config.strategies):
-            get_logger().debug(
-                f"Processing strategy {i}: include={strategy_config.include}, exclude={strategy_config.exclude}"
-            )
-            include_set = ConfigSet(strategy_config.include)
-            exclude_set = ConfigSet(strategy_config.exclude)
-
-            strategy_applied_count = 0
-            for layer_name in supported_layers:
-                if layer_name in include_set and layer_name not in exclude_set and layer_name not in qconfigs:
-                    qconfigs[layer_name] = strategy_config.qconfig
-                    strategy_applied_count += 1
-                    get_logger().debug(f"Applied strategy {i} to layer '{layer_name}'")
-
-            get_logger().info(f"Strategy {i} applied to {strategy_applied_count} layers")
-
-        get_logger().info(f"Layer qconfigs built: {len(qconfigs)} layers configured")
-        return qconfigs
-
-    @torch.no_grad()
-    def _finalize_block_quant(
-        self,
-        block_name: str,
-        block: nn.Module,
-    ) -> None:
-        ops = list(_get_block_tlq_ops(block))
-        for op in ops:
-            op.load_best_params()
-
-        unwrapped: List[tuple[str, str, nn.Module]] = []
-
-        for n, m in block.named_modules():
-            if not isinstance(m, TrainableLinearQuantWrapper):
-                continue
-            layer_key = m.layer_path or _linear_layer_qconfig_key(block_name, n, m)
-            get_logger().debug(f"Unwrapping layer '{layer_key}'")
-            m.unwrapper()
-            unwrapped.append((n, layer_key, m.orig_layer))
-
-        for op in ops:
-            op.unbind()
-
-        unwrapped_count = 0
-        for n, layer_key, orig_layer in unwrapped:
-            with torch.device(device=self.device):
-                fake_quantizer = _create_fake_quantizer(orig_layer)
-                hook_count = 0
-                for hook in list(orig_layer._forward_pre_hooks.values()):
-                    if isinstance(hook, qir.HookIR):
-                        fake_quantizer = hook.wrapper_module(fake_quantizer)
-                        hook_count += 1
-                if hook_count > 0:
-                    get_logger().debug(f"Applied {hook_count} hooks to layer '{layer_key}'")
-                block.set_submodule(n, fake_quantizer)
-                unwrapped_count += 1
-
-        if hasattr(block, "_tlq_ops"):
-            delattr(block, "_tlq_ops")
-        get_logger().info(f"Fused and unwrapped {unwrapped_count} layers")
+        self._sessions.clear()
+        self._propagation_outputs = None
+        self._block_setup = None
+        self._block_finalizer = None

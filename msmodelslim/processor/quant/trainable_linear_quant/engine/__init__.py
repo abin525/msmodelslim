@@ -2,7 +2,7 @@
 # -*- coding: UTF-8 -*-
 """Trainable linear quant helpers (TLQ)."""
 
-from .train_ops import (
+from .ops import (
     MinmaxTuneOp,
     MinmaxTuneOpConfig,
     RoundTuneOp,
