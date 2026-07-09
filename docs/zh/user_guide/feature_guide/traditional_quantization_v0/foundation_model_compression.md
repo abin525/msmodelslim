@@ -39,7 +39,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 #配置量化将会执行的设备序�
 
 ### 1.2 功能介绍
 
-参考[已验证模型列表](../../model_support/foundation_model_support_matrix.md)
+参考[已验证模型列表](../../../model_support/foundation_model_support_matrix.md)
 
 ### 1.3 说明
 
@@ -555,7 +555,7 @@ python3 sparse_quant.py
 
 已参考前提条件，完成开发环境配置。
 
-请参见[安装指南](../../../install_guide/install_guide.md#23-源码安装)中有关稀疏量化内容，完成**稀疏量化压缩场景**的相关编译步骤。
+请参见[安装指南](../../../install_guide/install_guide.md#232-源码构建安装)中有关稀疏量化内容，完成**稀疏量化压缩场景**的相关编译步骤。
 
 编译结束后，在当前路径下生成build目录，执行如下命令查看编译结果compress_executor。
 
@@ -763,7 +763,7 @@ python3 sparse_quant.py
 
 已参考前提条件，完成开发环境配置。
 
-请参见[安装指南](../../../install_guide/install_guide.md#23-源码安装)中有关稀疏量化内容，完成**稀疏量化压缩场景**的相关编译步骤。
+请参见[安装指南](../../../install_guide/install_guide.md#232-源码构建安装)中有关稀疏量化内容，完成**稀疏量化压缩场景**的相关编译步骤。
 
 编译结束后，在当前路径下生成build目录，执行如下命令查看编译结果compress_executor。
 
