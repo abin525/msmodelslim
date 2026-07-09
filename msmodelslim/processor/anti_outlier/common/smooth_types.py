@@ -23,6 +23,7 @@ See the Mulan PSL v2 for more details.
 Smooth quantization types and configurations
 
 This module contains data classes for smooth quantization algorithms including:
+- OASQ: Outlier-Aware Smoothing Quantization algorithm
 - IterSmooth: Iterative Smooth algorithm types
 - FlexSmoothQuant: Flex Smooth Quantization algorithm types
 - FlexAWQSSZ: Flex AWQ SSZ algorithm types
@@ -59,6 +60,11 @@ class IterSmoothContext:
     a_smooth_scale: torch.Tensor
     shift: torch.Tensor
 
+@dataclass
+class OASQContext:
+    version: int
+    a_smooth_scale: torch.Tensor
+    shift: torch.Tensor
 
 @dataclass
 class IterSmoothConfig:
@@ -75,6 +81,11 @@ class IterSmoothConfig:
     shift: bool = False
     scale_min: float = 1e-5
 
+@dataclass
+class OASQConfig:
+    max_iters: Optional[int] = None
+    shift: bool = False
+    version: int = 1
 
 @dataclass
 class FlexSmoothQuantContext:
