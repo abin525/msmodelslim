@@ -1,0 +1,44 @@
+# 调试配置 - T2V-A14B 2层 TLQ (num_layers=2)
+apiversion: multimodal_sd_modelslim_v1
+
+default_w4a4_dynamic: &default_w4a4_dynamic
+  weight:
+    scope: "per_block"
+    dtype: "mxfp4"
+    symmetric: true
+    method: "autoround"
+  act:
+    scope: "per_block"
+    dtype: "mxfp4"
+    symmetric: true
+    method: "minmax"
+
+spec:
+  process:
+    - type: "trainable_linear_quant"
+      operations:
+        - type: minmax_tune
+        - type: round_tune
+      train_config:
+        iters: 2
+        gradient_accumulate_steps: 4
+        enable_quanted_input: false
+        train_with_act_quant: false
+      strategies:
+        - qconfig: *default_w4a4_dynamic
+          include:
+            - "*"
+
+  save:
+    - type: "mindie_format_saver"
+      part_file_size: 0
+
+  multimodal_sd_config:
+    dump_config:
+      capture_mode: "args"
+      dump_data_dir: ""
+    model_config:
+      prompt: "A stylish woman walks down a Tokyo street filled with warm glowing neon and animated city signage."
+      convert_model_dtype: True
+      task: "t2v-A14B"
+      frame_num: 1
