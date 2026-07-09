@@ -523,6 +523,13 @@ class AutoroundProcessorConfig(AutoProcessorConfig):
     iters: Annotated[int, AfterValidator(greater_than_zero)] = Field(default=10, description="迭代次数，必须大于0")
     enable_minmax_tuning: bool = Field(default=True, description="是否启用最小最大值调优")
     enable_round_tuning: bool = Field(default=True, description="是否启用舍入调优")
+    not_use_best_mse: bool = Field(
+        default=False,
+        description=(
+            "为 true 时在最后一轮 optimizer.step 之后保存可训练参数（不用 EMA 最优 iter）；"
+            "为 false 时按训练 loss 选取最优 iter 快照"
+        ),
+    )
     strategies: List[QuantStrategyConfig] = Field(default_factory=list, description="量化策略配置列表")
 
     @model_validator(mode='after')
@@ -560,6 +567,7 @@ class AutoroundQuantProcessor(AutoSessionProcessor):
         self.iters = config.iters
         self.enable_minmax_tuning = config.enable_minmax_tuning
         self.enable_round_tuning = config.enable_round_tuning
+        self.not_use_best_mse = config.not_use_best_mse
         self.enable_quanted_input = False
         self.enable_trainable_smooth = False
 
@@ -610,6 +618,7 @@ class AutoroundQuantProcessor(AutoSessionProcessor):
             enable_quanted_input=self.enable_quanted_input,
             shared_cache_keys=self.shared_cache_keys,
             gradient_accumulate_steps=8,
+            not_use_best_mse=self.not_use_best_mse,
         )
         get_logger().debug(
             "Trainer initialized with minmax_tuning=%s, quanted_input=%s",

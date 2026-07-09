@@ -446,6 +446,12 @@ class MindIEFormatSaver(AutoSaverProcessor):
         return self.on_float_module(prefix, module)
 
     @save_this_rank_only()
+    def on_non_fusion_smooth_quant_wrapper(self, prefix: str, module: qir.NonFusionSmoothQuantWrapper):
+        wrapped_module = module.wrapped_module
+        self.write_tensor(prefix + ".div.mul_scale", "FLOAT", module.scales)
+        prefix = prefix + ".linear"
+        self._process_module(prefix, wrapped_module)
+
     def on_float_module(self, prefix: str, module: nn.Module):
         for name, param in module.named_parameters(recurse=False, prefix=prefix):
             self.write_tensor(name, "FLOAT", param)
