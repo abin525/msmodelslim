@@ -85,7 +85,7 @@ class NonFusionSmoothQuantHookIR(HookIR):
             x = x[0]
         
         inv_scale = (1.0 / self.scales).to(device=x.device, dtype=x.dtype)
-        return x * inv_scale
+        return (x * inv_scale,)
 
     def wrapper_module(self, module: nn.Module) -> WrapperIR:
         """
