@@ -1,0 +1,268 @@
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""由 ``AdapterConfig`` 与 ``nn.Module`` 构建 anti-outlier / TLQ 共用的 ``Subgraph``。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, List, Optional
+
+import torch.nn as nn
+
+from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.utils.logging import get_logger
+
+from .adapter_types import AdapterConfig
+from .subgraph_type import (
+    LinearLinearSubgraph,
+    LinearSubgraph,
+    NormLinearSubgraph,
+    NonFusionSubgraph,
+    OVSubgraph,
+    Subgraph,
+    UpDownSubgraph,
+)
+from .subgraph_utils import non_fusion_smooth_linear_names, resolve_attention_heads
+
+
+@dataclass
+class BuiltSubgraph:
+    """``AdapterConfig`` 构建结果：子图对象 + Smooth 目标 Linear 名。"""
+
+    subgraph: Subgraph
+    linear_names: List[str]
+
+
+def build_subgraph_from_adapter(
+    model: nn.Module,
+    cfg: AdapterConfig,
+    *,
+    adapter: Optional[Any] = None,
+) -> Optional[BuiltSubgraph]:
+    """由 adapter 配置构建子图；无法构建时返回 ``None``（与 ``smooth_base`` 警告语义一致）。"""
+    if cfg.mapping.source is None and cfg.mapping.targets:
+        return _build_non_fusion(model, cfg)
+    handler = _BUILDERS.get(cfg.subgraph_type)
+    if handler is None:
+        raise UnsupportedError(f"unsupported adapter subgraph type: {cfg.subgraph_type!r}")
+    return handler(model, cfg, adapter=adapter)
+
+
+def _build_non_fusion(model: nn.Module, cfg: AdapterConfig) -> Optional[BuiltSubgraph]:
+    target_modules = [model.get_submodule(name) for name in cfg.mapping.targets]
+    target_modules = [m for m in target_modules if m is not None]
+    if not target_modules:
+        get_logger().warning(
+            "Failed to get modules for non-fusion subgraph: %s", cfg.mapping.targets
+        )
+        return None
+    subgraph = NonFusionSubgraph(
+        linears=target_modules,
+        linear_names=list(cfg.mapping.targets),
+    )
+    linear_names = non_fusion_smooth_linear_names(cfg.subgraph_type, cfg.mapping.targets)
+    return BuiltSubgraph(subgraph=subgraph, linear_names=linear_names)
+
+
+def _build_up_down(
+    model: nn.Module,
+    cfg: AdapterConfig,
+    *,
+    adapter: Optional[Any] = None,
+) -> Optional[BuiltSubgraph]:
+    _ = adapter
+    up_name = cfg.mapping.source
+    if not up_name:
+        return None
+    up_module = model.get_submodule(up_name)
+    down_name = cfg.mapping.targets[0] if cfg.mapping.targets else ""
+    down_module = model.get_submodule(down_name) if down_name else None
+    if not up_module or not down_module:
+        get_logger().warning(
+            "Failed to get modules for up-down subgraph: %s", cfg.mapping.source
+        )
+        return None
+    subgraph = UpDownSubgraph(
+        up_proj=up_module,
+        down_proj=down_module,
+        gate_proj=None,
+        up_proj_name=up_name,
+        down_proj_name=down_name,
+    )
+    return BuiltSubgraph(subgraph=subgraph, linear_names=[down_name])
+
+
+def _build_ov(
+    model: nn.Module,
+    cfg: AdapterConfig,
+    *,
+    adapter: Optional[Any] = None,
+) -> Optional[BuiltSubgraph]:
+    fusion = cfg.fusion
+    fusion_flag = fusion is not None and fusion.fusion_type != "none"
+    try:
+        if fusion_flag:
+            return _build_ov_qkv_fusion(model, cfg)
+        return _build_ov_standard(model, cfg, adapter=adapter)
+    except Exception as exc:
+        get_logger().error("Error building OV subgraph: %s", exc)
+        return None
+
+
+def _build_ov_qkv_fusion(model: nn.Module, cfg: AdapterConfig) -> Optional[BuiltSubgraph]:
+    from msmodelslim.processor.anti_outlier.common import (
+        VirtualVModuleFromKVFused,
+        VirtualVModuleFromQKVFused,
+    )
+
+    v_name = cfg.mapping.source
+    o_name = cfg.mapping.targets[0] if cfg.mapping.targets else ""
+    v_module = model.get_submodule(v_name)
+    o_module = model.get_submodule(o_name)
+    fusion = cfg.fusion
+    extra_config = getattr(cfg, "extra_config", None)
+
+    if not isinstance(v_module, nn.Linear):
+        get_logger().warning("V module %s is not Linear type, skipping QKV fusion", v_name)
+        return None
+    if not o_module:
+        get_logger().warning("O module %s not found, skipping QKV fusion", o_name)
+        return None
+    if fusion is None:
+        return None
+
+    if fusion.fusion_type == "kv":
+        virtual_v_module = VirtualVModuleFromKVFused(
+            v_module,
+            num_attention_heads=fusion.num_attention_heads,
+            qk_nope_head_dim=fusion.custom_config["qk_nope_head_dim"],
+            v_head_dim=fusion.custom_config["v_head_dim"],
+        )
+    elif fusion.fusion_type == "qkv":
+        virtual_v_module = VirtualVModuleFromQKVFused(
+            v_module,
+            num_attention_heads=fusion.num_attention_heads,
+            num_key_value_heads=fusion.num_key_value_heads,
+        )
+    else:
+        raise UnsupportedError(f"Unsupported fusion type: {fusion.fusion_type}")
+
+    subgraph = OVSubgraph(
+        o_proj=o_module,
+        v_proj=virtual_v_module,
+        num_attention_heads=fusion.num_attention_heads,
+        key_value_heads=fusion.num_key_value_heads,
+        extra_config=extra_config,
+        o_proj_name=o_name,
+        v_proj_name=v_name,
+    )
+    return BuiltSubgraph(subgraph=subgraph, linear_names=[o_name])
+
+
+def _build_ov_standard(
+    model: nn.Module,
+    cfg: AdapterConfig,
+    *,
+    adapter: Optional[Any] = None,
+) -> Optional[BuiltSubgraph]:
+    v_name = cfg.mapping.source
+    o_name = cfg.mapping.targets[0] if cfg.mapping.targets else ""
+    v_module = model.get_submodule(v_name)
+    o_module = model.get_submodule(o_name)
+    extra_config = getattr(cfg, "extra_config", None)
+
+    if not isinstance(v_module, nn.Linear):
+        get_logger().warning(
+            "V module %s is not Linear type, skipping standard OV", v_name
+        )
+        return None
+    if not o_module:
+        get_logger().warning("O module %s not found, skipping standard OV", o_name)
+        return None
+
+    num_attention_heads, num_key_value_heads = resolve_attention_heads(model, adapter)
+    subgraph = OVSubgraph(
+        o_proj=o_module,
+        v_proj=v_module,
+        num_attention_heads=num_attention_heads,
+        key_value_heads=num_key_value_heads,
+        extra_config=extra_config,
+        o_proj_name=o_name,
+        v_proj_name=v_name,
+    )
+    return BuiltSubgraph(subgraph=subgraph, linear_names=[o_name])
+
+
+def _build_norm_linear(
+    model: nn.Module,
+    cfg: AdapterConfig,
+    *,
+    adapter: Optional[Any] = None,
+) -> Optional[BuiltSubgraph]:
+    _ = adapter
+    source_name = cfg.mapping.source
+    if not source_name:
+        return None
+    source_module = model.get_submodule(source_name)
+    target_modules = [model.get_submodule(name) for name in cfg.mapping.targets]
+    target_modules = [m for m in target_modules if m is not None]
+    target_names = list(cfg.mapping.targets)
+
+    if not source_module or not target_modules:
+        get_logger().warning(
+            "Failed to get modules for norm-linear subgraph: %s", source_name
+        )
+        return None
+
+    subgraph = NormLinearSubgraph(
+        source_module, target_modules, linear_names=target_names
+    )
+    return BuiltSubgraph(subgraph=subgraph, linear_names=target_names)
+
+
+def _build_linear_linear(
+    model: nn.Module,
+    cfg: AdapterConfig,
+    *,
+    adapter: Optional[Any] = None,
+) -> Optional[BuiltSubgraph]:
+    _ = adapter
+    source_name = cfg.mapping.source
+    if not source_name:
+        return None
+    source_module = model.get_submodule(source_name)
+    target_modules = [model.get_submodule(name) for name in cfg.mapping.targets]
+    target_modules = [m for m in target_modules if m is not None]
+    target_name = cfg.mapping.targets[0] if cfg.mapping.targets else ""
+
+    if not source_module or not target_modules:
+        get_logger().warning(
+            "Failed to get modules for linear-linear subgraph: %s", source_name
+        )
+        return None
+
+    subgraph = LinearLinearSubgraph(
+        source_module,
+        target_modules[0],
+        linear1_name=source_name,
+        linear2_name=target_name,
+    )
+    return BuiltSubgraph(subgraph=subgraph, linear_names=[target_name])
+
+
+_BUILDERS = {
+    "up-down": _build_up_down,
+    "ov": _build_ov,
+    "norm-linear": _build_norm_linear,
+    "linear-linear": _build_linear_linear,
+}
+
+
+def maybe_finalize_ov_virtual_v(subgraph: Subgraph) -> None:
+    """QKV fusion 虚拟 V 在 Smooth 后写回权重（与 ``smooth_base`` 一致）。"""
+    if not isinstance(subgraph, OVSubgraph):
+        return
+    update_weights = getattr(subgraph.v_proj, "update_weights", None)
+    if callable(update_weights):
+        update_weights()
