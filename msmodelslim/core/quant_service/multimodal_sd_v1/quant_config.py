@@ -23,7 +23,7 @@ See the Mulan PSL v2 for more details.
 
 import logging
 from dataclasses import dataclass
-from typing import Dict, Any, Union, Optional, List
+from typing import Dict, Any, Optional, Union, List
 from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -31,12 +31,12 @@ from typing_extensions import Self, Literal
 from torch import nn
 
 from msmodelslim.core.const import RunnerType
+from msmodelslim.processor.base import AutoProcessorConfigList
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1QuantConfig, PriorStageConfig
 from msmodelslim.core.quant_service.modelslim_v1.save.saver import AutoSaverConfigList
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception_decorator import exception_handler
-from msmodelslim.processor.base import AutoProcessorConfigList
 from .legacy_pipeline_interface import LegacyMultimodalPipelineInterface
 from .pipeline_interface import MultimodalPipelineInterface
 
@@ -49,11 +49,21 @@ class DumpConfig(BaseModel):
     dump_data_dir: str = Field(default="")
 
 
+class PerExpertProcessConfig(BaseModel):
+    """Per-expert quantization processor override.
+
+    When specified in `MultimodalSDConfig.per_expert`, overrides the default
+    `spec.process` for the matching expert model during quantization.
+    """
+    process: Optional[AutoProcessorConfigList] = None
+
+
 # 多模态基础配置
 class MultimodalSDConfig(BaseModel):
     dump_config: DumpConfig
     # 推理参数
     inference_config: Optional[Dict[str, Any]] = Field(default=None)
+    per_expert: Optional[Dict[str, PerExpertProcessConfig]] = None
     # 允许接收未定义的额外参数（迁移期旧字段 model_config 等可落在 model_extra）
     model_config = {"extra": "allow"}
 
