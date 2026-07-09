@@ -23,7 +23,7 @@ from msmodelslim.ir.qal import QDType
 from .kernels import create_tlq_kernel, ensure_tlq_kernel_registered
 
 if TYPE_CHECKING:
-    from .train_ops.base import TLQOp
+    from .ops.base import TLQOp
 
 TrainTensorSide = Literal["act", "weight"]
 
