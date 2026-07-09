@@ -1,6 +1,6 @@
 apiversion: modelslim_v1
 metadata:
-  config_id: minimax_m3_final
+  config_id: minimax_m3_w8a8
   score: 88
   verified_model_types:
     - MiniMax-M3
@@ -24,7 +24,6 @@ default_w8a8_dynamic: &default_w8a8_dynamic
 
 spec:
   process:
-    - type: quarot
     - type: iter_smooth
       alpha: 0.5
       scale_min: 1e-5
