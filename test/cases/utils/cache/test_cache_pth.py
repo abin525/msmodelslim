@@ -114,39 +114,43 @@ class TestLoadCachedData:
 class TestInputCapture:
     """测试InputCapture类"""
 
-    def test_input_capture_reset(self):
+    @pytest.fixture
+    def capture(self):
+        return InputCapture()
+
+    def test_input_capture_reset(self, capture):
         """测试InputCapture的reset方法"""
         # 设置一些测试数据
-        InputCapture.add_record({"test": "data"})
-        assert len(InputCapture.get_all()) > 0
+        capture.add_record({"test": "data"})
+        assert len(capture.get_all()) > 0
 
         # 重置
-        InputCapture.reset()
-        assert len(InputCapture.get_all()) == 0
+        capture.reset()
+        assert len(capture.get_all()) == 0
 
-    def test_input_capture_add_and_get_record(self):
+    def test_input_capture_add_and_get_record(self, capture):
         """测试InputCapture的add_record和get_all方法"""
-        InputCapture.reset()
+        capture.reset()
 
         # 添加记录
         test_record = {"test_key": "test_value"}
-        InputCapture.add_record(test_record)
+        capture.add_record(test_record)
 
         # 获取所有记录
-        all_records = InputCapture.get_all()
+        all_records = capture.get_all()
         assert len(all_records) == 1
         assert all_records[0] == test_record
 
-    def test_input_capture_capture_forward_inputs_args_mode(self):
+    def test_input_capture_capture_forward_inputs_args_mode(self, capture):
         """测试InputCapture的capture_forward_inputs方法（args模式）"""
-        InputCapture.reset()
+        capture.reset()
 
         # 创建测试函数
         def test_function(arg1, arg2, kwarg1="default"):
             return arg1 + arg2
 
         # 应用装饰器
-        wrapped_func = InputCapture.capture_forward_inputs(test_function, capture_mode="args")
+        wrapped_func = capture.capture_forward_inputs(test_function, capture_mode="args")
 
         # 调用函数
         result = wrapped_func(10, 20, kwarg1="custom")
@@ -155,15 +159,15 @@ class TestInputCapture:
         assert result == 30
 
         # 验证捕获的数据
-        captured = InputCapture.get_all()
+        captured = capture.get_all()
         assert len(captured) == 1
         # 注意：args模式只捕获位置参数，不包含关键字参数
         # 由于Mock对象的特性，这里只验证捕获了数据，不验证具体内容
         assert len(captured[0]) >= 2  # 至少应该有两个位置参数
 
-    def test_input_capture_capture_forward_inputs_method(self):
+    def test_input_capture_capture_forward_inputs_method(self, capture):
         """测试InputCapture的capture_forward_inputs方法（方法调用）"""
-        InputCapture.reset()
+        capture.reset()
 
         # 创建测试类
         class TestClass:
@@ -171,7 +175,7 @@ class TestInputCapture:
                 return arg1 + arg2
 
         # 应用装饰器
-        wrapped_method = InputCapture.capture_forward_inputs(TestClass.test_method, capture_mode="args")
+        wrapped_method = capture.capture_forward_inputs(TestClass.test_method, capture_mode="args")
 
         # 创建实例并调用方法
         obj = TestClass()
@@ -181,12 +185,12 @@ class TestInputCapture:
         assert result == 40
 
         # 验证捕获的数据（不包含self）
-        captured = InputCapture.get_all()
+        captured = capture.get_all()
         assert len(captured) == 1
         # 由于Mock对象的特性，这里只验证捕获了数据，不验证具体内容
         assert len(captured[0]) >= 2  # 至少应该有两个位置参数
 
-    def test_input_capture_capture_forward_inputs_invalid_mode(self):
+    def test_input_capture_capture_forward_inputs_invalid_mode(self, capture):
         """测试InputCapture的capture_forward_inputs方法使用无效模式"""
 
         def test_function():
@@ -195,7 +199,7 @@ class TestInputCapture:
         # InputCapture.capture_forward_inputs本身不验证capture_mode
         # 验证是在DumperManager构造函数中进行的
         # 这里测试装饰器能正常应用，即使使用无效模式
-        wrapped_func = InputCapture.capture_forward_inputs(test_function, capture_mode="invalid_mode")
+        wrapped_func = capture.capture_forward_inputs(test_function, capture_mode="invalid_mode")
         assert wrapped_func is not None
         assert callable(wrapped_func)
 
@@ -222,6 +226,7 @@ class TestDumperManager:
         assert dumper.module is mock_module
         assert dumper.capture_mode == "args"
         assert dumper.old_forward is not None
+        assert isinstance(dumper.input_capture, InputCapture)
 
     def test_dumper_manager_initialization_invalid_capture_mode(self, mock_module):
         """测试DumperManager使用无效capture_mode时的初始化"""
@@ -233,7 +238,7 @@ class TestDumperManager:
         dumper = DumperManager(mock_module, capture_mode="args")
 
         # 添加一些测试数据
-        InputCapture.add_record({"test": "data"})
+        dumper.input_capture.add_record({"test": "data"})
 
         # Mock torch.save
         with patch('msmodelslim.utils.cache.pth.torch.save') as mock_torch_save:
@@ -254,12 +259,12 @@ class TestDumperManager:
         dumper = DumperManager(mock_module, capture_mode="args")
 
         # 添加一些测试数据
-        InputCapture.add_record({"test": "data"})
-        assert len(InputCapture.get_all()) > 0
+        dumper.input_capture.add_record({"test": "data"})
+        assert len(dumper.input_capture.get_all()) > 0
 
         # 重置
         dumper.reset()
-        assert len(InputCapture.get_all()) == 0
+        assert len(dumper.input_capture.get_all()) == 0
 
     def test_dumper_manager_add_hook(self, mock_module, mock_dump_config):
         """测试DumperManager的_add_hook方法"""
