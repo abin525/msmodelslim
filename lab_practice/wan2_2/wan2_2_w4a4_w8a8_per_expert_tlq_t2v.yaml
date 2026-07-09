@@ -1,0 +1,123 @@
+# 量化配置 - T2V-A14B per-expert TLQ
+# W4A4 (autoround) for most layers, W8A8 for high-noise layers
+apiversion: multimodal_sd_modelslim_v1
+
+default_w8a8_dynamic: &default_w8a8_dynamic
+  weight:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: true
+    method: "autoround"
+  act:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: true
+    method: "minmax"
+
+
+default_w4a4_dynamic: &default_w4a4_dynamic
+  weight:
+    scope: "per_block"
+    dtype: "mxfp4"
+    symmetric: true
+    method: "autoround"
+  act:
+    scope: "per_block"
+    dtype: "mxfp4"
+    symmetric: true
+    method: "minmax"
+
+
+spec:
+  process: []
+  save:
+    - type: "mindie_format_saver"
+      part_file_size: 0
+
+  # 基础配置
+  multimodal_sd_config:
+    dump_config:
+      capture_mode: "args"
+      dump_data_dir: ""
+    model_config:
+      prompt: "A stylish woman walks down a Tokyo street filled with warm glowing neon and animated city signage. She wears a black leather jacket, a long red dress, and black boots, and carries a black purse. She wears sunglasses and red lipstick. She walks confidently and casually. The street is damp and reflective, creating a mirror effect of the colorful lights. Many pedestrians walk about."
+      convert_model_dtype: True
+      task: "t2v-A14B"
+      frame_num: 40
+
+    # per-expert 量化策略覆盖
+    per_expert:
+      low_noise_model:
+        process:
+          - type: "oasq"
+            max_iters: 8
+            enable_subgraph_type:
+               - 'norm-linear'
+            include:
+               - "blocks.*.ffn.*"
+            exclude:
+               - "blocks.{0,1,2}.ffn.*"
+          - type: "trainable_linear_quant"
+            operations:
+              - type: minmax_tune
+              - type: round_tune
+              - type: trainable_smooth
+            train_config:
+              iters: 10
+              gradient_accumulate_steps: 8
+              enable_quanted_input: false
+              train_with_act_quant: false
+
+            strategies:
+              - qconfig: *default_w4a4_dynamic
+                include:
+                  - "*"
+                exclude:
+                  - "*0*ffn*"
+                  - "*1*ffn*"
+                  - "*2*ffn*"
+                  - "*.cross_attn.*"
+                  - "*self_attn.k*"
+                  - "*self_attn.v*"
+                  - "*blocks.{0,1,2,3,4,5,6,7,8,9,28,29,30,31,32,33,34,35,36,37,38,39}.self_attn.o*"
+
+              - qconfig: *default_w8a8_dynamic
+                include:
+                  - "*"
+      high_noise_model:
+        process:
+          - type: "oasq"
+            max_iters: 8
+            enable_subgraph_type:
+               - 'norm-linear'
+            include:
+               - "blocks.*.ffn.*"
+            exclude:
+               - "blocks.{0,1,2}.ffn.*"
+          - type: "trainable_linear_quant"
+            operations:
+                - type: minmax_tune
+                - type: round_tune
+                - type: trainable_smooth
+            train_config:
+                iters: 10
+                gradient_accumulate_steps: 8
+                enable_quanted_input: false
+                train_with_act_quant: false
+
+            strategies:
+                - qconfig: *default_w4a4_dynamic
+                  include:
+                    - "*"
+                  exclude:
+                    - "*0*ffn*"
+                    - "*1*ffn*"
+                    - "*2*ffn*"
+                    - "*.cross_attn.*"
+                    - "*.self_attn.k*"
+                    - "*.self_attn.v*"
+                    - "*.self_attn.o*"
+
+                - qconfig: *default_w8a8_dynamic
+                  include:
+                    - "*"
