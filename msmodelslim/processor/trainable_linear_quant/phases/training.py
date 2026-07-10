@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-"""Build TLQ block training context (optimizer param groups + trainer kwargs)."""
+"""Build TLQ block training context (trainer + optimizer param groups)."""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ from typing import Any, Dict, List, Set
 
 import torch
 
+from ..config.train_config import BlockTrainConfig
+from ..engine.ops.base import TLQOp
+from ..engine.trainer import TrainableLinearQuantBlockTrainer
 from ..session.context import BlockTLQContext
 from ..session.data import TLQBlockDataHandler
-from ..engine.ops.base import TLQOp
 
 
 def build_optimizer_param_groups(
@@ -54,45 +56,31 @@ def build_optimizer_param_groups(
 
 @dataclass
 class TLQTrainingContext:
+    trainer: TrainableLinearQuantBlockTrainer
     tlq_ops: List[TLQOp]
     optimizer_param_groups: List[Dict[str, Any]]
-    trainer_kwargs: Dict[str, Any]
 
 
-class TLQTrainingContextFactory:
-    """Assemble training inputs for ``TrainableLinearQuantBlockTrainer``."""
-
-    def __init__(
-        self,
-        train_config: Any,
-        handler: TLQBlockDataHandler,
-    ) -> None:
-        self._train_config = train_config
-        self._handler = handler
-
-    def create(
-        self,
-        ctx: BlockTLQContext,
-        *,
-        global_lr: float,
-        lr_multiplier: float,
-    ) -> TLQTrainingContext:
-        ops = ctx.require_ops()
-        trainer_kwargs = self._train_config.to_trainer_init_kwargs()
-        trainer_kwargs["handler"] = self._handler
-        return TLQTrainingContext(
-            tlq_ops=ops,
-            optimizer_param_groups=build_optimizer_param_groups(
-                ops,
-                global_lr=global_lr,
-                lr_multiplier=lr_multiplier,
-            ),
-            trainer_kwargs=trainer_kwargs,
-        )
+def build_training_context(
+    ctx: BlockTLQContext,
+    config: BlockTrainConfig,
+    handler: TLQBlockDataHandler,
+) -> TLQTrainingContext:
+    """Assemble trainer and optimizer inputs for one block training run."""
+    ops = ctx.require_ops()
+    return TLQTrainingContext(
+        trainer=TrainableLinearQuantBlockTrainer(config, handler),
+        tlq_ops=ops,
+        optimizer_param_groups=build_optimizer_param_groups(
+            ops,
+            global_lr=config.resolved_lr(),
+            lr_multiplier=config.lr_multiplier,
+        ),
+    )
 
 
 __all__ = [
     "TLQTrainingContext",
-    "TLQTrainingContextFactory",
     "build_optimizer_param_groups",
+    "build_training_context",
 ]
