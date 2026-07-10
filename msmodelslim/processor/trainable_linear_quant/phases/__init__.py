@@ -15,8 +15,8 @@ from .setup import (
 )
 from .training import (
     TLQTrainingContext,
-    TLQTrainingContextFactory,
     build_optimizer_param_groups,
+    build_training_context,
 )
 
 __all__ = [
@@ -25,10 +25,10 @@ __all__ = [
     "OpInstallReporter",
     "OpInstallResult",
     "TLQTrainingContext",
-    "TLQTrainingContextFactory",
     "adapter_configs_for_block",
     "apply_hook_ir_to_fake_quantizer",
     "build_optimizer_param_groups",
+    "build_training_context",
     "create_fake_quantizer",
     "resolve_per_block_size",
 ]

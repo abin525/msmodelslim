@@ -30,9 +30,8 @@ from msmodelslim.processor.base import AutoSessionProcessor
 from msmodelslim.utils.logging import logger_setter, get_logger
 
 from .config import StrategyResolver, TrainableLinearQuantProcessorConfig
-from .engine.trainer import TrainableLinearQuantBlockTrainer
 from .phases import BlockFinalizer, BlockSetup
-from .phases.training import TLQTrainingContextFactory
+from .phases.training import build_training_context
 from .session import (
     BlockForwardCapture,
     BlockOutput,
@@ -73,11 +72,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             self._handler,
             default_policy=ForwardCapturePolicy.preprocess_default(),
         )
-        self._training_factory = TLQTrainingContextFactory(
-            self.train_config,
-            self._handler,
-        )
-
     def support_distributed(self) -> bool:
         return False
 
@@ -128,7 +122,11 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         )
         ctx.teacher_outputs = teacher_outputs
         ctx.pipeline_outputs = list(teacher_outputs)
-        get_logger().info(f"Captured {len(ctx.teacher_outputs)} float outputs")
+        get_logger().info(
+            "block %s: captured %d float teacher outputs",
+            request.name,
+            len(ctx.teacher_outputs),
+        )
 
         with torch.device(device=self.device):
             if self._block_setup is None:
@@ -140,53 +138,66 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
 
     def process(self, request: BatchProcessRequest) -> None:
         BlockForwardCapture._log_npu_mem("BEFORE_TRAINING")
-        get_logger().info(f"Starting quantization training with {self.train_config.iters} iterations")
-
         ctx = self._get_session(request.name)
-        trainer_kwargs = self.train_config.to_trainer_init_kwargs()
-        trainer_kwargs["handler"] = self._handler
-        trainer = TrainableLinearQuantBlockTrainer(**trainer_kwargs)
-        training = self._training_factory.create(
-            ctx,
-            global_lr=trainer.lr,
-            lr_multiplier=trainer.lr_multiplier,
-        )
+        training = build_training_context(ctx, self.train_config, self._handler)
 
         all_datas = request.datas
         get_logger().info(
-            f"TLQ training: {len(all_datas)} samples, {len(all_datas[0][1]) if all_datas else 0} kwarg keys"
+            "block %s: starting TLQ training (%d iters, %d samples)",
+            request.name,
+            self.train_config.iters,
+            len(all_datas),
         )
 
         if self._propagation_outputs is not None:
-            get_logger().debug("Using quantized output as input for next layer")
+            get_logger().debug(
+                "block %s: injecting quantized input from previous layer",
+                request.name,
+            )
+            self._handler.propagate_outputs_to_inputs(
+                request.datas,
+                self._propagation_outputs,
+            )
 
-        trainer.train_block(
+        ctx.train_result = training.trainer.train_block(
             block=request.module,
             all_datas=all_datas,
             float_output=ctx.teacher_outputs,
             device=self.device,
             optimizer_param_groups=training.optimizer_param_groups,
             tlq_ops=training.tlq_ops,
+            block_name=request.name,
         )
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         ctx = self._get_session(request.name)
 
         if self._propagation_outputs is not None:
-            get_logger().debug("Replacing input with quantized output from previous layer")
+            get_logger().debug(
+                "block %s: replacing input with quantized output from previous layer",
+                request.name,
+            )
             self._handler.propagate_outputs_to_inputs(request.datas, self._propagation_outputs)
 
         if self.config.enable_quanted_input:
-            get_logger().debug("Running forward pass with quantized input...")
+            get_logger().debug(
+                "block %s: running forward pass with quantized input",
+                request.name,
+            )
             self._propagation_outputs = self._forward_capture.capture_to_request(
                 request,
                 policy=ForwardCapturePolicy.quanted_input_default(),
             )
             get_logger().debug(
-                f"Generated {len(self._propagation_outputs)} quantized outputs"
+                "block %s: generated %d quantized outputs for next layer",
+                request.name,
+                len(self._propagation_outputs),
             )
 
-        get_logger().debug("Applying best parameters and unwrapping blocks...")
+        get_logger().debug(
+            "block %s: applying best parameters and unwrapping",
+            request.name,
+        )
         if self._block_finalizer is None:
             self._block_finalizer = BlockFinalizer(self.device)
         with torch.no_grad(), torch.device(device=self.device):
