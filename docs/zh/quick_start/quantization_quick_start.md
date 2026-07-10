@@ -57,15 +57,15 @@ msmodelslim quant [ARGS]
 
 #### 3.1.3 使用示例
 
-使用一键量化功能量化 Qwen2.5-7B-Instruct 模型，量化方式采用 w8a8：
+使用一键量化功能量化 Qwen3.5-4B 模型，量化方式采用 w8a8：
 
 ```bash
-msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device npu --model_type Qwen2.5-7B-Instruct --quant_type w8a8 --trust_remote_code True
+msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device npu --model_type Qwen3.5-4B --quant_type w8a8 --trust_remote_code True
 ```
 
 其中：
 
-- `${MODEL_PATH}` 为 Qwen2.5-7B-Instruct 原始浮点权重路径
+- `${MODEL_PATH}` 为 Qwen3.5-4B 原始浮点权重路径
 - `${SAVE_PATH}` 为用户自定义的量化权重保存路径
 
 ### 3.2 方式二：传统量化（Python 脚本方式）
