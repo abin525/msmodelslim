@@ -89,7 +89,7 @@ from .container.compare import CompareProcessorConfig, CompareProcessor
 from .memory.load import LoadProcessorConfig, LoadProcessor
 from .quant.attention import DynamicCacheProcessorConfig, DynamicCacheQuantProcessor
 from .quant.autoround import AutoroundQuantProcessor
-from .quant.trainable_linear_quant import (
+from .trainable_linear_quant import (
     TrainableLinearQuantProcessor,
     TrainableLinearQuantProcessorConfig,
 )

@@ -14,9 +14,10 @@ from torch import nn
 from .data import BlockOutput
 
 if TYPE_CHECKING:
-    from ..phases.setup import OpInstallResult
     from ..engine.ops.base import TLQOp
+    from ..engine.trainer import BlockTrainResult
     from ..engine.wrapper import TrainableLinearQuantWrapper
+    from ..phases.setup import OpInstallResult
 
 
 @dataclass
@@ -29,6 +30,7 @@ class BlockTLQContext:
     # Forward captures
     teacher_outputs: List[BlockOutput] = field(default_factory=list)
     pipeline_outputs: List[BlockOutput] = field(default_factory=list)
+    train_result: Optional["BlockTrainResult"] = None
 
     # Block setup (populated during preprocess)
     wrappers_by_path: Dict[str, TrainableLinearQuantWrapper] = field(default_factory=dict)
