@@ -43,16 +43,6 @@ from msmodelslim.model.interface_hub import (
 )
 from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
-from msmodelslim.model.gemma4.quarot_map import (
-    config_tie_word_embeddings,
-    finalize_word_embeddings_for_export,
-    get_ln_fuse_map as gemma4_get_ln_fuse_map,
-    get_rotate_map as gemma4_get_rotate_map,
-    is_quarot_protected_float_key,
-    overlay_model_float_tensors,
-    quarot_transform_decoder_post_norms,
-)
-from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import (
@@ -85,7 +75,6 @@ class Gemma4ModelAdapter(
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
     AscendV1SaveInterface,
-    QuaRotInterface,
 ):
     """
     Gemma4 VLM dense Model Adapter for msModelSlim.
@@ -100,13 +89,10 @@ class Gemma4ModelAdapter(
 
     Layer analysis and static/mixed W8A8 require ``handle_dataset`` + ``generate_model_forward``.
 
-    QuaRot rotation (``gemma4_w8a8_quarot.yaml``) is data-free and applied via
-    ``QuaRotInterface`` before ``linear_quant``.
     """
 
     def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
         self._processor = None
-        self._orig_tie_word_embeddings = False
         super().__init__(model_type, model_path, trust_remote_code)
 
     def get_model_pedigree(self) -> str:
@@ -282,47 +268,7 @@ class Gemma4ModelAdapter(
             f"Model initialized with {origin_layers} layers (1 loaded, others will be loaded on-demand)"
         )
 
-        self._orig_tie_word_embeddings = config_tie_word_embeddings(self.config)
-
         return model
-
-    def get_ln_fuse_map(self):
-        """LayerNorm-Linear fusion map for QuaRot (text decoder + VLM projection)."""
-        return {}, gemma4_get_ln_fuse_map(self.config)
-
-    def get_bake_names(self):
-        """RMSNorm has no mean; no bake required."""
-        return [], []
-
-    def get_rotate_map(self, block_size: int):
-        """
-        QuaRot rotation map for Gemma4 dense VLM.
-
-        Tied checkpoints: pre-run right-rotates embed_tokens only (lm_head shares storage);
-        post-run skips lm_head rot. Untied checkpoints rotate lm_head in post-run.
-        """
-        pre_run, rot_pairs = gemma4_get_rotate_map(
-            self.config,
-            block_size,
-            orig_tie_word_embeddings=self._orig_tie_word_embeddings,
-        )
-        return [pre_run], [pair for pair in rot_pairs.values()]
-
-    def quarot_after_layer_rotate(
-        self,
-        model: nn.Module,
-        layer_prefix: str,
-        global_rotation: torch.Tensor,
-        block_size: int,
-    ) -> None:
-        """Replace post-RMSNorm modules after layer-wise Linear rotation."""
-        quarot_transform_decoder_post_norms(
-            model,
-            layer_prefix,
-            global_rotation,
-            self.config,
-            block_size,
-        )
 
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         """
@@ -560,12 +506,7 @@ class Gemma4ModelAdapter(
     ) -> dict[str, Any]:
         """Copy float-only tensors (layer_scalar, vision std buffers, ...) from source checkpoint."""
         float_weight_map = self._get_weight_map()
-        missing_keys = [
-            key
-            for key in float_weight_map
-            if key not in items
-            and not is_quarot_protected_float_key(key)
-        ]
+        missing_keys = [key for key in float_weight_map if key not in items]
         if not missing_keys:
             return items
 
@@ -632,10 +573,7 @@ class Gemma4ModelAdapter(
 
         Quantized visit skips vision tower / embed_vision (YAML exclude) and never quantizes
         buffers such as ``layer_scalar``; those must be copied here for a deployable checkpoint.
-        QuaRot-modified float keys are taken from the in-memory model state.
         """
-        finalize_word_embeddings_for_export(model, self.config, save_directory)
-
         desc_path = os.path.join(save_directory, "quant_model_description.json")
         if os.path.isfile(desc_path):
             desc = json_safe_load(desc_path)
@@ -650,7 +588,6 @@ class Gemma4ModelAdapter(
 
         if all_tensors:
             all_tensors = self._copy_missing_float_tensors(all_tensors, stack_tensors=True)
-            all_tensors = overlay_model_float_tensors(model, all_tensors)
             self._rewrite_sharded_quant_weights(save_directory, all_tensors)
 
         get_logger().info(
