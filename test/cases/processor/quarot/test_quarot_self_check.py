@@ -26,6 +26,7 @@ from unittest.mock import patch
 import torch
 from torch import nn
 
+from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.context import ContextManager, LocalDictContext
 from msmodelslim.model.deepseek_v3.quarot import get_rotate_map
 from msmodelslim.processor.quarot.offline_quarot.quarot_interface import (
@@ -38,14 +39,16 @@ from msmodelslim.processor.quarot.offline_quarot.self_check import (
     SELF_CHECK_CONTEXT_NAMESPACE,
     QuaRotSelfCheckProcessor,
     QuaRotSelfCheckProcessorConfig,
+    build_dummy_inputs,
     build_rotation_commands,
     check_models_hidden_states,
     check_quarot_hidden_states,
     collect_linear_hidden_states,
+    compare_hidden_states,
     inverse_rotate_hidden_state,
     summarize_rotation_commands,
 )
-from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
+from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError, UnsupportedError
 
 
 class MockQuaRotAdapter(QuaRotInterface):
@@ -161,12 +164,32 @@ class TestQuaRotSelfCheckProcessorConfig(unittest.TestCase):
     def test_config_validation(self):
         config = QuaRotSelfCheckProcessorConfig(block_size=-1, atol=0.0, rtol=0.0)
         self.assertEqual(config.type, "quarot_self_check")
+        self.assertIsNone(QuaRotSelfCheckProcessorConfig().atol)
+        self.assertIsNone(QuaRotSelfCheckProcessorConfig().rtol)
 
         QuaRotSelfCheckProcessorConfig(block_size=16)
         with self.assertRaises(SchemaValidateError):
             QuaRotSelfCheckProcessorConfig(block_size=3)
         with self.assertRaises(SchemaValidateError):
             QuaRotSelfCheckProcessorConfig(atol=-1.0)
+        with self.assertRaises(SchemaValidateError):
+            QuaRotSelfCheckProcessorConfig(dummy_sequence_length=0)
+
+    def test_build_dummy_inputs_for_token_and_hidden_state_models(self):
+        token_inputs = build_dummy_inputs(TinyDeepSeekModel(), batch_size=2, sequence_length=3)
+        hidden_inputs = build_dummy_inputs(TinyModel(), batch_size=2, sequence_length=3)
+
+        self.assertEqual(token_inputs["input_ids"].shape, (2, 3))
+        self.assertEqual(token_inputs["attention_mask"].shape, (2, 3))
+        self.assertEqual(hidden_inputs["hidden_states"].shape, (2, 3, 4))
+
+    def test_processor_rejects_online_rotation(self):
+        with self.assertRaises(UnsupportedError):
+            QuaRotSelfCheckProcessor(
+                TinyDeepSeekModel(),
+                QuaRotSelfCheckProcessorConfig(online=True),
+                TinyDeepSeekQuaRotAdapter(),
+            )
 
 
 class TestQuaRotSelfCheckProcessor(unittest.TestCase):
@@ -185,13 +208,15 @@ class TestQuaRotSelfCheckProcessor(unittest.TestCase):
         self.assertIn("model.layers.0.self_attn.o_proj", summary["targets"])
 
     def test_processor_records_missing_targets(self):
+        model = TinyDeepSeekModel()
         config = QuaRotSelfCheckProcessorConfig(
             expected_targets=[
                 "model.layers.0.self_attn.q_a_proj",
                 "model.layers.0.self_attn.missing_proj",
-            ]
+            ],
+            compare_targets=["model.layers.0.self_attn.q_a_proj"],
         )
-        processor = QuaRotSelfCheckProcessor(self.model, config, self.adapter)
+        processor = QuaRotSelfCheckProcessor(model, config, TinyDeepSeekQuaRotAdapter())
         ctx = LocalDictContext(enable_debug=True)
 
         with ContextManager(ctx):
@@ -203,14 +228,18 @@ class TestQuaRotSelfCheckProcessor(unittest.TestCase):
         self.assertEqual(namespace.debug["commands"][0]["side"], "right")
 
     def test_processor_can_fail_on_missing_targets(self):
+        model = TinyDeepSeekModel()
+        original_embedding = torch.clone(model.model.embed_tokens.weight)
         config = QuaRotSelfCheckProcessorConfig(
             expected_targets=["model.layers.0.self_attn.missing_proj"],
+            compare_targets=["model.layers.0.self_attn.q_a_proj"],
             fail_on_missing=True,
         )
-        processor = QuaRotSelfCheckProcessor(self.model, config, self.adapter)
+        processor = QuaRotSelfCheckProcessor(model, config, TinyDeepSeekQuaRotAdapter())
 
         with self.assertRaises(SchemaValidateError):
             processor.pre_run()
+        self.assertTrue(torch.equal(model.model.embed_tokens.weight, original_embedding))
 
     def test_processor_rejects_adapter_without_quarot_interface(self):
         with self.assertRaises(UnsupportedError):
@@ -220,11 +249,10 @@ class TestQuaRotSelfCheckProcessor(unittest.TestCase):
         config = QuaRotSelfCheckProcessorConfig(atol=0.0, rtol=0.0)
         processor = QuaRotSelfCheckProcessor(self.model, config, self.adapter)
         reference = torch.tensor([[1.0, 2.0, 3.0, 4.0]], dtype=torch.float32)
-        rotated = reference.matmul(self.adapter.rot.transpose(-1, -2))
 
         result = processor.check_hidden_states(
             {"model.layers.0.self_attn.q_a_proj": reference},
-            {"model.layers.0.self_attn.q_a_proj": rotated},
+            {"model.layers.0.self_attn.q_a_proj": reference.clone()},
         )
 
         self.assertTrue(result["passed"])
@@ -236,7 +264,7 @@ class TestQuaRotSelfCheckProcessor(unittest.TestCase):
             rtol=0.0,
         )
         processor = QuaRotSelfCheckProcessor(self.model, config, self.adapter)
-        reference_model, rotated_model = build_tiny_models(self.adapter.rot)
+        reference_model, rotated_model = build_tiny_models(torch.eye(4))
 
         result = processor.check_models_hidden_states(
             reference_model,
@@ -315,15 +343,30 @@ class TestQuaRotHiddenStateCheck(unittest.TestCase):
 
         self.assertTrue(torch.allclose(recovered, expected))
 
-    def test_check_hidden_states_reports_missing_rotation(self):
+    def test_generic_comparator_supports_algorithm_specific_normalizer(self):
+        target = "linear"
+        reference = torch.tensor([[1.0, 2.0]])
+        processed = reference * 2
+
+        result = compare_hidden_states(
+            {target: reference},
+            {target: processed},
+            output_normalizer=lambda _target, output: output / 2,
+            atol=0.0,
+            rtol=0.0,
+        )
+
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["checked_targets"], 1)
+
+    def test_check_hidden_states_compares_unrotated_layer_directly(self):
         result = check_quarot_hidden_states(
             {"model.layers.0.self_attn.q_a_proj": self.hidden_state},
             {"model.layers.0.self_attn.q_a_proj": self.hidden_state},
             [],
         )
 
-        self.assertFalse(result["passed"])
-        self.assertEqual(result["anomalies"][0]["reason"], "missing_rotation")
+        self.assertTrue(result["passed"])
 
     def test_check_hidden_states_reports_mismatch(self):
         command = RotateCommand(
@@ -346,10 +389,10 @@ class TestQuaRotHiddenStateCheck(unittest.TestCase):
         second_rot = torch.diag(torch.tensor([1.0, -1.0, 1.0, -1.0]))
         target = "model.layers.0.self_attn.q_a_proj"
         commands = [
-            RotateCommand(target=target, rot=first_rot, side=RotSide.RIGHT),
-            RotateCommand(target=target, rot=second_rot, side=RotSide.RIGHT),
+            RotateCommand(target=target, rot=first_rot, side=RotSide.LEFT),
+            RotateCommand(target=target, rot=second_rot, side=RotSide.LEFT),
         ]
-        rotated = self.hidden_state.matmul(first_rot.transpose(-1, -2)).matmul(second_rot.transpose(-1, -2))
+        rotated = self.hidden_state.matmul(first_rot).matmul(second_rot)
 
         result = check_quarot_hidden_states(
             {target: self.hidden_state},
@@ -361,7 +404,7 @@ class TestQuaRotHiddenStateCheck(unittest.TestCase):
 
         self.assertTrue(result["passed"])
         self.assertEqual(result["checked"], 1)
-        self.assertEqual(result["checks"][0]["side"], ["right", "right"])
+        self.assertEqual(result["checks"][0]["side"], ["left", "left"])
 
     def test_check_models_hidden_states_reports_missing_configured_target(self):
         reference_model, rotated_model = build_tiny_models(self.rot)
@@ -386,6 +429,8 @@ class TestQuaRotHiddenStateCheck(unittest.TestCase):
 
     def test_collect_linear_hidden_states_runs_dummy_forward_and_filters_targets(self):
         reference_model, _ = build_tiny_models(self.rot)
+        reference_model.train()
+        reference_model.model.layers[0].self_attn.q_a_proj.eval()
         result = collect_linear_hidden_states(
             reference_model,
             torch.tensor([[1.0, 2.0, 3.0, 4.0]], dtype=torch.float32),
@@ -394,6 +439,10 @@ class TestQuaRotHiddenStateCheck(unittest.TestCase):
 
         self.assertEqual(list(result), ["model.layers.0.self_attn.q_a_proj"])
         self.assertTrue(torch.allclose(result["model.layers.0.self_attn.q_a_proj"], self.hidden_state[:1]))
+        self.assertTrue(reference_model.training)
+        self.assertFalse(reference_model.model.layers[0].self_attn.q_a_proj.training)
+        self.assertTrue(reference_model.model.layers[0].self_attn.o_proj.training)
+        self.assertEqual(len(reference_model.model.layers[0].self_attn.q_a_proj._forward_hooks), 0)
 
     def test_check_models_hidden_states_reports_theoretical_anomaly_target(self):
         reference_model, rotated_model = build_tiny_models(self.rot)
@@ -444,26 +493,19 @@ class TestDeepSeekQuaRotSelfCheckTargets(unittest.TestCase):
         self.assertIn("model.layers.0.self_attn.o_proj", summary["targets"])
         self.assertIn("model.layers.0.self_attn.kv_b_proj", summary["targets"])
 
-    def test_deepseek_missing_quarot_config_reports_theoretical_target(self):
-        commands = build_deepseek_tiny_commands()
+    def test_deepseek_command_list_does_not_claim_runtime_failure_without_execution_mismatch(self):
         target = "model.layers.0.self_attn.q_a_proj"
-        commands_without_target = [command for command in commands if command.target != target]
         reference_model, rotated_model = build_tiny_models(torch.eye(4))
-        dummy_logger = DummyLogger()
 
-        with patch("msmodelslim.processor.quarot.offline_quarot.self_check.get_logger", return_value=dummy_logger):
-            result = check_models_hidden_states(
-                reference_model,
-                rotated_model,
-                torch.tensor([[1.0, 2.0, 3.0, 4.0]], dtype=torch.float32),
-                commands_without_target,
-                compare_targets=[target],
-            )
+        result = check_models_hidden_states(
+            reference_model,
+            rotated_model,
+            torch.tensor([[1.0, 2.0, 3.0, 4.0]], dtype=torch.float32),
+            [],
+            compare_targets=[target],
+        )
 
-        self.assertFalse(result["passed"])
-        self.assertEqual(result["anomalies"], [{"target": target, "reason": "missing_rotation"}])
-        self.assertEqual(dummy_logger.warnings[0][1], target)
-        self.assertEqual(dummy_logger.warnings[0][2], "missing_rotation")
+        self.assertTrue(result["passed"])
 
     def test_deepseek_limited_compare_scope_ignores_out_of_scope_target(self):
         commands = build_deepseek_tiny_commands()
@@ -471,7 +513,7 @@ class TestDeepSeekQuaRotSelfCheckTargets(unittest.TestCase):
         q_command = next(
             command for command in commands if command.target == compare_target and command.side == RotSide.RIGHT
         )
-        reference_model, rotated_model = build_tiny_models(q_command.rot)
+        reference_model, rotated_model = build_tiny_models(torch.eye(4))
 
         result = check_models_hidden_states(
             reference_model,
@@ -486,6 +528,287 @@ class TestDeepSeekQuaRotSelfCheckTargets(unittest.TestCase):
         self.assertTrue(result["passed"])
         self.assertEqual(result["checked"], 1)
         self.assertEqual(result["checks"][0]["target"], compare_target)
+
+
+class TinyDeepSeekAttention(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.q_a_proj = nn.Linear(32, 32, bias=False)
+        self.q_b_proj = nn.Linear(32, 32, bias=False)
+
+    def forward(self, hidden_states):
+        return self.q_b_proj(self.q_a_proj(hidden_states))
+
+
+class TinyDeepSeekLayer(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.self_attn = TinyDeepSeekAttention()
+
+    def forward(self, hidden_states):
+        return self.self_attn(hidden_states)
+
+
+class TinyDeepSeekBody(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.embed_tokens = nn.Embedding(64, 32)
+        self.layers = nn.ModuleList([TinyDeepSeekLayer()])
+
+    def forward(self, input_ids):
+        return self.layers[0](self.embed_tokens(input_ids))
+
+
+class TinyDeepSeekModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.model = TinyDeepSeekBody()
+        self.config = Mock(vocab_size=64, hidden_size=32)
+
+        with torch.no_grad():
+            self.model.embed_tokens.weight.copy_(torch.arange(2048, dtype=torch.float32).reshape(64, 32) / 2048)
+            self.model.layers[0].self_attn.q_a_proj.weight.copy_(torch.eye(32))
+            self.model.layers[0].self_attn.q_b_proj.weight.copy_(torch.eye(32))
+
+    def forward(self, input_ids, attention_mask=None):
+        return self.model(input_ids)
+
+
+class TinyDeepSeekQuaRotAdapter(QuaRotInterface):
+    def __init__(
+        self,
+        *,
+        omit_embedding_right=False,
+        omit_q_a_right=False,
+        omit_q_a_left=False,
+        omit_q_b_right=False,
+    ):
+        self.omit_embedding_right = omit_embedding_right
+        self.omit_q_a_right = omit_q_a_right
+        self.omit_q_a_left = omit_q_a_left
+        self.omit_q_b_right = omit_q_b_right
+        self.config = Mock(
+            num_hidden_layers=1,
+            first_k_dense_replace=1,
+            n_routed_experts=0,
+            hidden_size=32,
+            q_lora_rank=32,
+            v_head_dim=32,
+            kv_lora_rank=32,
+            qk_nope_head_dim=16,
+            qk_rope_head_dim=16,
+        )
+
+    def get_ln_fuse_map(self):
+        return {}, {}
+
+    def get_bake_names(self):
+        return [], []
+
+    def get_rotate_map(self, block_size):
+        pre_run, rotate_pairs, _ = get_rotate_map(
+            self.config,
+            block_size,
+            num_hidden_layers=1,
+        )
+        model_rot = rotate_pairs["rot"]
+        lora_rot = rotate_pairs["rot_b_proj"]
+        filtered_pre_right = {}
+        if not self.omit_embedding_right:
+            filtered_pre_right["model.embed_tokens"] = pre_run.right_rot["model.embed_tokens"]
+        filtered_pre_run = self.RotatePair(left_rot={}, right_rot=filtered_pre_right)
+        filtered_model_right = {}
+        if not self.omit_q_a_right:
+            filtered_model_right["model.layers.0.self_attn.q_a_proj"] = model_rot.right_rot[
+                "model.layers.0.self_attn.q_a_proj"
+            ]
+        filtered_model_rot = self.RotatePair(
+            left_rot={},
+            right_rot=filtered_model_right,
+        )
+        filtered_lora_left = {}
+        if not self.omit_q_a_left:
+            filtered_lora_left["model.layers.0.self_attn.q_a_proj"] = lora_rot.left_rot[
+                "model.layers.0.self_attn.q_a_proj"
+            ]
+        filtered_lora_right = {}
+        if not self.omit_q_b_right:
+            filtered_lora_right["model.layers.0.self_attn.q_b_proj"] = lora_rot.right_rot[
+                "model.layers.0.self_attn.q_b_proj"
+            ]
+        filtered_lora_rot = self.RotatePair(
+            left_rot=filtered_lora_left,
+            right_rot=filtered_lora_right,
+        )
+        return [filtered_pre_run], [filtered_model_rot, filtered_lora_rot]
+
+
+def run_data_free_processor(processor, model):
+    request = BatchProcessRequest(name="", module=model, datas=[((), {})], outputs=None)
+    processor.pre_run()
+    processor.preprocess(request)
+    processor.process(request)
+    processor.postprocess(request)
+    processor.post_run()
+
+
+class TestQuaRotSelfCheckLifecycle(unittest.TestCase):
+    def test_right_rotation_does_not_inverse_transform_linear_output(self):
+        target = "linear"
+        hidden_state = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
+        command = RotateCommand(target=target, rot=torch.flip(torch.eye(4), dims=[0]), side=RotSide.RIGHT)
+
+        result = check_quarot_hidden_states(
+            {target: hidden_state},
+            {target: hidden_state.clone()},
+            [command],
+            atol=0.0,
+            rtol=0.0,
+        )
+
+        self.assertTrue(result["passed"])
+
+    def test_processor_wraps_real_quarot_and_runs_automatic_dummy_check(self):
+        model = TinyDeepSeekModel()
+        adapter = TinyDeepSeekQuaRotAdapter()
+        config = QuaRotSelfCheckProcessorConfig(
+            compare_targets=["model.layers.0.self_attn.*"],
+            atol=1e-6,
+            rtol=1e-6,
+        )
+        processor = QuaRotSelfCheckProcessor(model, config, adapter)
+        dummy_inputs = {"input_ids": torch.tensor([[1, 2, 3, 4]])}
+        reference_output = model(**dummy_inputs).detach().clone()
+
+        with patch.object(adapter, "get_rotate_map", wraps=adapter.get_rotate_map) as get_rotate_map_mock:
+            run_data_free_processor(processor, model)
+
+        self.assertTrue(processor.result["passed"])
+        self.assertEqual(processor.result["checked_targets"], 2)
+        self.assertEqual(get_rotate_map_mock.call_count, 1)
+        self.assertTrue(torch.allclose(model(**dummy_inputs), reference_output, atol=1e-6, rtol=1e-6))
+
+    def test_deepseek_missing_right_rotation_reports_theoretical_structure(self):
+        model = TinyDeepSeekModel()
+        adapter = TinyDeepSeekQuaRotAdapter(omit_q_b_right=True)
+        config = QuaRotSelfCheckProcessorConfig(
+            compare_targets=["model.layers.0.self_attn.*"],
+            atol=1e-6,
+            rtol=1e-6,
+        )
+        processor = QuaRotSelfCheckProcessor(model, config, adapter)
+
+        run_data_free_processor(processor, model)
+
+        self.assertFalse(processor.result["passed"])
+        self.assertEqual(processor.result["anomalies"][0]["target"], "model.layers.0.self_attn.q_b_proj")
+        self.assertEqual(processor.result["anomalies"][0]["reason"], "hidden_state_mismatch")
+
+    def test_deepseek_deleted_rotation_reports_theoretical_first_mismatch(self):
+        cases = [
+            ({"omit_embedding_right": True}, "model.layers.0.self_attn.q_a_proj"),
+            ({"omit_q_a_right": True}, "model.layers.0.self_attn.q_a_proj"),
+            ({"omit_q_a_left": True}, "model.layers.0.self_attn.q_b_proj"),
+            ({"omit_q_b_right": True}, "model.layers.0.self_attn.q_b_proj"),
+        ]
+        for adapter_options, expected_target in cases:
+            with self.subTest(adapter_options=adapter_options):
+                model = TinyDeepSeekModel()
+                processor = QuaRotSelfCheckProcessor(
+                    model,
+                    QuaRotSelfCheckProcessorConfig(
+                        compare_targets=["model.layers.0.self_attn.*"],
+                        atol=1e-6,
+                        rtol=1e-6,
+                    ),
+                    TinyDeepSeekQuaRotAdapter(**adapter_options),
+                )
+
+                run_data_free_processor(processor, model)
+
+                self.assertFalse(processor.result["passed"])
+                self.assertEqual(processor.result["anomalies"][0]["target"], expected_target)
+
+    def test_dtype_aware_tolerance_accepts_valid_bfloat16_rotation(self):
+        model = TinyDeepSeekModel().to(torch.bfloat16)
+        processor = QuaRotSelfCheckProcessor(
+            model,
+            QuaRotSelfCheckProcessorConfig(compare_targets=["model.layers.0.self_attn.*"]),
+            TinyDeepSeekQuaRotAdapter(),
+        )
+
+        run_data_free_processor(processor, model)
+
+        expected_tolerance = 2 * torch.finfo(torch.bfloat16).eps
+        self.assertTrue(processor.result["passed"])
+        self.assertEqual(processor.result["atol"], expected_tolerance)
+        self.assertEqual(processor.result["rtol"], expected_tolerance)
+        self.assertGreater(max(check["max_abs_diff"] for check in processor.result["checks"]), 1e-5)
+
+    def test_dtype_aware_tolerance_still_reports_bfloat16_missing_rotation(self):
+        model = TinyDeepSeekModel().to(torch.bfloat16)
+        processor = QuaRotSelfCheckProcessor(
+            model,
+            QuaRotSelfCheckProcessorConfig(compare_targets=["model.layers.0.self_attn.*"]),
+            TinyDeepSeekQuaRotAdapter(omit_q_b_right=True),
+        )
+
+        run_data_free_processor(processor, model)
+
+        self.assertFalse(processor.result["passed"])
+        self.assertEqual(processor.result["anomalies"][0]["target"], "model.layers.0.self_attn.q_b_proj")
+        self.assertGreater(processor.result["anomalies"][0]["max_abs_diff"], processor.result["atol"])
+
+    def test_processor_records_result_in_context(self):
+        model = TinyDeepSeekModel()
+        processor = QuaRotSelfCheckProcessor(
+            model,
+            QuaRotSelfCheckProcessorConfig(compare_targets=["model.layers.0.self_attn.*"]),
+            TinyDeepSeekQuaRotAdapter(),
+        )
+        context = LocalDictContext(enable_debug=True)
+
+        with ContextManager(context):
+            run_data_free_processor(processor, model)
+
+        namespace = context[SELF_CHECK_CONTEXT_NAMESPACE]
+        self.assertTrue(namespace.state["result"]["passed"])
+        self.assertEqual(namespace.state["compare_targets"], processor.target_names)
+        self.assertGreater(len(namespace.debug["commands"]), 0)
+
+    def test_fail_on_mismatch_raises_after_result_is_available(self):
+        model = TinyDeepSeekModel()
+        processor = QuaRotSelfCheckProcessor(
+            model,
+            QuaRotSelfCheckProcessorConfig(
+                compare_targets=["model.layers.0.self_attn.*"],
+                fail_on_mismatch=True,
+            ),
+            TinyDeepSeekQuaRotAdapter(omit_q_b_right=True),
+        )
+
+        with self.assertRaises(UnexpectedError):
+            run_data_free_processor(processor, model)
+
+        self.assertIsNotNone(processor.result)
+        self.assertFalse(processor.result["passed"])
+
+    def test_repeated_linear_invocations_are_compared_individually(self):
+        target = "shared_linear"
+        reference = [torch.zeros(1, 4), torch.ones(1, 4)]
+        rotated = [reference[0].clone(), reference[1] + 1.0]
+
+        result = check_quarot_hidden_states(
+            {target: reference},
+            {target: rotated},
+            [],
+            atol=0.0,
+            rtol=0.0,
+        )
+
+        self.assertEqual(result["checked"], 2)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["anomalies"][0]["invocation"], 1)
 
 
 if __name__ == "__main__":

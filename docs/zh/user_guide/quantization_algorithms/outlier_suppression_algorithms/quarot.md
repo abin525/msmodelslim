@@ -182,40 +182,60 @@ spec:
 
 ### 离线自检配置
 
-QuaRot提供`quarot_self_check`处理器，用于在不修改模型权重的情况下读取适配器的旋转映射，检查期望旋转目标是否存在，并把旋转目标摘要写入Context。该能力适合在适配DeepSeek-V3/R1等模型时快速发现`get_rotate_map`漏配、目标名拼写错误或旋转方向异常等问题。
+QuaRot提供`quarot_self_check`包装处理器。该处理器会先用自构建dummy数据执行一次模型前向并采集线性层输出，再调用正式的离线`QuaRotProcessor`处理模型，处理完成后使用相同dummy数据重新前向并逐层比较结果。当输出不一致时，日志会给出模型结构名称、调用序号、异常原因和最大绝对误差。
+
+`quarot_self_check`继承普通`quarot`的离线处理参数，并在内部执行完整QuaRot流程。因此使用自检时，应以`quarot_self_check`替换原来的`quarot`配置，不能同时配置两个处理器，避免模型权重被重复旋转。自检仅支持`online: False`。
 
 YAML配置示例如下：
 
 ```yaml
 spec:
   process:
-    - type: "quarot_self_check"          # 固定为 `quarot_self_check`，用于指定QuaRot离线自检处理器。
-      block_size: -1                     # 与QuaRot处理器保持一致，取值范围为-1或大于0的2的幂。
+    - type: "quarot_self_check"          # 固定为 `quarot_self_check`，替代普通 `quarot` 处理器。
+      online: False                      # 离线自检固定关闭在线旋转。
+      block_size: -1                     # 与QuaRot处理器含义一致。
+      export_extra_info: True            # 与QuaRot处理器含义一致，控制是否导出全局旋转信息。
       expected_targets:                  # 可选，列出必须出现在旋转映射中的模块名。
         - "model.layers.0.self_attn.q_a_proj"
         - "model.layers.0.self_attn.o_proj"
-      compare_targets:                   # 可选，限定需要采集并对比hidden state的线性层范围。
-        - "model.layers.0.self_attn.q_a_proj"
-      fail_on_missing: True              # 为True时，如果expected_targets中存在漏配目标，则直接报错。
-      atol: 1.0e-5                       # hidden state反旋转比对的绝对误差阈值。
-      rtol: 1.0e-5                       # hidden state反旋转比对的相对误差阈值。
+      compare_targets:                   # 可选，支持精确名称和glob表达式；为空时检查dummy前向实际执行的全部线性层。
+        - "model.layers.0.self_attn.*"
+      fail_on_missing: True              # 目标或范围不存在时是否中止。
+      fail_on_mismatch: True             # hidden states不一致时是否中止。
+      dummy_batch_size: 1                # dummy数据batch大小。
+      dummy_sequence_length: 4           # dummy数据序列长度。
+      dummy_seed: 1234                   # 两次前向使用的确定性随机种子。
+      atol: 1.0e-5                       # 可选，显式指定输出对比的绝对误差阈值。
+      rtol: 1.0e-5                       # 可选，显式指定输出对比的相对误差阈值。
 ```
 
 字段说明如下：
 
-| 字段名           | 作用             | 类型            | 说明                                           | 默认值                  |
-|---------------|----------------|---------------|----------------------------------------------|----------------------|
-| type          | 处理器类型标识        | `string`      | 固定值，用于标识这是QuaRot离线自检处理器                    | `"quarot_self_check"` |
-| block_size    | 旋转矩阵的对角块大小     | `int`         | 与QuaRot处理器含义一致，取值范围为-1或大于0的2的幂             | `-1`                 |
-| expected_targets | 期望旋转目标列表       | `array[string]` | 可选，填写必须由适配器返回的模块名，用于定位漏配目标                | `[]`                 |
-| compare_targets | hidden state对比范围    | `array[string]` | 可选，填写需要采集并对比的线性层模块名；为空时默认按QuaRot旋转目标采集 | `[]`                 |
-| fail_on_missing | 漏配时是否报错        | `bool`        | 为True时，发现`expected_targets`漏配会抛出异常；为False时仅记录告警 | `False`              |
-| atol          | 绝对误差阈值         | `float`       | 用于`check_quarot_hidden_states`反旋转比对                | `1.0e-5`             |
-| rtol          | 相对误差阈值         | `float`       | 用于`check_quarot_hidden_states`反旋转比对                | `1.0e-5`             |
+| 字段名 | 作用 | 类型 | 说明 | 默认值 |
+|---|---|---|---|---|
+| type | 处理器类型标识 | `string` | 固定值，用于标识QuaRot离线自检包装处理器 | `"quarot_self_check"` |
+| online | 在线旋转开关 | `bool` | 自检仅支持`False` | `False` |
+| block_size | 旋转矩阵的对角块大小 | `int` | 与QuaRot处理器含义一致 | `-1` |
+| export_extra_info | 是否导出全局旋转信息 | `bool` | 与QuaRot处理器含义一致 | `True` |
+| expected_targets | 期望旋转目标列表 | `array[string]` | 校验必须出现在适配器旋转映射中的精确模块名 | `[]` |
+| compare_targets | 输出对比范围 | `array[string]` | 支持精确模块名和glob表达式；为空时检查dummy前向实际执行的全部线性层 | `[]` |
+| fail_on_missing | 目标缺失时是否报错 | `bool` | 发现旋转目标缺失或对比表达式未匹配时是否抛出异常 | `False` |
+| fail_on_mismatch | 输出不一致时是否报错 | `bool` | 为`True`时记录完整结果后抛出异常 | `False` |
+| dummy_batch_size | dummy数据batch大小 | `int` | 必须为正整数 | `1` |
+| dummy_sequence_length | dummy数据序列长度 | `int` | 必须为正整数 | `4` |
+| dummy_seed | dummy前向随机种子 | `int` | 两次前向使用相同非负种子 | `1234` |
+| atol | 绝对误差阈值 | `float` | hidden states对比绝对误差阈值；未配置时按实际输出dtype自动推导 | `None` |
+| rtol | 相对误差阈值 | `float` | hidden states对比相对误差阈值；未配置时按实际输出dtype自动推导 | `None` |
 
-如果需要对已采集的hidden state做离线校验，可调用`check_quarot_hidden_states`。该接口会按旋转方向对量化/旋转后的hidden state执行反旋转，并与参考hidden state比较；当旋转配置缺失、hidden state缺失、维度不匹配或反旋转后误差超过阈值时，会在返回结果的`anomalies`字段中给出异常目标和原因，并通过日志输出异常点位。
+自检会从模型`forward`签名和`config`推断dummy输入。常见LLM会生成`input_ids`和`attention_mask`；直接接收`hidden_states`的模型会生成确定性的浮点Tensor。两次前向均使用相同数据和随机种子，并保持模型原有train/eval状态。
 
-如果需要使用自构建dummy数据执行前向并采集线性层输出，可调用`check_models_hidden_states`。该接口会基于`compare_targets`或QuaRot旋转目标注册线性层forward hook，分别运行参考模型和QuaRot处理后模型的dummy前向，再执行反旋转对比，适合在接入DeepSeek-V3/R1等模型时缩短“生成权重后再接推理框架验证”的排查链路。若`compare_targets`中配置的模块未被采集到，接口会返回`missing_reference_hidden_state`或`missing_rotated_hidden_state`异常，避免配置错误时误判为通过。
+默认误差阈值按处理前实际采集到的hidden states dtype自动推导，计算方式为`max(1.0e-5, 2 * torch.finfo(dtype).eps)`，避免BF16/FP16正常舍入误差被误报。实际使用的`atol`和`rtol`会写入自检结果；如需固定或更严格的阈值，可在YAML中显式配置。
+
+线性层右旋改变的是输入坐标，正确补偿后该线性层输出应直接与处理前一致；线性层左旋会改变输出坐标，因此只对`LEFT`命令按逆序执行输出反旋转。自检不会把`RIGHT`矩阵错误地作用在线性层输出上。同一线性层被多次调用时，会逐次采集和比较，异常结果包含`invocation`字段。
+
+运行结果写入Context的`quarot_self_check.state.result`，旋转摘要、缺失目标、未匹配范围、未执行目标和实际对比目标也会写入同一命名空间。开启debug Context后，还会记录旋转命令的目标、方向和矩阵形状。
+
+如需在独立代码中复用，可调用`build_dummy_inputs`、`collect_linear_hidden_states`、`compare_hidden_states`和`check_models_hidden_states`。其中`compare_hidden_states`接受算法自定义的输出归一化函数，其他离群值抑制算法无需依赖QuaRot命令即可复用dummy构造、采集和逐调用比较框架。
 
 自检能力的本地验证范围和复验命令可参考[QuaRot离线自检自验报告](./quarot_self_check_test_report.md)。
 
