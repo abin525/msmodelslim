@@ -116,10 +116,11 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             block_name=request.name,
             device=torch.device(param_device),
         )
-        teacher_outputs = self._forward_capture.capture_and_cleanup(
-            request,
-            policy=ForwardCapturePolicy.preprocess_default(),
-        )
+        with torch.no_grad():
+            teacher_outputs = self._forward_capture.capture_and_cleanup(
+                request,
+                policy=ForwardCapturePolicy.preprocess_default(),
+            )
         ctx.teacher_outputs = teacher_outputs
         ctx.pipeline_outputs = list(teacher_outputs)
         get_logger().info(
@@ -184,10 +185,15 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
                 "block %s: running forward pass with quantized input",
                 request.name,
             )
-            self._propagation_outputs = self._forward_capture.capture_to_request(
-                request,
-                policy=ForwardCapturePolicy.quanted_input_default(),
-            )
+            with torch.no_grad():
+                quant_outputs = self._forward_capture.capture(
+                    request,
+                    policy=ForwardCapturePolicy.quanted_input_default(),
+                )
+            # 仅保留 detached hidden，避免持有完整 forward 输出与 autograd 图（对齐 autoround）
+            self._propagation_outputs = [
+                self._handler.propagation_hidden(o) for o in quant_outputs
+            ]
             get_logger().debug(
                 "block %s: generated %d quantized outputs for next layer",
                 request.name,

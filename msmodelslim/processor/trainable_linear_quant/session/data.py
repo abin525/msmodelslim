@@ -115,10 +115,22 @@ class TLQBlockDataHandler(ABC):
         datas: MutableSequence[BlockInput],
         propagation_outputs: List[BlockOutput],
     ) -> None:
-        """用上一层量化输出替换当前 block 各 sample 的主输入 hidden states。"""
+        """用上一层量化输出替换当前 block 各 sample 的主输入 hidden states."""
         for data, out in zip(datas, propagation_outputs):
-            hidden = self.capture_for_propagation(out)
+            hidden = self.propagation_hidden(out)
             self.inject_hidden_states(data, hidden)
+
+    def propagation_hidden(self, out: BlockOutput) -> torch.Tensor:
+        """Extract detached hidden states for layer-to-layer propagation."""
+        if isinstance(out, torch.Tensor):
+            hidden = out
+        else:
+            hidden = self.capture_for_propagation(out)
+        if not isinstance(hidden, torch.Tensor):
+            raise TypeError(
+                f"Propagation output must resolve to a tensor, got {type(hidden).__name__}"
+            )
+        return hidden.detach()
 
     def format_capture_outputs(self, outputs: List[BlockOutput]) -> List[BlockOutput]:
         """前向捕获后规范化输出列表（默认原样返回）。"""

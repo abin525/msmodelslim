@@ -134,6 +134,8 @@ class BlockLossEvaluator:
 
         output_q_raw = to_device(output_q_raw, device)
         teacher_on_device = to_device(teacher_output, device)
+        if isinstance(teacher_on_device, torch.Tensor):
+            teacher_on_device = teacher_on_device.detach()
 
         tensor_pairs = loss_tensor_pairs(self._handler, output_q_raw, teacher_on_device)
         loss_mask = self._handler.get_loss_mask(block_input, tensor_pairs[0][0])
