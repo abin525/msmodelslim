@@ -4,12 +4,13 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, MutableSequence, Optional, Tuple
+from typing import Any, Dict, Iterator, List, MutableSequence, Optional, Sequence, Tuple
 
 import torch
 
 BlockInput = Tuple[Tuple[Any, ...], Dict[str, Any]]
 BlockOutput = Any
+TrainingAccumulateSlot = Sequence[Tuple[BlockInput, BlockOutput]]
 
 
 class TLQBlockDataHandler(ABC):
@@ -47,14 +48,43 @@ class TLQBlockDataHandler(ABC):
     ) -> BlockInput:
         """将多个 sample 拼成一个 batch 的 ``BlockInput``。
 
-        Args:
-            samples: 待拼接的 sample 列表
-
-        Returns:
-            拼接后的 ``BlockInput``
+        默认实现仅返回第一个 sample；子类可重写以做真实 batch 拼接。
         """
         args, kwargs = samples[0]
         return args, kwargs
+
+    def iter_accumulate_slots(
+        self,
+        all_datas: List[BlockInput],
+        teacher_outputs: List[BlockOutput],
+        indices: torch.Tensor,
+        *,
+        batch_size: int,
+        gradient_accumulate_steps: int,
+    ) -> Iterator[TrainingAccumulateSlot]:
+        """按梯度累加步划分训练 slot，保证每个 sample 与 teacher 对齐。
+
+        每个 slot 对应一次 ``loss.backward``（trainer 侧对一个 slot 内多 sample 取均值）。
+        单 sample 时 slot 长度为 1；多 sample 且未实现 batch 时逐 sample 产出配对。
+        """
+        gas = max(gradient_accumulate_steps, 1)
+        idx_list = [int(i) for i in indices.detach().cpu().flatten().tolist()]
+        if not idx_list:
+            idx_list = [0]
+
+        for step in range(gas):
+            start = step * batch_size
+            step_indices = idx_list[start : start + batch_size]
+            if not step_indices:
+                step_indices = idx_list[:1]
+
+            if len(step_indices) == 1:
+                j = step_indices[0]
+                yield ((all_datas[j], teacher_outputs[j]),)
+            else:
+                yield tuple(
+                    (all_datas[j], teacher_outputs[j]) for j in step_indices
+                )
 
     def get_loss_mask(
         self,

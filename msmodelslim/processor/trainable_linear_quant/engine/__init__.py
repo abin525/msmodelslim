@@ -26,7 +26,11 @@ from .wrapper import (
     linear_qconfig_should_quantize,
     validate_trainable_linear_qconfig,
 )
-from .trainer import TrainableLinearQuantBlockTrainer
+from .trainer import (
+    BlockLossEvaluator,
+    BlockTrainResult,
+    TrainableLinearQuantBlockTrainer,
+)
 
 __all__ = [
     "MinmaxTuneOpConfig",
@@ -42,6 +46,8 @@ __all__ = [
     "TLQOp",
     "TrainableLinearQuantWrapper",
     "TrainableLinearQuantBlockTrainer",
+    "BlockTrainResult",
+    "BlockLossEvaluator",
     "create_tlq_op",
     "ensure_tlq_kernel_registered",
     "create_tlq_kernel",
