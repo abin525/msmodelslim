@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Dict, List, Tuple
 
 from torch import nn
@@ -19,26 +18,20 @@ from msmodelslim.utils.logging import get_logger
 from .paths import SUPPORTED_LAYER_TYPES
 
 
-def _should_apply_strategy(
+def _strategy_match(
     layer_name: str,
     include_set: ConfigSet,
     exclude_set: ConfigSet,
-    qconfigs: Dict[str, LinearQConfig],
 ) -> bool:
-    included = layer_name in include_set
-    excluded = layer_name in exclude_set
-    should_apply = included and not excluded
+    return layer_name in include_set and layer_name not in exclude_set
 
-    if should_apply and layer_name in qconfigs:
-        original_config = qconfigs[layer_name]
-        get_logger().warning(
-            "Layer '%s' configuration already exists, skipping to preserve original configuration: %s",
-            layer_name,
-            original_config,
-        )
-        return False
 
-    return should_apply
+def _warn_strategy_conflict(layer_name: str, qconfigs: Dict[str, LinearQConfig]) -> None:
+    get_logger().warning(
+        "Layer '%s' configuration already exists, skipping to preserve original configuration: %s",
+        layer_name,
+        qconfigs[layer_name],
+    )
 
 
 def _warning_unmatched_pattern(label: str, config_set: ConfigSet) -> None:
@@ -59,39 +52,20 @@ def _supported_layer_names(model: nn.Module) -> List[str]:
     ]
 
 
-@dataclass(frozen=True)
-class StrategyResolveResult:
-    """Outcome of resolving TLQ strategies against a full model."""
-
-    layer_qconfigs: Dict[str, LinearQConfig]
-    supported_layer_count: int
-    configured_layer_count: int
-    per_strategy_applied: Tuple[int, ...]
-
-
 def resolve_layer_qconfigs(
     model: nn.Module,
     strategies: List[QuantStrategyConfig],
-) -> StrategyResolveResult:
-    """Map ``strategies`` to ``layer_path -> LinearQConfig`` for the full model."""
+) -> Tuple[Dict[str, LinearQConfig], int]:
+    """Map ``strategies`` to per-layer qconfigs; returns ``(layer_qconfigs, supported_layer_count)``."""
     qconfigs: Dict[str, LinearQConfig] = {}
     supported_layers = _supported_layer_names(model)
-
-    get_logger().info(
-        "Found %d supported layers for quantization",
+    get_logger().debug(
+        "Resolving %d strategies against %d supported layers",
+        len(strategies),
         len(supported_layers),
     )
     get_logger().debug("Supported layers: %s", supported_layers)
 
-    if not strategies:
-        raise SchemaValidateError(
-            "strategies field cannot be empty, at least one quantization strategy must be configured",
-            action="Please add at least one QuantStrategyConfig to the strategies field",
-        )
-
-    get_logger().info("Processing %d quantization strategies", len(strategies))
-
-    per_strategy_applied: List[int] = []
     for i, strategy_config in enumerate(strategies):
         get_logger().debug(
             "Processing strategy %d: include=%s, exclude=%s",
@@ -102,31 +76,17 @@ def resolve_layer_qconfigs(
         include_set = ConfigSet(strategy_config.include)
         exclude_set = ConfigSet(strategy_config.exclude)
 
-        strategy_applied_count = 0
         for layer_name in supported_layers:
-            if not _should_apply_strategy(layer_name, include_set, exclude_set, qconfigs):
+            if not _strategy_match(layer_name, include_set, exclude_set):
+                continue
+            if layer_name in qconfigs:
+                _warn_strategy_conflict(layer_name, qconfigs)
                 continue
             qconfigs[layer_name] = strategy_config.qconfig
-            strategy_applied_count += 1
             get_logger().debug("Applied strategy %d to layer '%s'", i, layer_name)
 
-        per_strategy_applied.append(strategy_applied_count)
-        get_logger().info("Strategy %d applied to %d layers", i, strategy_applied_count)
         _warning_unmatched_pattern(f"strategies[{i}].include", include_set)
         _warning_unmatched_pattern(f"strategies[{i}].exclude", exclude_set)
-
-    configured = len(qconfigs)
-    total = len(supported_layers)
-    if total:
-        coverage_pct = 100.0 * configured / total
-        get_logger().info(
-            "TLQ strategy resolution complete: %d/%d linear layers configured (%.1f%%)",
-            configured,
-            total,
-            coverage_pct,
-        )
-    else:
-        get_logger().info("TLQ strategy resolution complete: 0 linear layers in model")
 
     if not qconfigs:
         raise SchemaValidateError(
@@ -137,15 +97,9 @@ def resolve_layer_qconfigs(
             ),
         )
 
-    return StrategyResolveResult(
-        layer_qconfigs=qconfigs,
-        supported_layer_count=total,
-        configured_layer_count=configured,
-        per_strategy_applied=tuple(per_strategy_applied),
-    )
+    return qconfigs, len(supported_layers)
 
 
 __all__ = [
-    "StrategyResolveResult",
     "resolve_layer_qconfigs",
 ]

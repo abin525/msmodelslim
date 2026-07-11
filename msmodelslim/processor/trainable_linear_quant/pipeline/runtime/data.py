@@ -1,113 +1,42 @@
-#!/usr/bin/env python
-# -*- coding: UTF-8 -*-
-
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Iterator, List, MutableSequence, Optional, Sequence, Tuple
+from typing import Any, Dict, List, MutableSequence, Optional, Tuple
 
 import torch
 
 BlockInput = Tuple[Tuple[Any, ...], Dict[str, Any]]
 BlockOutput = Any
-TrainingAccumulateSlot = Sequence[Tuple[BlockInput, BlockOutput]]
 
 
 class TLQBlockDataHandler(ABC):
-    """Block 数据格式处理器，隔离模型差异。
+    """Block 数据格式处理器：提取/注入 hidden states，以及 loss mask。
 
-    子类需实现 ``extract_hidden_states``，并可选择重写 ``batch_datas``。
+    子类需实现四个与模型结构相关的方法；层间传播使用 ``propagate_outputs_to_inputs``。
     """
 
     @abstractmethod
     def extract_hidden_states(self, block_output: BlockOutput) -> torch.Tensor:
-        """从 block forward 的返回值中提取 hidden states tensor。
-
-        Args:
-            block_output: block forward 的返回值
-
-        Returns:
-            hidden states tensor，用于 loss 计算和层间传播
-        """
+        """从 block forward 返回值中提取 hidden states（loss 与层间传播共用）。"""
         ...
 
+    @abstractmethod
     def extract_input_hidden_states(self, block_input: BlockInput) -> torch.Tensor:
-        """从 block 输入中提取主 tensor（通常是 hidden states）。
-
-        Args:
-            block_input: block 的输入 ``(args, kwargs)``
-
-        Returns:
-            主输入 tensor
-        """
+        """从 block 输入 ``(args, kwargs)`` 中提取主 hidden tensor。"""
         ...
 
-    def batch_inputs(
-        self,
-        samples: List[BlockInput],
-    ) -> BlockInput:
-        """将多个 sample 拼成一个 batch 的 ``BlockInput``。
+    @abstractmethod
+    def inject_hidden_states(self, block_input: BlockInput, hidden: torch.Tensor) -> None:
+        """将 hidden states 就地写回 ``block_input``。"""
+        ...
 
-        默认实现仅返回第一个 sample；子类可重写以做真实 batch 拼接。
-        """
-        args, kwargs = samples[0]
-        return args, kwargs
-
-    def iter_accumulate_slots(
-        self,
-        all_datas: List[BlockInput],
-        teacher_outputs: List[BlockOutput],
-        indices: torch.Tensor,
-        *,
-        batch_size: int,
-        gradient_accumulate_steps: int,
-    ) -> Iterator[TrainingAccumulateSlot]:
-        """按梯度累加步划分训练 slot，保证每个 sample 与 teacher 对齐。
-
-        每个 slot 对应一次 ``loss.backward``（trainer 侧对一个 slot 内多 sample 取均值）。
-        单 sample 时 slot 长度为 1；多 sample 且未实现 batch 时逐 sample 产出配对。
-        """
-        gas = max(gradient_accumulate_steps, 1)
-        idx_list = [int(i) for i in indices.detach().cpu().flatten().tolist()]
-        if not idx_list:
-            idx_list = [0]
-
-        for step in range(gas):
-            start = step * batch_size
-            step_indices = idx_list[start : start + batch_size]
-            if not step_indices:
-                step_indices = idx_list[:1]
-
-            if len(step_indices) == 1:
-                j = step_indices[0]
-                yield ((all_datas[j], teacher_outputs[j]),)
-            else:
-                yield tuple(
-                    (all_datas[j], teacher_outputs[j]) for j in step_indices
-                )
-
+    @abstractmethod
     def get_loss_mask(
         self,
         block_input: BlockInput,
         hidden_states: torch.Tensor,
     ) -> torch.Tensor:
-        """获取 loss 计算的有效位置掩码。
-
-        Args:
-            block_input: block 的输入 ``(args, kwargs)``
-            hidden_states: block 输出的 hidden states，shape ``(B, S, D)``
-
-        Returns:
-            bool mask，shape ``(B, S)``，True 表示该位置参与 loss 计算
-        """
-        ...
-
-    def capture_for_propagation(self, block_output: BlockOutput) -> torch.Tensor:
-        """从 block 输出中提取应传给下一 block 的 hidden states。"""
-        return self.extract_hidden_states(block_output)
-
-    def inject_hidden_states(self, block_input: BlockInput, hidden: torch.Tensor) -> None:
-        """将 hidden states 写回 ``block_input``（就地修改，兼容 runner 可变 datas）。"""
+        """返回 shape ``(B, S)`` 的 bool mask，True 表示参与 loss 计算。"""
         ...
 
     def propagate_outputs_to_inputs(
@@ -115,18 +44,9 @@ class TLQBlockDataHandler(ABC):
         datas: MutableSequence[BlockInput],
         propagation_outputs: List[BlockOutput],
     ) -> None:
-        """用上一层量化输出替换当前 block 各 sample 的主输入 hidden states。"""
+        """用上一层输出替换当前 block 各 sample 的主输入 hidden states。"""
         for data, out in zip(datas, propagation_outputs):
-            hidden = self.capture_for_propagation(out)
-            self.inject_hidden_states(data, hidden)
-
-    def format_capture_outputs(self, outputs: List[BlockOutput]) -> List[BlockOutput]:
-        """前向捕获后规范化输出列表（默认原样返回）。"""
-        return list(outputs)
-
-    def restore_request_outputs(self, pipeline_outputs: List[BlockOutput]) -> List[BlockOutput]:
-        """将 pipeline 输出还原为 ``request.outputs`` 形态。"""
-        return list(pipeline_outputs)
+            self.inject_hidden_states(data, self.extract_hidden_states(out))
 
 
 class DefaultTLQBlockDataHandler(TLQBlockDataHandler):
@@ -187,14 +107,19 @@ class DefaultTLQBlockDataHandler(TLQBlockDataHandler):
         return torch.ones((batch_size, seq_len), dtype=torch.bool, device=hidden_states.device)
 
 
-def get_tlq_block_handler(adapter: Optional[object] = None) -> TLQBlockDataHandler:
-    """获取 TLQ block handler。
-
-    如果 adapter 提供了 ``get_tlq_block_handler`` 方法则优先使用，
-    否则返回默认 handler。
-    """
-    if adapter is not None and hasattr(adapter, "get_tlq_block_handler"):
-        handler = adapter.get_tlq_block_handler()
-        if handler is not None:
-            return handler
+def get_tlq_block_data_handler(adapter: Optional[object] = None) -> TLQBlockDataHandler:
+    """从 adapter 解析 TLQ block 数据处理器，否则返回默认实现。"""
+    if adapter is not None and hasattr(adapter, "get_tlq_block_data_handler"):
+        data_handler = adapter.get_tlq_block_data_handler()
+        if data_handler is not None:
+            return data_handler
     return DefaultTLQBlockDataHandler()
+
+
+__all__ = [
+    "BlockInput",
+    "BlockOutput",
+    "DefaultTLQBlockDataHandler",
+    "TLQBlockDataHandler",
+    "get_tlq_block_data_handler",
+]
