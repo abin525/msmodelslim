@@ -24,15 +24,17 @@ from typing import Dict, List, Optional
 import torch
 from torch import nn
 
-from msmodelslim.ir.qal import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.core.quantizer.linear import LinearQConfig
+from msmodelslim.ir.qal import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor
-from msmodelslim.utils.logging import logger_setter, get_logger
+from msmodelslim.utils.logging import logger_setter
 
-from .config import StrategyResolver, TrainableLinearQuantProcessorConfig
-from .phases import BlockFinalizer, BlockSetup
-from .phases.training import build_training_context
-from .session import (
+from .api import TrainableLinearQuantProcessorConfig
+from .pipeline.postprocess import postprocess_block, run_block_training
+from .pipeline.pre_run import prepare_tlq_run
+from .pipeline.preprocess import preprocess_block
+from .pipeline.runtime import (
     BlockForwardCapture,
     BlockOutput,
     BlockTLQContext,
@@ -40,6 +42,7 @@ from .session import (
     TLQBlockDataHandler,
     get_tlq_block_handler,
 )
+from .pipeline.setup import BlockSetup
 
 
 @QABCRegistry.register(dispatch_key=TrainableLinearQuantProcessorConfig, abc_class=AutoSessionProcessor)
@@ -60,44 +63,23 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._train_operation_configs = list(config.operations)
 
         self.device = torch.device("cpu")
-        self.layer_qconfigs = StrategyResolver(model, config.strategies).resolve()
+        self.layer_qconfigs: Dict[str, LinearQConfig] = {}
 
         self._sessions: Dict[str, BlockTLQContext] = {}
         self._propagation_outputs: Optional[List[BlockOutput]] = None
         self._global_adapter_configs: List = []
         self._block_setup: Optional[BlockSetup] = None
-        self._block_finalizer: Optional[BlockFinalizer] = None
         self._handler: TLQBlockDataHandler = get_tlq_block_handler(adapter)
         self._forward_capture = BlockForwardCapture(
             self._handler,
             default_policy=ForwardCapturePolicy.preprocess_default(),
         )
+
     def support_distributed(self) -> bool:
         return False
 
     def pre_run(self) -> None:
-        for n, m in self.model.named_parameters():
-            m.requires_grad_(False)
-        self._global_adapter_configs = self._load_global_adapter_configs()
-        self._block_setup = BlockSetup(
-            model=self.model,
-            operation_configs=self._train_operation_configs,
-            layer_qconfigs=self.layer_qconfigs,
-            train_with_act_quant=self.config.train_with_act_quant,
-            global_adapter_configs=self._global_adapter_configs,
-            adapter=self.adapter,
-            strict_op_install=self.config.strict_op_install,
-        )
-        get_logger().debug(
-            "Loaded %d global adapter subgraph configs",
-            len(self._global_adapter_configs),
-        )
-
-    def _load_global_adapter_configs(self) -> List:
-        if self.adapter is None or not hasattr(self.adapter, "get_adapter_config_for_subgraph"):
-            return []
-        raw = self.adapter.get_adapter_config_for_subgraph()
-        return raw if isinstance(raw, list) else []
+        prepare_tlq_run(self)
 
     def _get_session(self, block_name: str) -> BlockTLQContext:
         ctx = self._sessions.get(block_name)
@@ -108,105 +90,16 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         return ctx
 
     def preprocess(self, request: BatchProcessRequest) -> None:
-        param_device = next(request.module.parameters()).device
-        self.device = str(param_device)
-        self._block_finalizer = BlockFinalizer(self.device)
-
-        ctx = BlockTLQContext(
-            block_name=request.name,
-            device=torch.device(param_device),
-        )
-        teacher_outputs = self._forward_capture.capture_and_cleanup(
-            request,
-            policy=ForwardCapturePolicy.preprocess_default(),
-        )
-        ctx.teacher_outputs = teacher_outputs
-        ctx.pipeline_outputs = list(teacher_outputs)
-        get_logger().info(
-            "block %s: captured %d float teacher outputs",
-            request.name,
-            len(ctx.teacher_outputs),
-        )
-
-        with torch.device(device=self.device):
-            if self._block_setup is None:
-                raise RuntimeError("BlockSetup not initialized; run pre_run first")
-            self._block_setup.setup_block(request.name, request.module, ctx)
-
-        self._sessions[request.name] = ctx
-        BlockForwardCapture._log_npu_mem("AFTER_WRAPPING")
+        preprocess_block(self, request)
 
     def process(self, request: BatchProcessRequest) -> None:
-        BlockForwardCapture._log_npu_mem("BEFORE_TRAINING")
-        ctx = self._get_session(request.name)
-        training = build_training_context(ctx, self.train_config, self._handler)
-
-        all_datas = request.datas
-        get_logger().info(
-            "block %s: starting TLQ training (%d iters, %d samples)",
-            request.name,
-            self.train_config.iters,
-            len(all_datas),
-        )
-
-        if self._propagation_outputs is not None:
-            get_logger().debug(
-                "block %s: injecting quantized input from previous layer",
-                request.name,
-            )
-            self._handler.propagate_outputs_to_inputs(
-                request.datas,
-                self._propagation_outputs,
-            )
-
-        ctx.train_result = training.trainer.train_block(
-            block=request.module,
-            all_datas=all_datas,
-            float_output=ctx.teacher_outputs,
-            device=self.device,
-            optimizer_param_groups=training.optimizer_param_groups,
-            tlq_ops=training.tlq_ops,
-            block_name=request.name,
-        )
+        run_block_training(self, request)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
-        ctx = self._get_session(request.name)
-
-        if self._propagation_outputs is not None:
-            get_logger().debug(
-                "block %s: replacing input with quantized output from previous layer",
-                request.name,
-            )
-            self._handler.propagate_outputs_to_inputs(request.datas, self._propagation_outputs)
-
-        if self.config.enable_quanted_input:
-            get_logger().debug(
-                "block %s: running forward pass with quantized input",
-                request.name,
-            )
-            self._propagation_outputs = self._forward_capture.capture_to_request(
-                request,
-                policy=ForwardCapturePolicy.quanted_input_default(),
-            )
-            get_logger().debug(
-                "block %s: generated %d quantized outputs for next layer",
-                request.name,
-                len(self._propagation_outputs),
-            )
-
-        get_logger().debug(
-            "block %s: applying best parameters and unwrapping",
-            request.name,
-        )
-        if self._block_finalizer is None:
-            self._block_finalizer = BlockFinalizer(self.device)
-        with torch.no_grad(), torch.device(device=self.device):
-            self._block_finalizer.finalize(request.name, request.module, ctx)
-
-        request.outputs = self._handler.restore_request_outputs(ctx.pipeline_outputs)
+        postprocess_block(self, request)
 
     def post_run(self) -> None:
         self._sessions.clear()
         self._propagation_outputs = None
+        self.layer_qconfigs = {}
         self._block_setup = None
-        self._block_finalizer = None
