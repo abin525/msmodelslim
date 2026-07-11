@@ -29,7 +29,7 @@ from msmodelslim.utils.plugin import register_plugin
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.base import FakeQuantStage
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.context import FakeQuantPipelineContext
 from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
-from .base import TLQOp, TLQOpConfig
+from .base import SubgraphTLQOp, TLQOpConfig
 
 SMOOTH_SCALE_KEY = "smooth_scale"
 SMOOTH_SCALE_EPS = 1e-5
@@ -104,7 +104,7 @@ class TrainableSmoothOpConfig(TLQOpConfig):
         return v
 
 
-class TrainableSmoothOp(TLQOp):
+class TrainableSmoothOp(SubgraphTLQOp):
     """可训练 Smooth：训练期 ``W/s``（weight listener）+ ``×s``（forward act transform）；finalize 写入 source 或 hook。"""
 
     PARAM_KEY = SMOOTH_SCALE_KEY
@@ -113,9 +113,10 @@ class TrainableSmoothOp(TLQOp):
     def __init__(
         self,
         config: TrainableSmoothOpConfig,
+        *,
         subgraph: Subgraph,
     ) -> None:
-        super().__init__(config, subgraph)
+        super().__init__(config, subgraph=subgraph)
         if self.subgraph_type not in SMOOTH_SUPPORTED_SUBGRAPH_TYPES:
             raise UnsupportedError(f"TrainableSmoothOp unsupported subgraph_type: {self.subgraph_type!r}")
         if self.subgraph_type != "non-fusion" and smooth_source_module(self.subgraph) is None:

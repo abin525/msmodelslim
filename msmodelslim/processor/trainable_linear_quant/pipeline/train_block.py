@@ -64,12 +64,12 @@ class TLQTrainingContext:
 def build_training_context(
     ctx: BlockTLQContext,
     config: BlockTrainConfig,
-    handler: TLQBlockDataHandler,
+    data_handler: TLQBlockDataHandler,
 ) -> TLQTrainingContext:
     """Assemble trainer and optimizer inputs for one block training run."""
     ops = ctx.require_ops()
     return TLQTrainingContext(
-        trainer=TrainableLinearQuantBlockTrainer(config, handler),
+        trainer=TrainableLinearQuantBlockTrainer(config, data_handler),
         tlq_ops=ops,
         optimizer_param_groups=build_optimizer_param_groups(
             ops,
