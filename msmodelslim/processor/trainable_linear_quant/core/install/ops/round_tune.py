@@ -17,14 +17,13 @@ from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.plugin import register_plugin
 
 from msmodelslim.ir.qal import QDType
-from msmodelslim.core.graph.subgraph_type import LinearSubgraph, Subgraph
-
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.base import FakeQuantStage
+from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.context import FakeQuantContext, kernel_family_from_config
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.int import IntFakeQuantContext, int_max_bound
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.mxfp import MxFakeQuantContext, _mx_format, _reshape_blocks_last_dim
 
-from .base import TLQOp, TLQOpConfig
+from .base import LinearTLQOp, TLQOpConfig
 
 
 class RoundTuneOpConfig(TLQOpConfig):
@@ -60,7 +59,7 @@ def _align_v_to_normed(v: Any, normed: torch.Tensor, weight: torch.Tensor, confi
     return v
 
 
-class RoundTuneOp(TLQOp):
+class RoundTuneOp(LinearTLQOp):
     """对齐 auto-round round tuning：INT 为整型 grid；MXFP 为 ``normed + v``（``quant_mx``）。"""
 
     PARAM_KEY = "value"
@@ -70,18 +69,12 @@ class RoundTuneOp(TLQOp):
     def __init__(
         self,
         config: RoundTuneOpConfig,
-        subgraph: Subgraph,
+        *,
+        layer_path: str,
+        wrapper: TrainableLinearQuantWrapper,
     ) -> None:
-        if not isinstance(subgraph, LinearSubgraph) or not subgraph.linear_name:
-            raise UnsupportedError(
-                "RoundTuneOp requires LinearSubgraph with linear_name"
-            )
-        super().__init__(config, subgraph)
-        if len(self.target_modules) != 1:
-            raise UnsupportedError("RoundTuneOp requires a single linear target")
-        self.layer_path = subgraph.linear_name
-        self.op_id = f"{self.layer_path}.{config.type}"
-        w_kernel = self.target_modules[self.layer_path].w_kernel
+        super().__init__(config, layer_path=layer_path, wrapper=wrapper)
+        w_kernel = wrapper.w_kernel
         self._kernel_family = kernel_family_from_config(w_kernel.config)
         if self._kernel_family not in ("int", "mxfp"):
             raise UnsupportedError(

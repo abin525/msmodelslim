@@ -1,6 +1,3 @@
-#!/usr/bin/env python
-# -*- coding: UTF-8 -*-
-
 """Unified block forward capture for trainable linear quant."""
 
 from __future__ import annotations
@@ -14,7 +11,7 @@ import torch
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.utils.logging import get_logger
 
-from .data import BlockOutput, TLQBlockDataHandler
+from .data import BlockOutput
 
 
 def _output_to_cpu(output: BlockOutput) -> BlockOutput:
@@ -47,10 +44,8 @@ class BlockForwardCapture:
 
     def __init__(
         self,
-        handler: TLQBlockDataHandler,
         default_policy: Optional[ForwardCapturePolicy] = None,
     ) -> None:
-        self._handler = handler
         self._default_policy = default_policy or ForwardCapturePolicy.preprocess_default()
 
     @staticmethod
@@ -92,7 +87,7 @@ class BlockForwardCapture:
         if active.log_device_memory:
             self._log_npu_mem("AFTER_FORWARD")
 
-        return self._handler.format_capture_outputs(outputs)
+        return outputs
 
     def capture_to_request(
         self,
