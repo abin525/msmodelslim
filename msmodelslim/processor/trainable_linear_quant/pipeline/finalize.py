@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import List, Tuple, Union
+from typing import List, Tuple
 
 import torch
 from torch import nn
@@ -25,9 +25,7 @@ def finalize_block(
     block_name: str,
     block: nn.Module,
     ctx: BlockTLQContext,
-    *,
     model: nn.Module,
-    device: Union[str, torch.device],
 ) -> int:
     """Load best params, unwrap wrappers, and export fake-quant IR for one block."""
     ops = list(ctx.require_ops())
@@ -47,7 +45,7 @@ def finalize_block(
 
     unwrapped_count = 0
     for layer_name, orig_layer in unwrapped:
-        with torch.device(device=device):
+        with torch.device(device=ctx.device):
             fake_quantizer = create_fake_quantizer(orig_layer)
             fake_quantizer, hook_count = apply_hook_ir_to_fake_quantizer(
                 orig_layer,
