@@ -1,6 +1,3 @@
-#!/usr/bin/env python
-# -*- coding: UTF-8 -*-
-
 """Unified block forward capture for trainable linear quant."""
 
 from __future__ import annotations

@@ -1,6 +1,3 @@
-#!/usr/bin/env python
-# -*- coding: UTF-8 -*-
-
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -124,9 +121,9 @@ class TLQBlockDataHandler(ABC):
         """前向捕获后规范化输出列表（默认原样返回）。"""
         return list(outputs)
 
-    def restore_request_outputs(self, pipeline_outputs: List[BlockOutput]) -> List[BlockOutput]:
-        """将 pipeline 输出还原为 ``request.outputs`` 形态。"""
-        return list(pipeline_outputs)
+    def restore_request_outputs(self, block_outputs: List[BlockOutput]) -> List[BlockOutput]:
+        """将 block 输出还原为 ``request.outputs`` 形态。"""
+        return list(block_outputs)
 
 
 class DefaultTLQBlockDataHandler(TLQBlockDataHandler):

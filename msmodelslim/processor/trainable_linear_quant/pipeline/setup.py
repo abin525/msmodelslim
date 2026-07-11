@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 import torch
@@ -21,21 +20,26 @@ from msmodelslim.processor.trainable_linear_quant.bootstrap.paths import iter_bl
 from msmodelslim.processor.trainable_linear_quant.core.install.ops import (
     TLQOp,
     TLQOpConfig,
-    create_tlq_op,
+    create_linear_tlq_op,
+    create_subgraph_tlq_op,
+    is_subgraph_op_config,
     load_tlq_op_class,
 )
-from msmodelslim.processor.trainable_linear_quant.core.install.subgraph import partition_op_subgraphs, subgraph_types_for_op_install
+from msmodelslim.processor.trainable_linear_quant.core.install.subgraph import (
+    partition_adapter_subgraphs,
+    subgraph_types_for_op_install,
+)
 from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import (
     TrainableLinearQuantWrapper,
     linear_qconfig_should_quantize,
 )
-from msmodelslim.processor.trainable_linear_quant.pipeline.runtime.context import BlockTLQContext
+
+
+def _linear_install_key(op_type: str, layer_path: str) -> str:
+    return f"{op_type}:linear:{layer_path}"
 
 
 def _subgraph_install_key(op_type: str, subgraph: Subgraph) -> str:
-    linear_name = getattr(subgraph, "linear_name", None)
-    if linear_name:
-        return f"{op_type}:linear:{linear_name}"
     return f"{op_type}:{type(subgraph).__name__}"
 
 
@@ -51,14 +55,6 @@ def adapter_configs_for_block(
         op_config,
         block_name,
     )
-
-
-@dataclass
-class OpInstallResult:
-    ops: List[TLQOp]
-    installed: int
-    skipped: int
-    skip_reasons: List[Tuple[str, str]] = field(default_factory=list)
 
 
 class OpInstallReporter:
@@ -78,7 +74,7 @@ class OpInstallReporter:
         if self._strict:
             raise UnsupportedError(f"strict op install failed for {key}: {reason}")
 
-    def build_result(self, ops: List[TLQOp]) -> OpInstallResult:
+    def finish(self, ops: List[TLQOp]) -> List[TLQOp]:
         skipped = len(self._skip_reasons)
         get_logger().info(
             "TLQ op binding completed: %d installed, %d skipped, %d total instances",
@@ -88,12 +84,7 @@ class OpInstallReporter:
         )
         for key, reason in self._skip_reasons:
             get_logger().debug("  skipped %s: %s", key, reason)
-        return OpInstallResult(
-            ops=ops,
-            installed=self._installed,
-            skipped=skipped,
-            skip_reasons=list(self._skip_reasons),
-        )
+        return ops
 
 
 class BlockSetup:
@@ -104,7 +95,6 @@ class BlockSetup:
         model: nn.Module,
         operation_configs: List[TLQOpConfig],
         layer_qconfigs: Dict[str, LinearQConfig],
-        *,
         train_with_act_quant: bool = False,
         global_adapter_configs: Optional[List] = None,
         adapter: Optional[object] = None,
@@ -117,18 +107,6 @@ class BlockSetup:
         self._global_adapter_configs = global_adapter_configs or []
         self._adapter = adapter
         self._strict_op_install = strict_op_install
-
-    def setup_block(
-        self,
-        block_name: str,
-        block: nn.Module,
-        ctx: BlockTLQContext,
-    ) -> OpInstallResult:
-        ctx.wrappers_by_path = self.wrap_linears(block_name, block)
-        result = self.install_ops(block_name, block, ctx.wrappers_by_path)
-        ctx.ops = result.ops
-        ctx.install_report = result
-        return result
 
     def wrap_linears(
         self,
@@ -173,41 +151,55 @@ class BlockSetup:
         block_name: str,
         block: nn.Module,
         wrappers_by_path: Dict[str, TrainableLinearQuantWrapper],
-    ) -> OpInstallResult:
+    ) -> List[TLQOp]:
         _ = block
         ops: List[TLQOp] = []
         reporter = OpInstallReporter(strict=self._strict_op_install)
 
         for op_config in self._operation_configs:
             op_cls = load_tlq_op_class(op_config)
-            adapter_configs = adapter_configs_for_block(
-                self._global_adapter_configs,
-                op_config,
-                block_name,
-            )
-            op_subgraphs = partition_op_subgraphs(
-                subgraph_types_for_op_install(op_cls, op_config),
-                model=self._model,
-                wrappers_by_path=wrappers_by_path,
-                adapter_configs=adapter_configs,
-                adapter=self._adapter,
-            )
-            for subgraph in op_subgraphs:
-                key = _subgraph_install_key(op_config.type, subgraph)
-                try:
-                    op = create_tlq_op(op_config, subgraph=subgraph)
-                    op.bind()
-                    ops.append(op)
-                    reporter.record_installed()
-                except UnsupportedError as exc:
-                    reporter.record_skip(key, str(exc))
+            if is_subgraph_op_config(op_config):
+                adapter_configs = adapter_configs_for_block(
+                    self._global_adapter_configs,
+                    op_config,
+                    block_name,
+                )
+                op_subgraphs = partition_adapter_subgraphs(
+                    subgraph_types_for_op_install(op_cls, op_config),
+                    model=self._model,
+                    wrappers_by_path=wrappers_by_path,
+                    adapter_configs=adapter_configs,
+                    adapter=self._adapter,
+                )
+                for subgraph in op_subgraphs:
+                    key = _subgraph_install_key(op_config.type, subgraph)
+                    try:
+                        op = create_subgraph_tlq_op(op_config, subgraph=subgraph)
+                        op.bind()
+                        ops.append(op)
+                        reporter.record_installed()
+                    except UnsupportedError as exc:
+                        reporter.record_skip(key, str(exc))
+            else:
+                for layer_path, wrapper in sorted(wrappers_by_path.items()):
+                    key = _linear_install_key(op_config.type, layer_path)
+                    try:
+                        op = create_linear_tlq_op(
+                            op_config,
+                            layer_path=layer_path,
+                            wrapper=wrapper,
+                        )
+                        op.bind()
+                        ops.append(op)
+                        reporter.record_installed()
+                    except UnsupportedError as exc:
+                        reporter.record_skip(key, str(exc))
 
-        return reporter.build_result(ops)
+        return reporter.finish(ops)
 
 
 __all__ = [
     "BlockSetup",
     "OpInstallReporter",
-    "OpInstallResult",
     "adapter_configs_for_block",
 ]

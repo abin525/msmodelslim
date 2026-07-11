@@ -11,7 +11,7 @@ from msmodelslim.processor.trainable_linear_quant.core.install.ops import (
     TrainableSmoothOpConfig,
     TLQOp,
     TLQOpConfig,
-    create_tlq_op,
+    create_subgraph_tlq_op,
     registered_tlq_op_types,
 )
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels import (
@@ -40,7 +40,7 @@ __all__ = [
     "TLQKernel",
     "TLQOp",
     "TrainableLinearQuantWrapper",
-    "create_tlq_op",
+    "create_subgraph_tlq_op",
     "ensure_tlq_kernel_registered",
     "create_tlq_kernel",
     "linear_qconfig_should_quantize",
