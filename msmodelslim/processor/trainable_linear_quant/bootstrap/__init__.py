@@ -7,12 +7,11 @@ from .paths import (
     iter_block_prefixed_modules,
     linear_layer_qconfig_key,
 )
-from .resolve import StrategyResolveResult, resolve_layer_qconfigs
+from .resolve import resolve_layer_qconfigs
 from .validate import validate_tlq_processor_config
 
 __all__ = [
     "SUPPORTED_LAYER_TYPES",
-    "StrategyResolveResult",
     "iter_block_linear_layers",
     "iter_block_prefixed_modules",
     "linear_layer_qconfig_key",

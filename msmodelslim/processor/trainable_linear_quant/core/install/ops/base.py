@@ -42,32 +42,17 @@ class TLQOpConfig(TypedConfig):
 class TLQOp(ABC):
     """可训练 TLQ Op 基类。
 
-    各 Op 实例由 Processor 在 block wrap 后划分 ``Subgraph`` 创建；
-    target 模块为 ``TrainableLinearQuantWrapper``，由 ``wrappers_from_subgraph`` 解析。
-
-    ``bind`` 时创建可训练参数并注册 listener；训练结束后由 Processor 调用 ``unbind`` 做收尾。
+    Per-linear ops（minmax_tune / round_tune）通过 ``layer_path`` + ``wrapper`` 安装；
+    subgraph ops（trainable_smooth）通过 ``Subgraph`` + adapter 拓扑安装。
     """
 
     SUPPORTED_SUBGRAPH_TYPES: ClassVar[Sequence[str]] = ()
 
     op_id: str
     config: TLQOpConfig
-    subgraph: Subgraph
     target_modules: Dict[str, TrainableLinearQuantWrapper]
     subgraph_type: str
-
-    def __init__(
-        self,
-        config: TLQOpConfig,
-        subgraph: Subgraph,
-    ) -> None:
-        self.config = config
-        self.subgraph = subgraph
-        self.target_modules = wrappers_from_subgraph(subgraph)
-        self.subgraph_type = subgraph_type_name(subgraph)
-        paths = "+".join(sorted(self.target_modules))
-        self.op_id = f"{paths}.{config.type}"
-        self._best_params: Optional[Dict[str, torch.Tensor]] = None
+    subgraph: Optional[Subgraph]
 
     @abstractmethod
     def bind(self) -> None:
@@ -126,8 +111,63 @@ class TLQOp(ABC):
             )
         self.reset_params(self._best_params)
 
+    def release_cached_params(self) -> None:
+        """Release checkpoint snapshots held after block finalize."""
+        self._best_params = None
+
+
+class LinearTLQOp(TLQOp):
+    """Per-linear TLQ Op：直接绑定单个 ``TrainableLinearQuantWrapper``。"""
+
+    layer_path: str
+
+    def __init__(
+        self,
+        config: TLQOpConfig,
+        *,
+        layer_path: str,
+        wrapper: TrainableLinearQuantWrapper,
+    ) -> None:
+        self.config = config
+        self.layer_path = layer_path
+        self.subgraph = None
+        self.target_modules = {layer_path: wrapper}
+        self.subgraph_type = "linear"
+        self.op_id = f"{layer_path}.{config.type}"
+        self._best_params: Optional[Dict[str, torch.Tensor]] = None
+
+
+class SubgraphTLQOp(TLQOp):
+    """Subgraph TLQ Op：通过 adapter 子图拓扑绑定一个或多个 wrapper。"""
+
+    subgraph: Subgraph
+
+    def __init__(
+        self,
+        config: TLQOpConfig,
+        *,
+        subgraph: Subgraph,
+    ) -> None:
+        self.config = config
+        self.subgraph = subgraph
+        self.target_modules = wrappers_from_subgraph(subgraph)
+        self.subgraph_type = subgraph_type_name(subgraph)
+        paths = "+".join(sorted(self.target_modules))
+        self.op_id = f"{paths}.{config.type}"
+        self._best_params: Optional[Dict[str, torch.Tensor]] = None
+
 
 _tlq_op_factory = TypedFactory[TLQOp](config_base_class=TLQOpConfig)
+
+
+def is_subgraph_op_config(op_config: TLQOpConfig) -> bool:
+    """Subgraph ops require adapter subgraph configs (e.g. trainable_smooth)."""
+    return hasattr(op_config, "enable_subgraph_type")
+
+
+def operations_need_adapter_subgraph(operation_configs: Sequence[TLQOpConfig]) -> bool:
+    """Return whether any configured op needs ``get_adapter_config_for_subgraph``."""
+    return any(is_subgraph_op_config(cfg) for cfg in operation_configs)
 
 
 def load_tlq_op_class(config: TLQOpConfig) -> Type[TLQOp]:
@@ -135,12 +175,23 @@ def load_tlq_op_class(config: TLQOpConfig) -> Type[TLQOp]:
     return load_plugin_component_class(TRAIN_OPERATION_ENTRY_GROUP, config.type)
 
 
-def create_tlq_op(
+def create_linear_tlq_op(
+    config: TLQOpConfig,
+    *,
+    layer_path: str,
+    wrapper: TrainableLinearQuantWrapper,
+) -> TLQOp:
+    """Create a per-linear TLQ op bound to one wrapped layer."""
+    op_cls = load_tlq_op_class(config)
+    return op_cls(config, layer_path=layer_path, wrapper=wrapper)
+
+
+def create_subgraph_tlq_op(
     config: TLQOpConfig,
     *,
     subgraph: Subgraph,
 ) -> TLQOp:
-    """按 ``config.type`` 创建 TLQ Op；``subgraph`` 须在 block wrap 之后构建。"""
+    """Create a subgraph TLQ op bound to an adapter-resolved subgraph."""
     return _tlq_op_factory.create(config, subgraph=subgraph)
 
 

@@ -5,7 +5,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""TLQ Op 作用域子图：wrap 后划分安装子图；从 ``Subgraph`` 解析 ``TrainableLinearQuantWrapper``。"""
+"""Subgraph TLQ op install: adapter subgraph partition and wrapper resolution."""
 
 from __future__ import annotations
 
@@ -15,25 +15,28 @@ import torch.nn as nn
 
 from msmodelslim.core.graph.adapter_types import AdapterConfig
 from msmodelslim.core.graph.subgraph_builder import build_subgraph_from_adapter
-from msmodelslim.core.graph.subgraph_type import LinearSubgraph, Subgraph
+from msmodelslim.core.graph.subgraph_type import Subgraph
 from msmodelslim.core.graph.subgraph_utils import iter_subgraph_target_modules
 from msmodelslim.utils.exception import UnsupportedError
 
 from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
 
 if TYPE_CHECKING:
-    from .ops.base import TLQOp, TLQOpConfig
+    from msmodelslim.processor.trainable_linear_quant.core.install.ops.base import (
+        TLQOp,
+        TLQOpConfig,
+    )
 
 
 def subgraph_types_for_op_install(
     op_cls: Type["TLQOp"],
     config: "TLQOpConfig",
 ) -> Sequence[str]:
-    """按 Op 配置决定安装时划分的 subgraph 类型（配置驱动，无 config 字段时用类声明全集）。"""
+    """Subgraph types used for subgraph op install (excludes per-linear ``linear``)."""
     enabled = getattr(config, "enable_subgraph_type", None)
     if enabled is not None:
-        return tuple(enabled)
-    return op_cls.SUPPORTED_SUBGRAPH_TYPES
+        return tuple(t for t in enabled if t != "linear")
+    return tuple(t for t in op_cls.SUPPORTED_SUBGRAPH_TYPES if t != "linear")
 
 
 def wrappers_from_subgraph(subgraph: Subgraph) -> Dict[str, TrainableLinearQuantWrapper]:
@@ -62,10 +65,6 @@ def smooth_group_id(cfg: AdapterConfig) -> str:
     return f"{cfg.subgraph_type}:{cfg.mapping.source or 'none'}->{targets}"
 
 
-def _linear_install_key(layer_path: str) -> str:
-    return f"{layer_path}.linear"
-
-
 def build_subgraph_from_adapter_for_tlq(
     model: nn.Module,
     cfg: AdapterConfig,
@@ -84,16 +83,6 @@ def build_subgraph_from_adapter_for_tlq(
         extra = set(wrappers) - set(wrapped_paths)
         raise UnsupportedError(f"subgraph targets not in wrapped_paths: {extra}")
     return built.subgraph
-
-
-def _partition_linear_subgraphs(
-    wrappers_by_path: Dict[str, TrainableLinearQuantWrapper],
-) -> Iterator[tuple[Subgraph, str]]:
-    for layer_path in sorted(wrappers_by_path):
-        wrapper = wrappers_by_path[layer_path]
-        yield LinearSubgraph(linear=wrapper, linear_name=layer_path), _linear_install_key(
-            layer_path
-        )
 
 
 def _partition_adapter_subgraphs(
@@ -118,28 +107,27 @@ def _partition_adapter_subgraphs(
         yield subgraph, smooth_group_id(adapter_cfg)
 
 
-def partition_op_subgraphs(
+def partition_adapter_subgraphs(
     subgraph_types: Sequence[str],
     model: nn.Module,
     wrappers_by_path: Dict[str, TrainableLinearQuantWrapper],
     adapter_configs: Sequence[AdapterConfig],
     adapter: Optional[object] = None,
 ) -> List[Subgraph]:
-    """按 Op 启用的 subgraph 类型划分安装子图（须先 wrap block linears）。"""
+    """Partition adapter subgraphs for subgraph TLQ ops (须先 wrap block linears）。"""
     wrapped_paths = set(wrappers_by_path)
     subgraphs: List[Subgraph] = []
     seen: set[str] = set()
     for subgraph_type in subgraph_types:
         if subgraph_type == "linear":
-            iterator = _partition_linear_subgraphs(wrappers_by_path)
-        else:
-            iterator = _partition_adapter_subgraphs(
-                subgraph_type,
-                model=model,
-                wrapped_paths=wrapped_paths,
-                adapter_configs=adapter_configs,
-                adapter=adapter,
-            )
+            continue
+        iterator = _partition_adapter_subgraphs(
+            subgraph_type,
+            model=model,
+            wrapped_paths=wrapped_paths,
+            adapter_configs=adapter_configs,
+            adapter=adapter,
+        )
         for subgraph, dedup_key in iterator:
             if dedup_key in seen:
                 continue

@@ -23,6 +23,7 @@ from ..loss_functions import (
     masked_mean_loss,
 )
 from msmodelslim.processor.trainable_linear_quant.pipeline.runtime.data import TLQBlockDataHandler, BlockInput, BlockOutput
+from .accumulate_slots import iter_tlq_accumulate_slots
 from .device_utils import resolve_device_type, to_device
 
 
@@ -31,7 +32,7 @@ class BlockLossEvaluator:
 
     def __init__(
         self,
-        handler: TLQBlockDataHandler,
+        data_handler: TLQBlockDataHandler,
         *,
         amp: bool = False,
         amp_dtype: torch.dtype = torch.float16,
@@ -40,9 +41,9 @@ class BlockLossEvaluator:
         batch_size: int = 1,
         gradient_accumulate_steps: int = 1,
     ) -> None:
-        if handler is None:
-            raise ValueError("handler is required for BlockLossEvaluator")
-        self._handler = handler
+        if data_handler is None:
+            raise ValueError("data_handler is required for BlockLossEvaluator")
+        self._data_handler = data_handler
         self._amp = amp
         self._amp_dtype = amp_dtype
         self._loss_scale = loss_scale
@@ -54,13 +55,13 @@ class BlockLossEvaluator:
     @classmethod
     def from_config(
         cls,
-        handler: TLQBlockDataHandler,
+        data_handler: TLQBlockDataHandler,
         config: BlockTrainConfig,
         *,
         batch_size: int = 1,
     ) -> BlockLossEvaluator:
         return cls(
-            handler,
+            data_handler,
             amp=config.amp,
             amp_dtype=config.resolved_amp_dtype(),
             loss_scale=config.loss_scale,
@@ -83,7 +84,7 @@ class BlockLossEvaluator:
         total_loss = 0.0
 
         with torch.enable_grad():
-            for slot in self._handler.iter_accumulate_slots(
+            for slot in iter_tlq_accumulate_slots(
                 all_datas,
                 teacher_outputs,
                 indices,
@@ -119,7 +120,7 @@ class BlockLossEvaluator:
         device_type: str,
     ) -> torch.Tensor:
         args, kwargs = block_input
-        input_hidden = self._handler.extract_input_hidden_states(block_input)
+        input_hidden = self._data_handler.extract_input_hidden_states(block_input)
         if input_hidden.device != torch.device(device):
             args = tuple(
                 to_device(a, device) if isinstance(a, torch.Tensor) else a for a in args
@@ -135,8 +136,8 @@ class BlockLossEvaluator:
         output_q_raw = to_device(output_q_raw, device)
         teacher_on_device = to_device(teacher_output, device)
 
-        tensor_pairs = loss_tensor_pairs(self._handler, output_q_raw, teacher_on_device)
-        loss_mask = self._handler.get_loss_mask(block_input, tensor_pairs[0][0])
+        tensor_pairs = loss_tensor_pairs(self._data_handler, output_q_raw, teacher_on_device)
+        loss_mask = self._data_handler.get_loss_mask(block_input, tensor_pairs[0][0])
 
         loss = None
         for output_q, current_output in tensor_pairs:

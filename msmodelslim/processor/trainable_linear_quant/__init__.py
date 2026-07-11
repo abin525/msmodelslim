@@ -8,7 +8,6 @@ from .api import (
     TrainableLinearQuantProcessorConfig,
 )
 from .bootstrap import (
-    StrategyResolveResult,
     resolve_layer_qconfigs,
     validate_tlq_processor_config,
 )
@@ -27,26 +26,25 @@ from .core import (
     TLQKernel,
     linear_qconfig_should_quantize,
     validate_trainable_linear_qconfig,
-    create_tlq_op,
+    create_subgraph_tlq_op,
     create_tlq_kernel,
     ensure_tlq_kernel_registered,
 )
 from .processor import TrainableLinearQuantProcessor
-from .interface import TrainableLinearQuantInterface
+from .interface import TLQSubgraphAdapter
 
 __all__ = [
     "QuantStrategyConfig",
     "BlockTrainConfig",
-    "StrategyResolveResult",
     "MinmaxTuneOpConfig",
     "RoundTuneOpConfig",
     "TLQOpConfig",
     "TrainableSmoothOpConfig",
-    "TrainableLinearQuantInterface",
+    "TLQSubgraphAdapter",
     "TrainableLinearQuantWrapper",
     "TLQOp",
     "TLQKernel",
-    "create_tlq_op",
+    "create_subgraph_tlq_op",
     "create_tlq_kernel",
     "ensure_tlq_kernel_registered",
     "TrainableLinearQuantBlockTrainer",

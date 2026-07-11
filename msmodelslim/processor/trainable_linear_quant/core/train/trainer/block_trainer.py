@@ -38,17 +38,17 @@ class TrainableLinearQuantBlockTrainer:
     def __init__(
         self,
         config: BlockTrainConfig,
-        handler: TLQBlockDataHandler,
+        data_handler: TLQBlockDataHandler,
         *,
         lr_scheduler=None,
     ) -> None:
-        if handler is None:
-            raise ValueError("handler is required for TrainableLinearQuantBlockTrainer")
+        if data_handler is None:
+            raise ValueError("data_handler is required for TrainableLinearQuantBlockTrainer")
         self._config = config
-        self._handler = handler
+        self._data_handler = data_handler
         self._lr_scheduler = lr_scheduler
         self._loss_evaluator = BlockLossEvaluator.from_config(
-            handler,
+            data_handler,
             config,
             batch_size=_BATCH_SIZE,
         )
@@ -58,8 +58,8 @@ class TrainableLinearQuantBlockTrainer:
         return self._config
 
     @property
-    def handler(self) -> TLQBlockDataHandler:
-        return self._handler
+    def data_handler(self) -> TLQBlockDataHandler:
+        return self._data_handler
 
     @property
     def lr(self) -> float:
