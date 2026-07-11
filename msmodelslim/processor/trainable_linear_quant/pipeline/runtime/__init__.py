@@ -8,7 +8,7 @@ from .data import (
     BlockOutput,
     DefaultTLQBlockDataHandler,
     TLQBlockDataHandler,
-    get_tlq_block_handler,
+    get_tlq_block_data_handler,
 )
 
 __all__ = [
@@ -19,5 +19,5 @@ __all__ = [
     "DefaultTLQBlockDataHandler",
     "ForwardCapturePolicy",
     "TLQBlockDataHandler",
-    "get_tlq_block_handler",
+    "get_tlq_block_data_handler",
 ]

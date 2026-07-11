@@ -19,15 +19,17 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from abc import ABC, abstractmethod
-from typing import List
+from typing import List, Protocol
 
 from msmodelslim.core.graph.adapter_types import AdapterConfig
 
 
-class TrainableLinearQuantInterface(ABC):
-    """TLQ Smooth 子图拓扑接口（与 iter_smooth / flex_smooth 适配器签名一致）。"""
+class TLQSubgraphAdapter(Protocol):
+    """模型 adapter 的可选能力：为 subgraph TLQ op 提供子图拓扑。
 
-    @abstractmethod
-    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
-        ...
+    仅当 ``operations`` 含 subgraph op（如 ``trainable_smooth``）时由 Processor 调用；
+    默认 ``[minmax_tune, round_tune]`` 无需实现此方法，adapter 也可为 ``None``。
+    与 ``IterSmoothInterface.get_adapter_config_for_subgraph`` 签名一致。
+    """
+
+    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]: ...
