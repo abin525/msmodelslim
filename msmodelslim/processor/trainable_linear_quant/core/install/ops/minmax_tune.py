@@ -16,14 +16,13 @@ from torch import nn
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.plugin import register_plugin
 
-from msmodelslim.core.graph.subgraph_type import LinearSubgraph, Subgraph
-
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.base import FakeQuantStage
+from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.context import FakeQuantContext, kernel_family_from_config
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.int import IntFakeQuantContext
 from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.mxfp import MxFakeQuantContext
 
-from .base import TLQOp, TLQOpConfig
+from .base import LinearTLQOp, TLQOpConfig
 
 
 class MinmaxTuneOpConfig(TLQOpConfig):
@@ -31,7 +30,7 @@ class MinmaxTuneOpConfig(TLQOpConfig):
     lr: Optional[float] = Field(default=None, gt=0.0)
 
 
-class MinmaxTuneOp(TLQOp):
+class MinmaxTuneOp(LinearTLQOp):
     """对齐 auto-round minmax tuning：INT 调对称范围；MXFP 仅 ``max_scale`` 缩放 block max。"""
 
     MIN_KEY = "min_scale"
@@ -42,18 +41,12 @@ class MinmaxTuneOp(TLQOp):
     def __init__(
         self,
         config: MinmaxTuneOpConfig,
-        subgraph: Subgraph,
+        *,
+        layer_path: str,
+        wrapper: TrainableLinearQuantWrapper,
     ) -> None:
-        if not isinstance(subgraph, LinearSubgraph) or not subgraph.linear_name:
-            raise UnsupportedError(
-                "MinmaxTuneOp requires LinearSubgraph with linear_name"
-            )
-        super().__init__(config, subgraph)
-        if len(self.target_modules) != 1:
-            raise UnsupportedError("MinmaxTuneOp requires a single linear target")
-        self.layer_path = subgraph.linear_name
-        self.op_id = f"{self.layer_path}.{config.type}"
-        w_kernel = self.target_modules[self.layer_path].w_kernel
+        super().__init__(config, layer_path=layer_path, wrapper=wrapper)
+        w_kernel = wrapper.w_kernel
         self._kernel_family = kernel_family_from_config(w_kernel.config)
         if self._kernel_family not in ("int", "mxfp"):
             raise UnsupportedError(
