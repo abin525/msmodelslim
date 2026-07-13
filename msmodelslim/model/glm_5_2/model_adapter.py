@@ -693,6 +693,28 @@ class GLM52ModelAdapter(  # pylint: disable=too-many-ancestors
         return None
 
     def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
+        # TODO(临时兼容): 将 FA3 per-layer quant_type 还原为旧版无前缀格式
+        # (QK_INT8_DYNAMIC -> INT8_DYNAMIC, Q_INT8_DYNAMIC -> INT8_DYNAMIC, V_FP8_DYNAMIC -> FP8_DYNAMIC ...)。
+        # 待推理框架适配 QK_/Q_/K_/V_ 等带前缀的混合量化标识后, 删除以下整段即可。
+        description_path = os.path.join(save_directory, "quant_model_description.json")
+        if os.path.exists(description_path):
+            description_data = json_safe_load(description_path, check_user_stat=False)
+            changed = False
+            for key in list(description_data.keys()):
+                if not key.endswith(".quant_type"):
+                    continue
+                value = description_data[key]
+                if not isinstance(value, str):
+                    continue
+                parts = value.split('_')
+                if parts and parts[0] and set(parts[0]) <= set('QKVP'):
+                    new_value = '_'.join(parts[1:])
+                    if new_value != value:
+                        description_data[key] = new_value
+                        changed = True
+            if changed:
+                json_safe_dump(description_data, description_path, indent=2, check_user_stat=False)
+
         global_rotation, norm_weight = None, None
 
         # catch the global rotation
@@ -761,21 +783,6 @@ class GLM52ModelAdapter(  # pylint: disable=too-many-ancestors
             description_file = os.path.join(save_directory, "quant_model_description.json")
             description_data = json_safe_load(description_file, check_user_stat=False)
             description_data["indexer_quant_type"] = "INT8_DYNAMIC"
-            json_safe_dump(description_data, description_file, indent=2, check_user_stat=False)
-
-        # Mark which layers have knope_quant applied
-        knope_quant_layers = []
-        for name, module in model.named_modules():
-            if not hasattr(module, 'knope_quant'):
-                continue
-            layer_idx = self._extract_layer_index(name)
-            if layer_idx is not None and layer_idx not in knope_quant_layers:
-                knope_quant_layers.append(layer_idx)
-        if knope_quant_layers:
-            description_file = os.path.join(save_directory, "quant_model_description.json")
-            description_data = json_safe_load(description_file, check_user_stat=False)
-            description_data["knope_quant_layers"] = sorted(knope_quant_layers)
-            description_data["knope_quant_type"] = "INT8_PER_TILE"
             json_safe_dump(description_data, description_file, indent=2, check_user_stat=False)
 
     def _load_config(self, trust_remote_code=False) -> object:
