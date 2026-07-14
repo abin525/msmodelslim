@@ -250,16 +250,27 @@ class OASQScaleCalculator(BaseScaleCalculator):
         self.max_iters = max_iters
         self.z_step = z_step
 
+    @staticmethod
+    def _reduce_weight_scale(w_scale: torch.Tensor) -> torch.Tensor:
+        """Reduce weight tensor to per-input-channel non-negative stats matching ``a_scale``."""
+        w = w_scale.to(torch.float32)
+        if w.dim() > 1:
+            # Prefer abs-max so OASQ sqrt/log1p formulas never see negative magnitudes.
+            w = w.abs().amax(dim=tuple(range(w.dim() - 1)))
+        return w.reshape(-1)
+
     @torch.no_grad()
     def compute_smooth_scale(self, a_scale: torch.Tensor, w_scale: torch.Tensor, **kwargs) -> torch.Tensor:
-        a = a_scale.to(torch.float32)
-        w = w_scale.to(torch.float32).view(-1)
+        a = a_scale.to(torch.float32).reshape(-1)
+        w = self._reduce_weight_scale(w_scale)
+        if w.numel() != a.numel():
+            raise ValueError(
+                f"OASQ weight/act scale length mismatch: w={tuple(w.shape)} vs a={tuple(a.shape)}"
+            )
         mean = a.mean()
         std = a.std(unbiased=False) + 1e-6
         z_thr = self.base_z_threshold
         best_scales = None
-        best_z = z_thr
-        best_outlier_ratio = 0.0
         for _ in range(self.max_iters):
             z_scores = (a - mean) / std
             outlier_mask = torch.abs(z_scores) > z_thr
@@ -271,21 +282,19 @@ class OASQScaleCalculator(BaseScaleCalculator):
             # outlier channels
             scales[outlier_mask] = torch.log1p(w[outlier_mask] / torch.log1p(a[outlier_mask]) + 1e-6)
             scales = scales / (scales.mean() + 1e-6)
-            get_logger().info("[OASQ] z_thr=%.3f, outlier_ratio=%.4f", z_thr, outlier_ratio)
+            get_logger().debug("[OASQ] z_thr=%.3f, outlier_ratio=%.4f", z_thr, outlier_ratio)
             if best_scales is None:
                 best_scales = scales.clone()
-                best_z = z_thr
-                best_outlier_ratio = outlier_ratio
             if self.target_outlier_min <= outlier_ratio <= self.target_outlier_max:
                 best_scales = scales.clone()
-                best_z = z_thr
-                best_outlier_ratio = outlier_ratio
                 break
             if outlier_ratio > self.target_outlier_max:
                 z_thr += self.z_step
             elif outlier_ratio < self.target_outlier_min:
                 z_thr -= self.z_step
 
+        if best_scales is None:
+            raise RuntimeError("OASQ compute_smooth_scale produced no scales; check max_iters")
         return best_scales
 
     @torch.no_grad()
@@ -295,15 +304,15 @@ class OASQScaleCalculator(BaseScaleCalculator):
         w_scale: torch.Tensor,
         num_attention_heads: int,
         num_key_value_heads: int,
+        scales: Optional[torch.Tensor] = None,
         **kwargs
     ) -> Tuple[torch.Tensor, torch.Tensor]:
-        scales = self.compute_smooth_scale(a_scale, w_scale)
-        total_dim = scales.numel()
-        head_dim = total_dim // num_attention_heads
-        scales = scales.reshape(num_attention_heads, head_dim)
-        o_scales = scales.mean(dim=1)
-        kv_head_dim = total_dim // num_key_value_heads
-        v_scales = scales.reshape(num_key_value_heads, kv_head_dim).mean(dim=1)
+        if scales is None:
+            scales = self.compute_smooth_scale(a_scale, w_scale)
+        shape_ratio, _ = prepare_mqga_parameters(num_attention_heads, num_key_value_heads)
+        o_scales, v_scales = reduce_scales_for_mqga_mean(
+            scales, shape_ratio, num_attention_heads
+        )
         return o_scales, v_scales
 
 
