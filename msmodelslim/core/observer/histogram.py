@@ -276,7 +276,12 @@ class HistogramObserver(TorchHistogramObserver):
             )
 
         if x.numel() == 0:
-            raise SpecError("Input tensor is empty", action="Please check if the input tensor is empty")
+            get_logger().warning(
+                "[HistogramObserver] Input tensor is empty (MoE expert may have received no tokens), skipping update."
+            )
+            self.clip_min = torch.tensor(0.0, dtype=torch.float32, device=x.device)
+            self.clip_max = torch.tensor(0.0, dtype=torch.float32, device=x.device)
+            return
 
         if x.isnan().any():
             get_logger().warning(
@@ -332,14 +337,18 @@ class HistogramObserver(TorchHistogramObserver):
                 self.clip_min, self.clip_max = torch.aminmax(x_clip)
 
         # 多卡量化 目前尚没有入口
-        if sync and group:
+        if sync:
+            _group = group if group is not None else dist.group.WORLD
             self.forward(x)
-            histogram_list = [torch.zeros(self.histogram.shape) for _ in range(dist.get_world_size(group))]
-            min_val_list = [torch.zeros(self.min_val.shape) for _ in range(dist.get_world_size(group))]
-            max_val_list = [torch.zeros(self.max_val.shape) for _ in range(dist.get_world_size(group))]
-            dist.all_gather(histogram_list, self.histogram, group=group)
-            dist.all_gather(min_val_list, self.min_val, group=group)
-            dist.all_gather(max_val_list, self.max_val, group=group)
+            histogram_list = [torch.zeros(self.histogram.shape, device=self.histogram.device)
+                              for _ in range(dist.get_world_size(_group))]
+            min_val_list = [torch.zeros(self.min_val.shape, device=self.min_val.device)
+                            for _ in range(dist.get_world_size(_group))]
+            max_val_list = [torch.zeros(self.max_val.shape, device=self.max_val.device)
+                            for _ in range(dist.get_world_size(_group))]
+            dist.all_gather(histogram_list, self.histogram, group=_group)
+            dist.all_gather(min_val_list, self.min_val, group=_group)
+            dist.all_gather(max_val_list, self.max_val, group=_group)
             new_histogram, new_min_val, new_max_val = _merge_histogram(histogram_list, min_val_list, max_val_list)
             self.histogram = new_histogram
             self.min_val = new_min_val
