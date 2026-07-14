@@ -41,7 +41,6 @@ from msmodelslim.model.interface_hub import (
     AscendV1SaveInterface,
     ModelSlimPipelineInterfaceV1,
 )
-from msmodelslim.infra.dataset_loader.vlm_dataset_loader import VlmCalibSample
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
 from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
@@ -124,29 +123,10 @@ class Gemma4ModelAdapter(
             local_files_only=True,
         )
 
-        for item in dataset:
-            is_dataclass = isinstance(item, VlmCalibSample)
-            image_path = item.image if is_dataclass else item.get('image')
-            text = item.text if is_dataclass else item.get('text')
-            if image_path is None or text is None:
-                raise UnsupportedError(
-                    (
-                        "Gemma4 dense adapter requires both image and text "
-                        "for calibration forward."
-                    ),
-                    action=(
-                        "Please use multimodal (image+text) calibration data with "
-                        "gemma4_w8a8_mix.yaml or static W8A8; pure-text or "
-                        "missing image is not supported yet."
-                    ),
-                )
-
         processed_data = []
         for item in tqdm(dataset, desc="Processing calibration dataset"):
-            image_path = get_valid_read_path(
-                item.image if isinstance(item, VlmCalibSample) else item.get('image')
-            )
-            text = item.text if isinstance(item, VlmCalibSample) else item.get('text')
+            image_path = get_valid_read_path(item.image)
+            text = item.text
 
             messages = [
                 {
@@ -203,8 +183,8 @@ class Gemma4ModelAdapter(
         except ImportError as e:
             raise InvalidModelError(
                 "Failed to import Gemma4ForConditionalGeneration. "
-                "Please install transformers with Gemma4 support (>=5.5.0).",
-                action="pip install transformers>=5.5.0",
+                "Please install transformers with Gemma4 support (==5.5.3).",
+                action="pip install transformers==5.5.3",
             ) from e
 
         text_config = self.config.text_config
@@ -360,6 +340,7 @@ class Gemma4ModelAdapter(
         mm_token_type_ids = sample.get('mm_token_type_ids')
         if mm_token_type_ids is not None:
             mm_token_type_ids = mm_token_type_ids.to(device)
+        past_key_values = sample.get('past_key_values')
 
         if pixel_values is not None and pixel_position_ids is None:
             raise UnsupportedError(

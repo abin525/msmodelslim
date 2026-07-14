@@ -11,13 +11,6 @@ metadata:
         - Atlas_A3_Inference
       - - vLLM_Ascend
         - Atlas_A5_Interface
-    gemma-4-31b-it:
-      - - vLLM_Ascend
-        - Atlas_A2_Inference
-      - - vLLM_Ascend
-        - Atlas_A3_Inference
-      - - vLLM_Ascend
-        - Atlas_A5_Interface
   label:
     w_bit: 8
     a_bit: 8
