@@ -97,7 +97,7 @@ msmodelslim quant \
 
 ### 一键量化命令参数说明
 
-一键量化参数基本说明可参考：[一键量化参数说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#42-参数说明)。
+一键量化参数基本说明可参考：[一键量化参数说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#42-%E5%8F%82%E6%95%B0%E8%AF%B4%E6%98%8E)。
 
 针对Wan2.1模型，有不同的限制：
 
@@ -212,5 +212,5 @@ export ENABLE_ROPE_BF16=1
 ### 相关资源
 
 - [Wan2.1模型仓库](https://modelers.cn/models/MindIE/Wan2.1)
-- [一键量化配置协议说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#6-量化配置协议详解)
-- [逐层量化特性说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#51-逐层量化及分布式逐层量化)
+- [一键量化配置协议说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#6-%E9%87%8F%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8D%8F%E8%AE%AE%E8%AF%A6%E8%A7%A3)
+- [逐层量化特性说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#51-%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96%E5%8F%8A%E5%88%86%E5%B8%83%E5%BC%8F%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96)
