@@ -47,12 +47,12 @@ from msmodelslim.model.common.layer_wise_forward import (
 )
 from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import InvalidModelError, SchemaValidateError, UnsupportedError
+from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.memory import (
     format_memory_size,
     get_device_allocated_memory,
     get_device_reserved_memory,
 )
-from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.processor.quant.fa3.interface import FA3QuantAdapterInterface, FA3QuantPlaceHolder
 from ..interface_hub import (
     ModelInfoInterface,
@@ -282,9 +282,9 @@ class Wan2Point2Adapter(
 
     def release_auxiliary_models(self) -> None:
         """Release T5 encoder and VAE after calibration; not needed for layer-wise TLQ."""
-        pipeline_attrs = ('wan_t2v', 'wan_ti2v', 'wan_i2v')
+        # 与 Wan2_2BaseModelAdapter.release_auxiliary_models 保持一致（旧单体 adapter）。
+        pipeline_attrs = ("wan_t2v", "wan_ti2v", "wan_i2v", "pipeline")
         released: List[str] = []
-
         before_alloc = get_device_allocated_memory()
         before_reserved = get_device_reserved_memory()
 
@@ -293,36 +293,36 @@ class Wan2Point2Adapter(
             if pipeline is None:
                 continue
 
-            text_encoder = getattr(pipeline, 'text_encoder', None)
+            text_encoder = getattr(pipeline, "text_encoder", None)
             if text_encoder is not None:
-                model = getattr(text_encoder, 'model', None)
+                model = getattr(text_encoder, "model", None)
                 if model is not None:
                     model.cpu()
                 del pipeline.text_encoder
                 pipeline.text_encoder = None
-                released.append(f'{attr}.text_encoder')
+                released.append(f"{attr}.text_encoder")
 
-            vae = getattr(pipeline, 'vae', None)
+            vae = getattr(pipeline, "vae", None)
             if vae is not None:
-                vae_model = getattr(vae, 'model', None)
+                vae_model = getattr(vae, "model", None)
                 if vae_model is not None:
                     vae_model.cpu()
-                for tensor_attr in ('mean', 'std'):
+                for tensor_attr in ("mean", "std"):
                     tensor = getattr(vae, tensor_attr, None)
                     if isinstance(tensor, torch.Tensor):
                         tensor.cpu()
                 del pipeline.vae
                 pipeline.vae = None
-                released.append(f'{attr}.vae')
+                released.append(f"{attr}.vae")
 
         if not released:
             get_logger().debug("release_auxiliary_models: nothing to release")
             return
 
         gc.collect()
-        if hasattr(torch, 'npu'):
+        if hasattr(torch, "npu") and hasattr(torch.npu, "empty_cache"):
             torch.npu.empty_cache()
-        elif hasattr(torch, 'cuda') and torch.cuda.is_available():
+        elif torch.cuda.is_available():
             torch.cuda.empty_cache()
 
         get_logger().info(

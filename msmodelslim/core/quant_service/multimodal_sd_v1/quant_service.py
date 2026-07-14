@@ -366,6 +366,10 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             dataset=calib_dataset,
             inference_config=inference_config,
         )
+        # Fallback for adapters that dump calib but do not release T5/VAE inside
+        # prepare_calib_data (Wan base already releases when enable_dump=True).
+        if hasattr(model_adapter, "release_auxiliary_models"):
+            model_adapter.release_auxiliary_models()
 
         calib_data = to_device(calib_data, device.value)
         get_logger().info("==========QUANTIZATION: Run Quantization==========")
