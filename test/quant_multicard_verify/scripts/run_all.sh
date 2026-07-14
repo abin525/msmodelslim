@@ -98,13 +98,11 @@ fmt_time() {
 }
 
 # 运行单个场景 × 单种设备配置
-# 参数: $1=场景编号, $2=场景描述, $3=模型类型, $4=脚本名, $5=设备标签, $6=设备值
+# 参数: $1=场景编号, $2=场景描述, $3=模型类型, $4=模型路径环境变量名, $5=脚本名, $6=设备标签, $7=设备值
 run_single_pass() {
-    local sid=$1 desc=$2 model_type=$3 script_name=$4 dev_label=$5 dev_value=$6
+    local sid=$1 desc=$2 model_type=$3 model_var=$4 script_name=$5 dev_label=$6 dev_value=$7
 
     local script_path="${SCRIPT_DIR}/${script_name}"
-    local config_name
-    config_name=$(echo "$SCENARIO_DEFS[$sid]" | cut -d'|' -f6)
 
     # 构建保存路径（区分设备数）
     local nproc=1
@@ -137,7 +135,7 @@ run_single_pass() {
     local start_time end_time elapsed
     start_time=$(date +%s)
 
-    export MODEL_PATH="${!model_type_var:-}"
+    export MODEL_PATH="${!model_var:-}"
     export SAVE_BASE="${save_path}"
     export DEVICE="${dev_value}"
 
@@ -379,17 +377,17 @@ for def in "${SCENARIO_DEFS[@]}"; do
 
     # 1卡基线
     if $RUN_SINGLE; then
-        run_single_pass "$sid" "$desc" "$model_type" "$script_name" "single" "$DEVICE_SINGLE" || true
+        run_single_pass "$sid" "$desc" "$model_type" "$model_var" "$script_name" "single" "$DEVICE_SINGLE" || true
     fi
 
     # 4卡
     if $RUN_MULTI4; then
-        run_single_pass "$sid" "$desc" "$model_type" "$script_name" "multi4" "$DEVICE_MULTI4" || true
+        run_single_pass "$sid" "$desc" "$model_type" "$model_var" "$script_name" "multi4" "$DEVICE_MULTI4" || true
     fi
 
     # 8卡
     if $RUN_MULTI8; then
-        run_single_pass "$sid" "$desc" "$model_type" "$script_name" "multi8" "$DEVICE_MULTI8" || true
+        run_single_pass "$sid" "$desc" "$model_type" "$model_var" "$script_name" "multi8" "$DEVICE_MULTI8" || true
     fi
 done
 
