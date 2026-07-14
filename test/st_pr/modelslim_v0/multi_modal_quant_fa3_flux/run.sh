@@ -44,9 +44,11 @@ FLUX_REPO_DIR=${SCRIPT_DIR}/FLUX.1-dev
 cd ${FLUX_REPO_DIR}
 git checkout 12e09174353b1bd57bf7fcb80386f59b09fbbefe
 pip install -r requirements.txt
+pip install torch==2.9.0
 
 export CPU_AFFINITY_CONF=2
 export TASK_QUEUE_ENABLE=2
+export PYTHONPATH=${FLUX_REPO_DIR}:$PYTHONPATH
 
 # 单卡32G Flux 等价优化推理
 python ${MSMODELSLIM_SOURCE_DIR}/example/multimodal_sd/Flux/inference_flux.py \
