@@ -138,6 +138,15 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         if self.config.enable_quanted_input and self._propagation_outputs is not None:
             self._inject_propagation_inputs(request)
 
+        # Strategies may exclude every Linear in this block (e.g. model.visual);
+        # skip training instead of failing require_ops().
+        if not ctx.ops:
+            get_logger().info(
+                "block %s: no TLQ ops installed, skip training",
+                request.name,
+            )
+            return
+
         log_npu_mem("BEFORE_TRAINING")
         ops = ctx.require_ops()
         trainer = TrainableLinearQuantBlockTrainer(self.train_config, self._data_handler)
@@ -163,19 +172,26 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         if self.config.enable_quanted_input:
             if self._propagation_outputs is not None:
                 self._inject_propagation_inputs(request)
-            self._load_best_op_params(ctx)
+            if ctx.ops:
+                self._load_best_op_params(ctx)
             self._propagation_outputs = capture_quant_propagation(request)
 
-        get_logger().debug(
-            "block %s: applying best parameters and unwrapping",
-            request.name,
-        )
-        with torch.no_grad(), torch.device(device=ctx.device):
-            finalize_block(
+        if ctx.ops:
+            get_logger().debug(
+                "block %s: applying best parameters and unwrapping",
                 request.name,
-                request.module,
-                ctx,
-                model=self.model,
+            )
+            with torch.no_grad(), torch.device(device=ctx.device):
+                finalize_block(
+                    request.name,
+                    request.module,
+                    ctx,
+                    model=self.model,
+                )
+        else:
+            get_logger().info(
+                "block %s: no TLQ ops installed, skip finalize",
+                request.name,
             )
 
         self._assign_request_outputs(request, ctx)

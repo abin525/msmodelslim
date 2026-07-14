@@ -93,6 +93,10 @@ def finalize_block(
     model: nn.Module,
 ) -> int:
     """Load best params, unwrap wrappers, and export fake-quant IR for one block."""
+    if not ctx.ops:
+        get_logger().info("block %s: no TLQ ops to finalize", block_name)
+        return 0
+
     ops = list(ctx.require_ops())
     for op in ops:
         op.load_best_params()
