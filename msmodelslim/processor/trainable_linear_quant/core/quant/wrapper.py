@@ -1,6 +1,3 @@
-#!/usr/bin/env python
-# -*- coding: UTF-8 -*-
-#
 # Copyright (c) 2023 Intel Corporation
 # Copyright (c) 2025 Huawei Technologies Co.,Ltd.
 #
@@ -20,30 +17,12 @@ from msmodelslim.core.quantizer.base import QConfig
 from msmodelslim.core.quantizer.linear import LinearQConfig
 from msmodelslim.ir.qal import QDType
 
-from .kernels import create_tlq_kernel, ensure_tlq_kernel_registered
+from .kernels import create_tlq_kernel
 
 if TYPE_CHECKING:
     from msmodelslim.processor.trainable_linear_quant.core.install.ops.base import TLQOp
 
 TrainTensorSide = Literal["act", "weight"]
-
-_DEFAULT_ACT_BITS = 16
-
-
-def linear_qconfig_should_quantize(q: LinearQConfig) -> bool:
-    threshold = 8
-    wbits = _qdtype_bitwidth(q.weight.dtype, default=8)
-    abits = _qdtype_bitwidth(q.act.dtype, default=_DEFAULT_ACT_BITS)
-    return wbits <= threshold or abits <= threshold
-
-
-def _qdtype_bitwidth(dtype: QDType, default: int) -> int:
-    name = dtype.name.lower()
-    if name == "int8":
-        return 8
-    if name == "int4":
-        return 4
-    return default
 
 
 def _needs_act_fake_quant(act_qconfig: QConfig) -> bool:
@@ -52,12 +31,6 @@ def _needs_act_fake_quant(act_qconfig: QConfig) -> bool:
     if act_qconfig.method == "none":
         return False
     return True
-
-
-def validate_trainable_linear_qconfig(q: LinearQConfig) -> None:
-    ensure_tlq_kernel_registered(q.weight, role="weight")
-    if _needs_act_fake_quant(q.act):
-        ensure_tlq_kernel_registered(q.act, role="act")
 
 
 def _apply_pre_hook_to_tensor(hook: object, module: nn.Module, x: torch.Tensor) -> torch.Tensor:
@@ -77,11 +50,9 @@ class TrainableLinearQuantWrapper(nn.Module):
         self,
         orig_layer: nn.Module,
         linear_qconfig: LinearQConfig,
-        *,
         train_with_act_quant: bool = False,
     ) -> None:
         super().__init__()
-        validate_trainable_linear_qconfig(linear_qconfig)
         self.orig_layer = orig_layer
         self.config = linear_qconfig
         self.layer_path = ""
@@ -92,10 +63,10 @@ class TrainableLinearQuantWrapper(nn.Module):
 
         self.w_kernel = create_tlq_kernel(linear_qconfig.weight)
         self.x_kernel = None
-        if _needs_act_fake_quant(linear_qconfig.act):
+        if train_with_act_quant and _needs_act_fake_quant(linear_qconfig.act):
             self.x_kernel = create_tlq_kernel(linear_qconfig.act)
 
-    def register_train_op(self, op: TLQOp, *, side: TrainTensorSide | Literal["both"] = "both") -> None:
+    def register_train_op(self, op: TLQOp, side: TrainTensorSide | Literal["both"] = "both") -> None:
         if side in ("act", "both"):
             if op not in self._act_train_ops:
                 self._act_train_ops.append(op)
@@ -141,7 +112,7 @@ class TrainableLinearQuantWrapper(nn.Module):
         x = self._apply_forward_act_transforms(x)
 
         train_tensors_act = self._collect_train_params("act")
-        if self.x_kernel is not None and self.train_with_act_quant:
+        if self.x_kernel is not None:
             x = self.x_kernel.fake_quantize(x, train_tensors_act).tensor
 
         weight = self.w_kernel.fake_quantize(
@@ -167,8 +138,4 @@ class TrainableLinearQuantWrapper(nn.Module):
         return layer
 
 
-__all__ = [
-    "TrainableLinearQuantWrapper",
-    "linear_qconfig_should_quantize",
-    "validate_trainable_linear_qconfig",
-]
+__all__ = ["TrainableLinearQuantWrapper"]

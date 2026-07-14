@@ -12,7 +12,6 @@ import torch
 TLQElementwiseLossFn = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
 TLQLossType = Literal["l1", "custom_outlier"]
 
-# 与 autoround trainer 一致：torch.nn.L1Loss(reduction="none")
 _L1_LOSS = torch.nn.L1Loss(reduction="none")
 
 
