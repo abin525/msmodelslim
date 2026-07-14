@@ -6,7 +6,7 @@
 
 2. 本工具依赖的Python版本不低于3.8，且不高于3.12。
 
-3. 若使用昇腾NPU设备，则需安装PTA及其对应的相关依赖，PTA包的安装请参考[Ascend Extension for PyTorch 安装](https://www.hiascend.com/document/detail/zh/Pytorch/710/configandinstg/instg/insg_0004.html)。
+3. 若使用昇腾NPU设备，则需安装TorchNPU及其对应的相关依赖，TorchNPU包的安装请参考[Ascend for PyTorch 安装](https://www.hiascend.com/document/detail/zh/Pytorch/2600/configandinstg/instg/docs/zh/installation_guide/installation_via_binary_package.md)。
 
 ## 2. 安装方式
 
@@ -16,7 +16,7 @@
 
 ### 2.2 离线安装
 
-对处于企业内网等无外网环境的设备，请先在可联网的机器上下载完整的离线安装包，再将其传输至目标设备进行安装。请参见昇腾社区MindStudio[下载](https://www.hiascend.com/developer/software/mindstudio/download)页面，选择对应的CANN版本，并在安装方式中选择“离线安装”，获取对应的安装包及操作指引。
+对处于企业内网等无外网环境的设备，请先在可联网的机器上下载完整的离线安装包，再将其传输至目标设备进行安装。请参见昇腾社区MindStudio[下载](https://www.hiascend.com/developer/software/mindstudio/download?versionId=145&ids=45%2C26958bcc909e4cd48fa56d4c4a43ebec%2C90%2C50%2C)页面，选择对应的CANN版本，并在安装方式中选择“离线安装”，获取对应的安装包及操作指引。
 
 ### 2.3 源码安装
 
@@ -60,7 +60,7 @@
    打印如下信息，表示编译成功，生成build文件夹。
 
    ```ColdFusion
-   build created successfully
+   [100%] Built target compress_excutor
    ```
 
 3. 上一步编译操作会得到build文件夹，给build文件夹相关权限。
@@ -70,7 +70,7 @@
 >[!NOTE]
 >
 > 1. 使用 `msModelSlim` 命令行工具时，请勿在 `msModelSlim` 的源码目录下直接运行命令。这可能会因 Python 在导入模块时出现源码路径和安装路径冲突，导致命令执行失败。
-> 2. 若安装 `msModelSlim` 时遇到报错，请先查阅 [FAQ](../appendix/faq.md) 寻找解决方案。如问题仍未解决，欢迎提交 [Issue](https://gitcode.com/Ascend/msmodelslim/issues)，并附上您的运行环境及完整的错误日志，我们将尽快为您排查。
+> 2. 若安装 `msModelSlim` 时遇到报错，请先查阅《[FAQ](../support/faq.md)》寻找解决方案。如问题仍未解决，欢迎提交 [Issue](https://gitcode.com/Ascend/msmodelslim/issues)，并附上您的运行环境及完整的错误日志，我们将尽快为您排查。
 > 3. 目前仅Atlas 300I Duo系列产品支持在稀疏量化后进行压缩。
 
 ## 3. 验证安装
@@ -81,7 +81,7 @@
 msmodelslim --help
 ```
 
-若输出不报错，且能显示版本信息，则表明安装成功。
+若输出不报错，且能显示帮助信息，则表明安装成功。
 
 ## 4. 卸载
 
