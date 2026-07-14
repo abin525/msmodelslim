@@ -64,12 +64,9 @@ class RoundTuneOp(LinearTLQOp):
 
     PARAM_KEY = "value"
 
-    SUPPORTED_SUBGRAPH_TYPES = ("linear",)
-
     def __init__(
         self,
         config: RoundTuneOpConfig,
-        *,
         layer_path: str,
         wrapper: TrainableLinearQuantWrapper,
     ) -> None:

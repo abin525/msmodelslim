@@ -30,18 +30,21 @@ from msmodelslim.utils.logging import get_logger, logger_setter
 
 from .api import TrainableLinearQuantProcessorConfig
 from .core.install.ops.base import operations_need_adapter_subgraph
-from .bootstrap import resolve_layer_qconfigs
-from .pipeline.finalize import finalize_block
-from .pipeline.runtime import (
-    BlockForwardCapture,
+from .pipeline.resolve import resolve_layer_qconfigs
+from .data import (
     BlockOutput,
-    BlockTLQContext,
-    ForwardCapturePolicy,
     TLQBlockDataHandler,
     get_tlq_block_data_handler,
 )
+from .pipeline.finalize import finalize_block
+from .pipeline.runtime import (
+    BlockTLQContext,
+    capture_float_teacher,
+    capture_quant_propagation,
+    log_npu_mem,
+)
+from .core.train.trainer import TrainableLinearQuantBlockTrainer
 from .pipeline.setup import BlockSetup
-from .pipeline.train_block import build_training_context
 
 
 @QABCRegistry.register(dispatch_key=TrainableLinearQuantProcessorConfig, abc_class=AutoSessionProcessor)
@@ -68,9 +71,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._global_adapter_configs: List = []
         self._block_setup: Optional[BlockSetup] = None
         self._data_handler: TLQBlockDataHandler = get_tlq_block_data_handler(adapter)
-        self._forward_capture = BlockForwardCapture(
-            default_policy=ForwardCapturePolicy.preprocess_default(),
-        )
 
     def support_distributed(self) -> bool:
         return False
@@ -100,7 +100,6 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             train_with_act_quant=self.config.train_with_act_quant,
             global_adapter_configs=self._global_adapter_configs,
             adapter=self.adapter,
-            strict_op_install=self.config.strict_op_install,
         )
         get_logger().debug(
             "Loaded %d global adapter subgraph configs",
@@ -114,10 +113,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             block_name=request.name,
             device=param_device,
         )
-        teacher_outputs = self._forward_capture.capture_and_cleanup(
-            request,
-            policy=ForwardCapturePolicy.preprocess_default(),
-        )
+        teacher_outputs = capture_float_teacher(request)
         ctx.teacher_outputs = teacher_outputs
         get_logger().info(
             "block %s: captured %d float teacher outputs",
@@ -132,25 +128,19 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             ctx.ops = self._block_setup.install_ops(
                 request.name, request.module, ctx.wrappers_by_path
             )
-        BlockForwardCapture._log_npu_mem("AFTER_WRAPPING")
+        log_npu_mem("AFTER_WRAPPING")
 
         self._sessions[request.name] = ctx
 
     def process(self, request: BatchProcessRequest) -> None:
         ctx = self._get_session(request.name)
 
-        if self._propagation_outputs is not None:
-            get_logger().debug(
-                "block %s: injecting quantized input from previous layer",
-                request.name,
-            )
-            self._data_handler.propagate_outputs_to_inputs(
-                request.datas,
-                self._propagation_outputs,
-            )
+        if self.config.enable_quanted_input and self._propagation_outputs is not None:
+            self._inject_propagation_inputs(request)
 
-        BlockForwardCapture._log_npu_mem("BEFORE_TRAINING")
-        training = build_training_context(ctx, self.train_config, self._data_handler)
+        log_npu_mem("BEFORE_TRAINING")
+        ops = ctx.require_ops()
+        trainer = TrainableLinearQuantBlockTrainer(self.train_config, self._data_handler)
         all_datas = request.datas
         get_logger().info(
             "block %s: starting TLQ training (%d iters, %d samples)",
@@ -158,40 +148,23 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             self.train_config.iters,
             len(all_datas),
         )
-        ctx.train_result = training.trainer.train_block(
+        ctx.train_result = trainer.train_block(
             block=request.module,
             all_datas=all_datas,
             float_output=ctx.teacher_outputs,
             device=ctx.device,
-            optimizer_param_groups=training.optimizer_param_groups,
-            tlq_ops=training.tlq_ops,
+            tlq_ops=ops,
             block_name=request.name,
         )
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         ctx = self._get_session(request.name)
 
-        if self._propagation_outputs is not None:
-            get_logger().debug(
-                "block %s: replacing input with quantized output from previous layer",
-                request.name,
-            )
-            self._data_handler.propagate_outputs_to_inputs(request.datas, self._propagation_outputs)
-
         if self.config.enable_quanted_input:
-            get_logger().debug(
-                "block %s: running forward pass with quantized input",
-                request.name,
-            )
-            self._propagation_outputs = self._forward_capture.capture_to_request(
-                request,
-                policy=ForwardCapturePolicy.quanted_input_default(),
-            )
-            get_logger().debug(
-                "block %s: generated %d quantized outputs for next layer",
-                request.name,
-                len(self._propagation_outputs),
-            )
+            if self._propagation_outputs is not None:
+                self._inject_propagation_inputs(request)
+            self._load_best_op_params(ctx)
+            self._propagation_outputs = capture_quant_propagation(request)
 
         get_logger().debug(
             "block %s: applying best parameters and unwrapping",
@@ -215,6 +188,17 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._propagation_outputs = None
         self.layer_qconfigs = {}
         self._block_setup = None
+
+    def _load_best_op_params(self, ctx: BlockTLQContext) -> None:
+        for op in ctx.require_ops():
+            op.load_best_params()
+
+    def _inject_propagation_inputs(self, request: BatchProcessRequest) -> None:
+        get_logger().debug("block %s: inject propagation inputs", request.name)
+        self._data_handler.propagate_outputs_to_inputs(
+            request.datas,
+            self._propagation_outputs,
+        )
 
     def _assign_request_outputs(
         self,
