@@ -5,18 +5,16 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple, Type
 
 import torch
 from torch import nn
 
-from msmodelslim.core.graph.adapter_filter import filter_adapter_configs_for_processor
-from msmodelslim.core.graph.subgraph_type import Subgraph
+from msmodelslim.processor.anti_outlier.common.subgraph_type import Subgraph
 from msmodelslim.core.quantizer.linear import LinearQConfig
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 
-from msmodelslim.processor.trainable_linear_quant.bootstrap.paths import iter_block_linear_layers
 from msmodelslim.processor.trainable_linear_quant.core.install.ops import (
     TLQOp,
     TLQOpConfig,
@@ -26,13 +24,20 @@ from msmodelslim.processor.trainable_linear_quant.core.install.ops import (
     load_tlq_op_class,
 )
 from msmodelslim.processor.trainable_linear_quant.core.install.subgraph import (
-    partition_adapter_subgraphs,
-    subgraph_types_for_op_install,
+    resolve_subgraphs_for_op,
 )
-from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import (
-    TrainableLinearQuantWrapper,
-    linear_qconfig_should_quantize,
-)
+from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
+
+
+def _subgraph_types_for_op_install(
+    op_cls: Type[TLQOp],
+    op_config: TLQOpConfig,
+) -> Sequence[str]:
+    """Subgraph types enabled for a subgraph TLQ op in the current block."""
+    enabled = getattr(op_config, "enable_subgraph_type", None)
+    if enabled is not None:
+        return tuple(enabled)
+    return tuple(getattr(op_cls, "SUPPORTED_SUBGRAPH_TYPES", ()))
 
 
 def _linear_install_key(op_type: str, layer_path: str) -> str:
@@ -43,25 +48,10 @@ def _subgraph_install_key(op_type: str, subgraph: Subgraph) -> str:
     return f"{op_type}:{type(subgraph).__name__}"
 
 
-def adapter_configs_for_block(
-    global_adapter_configs: List,
-    op_config: TLQOpConfig,
-    block_name: str,
-) -> List:
-    if not hasattr(op_config, "enable_subgraph_type"):
-        return []
-    return filter_adapter_configs_for_processor(
-        global_adapter_configs,
-        op_config,
-        block_name,
-    )
-
-
 class OpInstallReporter:
-    """Records TLQ op installation outcomes; optional strict fail-fast."""
+    """Records TLQ op installation outcomes; skipped installs are logged only."""
 
-    def __init__(self, *, strict: bool = False) -> None:
-        self._strict = strict
+    def __init__(self) -> None:
         self._skip_reasons: List[Tuple[str, str]] = []
         self._installed = 0
 
@@ -71,8 +61,6 @@ class OpInstallReporter:
     def record_skip(self, key: str, reason: str) -> None:
         self._skip_reasons.append((key, reason))
         get_logger().debug("Skipped TLQ op install for %s: %s", key, reason)
-        if self._strict:
-            raise UnsupportedError(f"strict op install failed for {key}: {reason}")
 
     def finish(self, ops: List[TLQOp]) -> List[TLQOp]:
         skipped = len(self._skip_reasons)
@@ -98,7 +86,6 @@ class BlockSetup:
         train_with_act_quant: bool = False,
         global_adapter_configs: Optional[List] = None,
         adapter: Optional[object] = None,
-        strict_op_install: bool = False,
     ) -> None:
         self._model = model
         self._operation_configs = list(operation_configs)
@@ -106,7 +93,6 @@ class BlockSetup:
         self._train_with_act_quant = train_with_act_quant
         self._global_adapter_configs = global_adapter_configs or []
         self._adapter = adapter
-        self._strict_op_install = strict_op_install
 
     def wrap_linears(
         self,
@@ -115,18 +101,12 @@ class BlockSetup:
     ) -> Dict[str, TrainableLinearQuantWrapper]:
         wrappers_by_path: Dict[str, TrainableLinearQuantWrapper] = {}
         quantized_count = 0
-        skipped_count = 0
 
-        for layer_name, m in iter_block_linear_layers(block, block_name):
+        for layer_name, m in block.named_modules(prefix=block_name):
+            if not isinstance(m, nn.Linear):
+                continue
             qc = self._layer_qconfigs.get(layer_name)
             if qc is None:
-                continue
-            if not linear_qconfig_should_quantize(qc):
-                skipped_count += 1
-                get_logger().debug(
-                    "Layer '%s' skipped quantization (qconfig above threshold)",
-                    layer_name,
-                )
                 continue
             wrapper = TrainableLinearQuantWrapper(
                 m,
@@ -140,9 +120,8 @@ class BlockSetup:
             get_logger().debug("Layer '%s' wrapped for quantization", layer_name)
 
         get_logger().info(
-            "Block wrapping completed: %d quantized, %d unquantized",
+            "Block wrapping completed: %d layers wrapped",
             quantized_count,
-            skipped_count,
         )
         return wrappers_by_path
 
@@ -154,27 +133,29 @@ class BlockSetup:
     ) -> List[TLQOp]:
         _ = block
         ops: List[TLQOp] = []
-        reporter = OpInstallReporter(strict=self._strict_op_install)
+        reporter = OpInstallReporter()
 
         for op_config in self._operation_configs:
             op_cls = load_tlq_op_class(op_config)
             if is_subgraph_op_config(op_config):
-                adapter_configs = adapter_configs_for_block(
-                    self._global_adapter_configs,
+                bindings = resolve_subgraphs_for_op(
+                    op_cls,
                     op_config,
-                    block_name,
-                )
-                op_subgraphs = partition_adapter_subgraphs(
-                    subgraph_types_for_op_install(op_cls, op_config),
                     model=self._model,
+                    block_name=block_name,
                     wrappers_by_path=wrappers_by_path,
-                    adapter_configs=adapter_configs,
+                    global_adapter_configs=self._global_adapter_configs,
+                    subgraph_types=_subgraph_types_for_op_install(op_cls, op_config),
                     adapter=self._adapter,
                 )
-                for subgraph in op_subgraphs:
+                for subgraph, target_modules in bindings:
                     key = _subgraph_install_key(op_config.type, subgraph)
                     try:
-                        op = create_subgraph_tlq_op(op_config, subgraph=subgraph)
+                        op = create_subgraph_tlq_op(
+                            op_config,
+                            subgraph=subgraph,
+                            target_modules=target_modules,
+                        )
                         op.bind()
                         ops.append(op)
                         reporter.record_installed()
@@ -201,5 +182,4 @@ class BlockSetup:
 __all__ = [
     "BlockSetup",
     "OpInstallReporter",
-    "adapter_configs_for_block",
 ]

@@ -86,7 +86,7 @@ def create_tlq_kernel(config: QConfig) -> TLQKernel:
     return _KERNEL_REGISTRY[key](config)
 
 
-def ensure_tlq_kernel_registered(config: QConfig, *, role: Literal["weight", "act"]) -> None:
+def ensure_tlq_kernel_registered(config: QConfig, role: Literal["weight", "act"]) -> None:
     _ = role
     key = tlq_kernel_dispatch_key(config)
     if key not in _KERNEL_REGISTRY:
