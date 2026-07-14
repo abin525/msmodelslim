@@ -10,7 +10,7 @@ Wan2.1是阿里巴巴发布的一套全面且开放的视频基础模型，它�
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/install_guide/install_guide/)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide/install_guide.md)。
 
 ## 支持的模型版本与量化策略
 

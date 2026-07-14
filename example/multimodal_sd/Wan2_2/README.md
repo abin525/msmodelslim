@@ -7,7 +7,7 @@ Wan2.2 是阿里巴巴在 Wan 系列上的新一代开源视频基础模型，�
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/install_guide/install_guide/)》。
+- 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../../../docs/zh/install_guide/install_guide.md)》。
 - 环境安装参考魔乐社区[Wan2.2](https://modelers.cn/models/MindIE/Wan2.2)
 
 ## 支持的模型版本与量化策略

@@ -6,7 +6,7 @@
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/install_guide/install_guide/)。
+- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide/install_guide.md)。
 - 浮点推理环境与依赖请参考[魔乐 Qwen-Image-Edit-2509](https://modelers.cn/models/MindIE/Qwen-Image-Edit-2509) 及 [README](https://modelers.cn/models/MindIE/Qwen-Image-Edit-2509/blob/main/README.md)，确保在量化前可正常完成浮点推理（需从推理工程仓加载 `qwenimage_edit` 等模块）。
 
 ## 支持的模型版本与量化策略
