@@ -1,3 +1,8 @@
+#!/usr/bin/env python
+# -*- coding: UTF-8 -*-
+
+"""Block-level data contracts and default handler for TLQ."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
