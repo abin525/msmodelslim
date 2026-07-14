@@ -10,7 +10,7 @@ from typing import Any, Dict, List, MutableSequence, Optional, Tuple
 
 import torch
 
-BlockInput = Tuple[Tuple[Any, ...], Dict[str, Any]]
+BlockInput = Tuple[MutableSequence[Any], Dict[str, Any]]
 BlockOutput = Any
 
 
@@ -76,10 +76,10 @@ class DefaultTLQBlockDataHandler(TLQBlockDataHandler):
         args, _kwargs = block_input
         first = args[0]
         if isinstance(first, torch.Tensor):
-            block_input[0][0] = hidden  # type: ignore[index]
+            args[0] = hidden
             return
-        if isinstance(first, (list, tuple)) and len(first) > 0:
-            block_input[0][0][0] = hidden  # type: ignore[index]
+        if isinstance(first, list) and len(first) > 0:
+            first[0] = hidden
             return
         raise TypeError(
             f"Cannot inject hidden states into args[0] of type {type(first).__name__}"
