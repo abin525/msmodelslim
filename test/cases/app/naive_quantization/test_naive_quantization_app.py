@@ -238,21 +238,24 @@ class TestCheckConfig(TestNaiveQuantizationAppBase):
         self.assertFalse(config.metadata.label["is_sparse"])
         self.assertFalse(config.metadata.label["kv_cache"])
 
-        for model_type in ("gemma-4-31b-it", "gemma-4-31B-it"):
+        self.assertEqual(
+            NaiveQuantizationApplication.check_config(config, "gemma-4-31B-it", QuantType.W8A8),
+            ScenarioTagMatch.MATCH,
+        )
+        self.assertEqual(
+            NaiveQuantizationApplication.check_config(config, "gemma-4-31b-it", QuantType.W8A8),
+            ScenarioTagMatch.NO_MATCH,
+        )
+        for device_tag in ("Atlas_A2_Inference", "Atlas_A3_Inference", "Atlas_A5_Interface"):
             self.assertEqual(
-                NaiveQuantizationApplication.check_config(config, model_type, QuantType.W8A8),
+                NaiveQuantizationApplication.check_config(
+                    config,
+                    "gemma-4-31B-it",
+                    QuantType.W8A8,
+                    scenario_tags=["vLLM_Ascend", device_tag],
+                ),
                 ScenarioTagMatch.MATCH,
             )
-            for device_tag in ("Atlas_A2_Inference", "Atlas_A3_Inference", "Atlas_A5_Interface"):
-                self.assertEqual(
-                    NaiveQuantizationApplication.check_config(
-                        config,
-                        model_type,
-                        QuantType.W8A8,
-                        scenario_tags=["vLLM_Ascend", device_tag],
-                    ),
-                    ScenarioTagMatch.MATCH,
-                )
 
 
 class TestGetBestPractice(TestNaiveQuantizationAppBase):
