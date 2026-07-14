@@ -51,10 +51,7 @@ ACTION_REPORT_IF_TIPS_FAIL = (
 def get_action_report() -> str:
     if UnexpectedError.tips:
         return ACTION_REPORT_IF_TIPS_FAIL
-    return ACTION_REPORT
-
-
-def _rebuild_exception_handler_callable(
+    def _rebuild_exception_handler_callable(
     func: Callable[..., Any],
     receiver: Optional[Any],
     handler: _ExceptionHandler,
