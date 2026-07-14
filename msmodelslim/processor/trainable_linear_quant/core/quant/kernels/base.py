@@ -77,7 +77,7 @@ class TLQKernel:
         self._context_factory = context_factory
         self._listeners: List[_ListenerEntry] = []
 
-    def add_listener(self, fn: FakeQuantListener, *, op_id: str) -> None:
+    def add_listener(self, fn: FakeQuantListener, op_id: str) -> None:
         """注册 listener；``op_id`` 用于 ``remove_listeners`` 批量移除。"""
         self._listeners.append(_ListenerEntry(op_id=op_id, fn=fn))
 
