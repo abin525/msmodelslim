@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, TYPE_CHECKING
 import torch
 from torch import nn
 
-from .data import BlockOutput
+from msmodelslim.processor.trainable_linear_quant.data import BlockOutput
 
 if TYPE_CHECKING:
     from msmodelslim.processor.trainable_linear_quant.core.install.ops.base import TLQOp

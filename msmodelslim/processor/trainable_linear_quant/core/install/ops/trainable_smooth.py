@@ -9,14 +9,20 @@
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 import torch
 from pydantic import Field, field_validator
 from torch import nn
 
-from msmodelslim.core.graph.subgraph_type import NonFusionSubgraph, OVSubgraph, Subgraph
-from msmodelslim.core.graph.subgraph_utils import smooth_source_module
+from msmodelslim.processor.anti_outlier.common.subgraph_type import (
+    LinearLinearSubgraph,
+    NonFusionSubgraph,
+    NormLinearSubgraph,
+    OVSubgraph,
+    Subgraph,
+    UpDownSubgraph,
+)
 from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
 from msmodelslim.processor.anti_outlier.common.scale_computation import (
     prepare_mqga_parameters,
@@ -41,6 +47,21 @@ SMOOTH_SUPPORTED_SUBGRAPH_TYPES = (
     "up-down",
     "non-fusion",
 )
+
+
+def smooth_source_module(subgraph: Subgraph) -> Optional[nn.Module]:
+    """Smooth act 融合用的 source 模块（norm / 上游 linear / v_proj / up_proj）。"""
+    if isinstance(subgraph, NormLinearSubgraph):
+        return subgraph.norm
+    if isinstance(subgraph, LinearLinearSubgraph):
+        return subgraph.linear1
+    if isinstance(subgraph, OVSubgraph):
+        return subgraph.v_proj
+    if isinstance(subgraph, UpDownSubgraph):
+        return subgraph.up_proj
+    if isinstance(subgraph, NonFusionSubgraph):
+        return None
+    raise UnsupportedError(f"smooth_source_module unsupported for {type(subgraph).__name__}")
 
 
 def _resolve_smooth_fusion_layer(module: nn.Module) -> nn.Module:
@@ -113,10 +134,10 @@ class TrainableSmoothOp(SubgraphTLQOp):
     def __init__(
         self,
         config: TrainableSmoothOpConfig,
-        *,
         subgraph: Subgraph,
+        target_modules: Dict[str, TrainableLinearQuantWrapper],
     ) -> None:
-        super().__init__(config, subgraph=subgraph)
+        super().__init__(config, subgraph=subgraph, target_modules=target_modules)
         if self.subgraph_type not in SMOOTH_SUPPORTED_SUBGRAPH_TYPES:
             raise UnsupportedError(f"TrainableSmoothOp unsupported subgraph_type: {self.subgraph_type!r}")
         if self.subgraph_type != "non-fusion" and smooth_source_module(self.subgraph) is None:
@@ -164,7 +185,6 @@ class TrainableSmoothOp(SubgraphTLQOp):
         self,
         scale: torch.Tensor,
         tensor: torch.Tensor,
-        *,
         for_weight: bool,
     ) -> torch.Tensor:
         s = self._listener_smooth_scale(scale).to(dtype=tensor.dtype, device=tensor.device)

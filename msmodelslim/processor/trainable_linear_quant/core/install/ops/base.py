@@ -15,13 +15,12 @@ import torch
 from pydantic import Field
 from torch import nn
 
-from msmodelslim.core.graph.subgraph_type import Subgraph
-from msmodelslim.core.graph.subgraph_utils import subgraph_type_name
+from msmodelslim.processor.anti_outlier.common import SubgraphRegistry
+from msmodelslim.processor.anti_outlier.common.subgraph_type import Subgraph
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.plugin import TypedConfig, TypedFactory
 from msmodelslim.utils.plugin.plugin_utils import list_registered_plugin_types, load_plugin_component_class
 
-from msmodelslim.processor.trainable_linear_quant.core.install.subgraph import wrappers_from_subgraph
 from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
 
 TRAIN_OPERATION_ENTRY_GROUP = "msmodelslim.train_operation.plugins"
@@ -42,17 +41,15 @@ class TLQOpConfig(TypedConfig):
 class TLQOp(ABC):
     """可训练 TLQ Op 基类。
 
-    Per-linear ops（minmax_tune / round_tune）通过 ``layer_path`` + ``wrapper`` 安装；
-    subgraph ops（trainable_smooth）通过 ``Subgraph`` + adapter 拓扑安装。
-    """
+    安装方式由子类区分：
 
-    SUPPORTED_SUBGRAPH_TYPES: ClassVar[Sequence[str]] = ()
+    - ``LinearTLQOp``：单 layer + wrapper
+    - ``SubgraphTLQOp``：adapter 子图 + 多个 wrapper
+    """
 
     op_id: str
     config: TLQOpConfig
     target_modules: Dict[str, TrainableLinearQuantWrapper]
-    subgraph_type: str
-    subgraph: Optional[Subgraph]
 
     @abstractmethod
     def bind(self) -> None:
@@ -60,16 +57,12 @@ class TLQOp(ABC):
 
     @abstractmethod
     def unbind(self) -> None:
-        """训练收尾：解除伪量化监听，并将 Op 对模型的持久影响写入 ``self.subgraph``。
+        """训练收尾：解除伪量化监听，并将 Op 对模型的持久影响写回模型。
 
         由 Processor 在 ``load_best_params`` 与各 ``wrapper.unwrapper()`` **之后**调用。
 
-        子类通常按以下顺序实现（无 subgraph 写入的 Op 可只做第 1 步）：
-
-        1. **解除 listener**：从 ``TLQKernel`` 移除本 Op 注册的回调。
-        2. **写入 subgraph**：把仍留在可训练参数里、且需落到子图结构上的影响写回
-           ``self.subgraph`` 中的模块（例如 Smooth 将 act×s 融合到 source norm/linear）。
-
+        - Per-linear Op 通常只解除 listener。
+        - Subgraph Op 可能还需把可训练参数融合进子图结构（见 ``SubgraphTLQOp`` 子类）。
         """
 
     @property
@@ -124,15 +117,12 @@ class LinearTLQOp(TLQOp):
     def __init__(
         self,
         config: TLQOpConfig,
-        *,
         layer_path: str,
         wrapper: TrainableLinearQuantWrapper,
     ) -> None:
         self.config = config
         self.layer_path = layer_path
-        self.subgraph = None
         self.target_modules = {layer_path: wrapper}
-        self.subgraph_type = "linear"
         self.op_id = f"{layer_path}.{config.type}"
         self._best_params: Optional[Dict[str, torch.Tensor]] = None
 
@@ -140,18 +130,24 @@ class LinearTLQOp(TLQOp):
 class SubgraphTLQOp(TLQOp):
     """Subgraph TLQ Op：通过 adapter 子图拓扑绑定一个或多个 wrapper。"""
 
+    SUPPORTED_SUBGRAPH_TYPES: ClassVar[Sequence[str]] = ()
+
     subgraph: Subgraph
+    subgraph_type: str
 
     def __init__(
         self,
         config: TLQOpConfig,
-        *,
         subgraph: Subgraph,
+        target_modules: Dict[str, TrainableLinearQuantWrapper],
     ) -> None:
         self.config = config
         self.subgraph = subgraph
-        self.target_modules = wrappers_from_subgraph(subgraph)
-        self.subgraph_type = subgraph_type_name(subgraph)
+        self.target_modules = target_modules
+        subgraph_type = SubgraphRegistry.get_name(type(subgraph))
+        if subgraph_type == "unknown":
+            raise UnsupportedError(f"unknown subgraph type: {type(subgraph).__name__}")
+        self.subgraph_type = subgraph_type
         paths = "+".join(sorted(self.target_modules))
         self.op_id = f"{paths}.{config.type}"
         self._best_params: Optional[Dict[str, torch.Tensor]] = None
@@ -177,7 +173,6 @@ def load_tlq_op_class(config: TLQOpConfig) -> Type[TLQOp]:
 
 def create_linear_tlq_op(
     config: TLQOpConfig,
-    *,
     layer_path: str,
     wrapper: TrainableLinearQuantWrapper,
 ) -> TLQOp:
@@ -188,11 +183,15 @@ def create_linear_tlq_op(
 
 def create_subgraph_tlq_op(
     config: TLQOpConfig,
-    *,
     subgraph: Subgraph,
-) -> TLQOp:
+    target_modules: Dict[str, TrainableLinearQuantWrapper],
+) -> SubgraphTLQOp:
     """Create a subgraph TLQ op bound to an adapter-resolved subgraph."""
-    return _tlq_op_factory.create(config, subgraph=subgraph)
+    return _tlq_op_factory.create(
+        config,
+        subgraph=subgraph,
+        target_modules=target_modules,
+    )
 
 
 def registered_tlq_op_types() -> List[str]:

@@ -126,7 +126,6 @@ def _block_max_abs(tensor: torch.Tensor, block_size: int) -> tuple[torch.Tensor,
 
 def _quantize_mx_element(
     tensor: torch.Tensor,
-    *,
     ebits: int,
     mbits: int,
     max_norm: float,
@@ -179,7 +178,6 @@ def _compute_block_max(ctx: MxFakeQuantContext, block_size: int) -> None:
 
 def _compute_shared_exp(
     ctx: MxFakeQuantContext,
-    *,
     config: QConfig,
     mx_fmt: _MxFormat,
     init_scale: float,
@@ -214,7 +212,7 @@ def _blocked_working_tensor(ctx: MxFakeQuantContext, block_size: int) -> torch.T
     return blocked
 
 
-def _affine_normalize_mx(ctx: MxFakeQuantContext, *, block_size: int, mx_fmt: _MxFormat) -> None:
+def _affine_normalize_mx(ctx: MxFakeQuantContext, block_size: int, mx_fmt: _MxFormat) -> None:
     """``/ scale`` 与 ``max_norm`` clamp；可训练 ``v`` 由 ``RoundTuneOp`` 在 ``PRE_ROUND`` 注入。"""
     if ctx.q_param is None:
         raise RuntimeError("affine_normalize_mx requires q_param")
@@ -227,7 +225,6 @@ def _affine_normalize_mx(ctx: MxFakeQuantContext, *, block_size: int, mx_fmt: _M
 
 def _quantize_mx_storage(
     ctx: MxFakeQuantContext,
-    *,
     mx_fmt: _MxFormat,
     mantissa_rounding: str,
 ) -> None:
@@ -247,7 +244,7 @@ def _quantize_mx_storage(
     ctx.quantized = quantized
 
 
-def _finalize_mx_output(ctx: MxFakeQuantContext, *, return_quantized_weight: bool) -> torch.Tensor:
+def _finalize_mx_output(ctx: MxFakeQuantContext, return_quantized_weight: bool) -> torch.Tensor:
     if ctx.q_param is None or ctx.quantized is None:
         raise RuntimeError("finalize_mx requires q_param and quantized")
     orig_shape = ctx.orig_shape or tuple(ctx.working_tensor.shape)
@@ -261,7 +258,6 @@ def _finalize_mx_output(ctx: MxFakeQuantContext, *, return_quantized_weight: boo
 
 def mxfp_fake_quant_driver(
     ctx: MxFakeQuantContext,
-    *,
     config: QConfig,
     mx_fmt: _MxFormat,
     init_scale: float,

@@ -36,12 +36,9 @@ class MinmaxTuneOp(LinearTLQOp):
     MIN_KEY = "min_scale"
     MAX_KEY = "max_scale"
 
-    SUPPORTED_SUBGRAPH_TYPES = ("linear",)
-
     def __init__(
         self,
         config: MinmaxTuneOpConfig,
-        *,
         layer_path: str,
         wrapper: TrainableLinearQuantWrapper,
     ) -> None:
@@ -106,7 +103,7 @@ class MinmaxTuneOp(LinearTLQOp):
             ctx.block_max = ctx.block_max * float(max_scale)
 
     @staticmethod
-    def _clamped_scale(ctx: FakeQuantContext, key: str, *, default: float) -> torch.Tensor | float:
+    def _clamped_scale(ctx: FakeQuantContext, key: str, default: float) -> torch.Tensor | float:
         if key not in ctx.train_tensors:
             return default
         t = ctx.train_tensors[key]
