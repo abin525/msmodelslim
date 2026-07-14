@@ -12,25 +12,24 @@
 
 ### 1.1 数据并行（DP）量化
 
-多卡量化采用数据并行策略：将校准数据分片到多个 NPU 上，每个 rank 处理不同的数据分片，通过集合通信
-（all_gather / all_reduce）同步各 rank 的中间结果。
+多卡量化采用数据并行（Data Parallel）策略：各 rank 持有完整模型副本，对校准数据并行执行前向推理，通过集合通信
+（all_gather / all_reduce）同步各 rank 的中间统计量，确保各 rank 的量化结果一致。
 
-### 1.2 任务级并行
+> **当前实现**：各 rank 处理相同的校准数据集，通过 all_reduce/all_gather 合并统计量，保证所有 rank 的量化结果一致。
+> 校准数据前向在各 rank 间并行执行，是多卡加速的主要来源。
 
-RFC #158 引入了任务级并行机制（Distributed Task Scheduler）：
+### 1.2 三算法的多卡协同模式
 
-- **Task**：算法对特定子模块进行状态变更的过程
-- **可并行 Task**：无依赖冲突的 Task 可分发到不同 rank 并发执行
-- **同步点**：Task 执行完成后通过 all_reduce / all_gather 聚合各 rank 的局部状态
+SmoothQuant、Histogram、GPTQ 三种算法均采用 **校准数据并行 + 统计量同步** 的模式，而非 DTS 跨层任务分发：
 
-典型的并行模式：
+| 算法 | 协同方式 | 同步时机 | 通信原语 |
+|------|---------|---------|---------|
+| SmoothQuant | 各 rank 独立 forward 收集激活 min/max → all_reduce 取全局 min/max | 每步 forward 实时同步 | `all_reduce(MIN/MAX)` |
+| Histogram (Act) | 各 rank 独立 forward 统计直方图 → all_gather 收集 → 合并为全局直方图 | 每步 forward 实时同步 | `all_gather` + `_merge_histogram` |
+| GPTQ (Weight) | 各 rank 独立 forward 收集 Hessian → all_reduce sum 合并 → 各 rank 独立量化 | 延迟到 `get_q_storage()` 时同步 | `all_reduce(SUM)` |
 
-```
-Rank0:  layers.0 → layers.2 → layers.4 → ...  (部分层)
-Rank1:  layers.1 → layers.3 → layers.5 → ...  (另一部分层)
-          ↓ all_reduce / all_gather ↓
-所有 rank 状态一致后继续下一轮
-```
+> **说明**：当前三算法均不是 data-free 量化器，不走 Distributed Task Scheduler 的跨层任务分发路径。
+> 多卡加速的主要来源是校准数据前向在各 rank 间并行执行，而非子任务分工。
 
 ---
 
@@ -79,13 +78,15 @@ T_total = T_compute + T_communication + T_sync
 
 ### 2.4 加速比与模型规模的关系
 
-| 模型规模 | 典型参数量 | 4卡预期加速比 | 8卡预期加速比 |
-|---------|-----------|-------------|-------------|
-| 小模型 | 8B | < 1x（不推荐多卡） | < 1x |
-| 中模型 | 30B-32B | ~1.2x | ~2.4x |
-| 大模型 | 200B+（MoE） | ≥ 2x | ≥ 4x |
+| 模型类型 | 典型参数量 | 示例模型 | 4卡预期加速比 | 8卡预期加速比 |
+|---------|-----------|---------|-------------|-------------|
+| 小模型 Dense | 8B | Qwen3-8B | < 1x（不推荐多卡） | < 1x |
+| 中模型 Dense | 30B-32B | Qwen3-32B | ≥ 1.2x | ≥ 2.4x |
+| 中模型 MoE | 30B | Qwen3-30B-A3B | ≥ 2x | ≥ 4x |
+| 大模型 MoE | 200B+ | DeepSeek-V4, MiniMax-M2.7 | ≥ 2x | ≥ 4x |
 
-> **原则**：模型越大，NPU 计算占比越高，多卡加速效果越明显。MoE 模型因其专家并行特性，加速比更优。
+> **原则**：MoE 模型因其每层计算量更大（hidden_dim 大 + 多 expert），NPU 计算占比高，多卡加速效果显著优于同参数量 Dense 模型。
+> Dense 模型在 30B 量级通信开销占比仍较高，加速比有限（~1.2x），建议以单卡装不下为使用多卡的判断标准。
 
 ---
 
@@ -116,11 +117,16 @@ T_total = T_compute + T_communication + T_sync
 | 计算类型 | Hessian 矩阵收集 + Cholesky 分解 + 逐列量化 |
 | NPU 利用率 | **低** — Hessian 计算涉及大量 CPU 矩阵运算 |
 | 多卡收益 | **有限** — Hessian all_reduce sum 后各 rank 独立量化，CPU 是瓶颈 |
+| 同步时机 | **延迟同步** — 仅在 `get_q_storage()` / `get_q_param()` 时触发一次 all_reduce，而非每步 forward 实时同步 |
 | 典型耗时 | 8B 模型约 **30 分钟/层**（主要瓶颈） |
 
 > **关键发现**：GPTQ 是量化流程中最耗时的步骤，占总耗时 95% 以上。其 Hessian 分解阶段以 CPU 计算为主，加 NPU 卡不能显著加速。
+> **与 SmoothQuant/Histogram 的差异**：后两者是每步 forward 实时同步（通信频率高但单次量小），GPTQ 是延迟同步（通信频率低但单次量大——Hessian 矩阵大小为 H×H，7B 模型约 256MB）。
 
-### 3.4 各阶段耗时分布（8B 模型）
+### 3.4 各阶段耗时分布（8B 模型，仅供参考）
+
+> **注意**：以下耗时分布基于 Qwen3-8B 小模型测试。GPTQ 的 Hessian 分解复杂度为 O(d³)（d = hidden_dim），模型越大 GPTQ 占比越高。
+> 大模型（如 200B+ MoE）下，GPTQ 占比可能超过 99%，多卡加速的收益主要来自校准前向阶段。
 
 ```
 SmoothQuant:  ▓▓░░░░░░░░░░░░░░░░░░   ~2%
@@ -271,7 +277,7 @@ watch -n 5 'ps -eo pid,psr,comm | grep python3'
 - 可通过 `top` 观察 CPU 利用率确认计算在正常进行
 - 减少 `max_samples` 可缩短这一阶段
 
-### 5.3 HBM 显存不足
+### 5.4 HBM 显存不足
 
 **现象**：报错 `Out of memory` 或进程被 kill。
 
@@ -312,3 +318,4 @@ watch -n 5 'ps -eo pid,psr,comm | grep python3'
 | 日期 | 版本 | 内容 |
 |------|------|------|
 | 2026-06-23 | 1.0 | 初稿，基于 Qwen3-8B 多卡量化验证经验 |
+| 2026-07-14 | 1.1 | 修正：数据分片描述为数据冗余；§1.2 更正为三算法协同模式表；§2.4 区分 MoE/Dense 加速比；§3.3 补充 GPTQ 延迟同步说明；修复 §5 重复编号 |
