@@ -36,7 +36,7 @@ from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.ir.non_fusion_smooth_quant_ir import NonFusionSmoothQuantHookIR
 from msmodelslim.processor.anti_outlier.common.subgraph_type import NonFusionSubgraph
-from msmodelslim.utils.validation.value import is_string_list
+import msmodelslim.utils.validation.pydantic as pydtc
 
 from ..common import (
     OASQConfig,
@@ -52,13 +52,13 @@ from .interface import OASQInterface
 
 class OASQProcessorConfig(AutoProcessorConfig):
     type: Literal["oasq"] = "oasq"
-    max_iters: Optional[int] = None
+    max_iters: Optional[Annotated[int, AfterValidator(pydtc.int_greater_than_zero)]] = None
     symmetric: bool = True
-    enable_subgraph_type: Annotated[list, AfterValidator(is_string_list)] = Field(
+    enable_subgraph_type: Annotated[list, AfterValidator(pydtc.is_string_list)] = Field(
         default_factory=lambda: ["norm-linear", "linear-linear", "ov", "up-down"]
     )
-    include: Optional[List[str]] = None
-    exclude: Optional[List[str]] = None
+    include: Optional[List[Annotated[str, AfterValidator(pydtc.validate_str_length())]]] = None
+    exclude: Optional[List[Annotated[str, AfterValidator(pydtc.validate_str_length())]]] = None
 
 
 class OASQStatsCollector(StatsCollector):
@@ -237,8 +237,9 @@ class OASQProcessor(BaseSmoothProcessor):
         if a_smooth_scale is None:
             # 返回 None 而不是抛出异常，让调用者决定如何处理
             get_logger().debug(
-                "Failed to get activation smooth scale from linear name {linear_name}. "
-                "This may happen for unused subgraphs (e.g., unactivated MOE experts)."
+                "Failed to get activation smooth scale from linear name %s. "
+                "This may happen for unused subgraphs (e.g., unactivated MOE experts).",
+                linear_name,
             )
             return None
         # 创建 OASQContext
@@ -278,12 +279,12 @@ class OASQProcessor(BaseSmoothProcessor):
                 get_logger().warning("Failed to replace norm module %s: %s", norm_name, e)
 
     def _validate_adapter_interface(self, adapter: object) -> None:
-        """Validate that the adapter implements IterSmoothInterface (via OASQInterface alias)."""
+        """Validate that the adapter implements OASQInterface."""
         if not isinstance(adapter, OASQInterface):
             get_logger().warning(
-                '%s does not implement IterSmoothInterface. Fallback to default model adapter logic (hook-based auto-detect). '
-                'To use model-specific config, ensure %s inherits from IterSmoothInterface and implements '
-                'get_adapter_config_for_subgraph()',
+                '%s does not implement OASQInterface. Fallback to default model adapter logic '
+                '(hook-based auto-detect). To use model-specific config, ensure %s inherits from '
+                'OASQInterface and implements get_adapter_config_for_subgraph()',
                 adapter.__class__.__name__,
                 adapter.__class__.__name__,
             )
