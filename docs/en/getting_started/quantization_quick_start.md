@@ -152,7 +152,7 @@ After quantization is complete, you can use the generated quantized weights for 
 
 ### 1. 1. Using Quantized Weights in vllm-ascend
 
-You can run the Docker container by referring to the vllm-ascend official tutorial for [Qwen3-32B-W4A4](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/Qwen3-32B-W4A4.html).
+You can run the Docker container by referring to the vllm-ascend official tutorial for [Qwen3-32B-W4A4](https://docs.vllm.ai/projects/ascend/en/v0.18.0/tutorials/models/Qwen3-32B-W4A4.html).
 
 #### 1.1 Environment Setup and Model Directory Structure
 

@@ -15,7 +15,7 @@ class ReStepSearchConfig:
     save_dir: str = None
     # neighbour_type is used in sampling process, must be either 'uniform' or 'random'
     neighbour_type: str = 'uniform'
-    # neighbour_type is used in sampling process, controls the number of videos to sample
+    # monte_carlo_iters is used in sampling process, controls the number of videos to sample
     monte_carlo_iters: int = 5
 
     num_sampling_steps: int = 50

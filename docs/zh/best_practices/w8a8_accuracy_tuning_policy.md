@@ -271,14 +271,14 @@ def get_calib_dataset(tokenizer, calib_list, device=f"npu:{device_id}"):
 
 量化回退的原因：某些线性层对于量化比较敏感，量化后会带来一定的精度损失，这些层是不太适合量化的，应该使用浮点数进行计算，这个过程称之为回退，可以通过设置disable_names控制哪些线性层应该被回退。
 
-怎么判定敏感：终端的打印日志中会显示每一层算子激活量化输入的range_parm数值，range_parm数值越大越敏感。
+怎么判定敏感：终端的打印日志中会显示每一层算子激活量化输入的range_param数值，range_param数值越大越敏感。
 终端打印日志示例：
 
 ```python
-时间戳 - msmodelslim-logger - INFO - use histogram observer:transformer.encoder.layers.27.mlp.dense_h_to_4h.quant_input, range_parm:41.21875
+时间戳 - msmodelslim-logger - INFO - use histogram observer:transformer.encoder.layers.27.mlp.dense_h_to_4h.quant_input, range_param:41.21875
 ```
 
-此示例中的 range_parm:41.21875 数值就很大（和日志中其他层的range_parm相比），说明该层敏感，需要回退。
+此示例中的 range_param:41.21875 数值就很大（和日志中其他层的range_param相比），说明该层敏感，需要回退。
 
 量化回退的方法：分为手动回退和自动回退两个方法（可叠加使用），建议先手动回退，如果不清楚该回退哪些模型层或者手动回退精度不好的话，再自动回退。
 
@@ -291,7 +291,7 @@ disable_names=[]: []手动回退层名称，如果不添加则不回退
 按以下顺序进行回退：
 1、回退down_proj层（精度敏感）：mlp的采样层，（如果没有标识出down_proj就看out_features, 数值小的就是下采样层)。
 2、回退o_proj层（通常精度敏感）：是self_attention中调用的最后一个线性层，(model中打出来的只是初始化时的顺序，要去模型代码里看实际调用顺序) 。
-3、根据理论经验或终端打印日志中的range_parm数值大小找出量化敏感层进行回退。
+3、根据理论经验或终端打印日志中的range_param数值大小找出量化敏感层进行回退。
 
 如下示例为手动回退chatglm2-6b的所有down_proj层：
 
@@ -331,7 +331,7 @@ disable_names=[
 
 #### 自动回退——disable_level
 
-自动回退会根据range_parm参数由大到小排序回退对精度影响比较大的Linear层。
+自动回退会根据range_param参数由大到小排序回退对精度影响比较大的Linear层。
 设置disable_level='Lx'，x为自动回退的linear层数量，会在终端显示回退的层名称，disable_level='L0'即为不进行回退，x设置的数量超过模型层数就是全部回退，并且也不报错。
 
 ### 5 KV Cache int8量化
