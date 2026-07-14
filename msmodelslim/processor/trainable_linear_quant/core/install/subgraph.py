@@ -5,19 +5,27 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Subgraph TLQ op install: adapter subgraph partition and wrapper resolution."""
+"""Subgraph TLQ op install: resolve adapter subgraphs to wrapped targets."""
 
 from __future__ import annotations
 
-from typing import AbstractSet, Dict, Iterator, List, Optional, Sequence, Type, TYPE_CHECKING
+from typing import AbstractSet, Dict, Iterator, List, Optional, Sequence, Tuple, Type, TYPE_CHECKING
 
 import torch.nn as nn
 
+from msmodelslim.core.graph.adapter_filter import filter_adapter_configs_for_processor
 from msmodelslim.core.graph.adapter_types import AdapterConfig
 from msmodelslim.core.graph.subgraph_builder import build_subgraph_from_adapter
-from msmodelslim.core.graph.subgraph_type import Subgraph
-from msmodelslim.core.graph.subgraph_utils import iter_subgraph_target_modules
+from msmodelslim.processor.anti_outlier.common.subgraph_type import (
+    LinearLinearSubgraph,
+    NonFusionSubgraph,
+    NormLinearSubgraph,
+    OVSubgraph,
+    Subgraph,
+    UpDownSubgraph,
+)
 from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.utils.logging import get_logger
 
 from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
 
@@ -27,22 +35,39 @@ if TYPE_CHECKING:
         TLQOpConfig,
     )
 
+SubgraphBinding = Tuple[Subgraph, Dict[str, TrainableLinearQuantWrapper]]
 
-def subgraph_types_for_op_install(
-    op_cls: Type["TLQOp"],
-    config: "TLQOpConfig",
-) -> Sequence[str]:
-    """Subgraph types used for subgraph op install (excludes per-linear ``linear``)."""
-    enabled = getattr(config, "enable_subgraph_type", None)
-    if enabled is not None:
-        return tuple(t for t in enabled if t != "linear")
-    return tuple(t for t in op_cls.SUPPORTED_SUBGRAPH_TYPES if t != "linear")
+__all__ = [
+    "SubgraphBinding",
+    "resolve_subgraphs_for_op",
+]
 
 
-def wrappers_from_subgraph(subgraph: Subgraph) -> Dict[str, TrainableLinearQuantWrapper]:
+def _iter_subgraph_target_modules(
+    subgraph: Subgraph,
+) -> Iterator[Tuple[str, nn.Module]]:
+    """遍历子图中作为量化/训练目标的 ``(layer_path, module)``。"""
+    if isinstance(subgraph, (NonFusionSubgraph, NormLinearSubgraph)):
+        names = subgraph.linear_names or []
+        for idx, linear in enumerate(subgraph.linears):
+            yield (names[idx] if idx < len(names) else ""), linear
+        return
+    if isinstance(subgraph, LinearLinearSubgraph):
+        yield subgraph.linear2_name or "", subgraph.linear2
+        return
+    if isinstance(subgraph, OVSubgraph):
+        yield subgraph.o_proj_name or "", subgraph.o_proj
+        return
+    if isinstance(subgraph, UpDownSubgraph):
+        yield subgraph.down_proj_name or "", subgraph.down_proj
+        return
+    raise UnsupportedError(f"unsupported subgraph type: {type(subgraph).__name__}")
+
+
+def _wrappers_from_subgraph(subgraph: Subgraph) -> Dict[str, TrainableLinearQuantWrapper]:
     """从子图 target 字段收集 ``layer_path -> wrapper``（须已在 block 内 wrap）。"""
     result: Dict[str, TrainableLinearQuantWrapper] = {}
-    for layer_path, module in iter_subgraph_target_modules(subgraph):
+    for layer_path, module in _iter_subgraph_target_modules(subgraph):
         if not isinstance(module, TrainableLinearQuantWrapper):
             path = layer_path or getattr(module, "layer_path", "")
             raise UnsupportedError(
@@ -60,77 +85,99 @@ def wrappers_from_subgraph(subgraph: Subgraph) -> Dict[str, TrainableLinearQuant
     return result
 
 
-def smooth_group_id(cfg: AdapterConfig) -> str:
+def _subgraph_dedup_key(cfg: AdapterConfig) -> str:
     targets = "+".join(sorted(cfg.mapping.targets))
     return f"{cfg.subgraph_type}:{cfg.mapping.source or 'none'}->{targets}"
 
 
-def build_subgraph_from_adapter_for_tlq(
+def _resolve_wrapped_subgraph(
     model: nn.Module,
     cfg: AdapterConfig,
     wrapped_paths: AbstractSet[str],
-    *,
     adapter: Optional[object] = None,
-) -> Subgraph:
+) -> SubgraphBinding:
     """wrap 后由 adapter 建子图；校验 target 均在 ``wrapped_paths`` 且为 wrapper。"""
     if not cfg.mapping.targets or not any(t in wrapped_paths for t in cfg.mapping.targets):
         raise UnsupportedError(f"adapter targets not wrapped in block: {cfg}")
     built = build_subgraph_from_adapter(model, cfg, adapter=adapter)
     if built is None:
         raise UnsupportedError(f"failed to build subgraph from adapter: {cfg}")
-    wrappers = wrappers_from_subgraph(built.subgraph)
-    if not wrappers.keys() <= set(wrapped_paths):
-        extra = set(wrappers) - set(wrapped_paths)
+    target_modules = _wrappers_from_subgraph(built.subgraph)
+    if not target_modules.keys() <= set(wrapped_paths):
+        extra = set(target_modules) - set(wrapped_paths)
         raise UnsupportedError(f"subgraph targets not in wrapped_paths: {extra}")
-    return built.subgraph
+    return built.subgraph, target_modules
 
 
-def _partition_adapter_subgraphs(
+def _iter_resolved_subgraphs(
     subgraph_type: str,
-    *,
     model: nn.Module,
     wrapped_paths: AbstractSet[str],
     adapter_configs: Sequence[AdapterConfig],
     adapter: Optional[object] = None,
-) -> Iterator[tuple[Subgraph, str]]:
+) -> Iterator[Tuple[SubgraphBinding, str]]:
     for adapter_cfg in adapter_configs:
         if adapter_cfg.subgraph_type != subgraph_type:
             continue
         if not any(p in wrapped_paths for p in adapter_cfg.mapping.targets):
             continue
+        dedup_key = _subgraph_dedup_key(adapter_cfg)
         try:
-            subgraph = build_subgraph_from_adapter_for_tlq(
+            binding = _resolve_wrapped_subgraph(
                 model, adapter_cfg, wrapped_paths, adapter=adapter
             )
-        except UnsupportedError:
+        except UnsupportedError as exc:
+            get_logger().debug(
+                "Skipped subgraph resolve for %s: %s",
+                dedup_key,
+                exc,
+            )
             continue
-        yield subgraph, smooth_group_id(adapter_cfg)
+        yield binding, dedup_key
 
 
-def partition_adapter_subgraphs(
-    subgraph_types: Sequence[str],
+def resolve_subgraphs_for_op(
+    op_cls: Type["TLQOp"],
+    op_config: "TLQOpConfig",
     model: nn.Module,
+    block_name: str,
     wrappers_by_path: Dict[str, TrainableLinearQuantWrapper],
-    adapter_configs: Sequence[AdapterConfig],
+    global_adapter_configs: Sequence[AdapterConfig],
+    subgraph_types: Sequence[str],
     adapter: Optional[object] = None,
-) -> List[Subgraph]:
-    """Partition adapter subgraphs for subgraph TLQ ops (须先 wrap block linears）。"""
+) -> List[SubgraphBinding]:
+    """Filter adapter configs and resolve subgraphs with wrapped targets for one subgraph op."""
+    if not hasattr(op_config, "enable_subgraph_type"):
+        return []
+
+    adapter_configs = filter_adapter_configs_for_processor(
+        global_adapter_configs,
+        op_config,
+        block_name,
+    )
     wrapped_paths = set(wrappers_by_path)
-    subgraphs: List[Subgraph] = []
+    bindings: List[SubgraphBinding] = []
     seen: set[str] = set()
+
     for subgraph_type in subgraph_types:
-        if subgraph_type == "linear":
-            continue
-        iterator = _partition_adapter_subgraphs(
+        for binding, dedup_key in _iter_resolved_subgraphs(
             subgraph_type,
             model=model,
             wrapped_paths=wrapped_paths,
             adapter_configs=adapter_configs,
             adapter=adapter,
-        )
-        for subgraph, dedup_key in iterator:
+        ):
             if dedup_key in seen:
+                get_logger().debug("Skipped duplicate subgraph binding: %s", dedup_key)
                 continue
             seen.add(dedup_key)
-            subgraphs.append(subgraph)
-    return subgraphs
+            bindings.append(binding)
+
+    get_logger().debug(
+        "Resolved %d subgraph bindings for op %s in block %s (types=%s)",
+        len(bindings),
+        op_config.type,
+        block_name,
+        list(subgraph_types),
+    )
+    return bindings

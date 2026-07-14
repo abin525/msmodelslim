@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from typing import List, Sequence, Union
+from typing import Any, Iterator, List, Sequence, Tuple, Union
 
 import torch
 from torch import autocast
@@ -22,9 +22,66 @@ from ..loss_functions import (
     loss_tensor_pairs,
     masked_mean_loss,
 )
-from msmodelslim.processor.trainable_linear_quant.pipeline.runtime.data import TLQBlockDataHandler, BlockInput, BlockOutput
-from .accumulate_slots import iter_tlq_accumulate_slots
-from .device_utils import resolve_device_type, to_device
+from msmodelslim.processor.trainable_linear_quant.data import (
+    BlockInput,
+    BlockOutput,
+    TLQBlockDataHandler,
+)
+
+TrainingAccumulateSlot = Sequence[Tuple[BlockInput, BlockOutput]]
+
+
+def resolve_device_type(device: Union[str, torch.device]) -> str:
+    """Return autocast-compatible device type string (e.g. ``cpu``, ``cuda``, ``npu``)."""
+    return torch.device(device).type
+
+
+def to_device(inputs: Any, device: Union[str, torch.device] = torch.device("cpu")) -> Any:
+    """Recursively move tensors in nested inputs to ``device``."""
+    if inputs is None:
+        return None
+    dev = torch.device(device) if not isinstance(device, torch.device) else device
+    if isinstance(inputs, torch.Tensor):
+        if inputs.device.type == dev.type and inputs.device.index == dev.index:
+            return inputs
+        return inputs.to(dev)
+    if isinstance(inputs, dict):
+        return {k: to_device(v, device) for k, v in inputs.items()}
+    if isinstance(inputs, (list, tuple)):
+        if len(inputs) > 0:
+            return type(inputs)(to_device(inp, device) for inp in inputs)
+    return inputs
+
+
+def iter_tlq_accumulate_slots(
+    all_datas: List[BlockInput],
+    teacher_outputs: List[BlockOutput],
+    indices: torch.Tensor,
+    batch_size: int,
+    gradient_accumulate_steps: int,
+) -> Iterator[TrainingAccumulateSlot]:
+    """按梯度累加步划分训练 slot，保证每个 sample 与 teacher 对齐。
+
+    每个 slot 对应一次 ``loss.backward``（trainer 侧对一个 slot 内多 sample 取均值）。
+    """
+    gas = max(gradient_accumulate_steps, 1)
+    idx_list = [int(i) for i in indices.detach().cpu().flatten().tolist()]
+    if not idx_list:
+        idx_list = [0]
+
+    for step in range(gas):
+        start = step * batch_size
+        step_indices = idx_list[start : start + batch_size]
+        if not step_indices:
+            step_indices = idx_list[:1]
+
+        if len(step_indices) == 1:
+            j = step_indices[0]
+            yield ((all_datas[j], teacher_outputs[j]),)
+        else:
+            yield tuple(
+                (all_datas[j], teacher_outputs[j]) for j in step_indices
+            )
 
 
 class BlockLossEvaluator:
@@ -33,7 +90,6 @@ class BlockLossEvaluator:
     def __init__(
         self,
         data_handler: TLQBlockDataHandler,
-        *,
         amp: bool = False,
         amp_dtype: torch.dtype = torch.float16,
         loss_scale: float = 1000.0,
@@ -57,7 +113,6 @@ class BlockLossEvaluator:
         cls,
         data_handler: TLQBlockDataHandler,
         config: BlockTrainConfig,
-        *,
         batch_size: int = 1,
     ) -> BlockLossEvaluator:
         return cls(
@@ -91,27 +146,32 @@ class BlockLossEvaluator:
                 batch_size=self._batch_size,
                 gradient_accumulate_steps=self._gradient_accumulate_steps,
             ):
-                slot_loss = self._eval_slot(block, slot, device, device_type)
-                self._scale_loss_and_backward(slot_loss)
-                total_loss += slot_loss.detach().item()
+                microbatch_loss = self._compute_microbatch_loss(
+                    block, slot, device, device_type
+                )
+                self._scale_loss_and_backward(microbatch_loss)
+                total_loss += microbatch_loss.detach().item()
 
         return total_loss / gas
 
-    def _eval_slot(
+    def _compute_microbatch_loss(
         self,
         block: nn.Module,
         slot: Sequence[tuple[BlockInput, BlockOutput]],
         device: Union[str, torch.device],
         device_type: str,
     ) -> torch.Tensor:
-        pair_losses: List[torch.Tensor] = []
+        """Mean sample loss over one accumulate slot (microbatch)."""
+        sample_losses: List[torch.Tensor] = []
         for block_input, teacher_output in slot:
-            pair_losses.append(
-                self._eval_pair(block, block_input, teacher_output, device, device_type)
+            sample_losses.append(
+                self._compute_sample_loss(
+                    block, block_input, teacher_output, device, device_type
+                )
             )
-        return sum(pair_losses) / len(pair_losses)
+        return sum(sample_losses) / len(sample_losses)
 
-    def _eval_pair(
+    def _compute_sample_loss(
         self,
         block: nn.Module,
         block_input: BlockInput,
@@ -119,6 +179,7 @@ class BlockLossEvaluator:
         device: Union[str, torch.device],
         device_type: str,
     ) -> torch.Tensor:
+        """Quantized block forward + teacher-aligned reconstruction loss for one sample."""
         args, kwargs = block_input
         input_hidden = self._data_handler.extract_input_hidden_states(block_input)
         if input_hidden.device != torch.device(device):

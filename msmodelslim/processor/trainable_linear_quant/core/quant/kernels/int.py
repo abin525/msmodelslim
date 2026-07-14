@@ -110,7 +110,6 @@ def _compute_abs_range(ctx: IntFakeQuantContext) -> None:
 
 def _compute_qparam(
     ctx: IntFakeQuantContext,
-    *,
     config: QConfig,
     max_bound: int,
     q_scale_thresh: float,
@@ -160,7 +159,7 @@ def _round_to_integer(ctx: IntFakeQuantContext, max_bound: int) -> None:
     ctx.quantized = quantized
 
 
-def _finalize_output(ctx: IntFakeQuantContext, *, return_quantized_weight: bool) -> torch.Tensor:
+def _finalize_output(ctx: IntFakeQuantContext, return_quantized_weight: bool) -> torch.Tensor:
     if ctx.q_param is None:
         raise RuntimeError("fake quantize finalize requires q_param")
     if ctx.quantized is None:
@@ -174,7 +173,6 @@ def _finalize_output(ctx: IntFakeQuantContext, *, return_quantized_weight: bool)
 
 def int_fake_quant_driver(
     ctx: IntFakeQuantContext,
-    *,
     config: QConfig,
     default_max_bound: int,
     q_scale_thresh: float,
@@ -217,10 +215,8 @@ def int_fake_quant_driver(
 @register_tlq_kernel(
     (QDType.INT4, QDType.INT4, QScope.PER_TOKEN, True),
     (QDType.INT4, QDType.INT4, QScope.PER_CHANNEL, True),
-    (QDType.INT4, QDType.INT4, QScope.PER_TENSOR, True),
     (QDType.INT8, QDType.INT8, QScope.PER_CHANNEL, True),
     (QDType.INT8, QDType.INT8, QScope.PER_TOKEN, True),
-    (QDType.INT8, QDType.INT8, QScope.PER_TENSOR, True),
 )
 def create_int_kernel(config: QConfig) -> TLQKernel:
     q_scale_thresh, scale_dtype = _parse_int_ext(config)
