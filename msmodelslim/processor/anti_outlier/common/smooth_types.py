@@ -65,7 +65,7 @@ class IterSmoothContext:
 class OASQContext:
     version: int
     a_smooth_scale: torch.Tensor
-    shift: torch.Tensor
+    shift: Optional[torch.Tensor] = None
 
 
 @dataclass
@@ -135,5 +135,11 @@ class FlexAWQSSZConfig:
     qconfig: Optional['LinearQConfig'] = None
 
 
-SmoothContext = Union[SmoothQuantContext, IterSmoothContext, FlexSmoothQuantContext, FlexAWQSSZContext]
+SmoothContext = Union[
+    SmoothQuantContext,
+    IterSmoothContext,
+    OASQContext,
+    FlexSmoothQuantContext,
+    FlexAWQSSZContext,
+]
 
