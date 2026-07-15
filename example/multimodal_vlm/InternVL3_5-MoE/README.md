@@ -1,4 +1,4 @@
-﻿# InternVL 3.5 MoE 量化说明
+# InternVL 3.5 MoE 量化说明
 
 ## 模型介绍
 

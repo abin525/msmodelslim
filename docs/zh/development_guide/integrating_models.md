@@ -33,7 +33,7 @@ msModelSlim认识到量化机制和算法都有适用范围和局限性，而新
 
 模型适配器类必须继承自[`BaseModelAdapter`](https://gitcode.com/Ascend/msmodelslim/blob/master/msmodelslim/model/base.py)。
 
-根据经验，W8A8动态量化的精度损失很小，无需搭配离群值抑制算法，也很少需要回退；因此，在场景示例中，我们仅需支持量化调度，无需支持离群值量化、敏感层分析等额外功能。需要接入其他算法可以参考[`算法总览`](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/user_guide/quantization_algorithms/)
+根据经验，W8A8动态量化的精度损失很小，无需搭配离群值抑制算法，也很少需要回退；因此，在场景示例中，我们仅需支持量化调度，无需支持离群值量化、敏感层分析等额外功能。需要接入其他算法可以参考《[`算法总览`](../user_guide/quantization_algorithms/README.md)》。
 
 ```python
 from msmodelslim.model.interface_hub import ModelSlimPipelineInterfaceV1
@@ -168,7 +168,7 @@ spec:
       part_file_size: 4 # 每个safetensors权重文件最大4G
 ```
 
-### 量化自有模型
+### 运行一键量化
 
 可通过如下命令完成自有模型量化，请注意`trust_remote_code`为`True`时可能执行浮点模型权重中的代码文件，请确保浮点模型来源安全可靠。其中 `${MODEL_PATH}` 为原始浮点权重路径，`${SAVE_PATH}` 为用户自定义的量化权重保存路径，`${MODEL_TYPE}` 为注册的模型名称，`${CONFIG_PATH}` 为YAML配置文件路径。
 
