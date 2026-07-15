@@ -30,7 +30,7 @@ from msmodelslim.utils.logging import get_logger, logger_setter
 
 from .config import TrainableLinearQuantProcessorConfig
 from .core.ops.base import operations_need_adapter_subgraph
-from .pipeline.resolve import resolve_layer_qconfigs
+from .pipeline.resolve import StrategyResolver
 from .data import (
     BlockOutput,
     TLQBlockDataHandler,
@@ -65,6 +65,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._train_operation_configs = list(config.operations)
 
         self.layer_qconfigs: Dict[str, LinearQConfig] = {}
+        self._strategy_resolver: Optional[StrategyResolver] = None
 
         self._sessions: Dict[str, BlockTLQContext] = {}
         self._propagation_outputs: Optional[List[BlockOutput]] = None
@@ -83,13 +84,13 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             self._global_adapter_configs = self._load_global_adapter_configs()
         else:
             self._global_adapter_configs = []
-        self.layer_qconfigs, supported_layer_count = resolve_layer_qconfigs(
-            self.model, self.config.strategies
-        )
+
+        # Keep strategies for per-block lazy match: layer-wise loaders only
+        # materialize a subset of modules at pre_run (e.g. Qwen3.5 → layers.0).
+        self._strategy_resolver = StrategyResolver(self.config.strategies)
+        self.layer_qconfigs = {}
         get_logger().info(
-            "TLQ strategies resolved: %d/%d layers configured from %d strategies",
-            len(self.layer_qconfigs),
-            supported_layer_count,
+            "TLQ strategies ready (%d); layer qconfigs resolve on each block wrap",
             len(self.config.strategies),
         )
 
@@ -97,6 +98,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             model=self.model,
             operation_configs=self._train_operation_configs,
             layer_qconfigs=self.layer_qconfigs,
+            strategy_resolver=self._strategy_resolver,
             train_with_act_quant=self.config.train_with_act_quant,
             global_adapter_configs=self._global_adapter_configs,
             adapter=self.adapter,
@@ -200,9 +202,16 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         get_logger().debug("block %s: released TLQ session", request.name)
 
     def post_run(self) -> None:
+        if self._strategy_resolver is not None:
+            self._strategy_resolver.warn_unmatched()
+            get_logger().info(
+                "TLQ session done: %d linear layers received a qconfig",
+                len(self.layer_qconfigs),
+            )
         self._sessions.clear()
         self._propagation_outputs = None
         self.layer_qconfigs = {}
+        self._strategy_resolver = None
         self._block_setup = None
 
     def _load_best_op_params(self, ctx: BlockTLQContext) -> None:

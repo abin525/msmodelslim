@@ -27,6 +27,7 @@ from msmodelslim.processor.trainable_linear_quant.core.subgraph import (
     resolve_subgraphs_for_op,
 )
 from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableLinearQuantWrapper
+from msmodelslim.processor.trainable_linear_quant.pipeline.resolve import StrategyResolver
 
 
 def _subgraph_types_for_op_install(
@@ -83,6 +84,7 @@ class BlockSetup:
         model: nn.Module,
         operation_configs: List[TLQOpConfig],
         layer_qconfigs: Dict[str, LinearQConfig],
+        strategy_resolver: Optional[StrategyResolver] = None,
         train_with_act_quant: bool = False,
         global_adapter_configs: Optional[List] = None,
         adapter: Optional[object] = None,
@@ -90,9 +92,21 @@ class BlockSetup:
         self._model = model
         self._operation_configs = list(operation_configs)
         self._layer_qconfigs = layer_qconfigs
+        self._strategy_resolver = strategy_resolver
         self._train_with_act_quant = train_with_act_quant
         self._global_adapter_configs = global_adapter_configs or []
         self._adapter = adapter
+
+    def _qconfig_for_layer(self, layer_name: str) -> Optional[LinearQConfig]:
+        cached = self._layer_qconfigs.get(layer_name)
+        if cached is not None:
+            return cached
+        if self._strategy_resolver is None:
+            return None
+        matched = self._strategy_resolver.match(layer_name)
+        if matched is not None:
+            self._layer_qconfigs[layer_name] = matched
+        return matched
 
     def wrap_linears(
         self,
@@ -105,7 +119,7 @@ class BlockSetup:
         for layer_name, m in block.named_modules(prefix=block_name):
             if not isinstance(m, nn.Linear):
                 continue
-            qc = self._layer_qconfigs.get(layer_name)
+            qc = self._qconfig_for_layer(layer_name)
             if qc is None:
                 continue
             wrapper = TrainableLinearQuantWrapper(
