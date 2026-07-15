@@ -169,19 +169,22 @@ class BlockLossEvaluator:
     ) -> torch.Tensor:
         """Quantized block forward + teacher-aligned reconstruction loss for one sample."""
         args, kwargs = block_input
-        input_hidden = self._data_handler.extract_input_hidden_states(block_input)
-        if input_hidden.device != torch.device(device):
-            args = tuple(
-                to_device(a, device) if isinstance(a, torch.Tensor) else a for a in args
-            )
-            kwargs = to_device(kwargs, device)
+        # Always align args/kwargs (incl. attention_mask) to train device. Matching only
+        # on input_hidden would leave CPU masks when hidden is already on NPU.
+        args = tuple(
+            to_device(a, device) if isinstance(a, torch.Tensor) else a for a in args
+        )
+        kwargs = to_device(kwargs, device)
 
         output_q_raw = block(*args, **kwargs)
         output_q_raw = to_device(output_q_raw, device)
         teacher_on_device = to_device(teacher_output, device)
 
         tensor_pairs = loss_tensor_pairs(self._data_handler, output_q_raw, teacher_on_device)
-        loss_mask = self._data_handler.get_loss_mask(block_input, tensor_pairs[0][0])
+        # Prefer kwargs already on device; still pin mask to loss device for safety.
+        loss_mask = self._data_handler.get_loss_mask(
+            (args, kwargs), tensor_pairs[0][0]
+        ).to(device=tensor_pairs[0][0].device)
 
         loss = None
         for output_q, current_output in tensor_pairs:
