@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 from typing import Callable, Any, Literal, Annotated, Optional, List, Dict
 
 import torch.distributed as dist
-import torch.nn as nn
+from torch import nn
 from pydantic import AfterValidator, Field
 
 from msmodelslim.ir.qal.qregistry import QABCRegistry
@@ -52,7 +52,7 @@ from .interface import OASQInterface
 class OASQProcessorConfig(AutoProcessorConfig):
     type: Literal["oasq"] = "oasq"
     max_iters: Optional[Annotated[int, AfterValidator(pydtc.int_greater_than_zero)]] = None
-    symmetric: Annotated[bool, AfterValidator(is_boolean)] = True
+    symmetric: bool = True
     enable_subgraph_type: Annotated[list, AfterValidator(pydtc.is_string_list)] = Field(
         default_factory=lambda: ["norm-linear", "linear-linear", "ov", "up-down"]
     )
@@ -69,7 +69,7 @@ class OASQStatsCollector(StatsCollector):
         self.dist_helper: Optional[DistHelper] = None
         self.minmax_observers: Dict[str, MsMinMaxObserver] = {}
         self.channel_max_observers: Dict[str, MsMinMaxObserver] = {}
-    
+
     def set_dist_helper(self, dist_helper: Optional[DistHelper]):
         """设置分布式辅助类"""
         self.dist_helper = dist_helper
@@ -77,7 +77,7 @@ class OASQStatsCollector(StatsCollector):
     def create_hook(self, name: str, subgraph_type: str = None) -> Callable:
         def stats_hook(module: nn.Linear, input_tensor: tuple, output: Any) -> None:
             if not input_tensor or not isinstance(input_tensor, tuple):
-                get_logger().warning(f"Input tensor is empty for module {name}")
+                get_logger().warning("Input tensor is empty for module %s", name)
                 return
 
             tensor = input_tensor[0]
@@ -88,7 +88,7 @@ class OASQStatsCollector(StatsCollector):
             hidden_dim = tensor.shape[-1]
             tensor = tensor.reshape(-1, hidden_dim).detach()
 
-            statis_dict = self.act_stats[name]
+            stats_dict = self.act_stats[name]
 
             if name not in self.minmax_observers:
                 observer_config = MinMaxObserverConfig(dim=0, keepdim=False)
@@ -99,10 +99,10 @@ class OASQStatsCollector(StatsCollector):
             self.minmax_observers[name].update(tensor, sync=sync)
             coming_min, coming_max = self.minmax_observers[name].get_min_max()
 
-            statis_dict[StatKey.STAT_KEY_MAX] = coming_max
-            statis_dict[StatKey.STAT_KEY_MIN] = coming_min
+            stats_dict[StatKey.STAT_KEY_MAX] = coming_max
+            stats_dict[StatKey.STAT_KEY_MIN] = coming_min
 
-            statis_dict[StatKey.STAT_KEY_SHIFT] = (coming_max + coming_min) / 2
+            stats_dict[StatKey.STAT_KEY_SHIFT] = (coming_max + coming_min) / 2
 
             if name not in self.channel_max_observers:
                 observer_config = MinMaxObserverConfig(dim=0, keepdim=False)
@@ -111,7 +111,7 @@ class OASQStatsCollector(StatsCollector):
             # 根据symmetric/asymmetric模式计算channel_max
             if not self.symmetric and subgraph_type in self.ASYM_SUPPORT_SUBGRAPH_TYPES:
                 # asymmetric模式：计算shift后的绝对值最大值
-                shifted_tensor = (tensor - statis_dict[StatKey.STAT_KEY_SHIFT]).abs()
+                shifted_tensor = (tensor - stats_dict[StatKey.STAT_KEY_SHIFT]).abs()
                 self.channel_max_observers[name].update(shifted_tensor, sync=sync)
             else:
                 # symmetric模式：计算绝对值最大值
@@ -119,7 +119,7 @@ class OASQStatsCollector(StatsCollector):
                 self.channel_max_observers[name].update(abs_tensor, sync=sync)
 
             _, channel_max = self.channel_max_observers[name].get_min_max()
-            statis_dict[StatKey.STAT_KEY_SMOOTH_SCALE] = channel_max
+            stats_dict[StatKey.STAT_KEY_SMOOTH_SCALE] = channel_max
 
         return stats_hook
 
@@ -159,17 +159,12 @@ class OASQProcessor(BaseSmoothProcessor):
             shift_value = not self.config.symmetric
             get_logger().debug("Asym-capable subgraph (%s), setting shift=%s", subgraph_type, shift_value)
 
-        oasq_cfg = OASQConfig(
-            max_iters=self.config.max_iters,
-            shift=shift_value,
-            version=1
-        )
+        oasq_cfg = OASQConfig(max_iters=self.config.max_iters, shift=shift_value, version=1)
         smooth_context = self._build_smooth_context(linear_names)
         if smooth_context is None:
             get_logger().warning(
-                "No statistics collected for %s subgraph, skipping. "
-                "This may happen for unused MOE experts.",
-                subgraph_type
+                "No statistics collected for %s subgraph, skipping. This may happen for unused MOE experts.",
+                subgraph_type,
             )
             return
 
@@ -179,21 +174,18 @@ class OASQProcessor(BaseSmoothProcessor):
                 hook_ir = NonFusionSmoothQuantHookIR(scales)
                 hook_handle = linear_module.register_forward_pre_hook(hook_ir)
                 hook_ir.set_hook_handle(hook_handle)
-        
-        get_logger().info(
-            "Successfully applied OASQ to %s subgraph (shift=%s)", subgraph_type, shift_value
-        )
+
+        get_logger().info("Successfully applied OASQ to %s subgraph (shift=%s)", subgraph_type, shift_value)
 
     def preprocess(self, request: BatchProcessRequest) -> None:
         # 在preprocess时创建DistHelper，传入prefix信息
         if dist.is_initialized():
             self.dist_helper = DistHelper(request.module, prefix=request.name)
             self.stats_collector.set_dist_helper(self.dist_helper)
-        
+
         super().preprocess(request)
         self._replace_norm_modules()
-        get_logger().debug("Processed %d subgraphs for submodule %s",
-                        len(self.adapter_config), request.name)
+        get_logger().debug("Processed %d subgraphs for submodule %s", len(self.adapter_config), request.name)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
         super().postprocess(request)
@@ -206,9 +198,7 @@ class OASQProcessor(BaseSmoothProcessor):
         shift = None
 
         if not linear_names:
-            get_logger().warning(
-                "No linear modules provided while building OASQContext; skipping smooth application."
-            )
+            get_logger().warning("No linear modules provided while building OASQContext; skipping smooth application.")
             return None
         # 仅用第一个linear的激活统计信息
         linear_name = linear_names[0]
@@ -229,7 +219,7 @@ class OASQProcessor(BaseSmoothProcessor):
             else:
                 shift = None
         else:
-            get_logger().warning(f"Linear name {linear_name} not in act_stats")
+            get_logger().warning("Linear name %s not in act_stats", linear_name)
             return None
 
         # 检查是否成功获取到激活平滑尺度
@@ -237,16 +227,12 @@ class OASQProcessor(BaseSmoothProcessor):
             # 返回 None 而不是抛出异常，让调用者决定如何处理
             get_logger().debug(
                 "Failed to get activation smooth scale from linear name %s. "
- 	            "This may happen for unused subgraphs (e.g., unactivated MOE experts).",
- 	            linear_name,
+                "This may happen for unused subgraphs (e.g., unactivated MOE experts).",
+                linear_name,
             )
             return None
         # 创建 OASQContext
-        smooth_context = OASQContext(
-            version=1,
-            a_smooth_scale=a_smooth_scale,
-            shift=shift
-        )
+        smooth_context = OASQContext(version=1, a_smooth_scale=a_smooth_scale, shift=shift)
 
         return smooth_context
 

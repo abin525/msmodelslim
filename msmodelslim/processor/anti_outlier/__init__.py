@@ -17,15 +17,28 @@ EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
 MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
+
+Anti-outlier processor module.
+
+Provides processors for outlier suppression algorithms. Config classes are imported
+for registration with AutoProcessorConfig; API imports register quantization helpers.
 """
 
-"""
-Anti-outlier processor module
-
-This module provides processors for outlier suppression algorithms.
-Config classes must be imported immediately for registration with AutoProcessorConfig.
-Processor classes are lazily loaded to avoid importing unused algorithms.
-"""
+from .awq import AWQProcessorConfig, AWQProcessor
+from .common import HookManager, StatsCollector, SubgraphRegistry
+from .flex_smooth import (
+    FlexSmoothQuantProcessorConfig,
+    FlexSmoothQuantProcessor,
+    FlexAWQSSZProcessorConfig,
+    FlexAWQSSZProcessor,
+)
+from .flex_smooth.api import flex_smooth_quant, flex_awq_ssz
+from .iter_smooth import IterSmoothProcessorConfig, IterSmoothProcessor
+from .iter_smooth.api import iter_smooth
+from .oasq import OASQProcessorConfig, OASQProcessor
+from .oasq.api import oasq
+from .smooth_quant import SmoothQuantProcessorConfig, SmoothQuantProcessor
+from .smooth_quant.api import smooth_quant
 
 __all__ = [
     # Processors
@@ -43,21 +56,11 @@ __all__ = [
     "AWQProcessorConfig",
     "SubgraphRegistry",
     "HookManager",
-    "StatsCollector"
+    "StatsCollector",
+    # API registration side-effects (exported for explicit re-export)
+    "flex_smooth_quant",
+    "flex_awq_ssz",
+    "iter_smooth",
+    "oasq",
+    "smooth_quant",
 ]
-
-from .common import HookManager, StatsCollector, SubgraphRegistry
-from .flex_smooth import (
-    FlexSmoothQuantProcessorConfig,
-    FlexSmoothQuantProcessor,
-    FlexAWQSSZProcessorConfig,
-    FlexAWQSSZProcessor,
-)
-from .flex_smooth.api import flex_smooth_quant, flex_awq_ssz
-from .iter_smooth import IterSmoothProcessorConfig, IterSmoothProcessor
-from .iter_smooth.api import iter_smooth
-from .oasq import OASQProcessorConfig, OASQProcessor
-from .oasq.api import oasq
-from .smooth_quant import SmoothQuantProcessorConfig, SmoothQuantProcessor
-from .smooth_quant.api import smooth_quant
-from .awq import AWQProcessorConfig, AWQProcessor

@@ -28,11 +28,11 @@ from msmodelslim.processor.anti_outlier.common.subgraph_type import (
     UpDownSubgraph,
 )
 from msmodelslim.processor.anti_outlier.common.subgraph_type import (
- 	LinearLinearSubgraph,
- 	NonFusionSubgraph,
- 	NormLinearSubgraph,
- 	OVSubgraph,
- 	Subgraph,
+    LinearLinearSubgraph,
+    NonFusionSubgraph,
+    NormLinearSubgraph,
+    OVSubgraph,
+    Subgraph,
 )
 from msmodelslim.utils.logging import get_logger
 from ..common import (
@@ -47,7 +47,7 @@ def _oasq_calculator(config: OASQConfig) -> OASQScaleCalculator:
     if config.max_iters is None:
         return OASQScaleCalculator()
     return OASQScaleCalculator(max_iters=config.max_iters)
- 	 
+
 
 def _require_shift_tensor(config: OASQConfig, context: SmoothContext) -> torch.Tensor:
     if context.shift is None:
@@ -59,12 +59,10 @@ def _require_shift_tensor(config: OASQConfig, context: SmoothContext) -> torch.T
 
 
 @QFuncRegistry.register_api(dispatch_key=Tuple[Type[Subgraph], int])
-def oasq(
- 	subgraph: Subgraph, config: OASQConfig, context: SmoothContext
-) -> Optional[torch.Tensor]:
+def oasq(subgraph: Subgraph, config: OASQConfig, context: SmoothContext) -> Optional[torch.Tensor]:
     """
     OASQ (Outlier-Aware Smoothing Quantization)
-    
+
     Args:
         subgraph: type of Subgraph for OASQ
             NormLinearSubgraph
@@ -73,15 +71,15 @@ def oasq(
             UpDownSubgraph
         config: OASQ Config
         context: 上下文，用于输入激活的smooth_scale，并记录权重的smooth_scale
-        
+
     Returns:
         None for fusion subgraphs; NonFusion returns the computed scales tensor.
     """
     return QFuncRegistry.dispatch(
- 	    "oasq",
- 	    (type(subgraph), config.version),
- 	    *(subgraph, config, context),
- 	)
+        "oasq",
+        (type(subgraph), config.version),
+        *(subgraph, config, context),
+    )
 
 
 @torch.no_grad()
@@ -102,9 +100,7 @@ def oasq_impl_ov(subgraph: Subgraph, config: OASQConfig, context: SmoothContext)
     shifts = {}
     if config.shift:
         shift = _require_shift_tensor(config, context)
-        shifts["o_shift"] = torch.mm(
-            shift.unsqueeze(0), subgraph.o_proj.weight.data.clone().T
-        ).squeeze(0)
+        shifts["o_shift"] = torch.mm(shift.unsqueeze(0), subgraph.o_proj.weight.data.clone().T).squeeze(0)
         shifts["v_shift"] = shift * -1 * (1.0 / scales)
         # bias scaling is applied once inside OVSubgraphFusion
     SubgraphFusionFactory.apply_fusion_to_subgraph(
@@ -116,9 +112,7 @@ def oasq_impl_ov(subgraph: Subgraph, config: OASQConfig, context: SmoothContext)
 
 @torch.no_grad()
 @QFuncRegistry.register(dispatch_key=(UpDownSubgraph, 1), api_name="oasq")
-def oasq_impl_up_down(
-    subgraph: Subgraph, config: OASQConfig, context: SmoothContext
-) -> None:
+def oasq_impl_up_down(subgraph: Subgraph, config: OASQConfig, context: SmoothContext) -> None:
     calculator = _oasq_calculator(config)
     a_scale = context.a_smooth_scale
     w_scale = subgraph.down_proj.weight
@@ -126,9 +120,7 @@ def oasq_impl_up_down(
     shifts = {}
     if config.shift:
         shift = _require_shift_tensor(config, context)
-        shifts["down_shift"] = torch.mm(
-            shift.unsqueeze(0), subgraph.down_proj.weight.data.clone().T
-        ).squeeze(0)
+        shifts["down_shift"] = torch.mm(shift.unsqueeze(0), subgraph.down_proj.weight.data.clone().T).squeeze(0)
         shifts["up_shift"] = shift * -1 * (1.0 / scales)
         # bias scaling is applied once inside UpDownSubgraphFusion
     SubgraphFusionFactory.apply_fusion_to_subgraph(
@@ -140,9 +132,7 @@ def oasq_impl_up_down(
 
 @torch.no_grad()
 @QFuncRegistry.register(dispatch_key=(LinearLinearSubgraph, 1), api_name="oasq")
-def oasq_impl_linear_linear(
-    subgraph: Subgraph, config: OASQConfig, context: SmoothContext
-) -> None:
+def oasq_impl_linear_linear(subgraph: Subgraph, config: OASQConfig, context: SmoothContext) -> None:
     calculator = _oasq_calculator(config)
     a_scale = context.a_smooth_scale
     w_scale = subgraph.linear2.weight
@@ -150,9 +140,7 @@ def oasq_impl_linear_linear(
     shifts = {}
     if config.shift:
         shift = _require_shift_tensor(config, context)
-        shifts["linear2_shift"] = torch.mm(
-            shift.unsqueeze(0), subgraph.linear2.weight.data.clone().T
-        ).squeeze(0)
+        shifts["linear2_shift"] = torch.mm(shift.unsqueeze(0), subgraph.linear2.weight.data.clone().T).squeeze(0)
         shifts["linear1_shift"] = shift * -1 * (1.0 / scales)
         # bias scaling is applied once inside LinearLinearSubgraphFusion
     SubgraphFusionFactory.apply_fusion_to_subgraph(
@@ -164,9 +152,7 @@ def oasq_impl_linear_linear(
 
 @torch.no_grad()
 @QFuncRegistry.register(dispatch_key=(NormLinearSubgraph, 1), api_name="oasq")
-def oasq_impl_norm_linear(
-    subgraph: Subgraph, config: OASQConfig, context: SmoothContext
-) -> None:
+def oasq_impl_norm_linear(subgraph: Subgraph, config: OASQConfig, context: SmoothContext) -> None:
     calculator = _oasq_calculator(config)
     a_scale = context.a_smooth_scale
     w_scale = []
@@ -181,9 +167,7 @@ def oasq_impl_norm_linear(
         shift = _require_shift_tensor(config, context)
         linear_shifts = []
         for fc in subgraph.linears:
-            linear_shift = torch.mm(
-                shift.unsqueeze(0), fc.weight.data.clone().T
-            ).squeeze(0)
+            linear_shift = torch.mm(shift.unsqueeze(0), fc.weight.data.clone().T).squeeze(0)
             linear_shifts.append(linear_shift)
         shifts["linear_shifts"] = linear_shifts
         shifts["norm_shift"] = shift * -1 * (1.0 / scales)
@@ -197,9 +181,7 @@ def oasq_impl_norm_linear(
 
 @torch.no_grad()
 @QFuncRegistry.register(dispatch_key=(NonFusionSubgraph, 1), api_name="oasq")
-def oasq_impl_non_fusion_linear(
-    subgraph: Subgraph, config: OASQConfig, context: SmoothContext
-) -> torch.Tensor:
+def oasq_impl_non_fusion_linear(subgraph: Subgraph, config: OASQConfig, context: SmoothContext) -> torch.Tensor:
     """
     Apply OASQ to a NonFusionSubgraph for outlier suppression.
 

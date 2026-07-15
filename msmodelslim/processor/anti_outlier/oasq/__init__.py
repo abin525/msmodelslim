@@ -19,17 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-__all__ = [
- 	     'OASQProcessor',
- 	     'OASQProcessorConfig',
- 	     'OASQStatsCollector',
- 	     'OASQInterface'
-]
+__all__ = ['OASQProcessor', 'OASQProcessorConfig', 'OASQStatsCollector', 'OASQInterface']
 
-from .processor import (
-    OASQProcessor,
-    OASQProcessorConfig,
-    OASQStatsCollector
-)
+from .processor import OASQProcessor, OASQProcessorConfig, OASQStatsCollector
 from .interface import OASQInterface
-

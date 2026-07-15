@@ -4,7 +4,7 @@
 """
 -------------------------------------------------------------------------
 This file is part of the MindStudio project.
-Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+Copyright (c) 2025 Huawei Technologies Co.,Ltd.
 
 MindStudio is licensed under Mulan PSL v2.
 You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -20,6 +20,6 @@ See the Mulan PSL v2 for more details.
 """
 
 from msmodelslim.processor.anti_outlier.iter_smooth.interface import IterSmoothInterface
- 	 
+
 # OASQ uses the same subgraph topology as other smooth processors (via get_adapter_config_for_subgraph).
 OASQInterface = IterSmoothInterface
