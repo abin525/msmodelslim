@@ -574,10 +574,18 @@ class Gemma4ModelAdapter(
         Quantized visit skips vision tower / embed_vision (YAML exclude) and never quantizes
         buffers such as ``layer_scalar``; those must be copied here for a deployable checkpoint.
         """
+        text_config = getattr(self.config, "text_config", None)
+        tie_word_embeddings = bool(
+            getattr(self.config, "tie_word_embeddings", False)
+            or getattr(text_config, "tie_word_embeddings", False)
+        )
+
         desc_path = os.path.join(save_directory, "quant_model_description.json")
         if os.path.isfile(desc_path):
             desc = json_safe_load(desc_path)
             desc = self._copy_missing_float_tensors(desc, stack_tensors=False)
+            if tie_word_embeddings:
+                desc.setdefault("lm_head.weight", "FLOAT")
             json_safe_dump(desc, desc_path, indent=2)
 
         all_tensors: dict[str, torch.Tensor] = {}
@@ -588,6 +596,10 @@ class Gemma4ModelAdapter(
 
         if all_tensors:
             all_tensors = self._copy_missing_float_tensors(all_tensors, stack_tensors=True)
+            if tie_word_embeddings and "lm_head.weight" not in all_tensors:
+                embed_key = "model.language_model.embed_tokens.weight"
+                if embed_key in all_tensors:
+                    all_tensors["lm_head.weight"] = all_tensors[embed_key].clone()
             self._rewrite_sharded_quant_weights(save_directory, all_tensors)
 
         get_logger().info(
