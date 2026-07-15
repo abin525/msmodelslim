@@ -32,7 +32,7 @@ GLM-4.6V在训练中将上下文窗口扩展到128k个词元，并在相似参�
 
 ### <span id="glm-4.6v-w8a8-混合量化">GLM-4.6V W8A8 混合量化</span>
 
-该模型的量化已经集成至[一键量化](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#42-参数说明)。
+该模型的量化已经集成至[一键量化](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#32-参数说明)。
 
 ```shell
 msmodelslim quant \
@@ -46,4 +46,4 @@ msmodelslim quant \
 
 ## 附录
 
-- [multimodal_vlm_modelslim_v1 量化服务配置详解](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#64-multimodal_vlm_modelslim_v1-配置详解)
+- [multimodal_vlm_modelslim_v1 量化服务配置详解](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#54-multimodal_vlm_modelslim_v1-配置详解)
