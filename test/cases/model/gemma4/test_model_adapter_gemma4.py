@@ -28,6 +28,7 @@ from safetensors.torch import save_file
 
 from msmodelslim.model.gemma4.model_adapter import (
     Gemma4ModelAdapter,
+    _cast_floating_state_dict,
     _promote_float_buffers_to_parameters,
 )
 from msmodelslim.utils.exception import InvalidModelError
@@ -45,6 +46,21 @@ class TestPromoteFloatBuffersToParameters:
         assert isinstance(module.layer_scalar, torch.nn.Parameter)
         assert module.layer_scalar.dtype == torch.float32
         assert not module.layer_scalar.requires_grad
+
+
+class TestCastFloatingStateDict:
+    def test_cast_floating_state_dict_preserves_non_floating_tensors_when_dtype_is_changed(self):
+        state_dict = {
+            "weight": torch.ones(2, dtype=torch.float32),
+            "indices": torch.ones(2, dtype=torch.int64),
+            "mask": torch.ones(2, dtype=torch.bool),
+        }
+
+        converted = _cast_floating_state_dict(state_dict, torch.bfloat16)
+
+        assert converted["weight"].dtype == torch.bfloat16
+        assert converted["indices"].dtype == torch.int64
+        assert converted["mask"].dtype == torch.bool
 
 
 class TestGemma4ModelAdapter:
@@ -93,6 +109,20 @@ class TestGemma4ModelAdapter:
         assert desc["lm_head.weight"] == "FLOAT"
         torch.testing.assert_close(lm_head_weight, embed_weight)
         assert index["metadata"]["total_size"] == 2 * embed_weight.numel() * embed_weight.element_size()
+
+    def test_generate_model_visit_excludes_final_norm_and_lm_head_when_dynamic_w8a8_is_used(self):
+        adapter = Gemma4ModelAdapter.__new__(Gemma4ModelAdapter)
+        adapter.generate_decoder_layer = lambda model: iter(())
+        model = SimpleNamespace(
+            model=SimpleNamespace(
+                vision_tower=torch.nn.Identity(),
+                embed_vision=torch.nn.Identity(),
+            )
+        )
+
+        request_names = [request.name for request in adapter.generate_model_visit(model)]
+
+        assert request_names == ["model.vision_tower", "model.embed_vision"]
 
     def test_ascendv1_save_postprocess_keeps_index_size_when_tied_lm_head_already_exists(self, tmp_path):
         save_directory, embed_weight = self.create_quant_export(tmp_path)

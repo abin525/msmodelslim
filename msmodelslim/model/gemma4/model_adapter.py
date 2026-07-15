@@ -56,6 +56,16 @@ from msmodelslim.utils.security import (
 _FLOAT_BUFFER_ATTRS_TO_PROMOTE = ("std_bias", "std_scale", "layer_scalar")
 
 
+def _cast_floating_state_dict(
+    state_dict: Dict[str, torch.Tensor], dtype: torch.dtype
+) -> Dict[str, torch.Tensor]:
+    """Cast floating checkpoint tensors while preserving integer and boolean buffers."""
+    return {
+        name: tensor.to(dtype) if tensor.is_floating_point() else tensor
+        for name, tensor in state_dict.items()
+    }
+
+
 def _promote_float_buffers_to_parameters(root: nn.Module) -> None:
     """Make Gemma4 float buffers visible to the parameters-only AscendV1 saver."""
     for _, module in root.named_modules():
@@ -217,6 +227,7 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
 
         get_logger().info("Initializing Gemma4 dense model with v1 framework (layer-wise loading)...")
 
+        global_torch_dtype = self.get_global_model_torch_dtype()
         origin_layers = text_config.num_hidden_layers
         get_logger().info("Model with %s dense text layers + vision encoder", origin_layers)
 
@@ -231,7 +242,7 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
             self.model_path,
             config=self.config,
             trust_remote_code=self.trust_remote_code,
-            torch_dtype="auto",
+            torch_dtype=global_torch_dtype,
             local_files_only=True,
             device_map="cpu",
             attn_implementation='eager',
@@ -243,6 +254,7 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
 
         get_logger().info("Loading weights for vision encoder, first decoder layer, and lm_head...")
         state_dict = self._get_state_dict(model)
+        state_dict = _cast_floating_state_dict(state_dict, global_torch_dtype)
         missing, unexpected = model.load_state_dict(state_dict, strict=False)
         if missing:
             get_logger().warning(
@@ -276,8 +288,6 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
             1. Vision encoder (model.vision_tower)
             2. Vision projection (model.embed_vision)
             3. Text decoder layers (model.language_model.layers[0..N])
-            4. Final text RMSNorm (model.language_model.norm)
-            5. lm_head (when present)
         """
         get_logger().info("Processing vision encoder...")
         if model.model.vision_tower is not None:
@@ -303,24 +313,6 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
             transformer_blocks=self.generate_decoder_layer(model),
         )
 
-        language_model = model.model.language_model
-        get_logger().info("Processing final text RMSNorm...")
-        yield ProcessRequest(
-            name="model.language_model.norm",
-            module=language_model.norm,
-            args=(),
-            kwargs={},
-        )
-
-        if model.lm_head is not None:
-            get_logger().info("Processing lm_head...")
-            yield ProcessRequest(
-                name="lm_head",
-                module=model.lm_head,
-                args=(),
-                kwargs={},
-            )
-
     def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
         """
         Generate model forward pipeline for layer analysis and static/mixed W8A8 calibration.
@@ -339,25 +331,17 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
         else:
             sample = inputs
 
-        device = next(model.parameters()).device  # pylint: disable=stop-iteration-return
         text_config = self.config.text_config
 
         # --- Stage 1: unpack calibration sample tensors ---
+        # GeneratedRunner recursively moves calibration samples to the model device.
         pixel_values = sample.get('pixel_values')
-        if pixel_values is not None:
-            pixel_values = pixel_values.to(device)
         pixel_position_ids = sample.get('pixel_position_ids')
         if pixel_position_ids is None:
             pixel_position_ids = sample.get('image_position_ids')
-        if pixel_position_ids is not None:
-            pixel_position_ids = pixel_position_ids.to(device)
-        input_ids = sample['input_ids'].to(device)
+        input_ids = sample['input_ids']
         attention_mask = sample.get('attention_mask')
-        if attention_mask is not None:
-            attention_mask = attention_mask.to(device)
         mm_token_type_ids = sample.get('mm_token_type_ids')
-        if mm_token_type_ids is not None:
-            mm_token_type_ids = mm_token_type_ids.to(device)
         past_key_values = sample.get('past_key_values')
 
         if pixel_values is not None and pixel_position_ids is None:
@@ -387,23 +371,13 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
                 )
                 image_features = _unwrap_forward_output(image_features)
 
-        # --- Stage 3: build text inputs_embeds and optional per-layer inputs (PLE) ---
+        # --- Stage 3: build text inputs_embeds ---
         image_mask, video_mask, audio_mask = model.model.get_placeholder_mask(input_ids=input_ids)
         multimodal_mask = image_mask | video_mask | audio_mask
 
         llm_input_ids = input_ids.clone()
         llm_input_ids[multimodal_mask] = text_config.pad_token_id
         inputs_embeds = model.model.language_model.embed_tokens(llm_input_ids)
-
-        per_layer_inputs = None
-        if text_config.hidden_size_per_layer_input:
-            pad_embedding = model.model.language_model.embed_tokens.weight[text_config.pad_token_id, :]
-            llm_inputs_embeds = torch.where(
-                multimodal_mask[..., None],
-                pad_embedding.view(1, 1, -1),
-                inputs_embeds,
-            )
-            per_layer_inputs = model.model.language_model.get_per_layer_inputs(llm_input_ids, llm_inputs_embeds)
 
         if image_features is not None:
             image_features = image_features.to(inputs_embeds.device, inputs_embeds.dtype)
@@ -413,17 +387,13 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
                 image_features.to(inputs_embeds.device),
             )
 
-        if per_layer_inputs is not None:
-            per_layer_inputs = model.model.language_model.project_per_layer_inputs(inputs_embeds, per_layer_inputs)
-
         # --- Stage 4: causal masks, RoPE, and decoder layer forward ---
         position_ids = sample.get('position_ids')
         if position_ids is not None:
-            position_ids = position_ids.to(device)
             if position_ids.ndim == 3:
                 position_ids = position_ids[0]
         else:
-            position_ids = torch.arange(inputs_embeds.shape[1], device=device).unsqueeze(0)
+            position_ids = torch.arange(inputs_embeds.shape[1], device=inputs_embeds.device).unsqueeze(0)
 
         if getattr(text_config, 'use_bidirectional_attention', None) == 'vision':
             causal_mask_mapping = create_causal_mask_mapping(
@@ -456,13 +426,11 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
         shared_kv_states: Dict[int, Tuple[torch.Tensor, torch.Tensor]] = {}
         for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
             layer_type = text_config.layer_types[layer_idx]
-            per_layer_input = per_layer_inputs[:, :, layer_idx, :] if per_layer_inputs is not None else None
             hidden_states = yield ProcessRequest(
                 name=name,
                 module=layer,
                 args=(hidden_states,),
                 kwargs={
-                    'per_layer_input': per_layer_input,
                     'shared_kv_states': shared_kv_states,
                     'attention_mask': causal_mask_mapping[layer_type],
                     'position_ids': position_ids,
@@ -595,6 +563,7 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
             )
 
             state_dict = self._get_state_dict(decoder, prefix=name)
+            state_dict = _cast_floating_state_dict(state_dict, self.get_global_model_torch_dtype())
             decoder.load_state_dict(state_dict, strict=False)
             decoder.eval()
             _promote_float_buffers_to_parameters(decoder)
