@@ -107,7 +107,9 @@ class DefaultTLQBlockDataHandler(TLQBlockDataHandler):
         kwargs = block_input[1]
         if "attention_mask" in kwargs and kwargs["attention_mask"] is not None:
             mask = kwargs["attention_mask"]
-            return (mask.squeeze(1)[:, -1] == 0) if mask.dim() == 4 else mask.bool()
+            # Keep Boolean mask on the same device as reconstructed activations / loss.
+            out = (mask.squeeze(1)[:, -1] == 0) if mask.dim() == 4 else mask.bool()
+            return out.to(device=hidden_states.device)
         batch_size, seq_len = hidden_states.shape[0], hidden_states.shape[1]
         return torch.ones((batch_size, seq_len), dtype=torch.bool, device=hidden_states.device)
 
