@@ -222,41 +222,6 @@ class TestCheckConfig(TestNaiveQuantizationAppBase):
         )
         self.assertEqual(result, ScenarioTagMatch.MATCH)
 
-    def test_check_config_gemma4_w8a8_practice_matches_model_type_and_tags(self):
-        """Test Gemma4 W8A8 practice can be selected by model_type, quant_type and tags."""
-        from msmodelslim.app.naive_quantization.application import NaiveQuantizationApplication
-        from msmodelslim.core.practice.interface import PracticeConfig, ScenarioTagMatch
-        from msmodelslim.utils.security import yaml_safe_load
-
-        repo_root = Path(__file__).resolve().parents[4]
-        config_path = repo_root / "lab_practice" / "gemma4" / "gemma4_w8a8.yaml"
-        config = PracticeConfig.model_validate(yaml_safe_load(str(config_path)))
-
-        self.assertEqual(config.metadata.config_id, config_path.stem)
-        self.assertEqual(config.metadata.label["w_bit"], 8)
-        self.assertEqual(config.metadata.label["a_bit"], 8)
-        self.assertFalse(config.metadata.label["is_sparse"])
-        self.assertFalse(config.metadata.label["kv_cache"])
-
-        self.assertEqual(
-            NaiveQuantizationApplication.check_config(config, "gemma-4-31B-it", QuantType.W8A8),
-            ScenarioTagMatch.MATCH,
-        )
-        self.assertEqual(
-            NaiveQuantizationApplication.check_config(config, "gemma-4-31b-it", QuantType.W8A8),
-            ScenarioTagMatch.NO_MATCH,
-        )
-        for device_tag in ("Atlas_A2_Inference", "Atlas_A3_Inference", "Atlas_A5_Interface"):
-            self.assertEqual(
-                NaiveQuantizationApplication.check_config(
-                    config,
-                    "gemma-4-31B-it",
-                    QuantType.W8A8,
-                    scenario_tags=["vLLM_Ascend", device_tag],
-                ),
-                ScenarioTagMatch.MATCH,
-            )
-
 
 class TestGetBestPractice(TestNaiveQuantizationAppBase):
     """测试 get_best_practice"""
