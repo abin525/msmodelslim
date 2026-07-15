@@ -2,7 +2,7 @@
 # -*- coding: UTF-8 -*-
 """Trainable linear quant processor (TLQ)."""
 
-from .api import TrainableLinearQuantProcessorConfig
+from .config import TrainableLinearQuantProcessorConfig
 from .processor import TrainableLinearQuantProcessor
 
 __all__ = [

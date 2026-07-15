@@ -17,11 +17,11 @@ from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.plugin import register_plugin
 
 from msmodelslim.ir.qal import QDType
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.base import FakeQuantStage
-from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.context import FakeQuantContext, kernel_family_from_config
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.int import IntFakeQuantContext, int_max_bound
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.mxfp import MxFakeQuantContext, _mx_format, _reshape_blocks_last_dim
+from msmodelslim.processor.trainable_linear_quant.core.kernels.base import FakeQuantStage
+from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableLinearQuantWrapper
+from msmodelslim.processor.trainable_linear_quant.core.kernels.context import FakeQuantContext, kernel_family_from_config
+from msmodelslim.processor.trainable_linear_quant.core.kernels.int import IntFakeQuantContext, int_max_bound
+from msmodelslim.processor.trainable_linear_quant.core.kernels.mxfp import MxFakeQuantContext, _mx_format, _reshape_blocks_last_dim
 
 from .base import LinearTLQOp, TLQOpConfig
 

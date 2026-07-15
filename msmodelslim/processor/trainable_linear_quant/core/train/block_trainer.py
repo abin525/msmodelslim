@@ -15,21 +15,21 @@ from typing import Any, Dict, List, Sequence, Set, Tuple, Union
 import torch
 from torch import nn
 
-from msmodelslim.processor.trainable_linear_quant.api.train_config import BlockTrainConfig
+from msmodelslim.processor.trainable_linear_quant.config.train_config import BlockTrainConfig
 from msmodelslim.processor.trainable_linear_quant.data import (
     BlockInput,
     BlockOutput,
     TLQBlockDataHandler,
 )
 from msmodelslim.utils.logging import get_logger
-from ..sign_sgd import SignSGD
+from .sign_sgd import SignSGD
 from .checkpoint_selector import (
     BlockTrainResult,
     CheckpointSelector,
     save_best_params,
 )
 from .loss_evaluator import BlockLossEvaluator
-from msmodelslim.processor.trainable_linear_quant.core.install.ops.base import TLQOp
+from msmodelslim.processor.trainable_linear_quant.core.ops.base import TLQOp
 from msmodelslim.utils.seed import seed_all
 
 _BATCH_SIZE = 1

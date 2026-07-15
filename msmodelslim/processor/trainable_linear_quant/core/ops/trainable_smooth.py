@@ -32,9 +32,9 @@ from msmodelslim.processor.anti_outlier.common.subgraph_fusion import apply_smoo
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.plugin import register_plugin
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.base import FakeQuantStage
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.context import FakeQuantPipelineContext
-from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
+from msmodelslim.processor.trainable_linear_quant.core.kernels.base import FakeQuantStage
+from msmodelslim.processor.trainable_linear_quant.core.kernels.context import FakeQuantPipelineContext
+from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableLinearQuantWrapper
 from .base import SubgraphTLQOp, TLQOpConfig
 
 SMOOTH_SCALE_KEY = "smooth_scale"

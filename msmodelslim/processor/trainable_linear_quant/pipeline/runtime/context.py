@@ -14,9 +14,9 @@ from torch import nn
 from msmodelslim.processor.trainable_linear_quant.data import BlockOutput
 
 if TYPE_CHECKING:
-    from msmodelslim.processor.trainable_linear_quant.core.install.ops.base import TLQOp
-    from msmodelslim.processor.trainable_linear_quant.core.train.trainer import BlockTrainResult
-    from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
+    from msmodelslim.processor.trainable_linear_quant.core.ops.base import TLQOp
+    from msmodelslim.processor.trainable_linear_quant.core.train import BlockTrainResult
+    from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableLinearQuantWrapper
 
 
 @dataclass

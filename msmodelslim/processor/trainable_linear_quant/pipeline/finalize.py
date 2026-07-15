@@ -9,7 +9,7 @@ from torch import nn
 
 import msmodelslim.ir as qir
 from msmodelslim.ir.qal import QParam, QStorage, QScheme
-from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
+from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableLinearQuantWrapper
 from msmodelslim.processor.trainable_linear_quant.pipeline.runtime.context import BlockTLQContext
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger
