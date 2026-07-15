@@ -48,7 +48,11 @@ from msmodelslim.processor.quarot.offline_quarot.self_check import (
     inverse_rotate_hidden_state,
     summarize_rotation_commands,
 )
-from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError, UnsupportedError
+from msmodelslim.utils.exception import (
+    SchemaValidateError,
+    UnexpectedError,
+    UnsupportedError,
+)
 
 
 class MockQuaRotAdapter(QuaRotInterface):
@@ -224,7 +228,10 @@ class TestQuaRotSelfCheckProcessor(unittest.TestCase):
 
         namespace = ctx[SELF_CHECK_CONTEXT_NAMESPACE]
         self.assertEqual(namespace.state["summary"]["total"], 4)
-        self.assertEqual(namespace.state["missing_targets"], ["model.layers.0.self_attn.missing_proj"])
+        self.assertEqual(
+            namespace.state["missing_targets"],
+            ["model.layers.0.self_attn.missing_proj"],
+        )
         self.assertEqual(namespace.debug["commands"][0]["side"], "right")
 
     def test_processor_can_fail_on_missing_targets(self):
@@ -384,7 +391,9 @@ class TestQuaRotHiddenStateCheck(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertEqual(result["anomalies"][0]["reason"], "hidden_state_mismatch")
 
-    def test_check_hidden_states_applies_duplicate_target_commands_in_reverse_order(self):
+    def test_check_hidden_states_applies_duplicate_target_commands_in_reverse_order(
+        self,
+    ):
         first_rot = self.rot
         second_rot = torch.diag(torch.tensor([1.0, -1.0, 1.0, -1.0]))
         target = "model.layers.0.self_attn.q_a_proj"
@@ -453,7 +462,10 @@ class TestQuaRotHiddenStateCheck(unittest.TestCase):
         )
         dummy_logger = DummyLogger()
 
-        with patch("msmodelslim.processor.quarot.offline_quarot.self_check.get_logger", return_value=dummy_logger):
+        with patch(
+            "msmodelslim.processor.quarot.offline_quarot.hidden_state_check.get_logger",
+            return_value=dummy_logger,
+        ):
             result = check_models_hidden_states(
                 reference_model,
                 rotated_model,
@@ -493,7 +505,9 @@ class TestDeepSeekQuaRotSelfCheckTargets(unittest.TestCase):
         self.assertIn("model.layers.0.self_attn.o_proj", summary["targets"])
         self.assertIn("model.layers.0.self_attn.kv_b_proj", summary["targets"])
 
-    def test_deepseek_command_list_does_not_claim_runtime_failure_without_execution_mismatch(self):
+    def test_deepseek_command_list_does_not_claim_runtime_failure_without_execution_mismatch(
+        self,
+    ):
         target = "model.layers.0.self_attn.q_a_proj"
         reference_model, rotated_model = build_tiny_models(torch.eye(4))
 
@@ -572,6 +586,27 @@ class TinyDeepSeekModel(nn.Module):
 
     def forward(self, input_ids, attention_mask=None):
         return self.model(input_ids)
+
+
+class ConditionalLinearModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.active = nn.Linear(4, 4, bias=False)
+        self.inactive = nn.Linear(4, 4, bias=False)
+
+    def forward(self, hidden_states):
+        return self.active(hidden_states)
+
+
+class NoOpQuaRotAdapter(QuaRotInterface):
+    def get_ln_fuse_map(self):
+        return {}, {}
+
+    def get_bake_names(self):
+        return [], []
+
+    def get_rotate_map(self, block_size):
+        return [], []
 
 
 class TinyDeepSeekQuaRotAdapter(QuaRotInterface):
@@ -701,7 +736,10 @@ class TestQuaRotSelfCheckLifecycle(unittest.TestCase):
         run_data_free_processor(processor, model)
 
         self.assertFalse(processor.result["passed"])
-        self.assertEqual(processor.result["anomalies"][0]["target"], "model.layers.0.self_attn.q_b_proj")
+        self.assertEqual(
+            processor.result["anomalies"][0]["target"],
+            "model.layers.0.self_attn.q_b_proj",
+        )
         self.assertEqual(processor.result["anomalies"][0]["reason"], "hidden_state_mismatch")
 
     def test_deepseek_deleted_rotation_reports_theoretical_first_mismatch(self):
@@ -756,7 +794,10 @@ class TestQuaRotSelfCheckLifecycle(unittest.TestCase):
         run_data_free_processor(processor, model)
 
         self.assertFalse(processor.result["passed"])
-        self.assertEqual(processor.result["anomalies"][0]["target"], "model.layers.0.self_attn.q_b_proj")
+        self.assertEqual(
+            processor.result["anomalies"][0]["target"],
+            "model.layers.0.self_attn.q_b_proj",
+        )
         self.assertGreater(processor.result["anomalies"][0]["max_abs_diff"], processor.result["atol"])
 
     def test_processor_records_result_in_context(self):
@@ -809,6 +850,22 @@ class TestQuaRotSelfCheckLifecycle(unittest.TestCase):
         self.assertEqual(result["checked"], 2)
         self.assertFalse(result["passed"])
         self.assertEqual(result["anomalies"][0]["invocation"], 1)
+
+    def test_unexecuted_glob_target_is_reported_instead_of_silently_dropped(self):
+        model = ConditionalLinearModel()
+        processor = QuaRotSelfCheckProcessor(
+            model,
+            QuaRotSelfCheckProcessorConfig(compare_targets=["*"], atol=0.0, rtol=0.0),
+            NoOpQuaRotAdapter(),
+        )
+
+        run_data_free_processor(processor, model)
+
+        self.assertFalse(processor.result["passed"])
+        self.assertEqual(processor.result["checked_targets"], 1)
+        self.assertEqual(processor.result["unexecuted_targets"], ["inactive"])
+        self.assertEqual(processor.result["anomalies"][0]["target"], "inactive")
+        self.assertEqual(processor.result["anomalies"][0]["reason"], "missing_reference_hidden_state")
 
 
 if __name__ == "__main__":

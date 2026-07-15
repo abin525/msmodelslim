@@ -22,27 +22,51 @@ See the Mulan PSL v2 for more details.
 import inspect
 from fnmatch import fnmatchcase
 from operator import getitem
-from typing import Annotated, Any, Callable, Dict, Iterable, List, Literal, Mapping, Optional, Sequence, Union
+from typing import (
+    Annotated,
+    Any,
+    Dict,
+    Iterable,
+    List,
+    Literal,
+    Mapping,
+    Optional,
+    Sequence,
+)
 
 import torch
 from pydantic import AfterValidator, Field, field_validator
 from torch import nn
 
-from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.core.base.protocol import BatchProcessRequest, ProcessRequest
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor
-from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError, UnsupportedError
+from msmodelslim.utils.exception import (
+    SchemaValidateError,
+    UnexpectedError,
+    UnsupportedError,
+)
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.validation.pydantic import validate_str_length
+from .hidden_state_check import (
+    TensorCalls,
+    _as_tensor_calls,
+    check_quarot_hidden_states,
+    compare_hidden_states as compare_hidden_states,
+    infer_hidden_state_tolerance as _infer_hidden_state_tolerance,
+    infer_model_tolerance as _infer_model_tolerance,
+    inverse_rotate_hidden_state as inverse_rotate_hidden_state,
+)
 from .quarot import QuaRotProcessor, QuaRotProcessorConfig
-from .quarot_interface import QuaRotInterface, RotSide, RotateCommand, get_rotate_command
+from .quarot_interface import (
+    QuaRotInterface,
+    RotateCommand,
+    get_rotate_command,
+)
 
 
 SELF_CHECK_CONTEXT_NAMESPACE = "quarot_self_check"
-TensorCalls = Union[torch.Tensor, Sequence[torch.Tensor]]
 TargetName = Annotated[str, AfterValidator(validate_str_length())]
-OutputNormalizer = Callable[[str, torch.Tensor], torch.Tensor]
-MetadataProvider = Callable[[str], Dict[str, Any]]
 
 
 class QuaRotSelfCheckProcessorConfig(QuaRotProcessorConfig):
@@ -147,158 +171,6 @@ def build_dummy_inputs(
     return {input_name: hidden_states}
 
 
-def inverse_rotate_hidden_state(hidden_state: torch.Tensor, rot: Any, side: RotSide) -> torch.Tensor:
-    """Recover a tensor from the coordinate transform represented by one rotate command."""
-    rot_tensor = _build_rotation_tensor(rot, hidden_state)
-    rotation_dim = _rotation_input_dim(rot_tensor, side)
-    if hidden_state.shape[-1] != rotation_dim:
-        if hidden_state.shape[-1] % rotation_dim != 0:
-            raise ValueError(f"hidden dim {hidden_state.shape[-1]} does not match rotation dim {rotation_dim}")
-        repeat_count = hidden_state.shape[-1] // rotation_dim
-        rot_tensor = torch.block_diag(*([rot_tensor] * repeat_count))
-
-    if side == RotSide.RIGHT:
-        return hidden_state.matmul(rot_tensor)
-    return hidden_state.matmul(rot_tensor.transpose(-1, -2))
-
-
-def compare_hidden_states(
-    reference_hidden_states: Mapping[str, TensorCalls],
-    processed_hidden_states: Mapping[str, TensorCalls],
-    *,
-    expected_targets: Optional[Sequence[str]] = None,
-    output_normalizer: Optional[OutputNormalizer] = None,
-    metadata_provider: Optional[MetadataProvider] = None,
-    atol: float = 1e-5,
-    rtol: float = 1e-5,
-) -> Dict[str, Any]:
-    """Compare repeated hidden-state calls with an optional algorithm-specific normalizer."""
-    targets = list(expected_targets) if expected_targets is not None else list(reference_hidden_states)
-    checks = []
-    anomalies = []
-    checked_targets = 0
-
-    for target in targets:
-        reference_calls = _as_tensor_calls(reference_hidden_states.get(target))
-        processed_calls = _as_tensor_calls(processed_hidden_states.get(target))
-        if not reference_calls:
-            anomalies.append({"target": target, "reason": "missing_reference_hidden_state"})
-            continue
-        if not processed_calls:
-            anomalies.append({"target": target, "reason": "missing_processed_hidden_state"})
-            continue
-        if len(reference_calls) != len(processed_calls):
-            anomalies.append(
-                {
-                    "target": target,
-                    "reason": "invocation_count_mismatch",
-                    "reference_count": len(reference_calls),
-                    "processed_count": len(processed_calls),
-                }
-            )
-            continue
-
-        target_had_check = False
-        for invocation, (reference, processed) in enumerate(zip(reference_calls, processed_calls)):
-            try:
-                recovered = output_normalizer(target, processed) if output_normalizer is not None else processed
-                if not isinstance(recovered, torch.Tensor):
-                    raise TypeError("output_normalizer must return a tensor")
-            except (RuntimeError, TypeError, ValueError) as error:
-                anomalies.append(
-                    {
-                        "target": target,
-                        "invocation": invocation,
-                        "reason": "output_normalization_error",
-                        "detail": str(error),
-                    }
-                )
-                continue
-
-            if recovered.shape != reference.shape:
-                anomalies.append(
-                    {
-                        "target": target,
-                        "invocation": invocation,
-                        "reason": "shape_mismatch",
-                        "reference_shape": list(reference.shape),
-                        "rotated_shape": list(recovered.shape),
-                    }
-                )
-                continue
-
-            reference_for_compare = _to_compare_dtype(reference)
-            recovered_for_compare = _to_compare_dtype(recovered)
-            max_abs_diff = _max_abs_diff(reference_for_compare, recovered_for_compare)
-            passed = torch.allclose(recovered_for_compare, reference_for_compare, atol=atol, rtol=rtol)
-            check = {
-                "target": target,
-                "invocation": invocation,
-                "max_abs_diff": max_abs_diff,
-                "passed": bool(passed),
-            }
-            if metadata_provider is not None:
-                check.update(metadata_provider(target))
-            checks.append(check)
-            target_had_check = True
-            if not passed:
-                anomalies.append(
-                    {
-                        "target": target,
-                        "invocation": invocation,
-                        "reason": "hidden_state_mismatch",
-                        "max_abs_diff": max_abs_diff,
-                    }
-                )
-
-        if target_had_check:
-            checked_targets += 1
-
-    result = {
-        "passed": len(anomalies) == 0,
-        "checked": len(checks),
-        "checked_targets": checked_targets,
-        "atol": atol,
-        "rtol": rtol,
-        "anomalies": anomalies,
-        "checks": checks,
-    }
-    return result
-
-
-def check_quarot_hidden_states(
-    reference_hidden_states: Mapping[str, TensorCalls],
-    rotated_hidden_states: Mapping[str, TensorCalls],
-    commands: Iterable[RotateCommand],
-    *,
-    expected_targets: Optional[Sequence[str]] = None,
-    atol: float = 1e-5,
-    rtol: float = 1e-5,
-) -> Dict[str, Any]:
-    """Compare linear outputs, undoing only LEFT rotations that alter output coordinates."""
-    command_map = _build_command_map(commands)
-
-    def normalize_output(target: str, hidden_state: torch.Tensor) -> torch.Tensor:
-        target_commands = command_map.get(target, [])
-        left_commands = [command for command in target_commands if command.side == RotSide.LEFT]
-        return _inverse_left_rotations(hidden_state, left_commands)
-
-    def rotation_metadata(target: str) -> Dict[str, Any]:
-        return {"side": _command_sides(command_map.get(target, []))}
-
-    result = compare_hidden_states(
-        reference_hidden_states,
-        rotated_hidden_states,
-        expected_targets=expected_targets,
-        output_normalizer=normalize_output,
-        metadata_provider=rotation_metadata,
-        atol=atol,
-        rtol=rtol,
-    )
-    _log_hidden_state_check_result(result)
-    return result
-
-
 def collect_linear_hidden_states(
     model: nn.Module,
     dummy_inputs: Any,
@@ -344,6 +216,91 @@ def collect_linear_hidden_states(
     if collect_all_calls:
         return hidden_states
     return {name: calls[-1] for name, calls in hidden_states.items() if calls}
+
+
+def collect_request_linear_hidden_states(
+    request: ProcessRequest,
+    target_names: Sequence[str],
+    *,
+    seed: int = 1234,
+):
+    """Run one forward-pipeline request and collect selected linear outputs."""
+    target_set = set(target_names)
+    hidden_states: Dict[str, List[torch.Tensor]] = {}
+    handles = []
+
+    def make_hook(name):
+        def hook(_module, _inputs, output):
+            tensor_output = _find_tensor(output)
+            if tensor_output is not None:
+                hidden_states.setdefault(name, []).append(tensor_output.detach().to("cpu").clone())
+
+        return hook
+
+    for local_name, module in request.module.named_modules():
+        target_name = _join_module_name(request.name, local_name)
+        if isinstance(module, nn.Linear) and target_name in target_set:
+            handles.append(module.register_forward_hook(make_hook(target_name)))
+
+    training_states = [(module, module.training) for module in request.module.modules()]
+    try:
+        request.module.eval()
+        with torch.no_grad(), torch.random.fork_rng():
+            torch.manual_seed(seed)
+            if hasattr(torch, "npu") and torch.npu.is_available():
+                torch.npu.manual_seed_all(seed)
+            output = request.module(*request.args, **request.kwargs)
+    finally:
+        for module, was_training in training_states:
+            module.training = was_training
+        for handle in handles:
+            handle.remove()
+
+    return output, hidden_states
+
+
+def _advance_forward_stream(generator, output) -> Optional[ProcessRequest]:
+    try:
+        return generator.send(output)
+    except StopIteration:
+        return None
+
+
+def _merge_hidden_state_calls(target: Dict[str, TensorCalls], source: Mapping[str, TensorCalls]) -> None:
+    for name, values in source.items():
+        target.setdefault(name, [])
+        target[name].extend(_as_tensor_calls(values))
+
+
+def _extend_unique(target: List[str], values: Iterable[str]) -> None:
+    existing = set(target)
+    for value in values:
+        if value not in existing:
+            target.append(value)
+            existing.add(value)
+
+
+def _join_module_name(prefix: str, local_name: str) -> str:
+    if not prefix:
+        return local_name
+    if not local_name:
+        return prefix
+    return f"{prefix}.{local_name}"
+
+
+def _qualified_linear_names(prefix: str, module: nn.Module) -> List[str]:
+    return [
+        _join_module_name(prefix, local_name)
+        for local_name, submodule in module.named_modules()
+        if isinstance(submodule, nn.Linear)
+    ]
+
+
+def _select_request_linear_targets(prefix: str, module: nn.Module, patterns: Sequence[str]) -> List[str]:
+    linear_names = _qualified_linear_names(prefix, module)
+    if not patterns:
+        return linear_names
+    return [name for name in linear_names if any(fnmatchcase(name, pattern) for pattern in patterns)]
 
 
 def check_models_hidden_states(
@@ -416,6 +373,7 @@ class QuaRotSelfCheckProcessor(AutoSessionProcessor):
         self.rotate_commands: List[RotateCommand] = []
         self.target_names: List[str] = []
         self.reference_hidden_states: Dict[str, TensorCalls] = {}
+        self.processed_hidden_states: Dict[str, TensorCalls] = {}
         self.dummy_inputs: Any = None
         self.result: Optional[Dict[str, Any]] = None
         self._missing_targets: List[str] = []
@@ -423,7 +381,24 @@ class QuaRotSelfCheckProcessor(AutoSessionProcessor):
         self._unexecuted_targets: List[str] = []
         self._effective_atol = 1e-5
         self._effective_rtol = 1e-5
-        self._summary: Dict[str, Any] = {"total": 0, "left": 0, "right": 0, "targets": []}
+        self._streaming_check = False
+        self._discovered_targets: List[str] = []
+        self._reference_generator = None
+        self._processed_generator = None
+        self._reference_request: Optional[ProcessRequest] = None
+        self._processed_request: Optional[ProcessRequest] = None
+        self._processed_request_deferred = False
+        self._processed_pending_output = None
+        self._reference_terminal_output = None
+        self._processed_terminal_output = None
+        self._reference_head_collected = False
+        self._quarot_post_run_completed = False
+        self._summary: Dict[str, Any] = {
+            "total": 0,
+            "left": 0,
+            "right": 0,
+            "targets": [],
+        }
         self._quarot_processor = _RecordingQuaRotProcessor(
             model,
             _build_quarot_config(config),
@@ -442,58 +417,38 @@ class QuaRotSelfCheckProcessor(AutoSessionProcessor):
         return self._quarot_processor.need_kv_cache()
 
     def pre_run(self) -> None:
-        self.target_names = _resolve_linear_targets(self.model, self.config.compare_targets)
-        self._unmatched_patterns = _find_unmatched_patterns(self.model, self.config.compare_targets)
-
-        self._record_context(self._summary)
-        if self._unmatched_patterns and self.config.fail_on_missing:
-            raise SchemaValidateError(
-                f"Missing QuaRot self-check patterns: {self._unmatched_patterns}",
-                action="Please check expected_targets, compare_targets, and the model adapter rotate map.",
-            )
-        if self._unmatched_patterns:
-            get_logger().warning("QuaRot self check found unmatched compare patterns: %s", self._unmatched_patterns)
-        if not self.target_names:
-            raise SchemaValidateError(
-                "QuaRot self check did not select any linear layer",
-                action="Please check compare_targets and the model structure.",
-            )
-
+        self._reset_check_state()
         self.dummy_inputs = build_dummy_inputs(
             self.model,
             batch_size=self.config.dummy_batch_size,
             sequence_length=self.config.dummy_sequence_length,
         )
-        self.reference_hidden_states = collect_linear_hidden_states(
-            self.model,
-            self.dummy_inputs,
-            self.target_names,
-            collect_all_calls=True,
-            seed=self.config.dummy_seed,
-        )
-        self._unexecuted_targets = [
-            target for target in self.target_names if target not in self.reference_hidden_states
-        ]
-        explicit_targets = {pattern for pattern in self.config.compare_targets if not _is_glob_pattern(pattern)}
-        self.target_names = [
-            target
-            for target in self.target_names
-            if target in self.reference_hidden_states or target in explicit_targets
-        ]
-        if not self.reference_hidden_states:
-            raise SchemaValidateError(
-                "QuaRot self check did not execute any selected linear layer",
-                action="Please check the generated dummy input and compare_targets.",
-            )
-        default_tolerance = _infer_hidden_state_tolerance(self.reference_hidden_states)
-        self._effective_atol = self.config.atol if self.config.atol is not None else default_tolerance
-        self._effective_rtol = self.config.rtol if self.config.rtol is not None else default_tolerance
+
+        self._streaming_check = callable(getattr(self.adapter, "generate_model_forward", None))
+        if self._streaming_check:
+            self._reference_generator, self._reference_request = self._start_forward_stream()
+        else:
+            self._prepare_model_wise_reference()
+
         self._quarot_processor.pre_run()
+
+        if self._streaming_check:
+            if self._is_final_layer_request(self._reference_request):
+                self._processed_generator = self._create_forward_stream()
+                self._processed_request_deferred = True
+            else:
+                self._processed_generator, self._processed_request = self._start_forward_stream()
         if self._missing_targets:
-            get_logger().warning("QuaRot self check found missing rotation targets: %s", self._missing_targets)
+            get_logger().warning(
+                "QuaRot self check found missing rotation targets: %s",
+                self._missing_targets,
+            )
         self._record_context(self._summary)
 
     def preprocess(self, request: BatchProcessRequest) -> None:
+        if self._streaming_check:
+            self._run_streaming_check_step(request)
+            return
         self._quarot_processor.preprocess(request)
 
     def process(self, request: BatchProcessRequest) -> None:
@@ -503,23 +458,317 @@ class QuaRotSelfCheckProcessor(AutoSessionProcessor):
         self._quarot_processor.postprocess(request)
 
     def post_run(self) -> None:
-        self._quarot_processor.post_run()
-        rotated_hidden_states = collect_linear_hidden_states(
+        if self._streaming_check and (
+            self._reference_request is not None
+            or self._processed_request is not None
+            or self._processed_request_deferred
+        ):
+            raise UnexpectedError(
+                "QuaRot self-check forward stream did not finish with the runner schedule",
+                action="Please check whether generate_model_visit and generate_model_forward use the same order.",
+            )
+
+        if self._streaming_check and not self._reference_head_collected:
+            self._collect_streaming_output_head(
+                self._reference_terminal_output,
+                self.reference_hidden_states,
+            )
+
+        if not self._quarot_post_run_completed:
+            self._quarot_processor.post_run()
+
+        if self._streaming_check:
+            self._collect_streaming_output_head(
+                self._processed_terminal_output,
+                self.processed_hidden_states,
+            )
+
+        if not self._streaming_check:
+            self.processed_hidden_states = collect_linear_hidden_states(
+                self.model,
+                self.dummy_inputs,
+                self.target_names,
+                collect_all_calls=True,
+                seed=self.config.dummy_seed,
+            )
+
+        self._finalize_result()
+
+    def _reset_check_state(self) -> None:
+        self.target_names = []
+        self.reference_hidden_states = {}
+        self.processed_hidden_states = {}
+        self.result = None
+        self._missing_targets = []
+        self._unmatched_patterns = []
+        self._unexecuted_targets = []
+        self._discovered_targets = []
+        self._reference_generator = None
+        self._processed_generator = None
+        self._reference_request = None
+        self._processed_request = None
+        self._processed_request_deferred = False
+        self._processed_pending_output = None
+        self._reference_terminal_output = None
+        self._processed_terminal_output = None
+        self._reference_head_collected = False
+        self._quarot_post_run_completed = False
+        self._summary = {"total": 0, "left": 0, "right": 0, "targets": []}
+
+    def _prepare_model_wise_reference(self) -> None:
+        self.target_names = _resolve_linear_targets(self.model, self.config.compare_targets)
+        self._discovered_targets = _qualified_linear_names("", self.model)
+        self._unmatched_patterns = _find_unmatched_patterns_from_names(
+            self._discovered_targets, self.config.compare_targets
+        )
+        self._record_context(self._summary)
+        if self._unmatched_patterns and self.config.fail_on_missing:
+            raise SchemaValidateError(
+                f"Missing QuaRot self-check patterns: {self._unmatched_patterns}",
+                action="Please check expected_targets, compare_targets, and the model adapter rotate map.",
+            )
+        if self._unmatched_patterns:
+            get_logger().warning(
+                "QuaRot self check found unmatched compare patterns: %s",
+                self._unmatched_patterns,
+            )
+        if not self.target_names:
+            raise SchemaValidateError(
+                "QuaRot self check did not select any linear layer",
+                action="Please check compare_targets and the model structure.",
+            )
+
+        self.reference_hidden_states = collect_linear_hidden_states(
             self.model,
             self.dummy_inputs,
             self.target_names,
             collect_all_calls=True,
             seed=self.config.dummy_seed,
         )
+        if not self.reference_hidden_states:
+            raise SchemaValidateError(
+                "QuaRot self check did not execute any selected linear layer",
+                action="Please check the generated dummy input and compare_targets.",
+            )
+
+    def _start_forward_stream(self):
+        generator = self._create_forward_stream()
+        try:
+            request = next(generator)
+        except StopIteration as error:
+            raise SchemaValidateError(
+                "QuaRot self check did not receive any model-forward request",
+                action="Please check the generated dummy input and model adapter forward pipeline.",
+            ) from error
+        return generator, request
+
+    def _create_forward_stream(self):
+        return self.adapter.generate_model_forward(self.model, self.dummy_inputs)
+
+    def _run_streaming_check_step(self, request: BatchProcessRequest) -> None:
+        self._validate_stream_request(request, self._reference_request, "reference")
+        if self._processed_request_deferred:
+            self._run_deferred_final_streaming_step(request)
+            return
+        self._validate_stream_request(request, self._processed_request, "processed")
+
+        request_targets = _select_request_linear_targets(
+            request.name,
+            request.module,
+            self.config.compare_targets,
+        )
+        _extend_unique(
+            self._discovered_targets,
+            _qualified_linear_names(request.name, request.module),
+        )
+        _extend_unique(self.target_names, request_targets)
+
+        reference_output, reference_hidden_states = collect_request_linear_hidden_states(
+            self._reference_request,
+            request_targets,
+            seed=self.config.dummy_seed,
+        )
+        _merge_hidden_state_calls(self.reference_hidden_states, reference_hidden_states)
+
+        self._quarot_processor.preprocess(request)
+
+        processed_output, processed_hidden_states = collect_request_linear_hidden_states(
+            self._processed_request,
+            request_targets,
+            seed=self.config.dummy_seed,
+        )
+        _merge_hidden_state_calls(self.processed_hidden_states, processed_hidden_states)
+
+        self._reference_terminal_output = reference_output
+        self._processed_terminal_output = processed_output
+        self._reference_request = _advance_forward_stream(self._reference_generator, reference_output)
+        if self._is_final_layer_request(self._reference_request):
+            self._processed_request = None
+            self._processed_pending_output = processed_output
+            self._processed_request_deferred = True
+        else:
+            self._processed_request = _advance_forward_stream(self._processed_generator, processed_output)
+
+    def _run_deferred_final_streaming_step(self, request: BatchProcessRequest) -> None:
+        if not self._is_final_layer_request(self._reference_request):
+            raise UnexpectedError(
+                "QuaRot self-check deferred stream did not reach the final layer",
+                action="Please keep generate_model_visit and generate_model_forward in the same module order.",
+            )
+
+        request_targets = _select_request_linear_targets(
+            request.name,
+            request.module,
+            self.config.compare_targets,
+        )
+        _extend_unique(
+            self._discovered_targets,
+            _qualified_linear_names(request.name, request.module),
+        )
+        _extend_unique(self.target_names, request_targets)
+
+        reference_output, reference_hidden_states = collect_request_linear_hidden_states(
+            self._reference_request,
+            request_targets,
+            seed=self.config.dummy_seed,
+        )
+        _merge_hidden_state_calls(self.reference_hidden_states, reference_hidden_states)
+        self._collect_streaming_output_head(
+            reference_output,
+            self.reference_hidden_states,
+        )
+        self._reference_head_collected = True
+
+        self._quarot_processor.preprocess(request)
+        self._quarot_processor.post_run()
+        self._quarot_post_run_completed = True
+
+        self._processed_request = _advance_forward_stream(
+            self._processed_generator,
+            self._processed_pending_output,
+        )
+        self._validate_stream_request(request, self._processed_request, "processed")
+        processed_output, processed_hidden_states = collect_request_linear_hidden_states(
+            self._processed_request,
+            request_targets,
+            seed=self.config.dummy_seed,
+        )
+        _merge_hidden_state_calls(self.processed_hidden_states, processed_hidden_states)
+
+        self._reference_terminal_output = reference_output
+        self._processed_terminal_output = processed_output
+        self._reference_request = _advance_forward_stream(self._reference_generator, reference_output)
+        self._processed_request = _advance_forward_stream(self._processed_generator, processed_output)
+        self._processed_pending_output = None
+        self._processed_request_deferred = False
+
+    def _is_final_layer_request(self, request: Optional[ProcessRequest]) -> bool:
+        if request is None:
+            return False
+        config = getattr(self.adapter, "config", None)
+        if config is None:
+            config = getattr(self.model, "config", None)
+        layer_count = getattr(config, "num_hidden_layers", None)
+        return isinstance(layer_count, int) and request.name == (f"model.layers.{layer_count - 1}")
+
+    @staticmethod
+    def _validate_stream_request(
+        schedule_request: BatchProcessRequest,
+        stream_request: Optional[ProcessRequest],
+        stream_name: str,
+    ) -> None:
+        if stream_request is None or stream_request.name != schedule_request.name:
+            actual_name = None if stream_request is None else stream_request.name
+            raise UnexpectedError(
+                f"QuaRot self-check {stream_name} stream expected {actual_name}, "
+                f"but runner scheduled {schedule_request.name}",
+                action="Please keep generate_model_visit and generate_model_forward in the same module order.",
+            )
+
+    def _collect_streaming_output_head(
+        self,
+        terminal_output: Any,
+        hidden_state_store: Dict[str, TensorCalls],
+    ) -> None:
+        head = getattr(self.model, "lm_head", None)
+        hidden_states = _find_tensor(terminal_output)
+        if not isinstance(head, nn.Module) or hidden_states is None:
+            return
+
+        model_body = getattr(self.model, "model", None)
+        norm = getattr(model_body, "norm", None)
+        if isinstance(norm, nn.Module):
+            norm_training = norm.training
+            try:
+                norm.eval()
+                with torch.no_grad():
+                    hidden_states = norm(hidden_states)
+            finally:
+                norm.training = norm_training
+
+        target_names = _select_request_linear_targets(
+            "lm_head",
+            head,
+            self.config.compare_targets,
+        )
+        _extend_unique(self._discovered_targets, _qualified_linear_names("lm_head", head))
+        _extend_unique(self.target_names, target_names)
+        if not target_names:
+            return
+
+        _, head_hidden_states = collect_request_linear_hidden_states(
+            ProcessRequest("lm_head", head, (hidden_states,), {}),
+            target_names,
+            seed=self.config.dummy_seed,
+        )
+        _merge_hidden_state_calls(hidden_state_store, head_hidden_states)
+
+    def _finalize_result(self) -> None:
+        if self._streaming_check:
+            self._unmatched_patterns = _find_unmatched_patterns_from_names(
+                self._discovered_targets,
+                self.config.compare_targets,
+            )
+        if not self.target_names:
+            raise SchemaValidateError(
+                "QuaRot self check did not select any linear layer",
+                action="Please check compare_targets and the model forward pipeline.",
+            )
+
+        self._unexecuted_targets = [
+            target
+            for target in self.target_names
+            if target not in self.reference_hidden_states or target not in self.processed_hidden_states
+        ]
+        default_tolerance = _infer_hidden_state_tolerance(self.reference_hidden_states)
+        self._effective_atol = self.config.atol if self.config.atol is not None else default_tolerance
+        self._effective_rtol = self.config.rtol if self.config.rtol is not None else default_tolerance
+
         self.result = check_quarot_hidden_states(
             self.reference_hidden_states,
-            rotated_hidden_states,
+            self.processed_hidden_states,
             self.rotate_commands,
             expected_targets=self.target_names,
             atol=self._effective_atol,
             rtol=self._effective_rtol,
         )
+        existing_anomaly_targets = {anomaly.get("target") for anomaly in self.result["anomalies"]}
+        for pattern in self._unmatched_patterns:
+            if pattern not in existing_anomaly_targets:
+                self.result["anomalies"].append({"target": pattern, "reason": "unmatched_compare_pattern"})
+        self.result["passed"] = not self.result["anomalies"]
+        self.result["selected_targets"] = list(self.target_names)
+        self.result["checked_target_names"] = sorted({check["target"] for check in self.result["checks"]})
+        self.result["unexecuted_targets"] = list(self._unexecuted_targets)
+        self.result["unmatched_patterns"] = list(self._unmatched_patterns)
         self._record_result()
+        self._record_context(self._summary)
+
+        if (self._unmatched_patterns or self._unexecuted_targets) and self.config.fail_on_missing:
+            raise SchemaValidateError(
+                "QuaRot self check did not cover all selected linear layers",
+                action="Please adjust compare_targets or provide dummy inputs that execute the selected structures.",
+            )
         if not self.result["passed"] and self.config.fail_on_mismatch:
             raise UnexpectedError("QuaRot self check found hidden-state mismatches")
 
@@ -602,7 +851,9 @@ class QuaRotSelfCheckProcessor(AutoSessionProcessor):
         namespace.state["result"] = self.result
 
 
-def _build_quarot_config(config: QuaRotSelfCheckProcessorConfig) -> QuaRotProcessorConfig:
+def _build_quarot_config(
+    config: QuaRotSelfCheckProcessorConfig,
+) -> QuaRotProcessorConfig:
     return QuaRotProcessorConfig(
         online=config.online,
         block_size=config.block_size,
@@ -613,7 +864,11 @@ def _build_quarot_config(config: QuaRotSelfCheckProcessorConfig) -> QuaRotProces
 
 
 def _serialize_command(command: RotateCommand) -> Dict[str, Any]:
-    return {"target": command.target, "side": command.side.value, "rot_shape": _rotation_shape(command.rot)}
+    return {
+        "target": command.target,
+        "side": command.side.value,
+        "rot_shape": _rotation_shape(command.rot),
+    }
 
 
 def _rotation_shape(rot: Any):
@@ -622,79 +877,6 @@ def _rotation_shape(rot: Any):
     if hasattr(rot, "shape"):
         return list(rot.shape)
     return None
-
-
-def _build_command_map(commands: Iterable[RotateCommand]) -> Dict[str, List[RotateCommand]]:
-    command_map: Dict[str, List[RotateCommand]] = {}
-    for command in commands:
-        command_map.setdefault(command.target, []).append(command)
-    return command_map
-
-
-def _inverse_left_rotations(hidden_state: torch.Tensor, commands: Sequence[RotateCommand]) -> torch.Tensor:
-    recovered = hidden_state
-    for command in reversed(commands):
-        recovered = inverse_rotate_hidden_state(recovered, command.rot, RotSide.LEFT)
-    return recovered
-
-
-def _command_sides(commands: Sequence[RotateCommand]):
-    sides = [command.side.value for command in commands]
-    if not sides:
-        return []
-    return sides[0] if len(sides) == 1 else sides
-
-
-def _build_rotation_tensor(rot: Any, hidden_state: torch.Tensor) -> torch.Tensor:
-    if isinstance(rot, (list, tuple)):
-        tensors = [_as_tensor(item, hidden_state) for item in rot]
-        return torch.block_diag(*tensors)
-    return _as_tensor(rot, hidden_state)
-
-
-def _rotation_input_dim(rot: torch.Tensor, side: RotSide) -> int:
-    return rot.shape[0] if side == RotSide.RIGHT else rot.shape[1]
-
-
-def _as_tensor(rot: Any, hidden_state: torch.Tensor) -> torch.Tensor:
-    if not isinstance(rot, torch.Tensor):
-        rot = torch.as_tensor(rot)
-    return rot.to(device=hidden_state.device, dtype=hidden_state.dtype)
-
-
-def _as_tensor_calls(value: Optional[TensorCalls]) -> List[torch.Tensor]:
-    if isinstance(value, torch.Tensor):
-        return [value]
-    if isinstance(value, Sequence):
-        return [item for item in value if isinstance(item, torch.Tensor)]
-    return []
-
-
-def _to_compare_dtype(tensor: torch.Tensor) -> torch.Tensor:
-    return tensor.float() if tensor.is_floating_point() else tensor
-
-
-def _infer_hidden_state_tolerance(hidden_states: Mapping[str, TensorCalls]) -> float:
-    tolerance = 1e-5
-    for value in hidden_states.values():
-        for tensor in _as_tensor_calls(value):
-            if tensor.is_floating_point():
-                tolerance = max(tolerance, 2 * torch.finfo(tensor.dtype).eps)
-    return tolerance
-
-
-def _infer_model_tolerance(model: nn.Module) -> float:
-    tolerance = 1e-5
-    for parameter in model.parameters():
-        if parameter.is_floating_point():
-            tolerance = max(tolerance, 2 * torch.finfo(parameter.dtype).eps)
-    return tolerance
-
-
-def _max_abs_diff(left: torch.Tensor, right: torch.Tensor) -> float:
-    if left.numel() == 0:
-        return 0.0
-    return torch.max(torch.abs(left - right)).item()
 
 
 def _resolve_linear_targets(model: nn.Module, patterns: Optional[Sequence[str]]) -> List[str]:
@@ -710,9 +892,13 @@ def _resolve_linear_targets(model: nn.Module, patterns: Optional[Sequence[str]])
 
 
 def _find_unmatched_patterns(model: nn.Module, patterns: Sequence[str]) -> List[str]:
+    linear_names = [name for name, module in model.named_modules() if name and isinstance(module, nn.Linear)]
+    return _find_unmatched_patterns_from_names(linear_names, patterns)
+
+
+def _find_unmatched_patterns_from_names(linear_names: Sequence[str], patterns: Sequence[str]) -> List[str]:
     if not patterns:
         return []
-    linear_names = [name for name, module in model.named_modules() if name and isinstance(module, nn.Linear)]
     return [pattern for pattern in patterns if not any(fnmatchcase(name, pattern) for name in linear_names)]
 
 
@@ -729,11 +915,16 @@ def _infer_input_device_and_dtype(model: nn.Module):
     return torch.device("cpu"), torch.float32
 
 
-def _find_hidden_input_name(parameters: Mapping[str, inspect.Parameter]) -> Optional[str]:
+def _find_hidden_input_name(
+    parameters: Mapping[str, inspect.Parameter],
+) -> Optional[str]:
     if "hidden_states" in parameters:
         return "hidden_states"
     for name, parameter in parameters.items():
-        if parameter.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.VAR_POSITIONAL):
+        if parameter.kind in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.VAR_POSITIONAL,
+        ):
             return None
         if parameter.kind == inspect.Parameter.POSITIONAL_OR_KEYWORD:
             return name
@@ -769,21 +960,3 @@ def _run_model_forward(model: nn.Module, dummy_inputs: Any):
     if isinstance(dummy_inputs, (list, tuple)):
         return model(*dummy_inputs)
     return model(dummy_inputs)
-
-
-def _log_hidden_state_check_result(result: Dict[str, Any]) -> None:
-    logger = get_logger()
-    for anomaly in result["anomalies"]:
-        logger.warning(
-            "QuaRot self check anomaly target=%s invocation=%s reason=%s detail=%s",
-            anomaly.get("target"),
-            anomaly.get("invocation", ""),
-            anomaly.get("reason"),
-            anomaly.get("max_abs_diff", anomaly.get("detail", "")),
-        )
-    if result["passed"]:
-        logger.info(
-            "QuaRot self check passed, checked %s calls from %s linear layers.",
-            result["checked"],
-            result["checked_targets"],
-        )

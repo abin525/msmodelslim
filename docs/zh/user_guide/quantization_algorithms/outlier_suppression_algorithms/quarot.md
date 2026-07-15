@@ -182,7 +182,11 @@ spec:
 
 ### 离线自检配置
 
-QuaRot提供`quarot_self_check`包装处理器。该处理器会先用自构建dummy数据执行一次模型前向并采集线性层输出，再调用正式的离线`QuaRotProcessor`处理模型，处理完成后使用相同dummy数据重新前向并逐层比较结果。当输出不一致时，日志会给出模型结构名称、调用序号、异常原因和最大绝对误差。
+QuaRot提供`quarot_self_check`包装处理器。该处理器使用自构建dummy数据采集QuaRot处理前后的线性层输出，并逐层比较结果。当输出不一致时，日志会给出模型结构名称、调用序号、异常原因和最大绝对误差。
+
+对于实现`generate_model_forward`的逐层模型适配器，自检会建立处理前、处理后两条前向流，并按`LayerWiseRunner`的模块调度顺序逐层推进。每个模块加载后，先使用处理前请求采集参考输出，再执行正式QuaRot处理并使用处理后请求采集输出，完成后仍可由Runner按原策略卸载，因此不要求把全部DecoderLayer同时驻留内存。DeepSeek V3/R1的最后一层请求会执行MTP预处理，自检会将处理后请求延迟到最后一层和剩余尾部结构完成QuaRot处理后再生成，避免MTP输入来自未完整处理的中间状态。最后一个DecoderLayer的输出还会在处理前后分别经过`model.norm`和`lm_head`检查，用于覆盖最后一个输出旋转的补偿链。
+
+对于未实现`generate_model_forward`的普通模型适配器，自检保留整模型前后前向的兼容路径。两种路径都会检查范围匹配和实际执行情况：`compare_targets`未选中任何线性层时直接报配置错误；部分表达式未匹配或已选线性层未被dummy前向执行时，结果会记录异常。配置`fail_on_missing: True`后会在结果写入Context后中止，不会缩小目标范围后静默返回通过。
 
 `quarot_self_check`继承普通`quarot`的离线处理参数，并在内部执行完整QuaRot流程。因此使用自检时，应以`quarot_self_check`替换原来的`quarot`配置，不能同时配置两个处理器，避免模型权重被重复旋转。自检仅支持`online: False`。
 
@@ -227,7 +231,7 @@ spec:
 | atol | 绝对误差阈值 | `float` | hidden states对比绝对误差阈值；未配置时按实际输出dtype自动推导 | `None` |
 | rtol | 相对误差阈值 | `float` | hidden states对比相对误差阈值；未配置时按实际输出dtype自动推导 | `None` |
 
-自检会从模型`forward`签名和`config`推断dummy输入。常见LLM会生成`input_ids`和`attention_mask`；直接接收`hidden_states`的模型会生成确定性的浮点Tensor。两次前向均使用相同数据和随机种子，并保持模型原有train/eval状态。
+自检会从模型`forward`签名和`config`推断dummy输入。常见LLM会生成`input_ids`和`attention_mask`；直接接收`hidden_states`的模型会生成确定性的浮点Tensor。处理前后前向均使用相同数据和随机种子，并保持模型原有train/eval状态。逐层路径还会校验参考流、处理流与Runner请求的模块名称一致；若模型访问顺序与前向顺序不一致，会直接报告调度错误。
 
 默认误差阈值按处理前实际采集到的hidden states dtype自动推导，计算方式为`max(1.0e-5, 2 * torch.finfo(dtype).eps)`，避免BF16/FP16正常舍入误差被误报。实际使用的`atol`和`rtol`会写入自检结果；如需固定或更严格的阈值，可在YAML中显式配置。
 
