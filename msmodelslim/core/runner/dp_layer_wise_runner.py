@@ -41,6 +41,20 @@ from msmodelslim.utils.distributed import (
     set_distributed_task_work_queue,
 )
 
+def _reset_cpu_affinity():
+    """Reset CPU affinity to all online CPUs after HCCL init restricts it.
+
+    os.sched_getaffinity(0) after HCCL init may return a single core,
+    so we use os.cpu_count() which returns the system-wide online CPU count
+    unaffected by process-level affinity restrictions.
+    """
+    try:
+        cpu_list = list(range(os.cpu_count()))
+        os.sched_setaffinity(0, cpu_list)
+    except Exception:
+        pass  # Best-effort: non-fatal if this fails
+
+
 
 
 @logger_setter()
@@ -124,6 +138,10 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 # Setup distributed environment
                 # rank is used for process group communication, actual_device_idx is used for device selection
                 setup_distributed(rank, world_size, self.backend, device_index=actual_device_idx, master_port=master_port)
+
+                # HCCL initialization (inside init_process_group) may restrict CPU affinity
+                # to a single core. Reset it to all online CPUs to avoid thread contention.
+                _reset_cpu_affinity()
 
                 if work_queue is not None:
                     set_distributed_task_work_queue(work_queue)
