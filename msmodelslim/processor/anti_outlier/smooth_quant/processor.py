@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 from typing import Any, Literal, Annotated, Optional, List
 
+import torch.distributed as dist
 from torch import nn
 from pydantic import AfterValidator
 
@@ -29,6 +30,7 @@ from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.ir.norm_bias import RMSNormBias
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
+from msmodelslim.utils.distributed import DistHelper
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.validation.pydantic import validate_normalized_value, validate_str_length
 
@@ -67,6 +69,9 @@ class SmoothQuantProcessor(BaseSmoothProcessor):
         # 初始化分布式辅助类（延迟到preprocess时创建，因为需要prefix信息）
         self.dist_helper = None
 
+    def support_distributed(self) -> bool:
+        return True
+
     def apply_smooth_algorithm(self, subgraph_obj: Any, linear_names: List[str]) -> None:
         subgraph_type = SubgraphRegistry.get_name(type(subgraph_obj))
         if subgraph_type not in IterStatsCollector.ASYM_SUPPORT_SUBGRAPH_TYPES:
@@ -92,9 +97,20 @@ class SmoothQuantProcessor(BaseSmoothProcessor):
         get_logger().info("Successfully applied SmoothQuant to %s subgraph (shift=%s)", subgraph_type, shift_value)
 
     def preprocess(self, request: BatchProcessRequest) -> None:
+        # 在preprocess时创建DistHelper，传入prefix信息
+        if dist.is_initialized():
+            self.dist_helper = DistHelper(request.module, prefix=request.name)
+            self.stats_collector.set_dist_helper(self.dist_helper)
+
         super().preprocess(request)
         self._replace_norm_modules()
         get_logger().debug("Processed %d subgraphs for submodule %s", len(self.adapter_config), request.name)
+
+    def postprocess(self, request: BatchProcessRequest) -> None:
+        super().postprocess(request)
+        # 清理分布式辅助类
+        self.stats_collector.set_dist_helper(None)
+        self.dist_helper = None
 
     def _validate_parameters(self) -> None:
         """SmoothQuant 使用固定的子图类型，无需验证相关配置"""

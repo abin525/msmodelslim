@@ -70,6 +70,7 @@ class ActPerTensorHistogram(AutoActQuantizer):
         """
         super().__init__()
         self.config = config
+        self.sync = False  # 默认不启用同步操作
         histogram_config = HistogramObserverConfig(symmetric=config.symmetric)
         # 初始化直方图观察器，用于统计输入张量的分布
         self.histogram_observer = HistogramObserver(histogram_config)
@@ -94,7 +95,7 @@ class ActPerTensorHistogram(AutoActQuantizer):
         """
         
         # 更新直方图观察器，统计输入张量的分布信息
-        self.histogram_observer.update(x)
+        self.histogram_observer.update(x, sync=self.sync)
     
         # 获取基于直方图统计的最佳截断值
         # clip_min: 最小截断值，clip_max: 最大截断值
