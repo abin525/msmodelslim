@@ -72,14 +72,6 @@ def validate_normalized_value(v: Any, param_name="value") -> float:
     return v
 
 
-def is_boolean(v: Any, param_name="value") -> bool:
-    if not isinstance(v, bool):
-        raise SchemaValidateError(
-            f"{param_name} must be a boolean type", action=f"Please provide a boolean {param_name} (True or False)"
-        )
-    return v
-
-
 def is_string_list(v: Any, param_name="value") -> List[str]:
     if not isinstance(v, list):
         raise SchemaValidateError(f"{param_name} must be a list type", action=f"Please provide a list {param_name}")
