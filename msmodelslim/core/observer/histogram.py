@@ -276,69 +276,80 @@ class HistogramObserver(TorchHistogramObserver):
             )
 
         if x.numel() == 0:
-            get_logger().warning(
-                "[HistogramObserver] Input tensor is empty (MoE expert may have received no tokens), "
-                "skipping update — keeping previous clip_min/clip_max."
-            )
-            return
-
-        if x.isnan().any():
-            get_logger().warning(
-                "[HistogramObserver] NaN values detected in input tensor, these values have been filtered out."
-            )
-            mask = ~x.isnan()
-            x = x[mask]
-            if x.numel() == 0:
-                raise SpecError("Input tensor is empty", action="Please check if the input tensor is empty")
-
-        if x.isinf().any():
-            get_logger().warning(
-                "[HistogramObserver] Infinite values detected in input tensor, these values have been filtered out."
-            )
-            mask = ~x.isinf()
-            x = x[mask]
-            if x.numel() == 0:
-                raise SpecError("Input tensor is empty", action="Please check if the input tensor is empty")
-
-        # 更新直方图
-        x_min, x_max = torch.aminmax(x)
-        if x_min == x_max:
-            # torch.histc 不支持min = max的情况，且此时所有值都相同，不需要搜索参数
-            get_logger().warning("[HistogramObserver] Input tensor is all the same value: %s, skip search.", x_min)
-            self.clip_min, self.clip_max = x_min, x_max
-            return
+            if not sync:
+                get_logger().warning(
+                    "[HistogramObserver] Input tensor is empty (MoE expert may have received no tokens), "
+                    "skipping update — keeping previous clip_min/clip_max."
+                )
+                return
+            else:
+                get_logger().warning(
+                    "[HistogramObserver] Input tensor is empty (MoE expert may have received no tokens), "
+                    "skipping histogram update but participating in all_gather sync."
+                )
+                need_update = False
         else:
-            # torch_npu.histc 不支持bfloat16
-            dtype_support_list = [
-                torch.float,
-                torch.float32,
-                torch.float16,
-                torch.int64,
-                torch.int32,
-                torch.int16,
-                torch.int8,
-                torch.uint8,
-            ]
-            device = x.device
-            if x.dtype not in dtype_support_list:
-                x = x.to(torch.float32)
-            self.histogram = self.histogram.to(device=device, dtype=x.dtype)
-            self.min_val = self.min_val.to(device=device)
-            self.max_val = self.max_val.to(device=device)
-            self.forward(x)
+            need_update = True
 
-            # 非线性参数搜索
-            self.clip_min, self.clip_max = self._non_linear_param_search()
-            # 在clip范围内，选择最佳的clip_min,clip_max。在bin_width较大时比较有用。
-            mask = (x >= self.clip_min) & (x <= self.clip_max)
-            x_clip = x[mask]
-            if x_clip.numel() > 0:
-                self.clip_min, self.clip_max = torch.aminmax(x_clip)
+        if need_update:
+            if x.isnan().any():
+                get_logger().warning(
+                    "[HistogramObserver] NaN values detected in input tensor, these values have been filtered out."
+                )
+                mask = ~x.isnan()
+                x = x[mask]
+                if x.numel() == 0:
+                    raise SpecError("Input tensor is empty", action="Please check if the input tensor is empty")
 
-        # 多卡量化 目前尚没有入口
+            if x.isinf().any():
+                get_logger().warning(
+                    "[HistogramObserver] Infinite values detected in input tensor, these values have been filtered out."
+                )
+                mask = ~x.isinf()
+                x = x[mask]
+                if x.numel() == 0:
+                    raise SpecError("Input tensor is empty", action="Please check if the input tensor is empty")
+
+            # 更新直方图
+            x_min, x_max = torch.aminmax(x)
+            if x_min == x_max:
+                # torch.histc 不支持min = max的情况，且此时所有值都相同，不需要搜索参数
+                get_logger().warning("[HistogramObserver] Input tensor is all the same value: %s, skip search.", x_min)
+                self.clip_min, self.clip_max = x_min, x_max
+                return
+            else:
+                # torch_npu.histc 不支持bfloat16
+                dtype_support_list = [
+                    torch.float,
+                    torch.float32,
+                    torch.float16,
+                    torch.int64,
+                    torch.int32,
+                    torch.int16,
+                    torch.int8,
+                    torch.uint8,
+                ]
+                device = x.device
+                if x.dtype not in dtype_support_list:
+                    x = x.to(torch.float32)
+                self.histogram = self.histogram.to(device=device, dtype=x.dtype)
+                self.min_val = self.min_val.to(device=device)
+                self.max_val = self.max_val.to(device=device)
+                self.forward(x)
+
+                # 非线性参数搜索
+                self.clip_min, self.clip_max = self._non_linear_param_search()
+                # 在clip范围内，选择最佳的clip_min,clip_max。在bin_width较大时比较有用。
+                mask = (x >= self.clip_min) & (x <= self.clip_max)
+                x_clip = x[mask]
+                if x_clip.numel() > 0:
+                    self.clip_min, self.clip_max = torch.aminmax(x_clip)
+
+        # 多卡同步：合并所有 rank 的直方图
         if sync:
             _group = group if group is not None else dist.group.WORLD
-            self.forward(x)
+            if need_update:
+                self.forward(x)
             histogram_list = [torch.zeros(self.histogram.shape, device=self.histogram.device)
                               for _ in range(dist.get_world_size(_group))]
             min_val_list = [torch.zeros(self.min_val.shape, device=self.min_val.device)
