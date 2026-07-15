@@ -56,14 +56,9 @@ from msmodelslim.utils.security import (
 _FLOAT_BUFFER_ATTRS_TO_PROMOTE = ("std_bias", "std_scale", "layer_scalar")
 
 
-def _cast_floating_state_dict(
-    state_dict: Dict[str, torch.Tensor], dtype: torch.dtype
-) -> Dict[str, torch.Tensor]:
+def _cast_floating_state_dict(state_dict: Dict[str, torch.Tensor], dtype: torch.dtype) -> Dict[str, torch.Tensor]:
     """Cast floating checkpoint tensors while preserving integer and boolean buffers."""
-    return {
-        name: tensor.to(dtype) if tensor.is_floating_point() else tensor
-        for name, tensor in state_dict.items()
-    }
+    return {name: tensor.to(dtype) if tensor.is_floating_point() else tensor for name, tensor in state_dict.items()}
 
 
 def _promote_float_buffers_to_parameters(root: nn.Module) -> None:
