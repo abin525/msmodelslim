@@ -193,7 +193,7 @@ msmodelslim quant \
 - [ ] 单卡显存不足以装下完整模型（需要多卡）
 - [ ] 校准数据集已准备好且分片合理
 - [ ] 量化算法中不含全 CPU 计算的热点（如 GPTQ 需评估）
-- [ ] `quant-env.sh` 已 source（OMP/MKL 配置）
+- [ ] OMP/MKL 环境变量已配置（OMP_NUM_THREADS=64, OMP_PROC_BIND=close, OMP_PLACES=cores, MKL_NUM_THREADS=64, MKL_DYNAMIC=FALSE）
 
 ---
 

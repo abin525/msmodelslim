@@ -20,7 +20,7 @@
 #
 # 前置条件：
 #   1. 已安装 msmodelslim
-#   2. 已 source tools/quant-env.sh
+#   2. 已设置 OMP/MKL 环境变量（OMP_NUM_THREADS=64, OMP_PROC_BIND=close, OMP_PLACES=cores, MKL_NUM_THREADS=64, MKL_DYNAMIC=FALSE）
 #   3. NPU 环境可用
 #   4. transformers==4.57.1
 #   5. 模型文件已下载到 MODEL_PATH 指定路径

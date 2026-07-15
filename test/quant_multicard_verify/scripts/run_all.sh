@@ -22,7 +22,7 @@
 #
 # 前置条件：
 #   1. 已安装 msmodelslim
-#   2. 已 source tools/quant-env.sh
+#   2. 已设置 OMP/MKL 环境变量（OMP_NUM_THREADS=64, OMP_PROC_BIND=close, OMP_PLACES=cores, MKL_NUM_THREADS=64, MKL_DYNAMIC=FALSE）
 #   3. NPU 环境可用（至少 1 卡，全量验证需 8 卡）
 #   4. 所有模型文件已下载到对应路径
 #   5. 校准数据集 `lab_calib/mix_calib.jsonl` 已存在于仓库中

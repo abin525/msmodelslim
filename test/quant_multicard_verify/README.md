@@ -47,9 +47,13 @@ test/quant_multicard_verify/
 ### 全量执行
 
 ```bash
-# 1. 设置量化环境变量
+# 1. 设置量化环境变量（OMP/MKL 多线程配置，避免 CPU 线程竞争）
 cd /path/to/msmodelslim
-source tools/quant-env.sh
+export OMP_NUM_THREADS=64
+export OMP_PROC_BIND=close
+export OMP_PLACES=cores
+export MKL_NUM_THREADS=64
+export MKL_DYNAMIC=FALSE
 
 # 2. 设置模型路径（只需设置需要测试的模型）
 export QWEN3_30B_PATH=/path/to/Qwen3-30B-A3B
@@ -104,7 +108,7 @@ mstool compare \
 
 ## 注意事项
 
-1. **环境变量**：每次运行前必须 `source tools/quant-env.sh`
+1. **环境变量**：每次运行前必须设置 OMP/MKL 环境变量（OMP_NUM_THREADS=64, OMP_PROC_BIND=close, OMP_PLACES=cores, MKL_NUM_THREADS=64, MKL_DYNAMIC=FALSE），否则多核 CPU 上线程竞争会导致 GEMM 性能下降数十倍
 2. **transformers 版本**：不同模型有特定的 transformers 版本要求，请确保环境安装正确版本
 3. **NPU 资源**：默认使用单卡 NPU（`DEVICE="npu:0"`），多卡场景通过 `DEVICE` 环境变量指定设备列表，例如 `DEVICE="npu:0,1,2,3"` 使用 4 卡
 4. **模型下载**：各模型需提前下载到本地，脚本不负责下载

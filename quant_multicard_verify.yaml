@@ -15,7 +15,7 @@ metadata:
 
 # 量化处理规范
 spec:
-  dataset: "/workspace/user_data/msmodelslim-agent/workspace/msmodelslim/.claude/worktrees/multi-card-quant/example/common/qwen_calib_prompt.jsonl"
+  dataset: "example/common/qwen_calib_prompt.jsonl"
 
   process:
     # 第一步：SmoothQuant（多卡验证目标1）

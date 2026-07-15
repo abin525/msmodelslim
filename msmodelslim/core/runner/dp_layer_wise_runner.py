@@ -42,9 +42,14 @@ from msmodelslim.utils.distributed import (
 )
 
 def _reset_cpu_affinity():
-    """Reset CPU affinity to all online CPUs after HCCL init restricts it."""
+    """Reset CPU affinity to all online CPUs after HCCL init restricts it.
+
+    os.sched_getaffinity(0) after HCCL init may return a single core,
+    so we use os.cpu_count() which returns the system-wide online CPU count
+    unaffected by process-level affinity restrictions.
+    """
     try:
-        cpu_list = list(range(len(os.sched_getaffinity(0))))
+        cpu_list = list(range(os.cpu_count()))
         os.sched_setaffinity(0, cpu_list)
     except Exception:
         pass  # Best-effort: non-fatal if this fails

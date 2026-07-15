@@ -277,10 +277,9 @@ class HistogramObserver(TorchHistogramObserver):
 
         if x.numel() == 0:
             get_logger().warning(
-                "[HistogramObserver] Input tensor is empty (MoE expert may have received no tokens), skipping update."
+                "[HistogramObserver] Input tensor is empty (MoE expert may have received no tokens), "
+                "skipping update — keeping previous clip_min/clip_max."
             )
-            self.clip_min = torch.tensor(0.0, dtype=torch.float32, device=x.device)
-            self.clip_max = torch.tensor(0.0, dtype=torch.float32, device=x.device)
             return
 
         if x.isnan().any():
