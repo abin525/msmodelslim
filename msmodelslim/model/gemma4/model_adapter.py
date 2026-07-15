@@ -211,8 +211,8 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
         if getattr(text_config, 'enable_moe_block', False):
             raise UnsupportedError(
                 "Gemma4ModelAdapter is for dense models (enable_moe_block=False). "
-                "For MoE checkpoints (e.g. gemma-4-26B-A4B-it), use --model_type gemma4_moe.",
-                action="Use gemma4_moe adapter in config.ini for MoE variants.",
+                "For MoE checkpoints, use --model_type gemma-4-26B-A4B-it.",
+                action="Use --model_type gemma-4-26B-A4B-it for MoE variants.",
             )
 
         get_logger().info("Initializing Gemma4 dense model with v1 framework (layer-wise loading)...")
