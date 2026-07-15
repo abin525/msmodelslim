@@ -239,7 +239,6 @@ class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
 
         text_config.num_hidden_layers = origin_layers
 
-        self.config._attn_implementation = 'eager'
         text_config._attn_implementation = 'eager'
 
         get_logger().info("Loading weights for vision encoder, first decoder layer, and lm_head...")
