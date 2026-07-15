@@ -92,7 +92,7 @@ def _unwrap_forward_output(output: Any, field: str = "last_hidden_state") -> Any
 
 
 @logger_setter()
-class Gemma4ModelAdapter(
+class Gemma4ModelAdapter(  # pylint: disable=too-many-ancestors
     VLMBaseModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
@@ -140,7 +140,8 @@ class Gemma4ModelAdapter(
             )
             return []
 
-        self._processor = AutoProcessor.from_pretrained(
+        # The validated local path and local_files_only prevent Hub downloads.
+        self._processor = AutoProcessor.from_pretrained(  # nosec B615
             self.model_path,
             trust_remote_code=self.trust_remote_code,
             local_files_only=True,
@@ -161,11 +162,7 @@ class Gemma4ModelAdapter(
                 }
             ]
             inputs = self._processor.apply_chat_template(
-                messages,
-                tokenize=True,
-                add_generation_prompt=True,
-                return_dict=True,
-                return_tensors="pt"
+                messages, tokenize=True, add_generation_prompt=True, return_dict=True, return_tensors="pt"
             )
             # Gemma4ForConditionalGeneration
             processed_item = self._collect_inputs_to_device(
@@ -192,7 +189,7 @@ class Gemma4ModelAdapter(
             )
             processed_data.append(processed_item)
 
-        get_logger().info(f"Processed {len(processed_data)} multimodal Gemma4 dense samples")
+        get_logger().info("Processed %s multimodal Gemma4 dense samples", len(processed_data))
         return processed_data
 
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
@@ -221,7 +218,7 @@ class Gemma4ModelAdapter(
         get_logger().info("Initializing Gemma4 dense model with v1 framework (layer-wise loading)...")
 
         origin_layers = text_config.num_hidden_layers
-        get_logger().info(f"Model with {origin_layers} dense text layers + vision encoder")
+        get_logger().info("Model with %s dense text layers + vision encoder", origin_layers)
 
         text_config.num_hidden_layers = 1
         self.config.use_cache = False
@@ -229,7 +226,8 @@ class Gemma4ModelAdapter(
         self.model_path = get_valid_read_path(str(self.model_path), is_dir=True, check_user_stat=True)
 
         get_logger().info("Loading vision encoder and first text decoder layer...")
-        model = Gemma4ForConditionalGeneration.from_pretrained(
+        # The validated local path and local_files_only prevent Hub downloads.
+        model = Gemma4ForConditionalGeneration.from_pretrained(  # nosec B615
             self.model_path,
             config=self.config,
             trust_remote_code=self.trust_remote_code,
@@ -260,16 +258,12 @@ class Gemma4ModelAdapter(
 
         if hasattr(model.config.text_config, 'num_attention_heads'):
             model.config.num_attention_heads = model.config.text_config.num_attention_heads
-            get_logger().info(f"Set model.config.num_attention_heads = {model.config.num_attention_heads}")
+            get_logger().info("Set model.config.num_attention_heads = %s", model.config.num_attention_heads)
         if hasattr(model.config.text_config, 'num_key_value_heads'):
             model.config.num_key_value_heads = model.config.text_config.num_key_value_heads
-            get_logger().info(
-                f"Set model.config.num_key_value_heads = {model.config.num_key_value_heads}"
-            )
+            get_logger().info("Set model.config.num_key_value_heads = %s", model.config.num_key_value_heads)
 
-        get_logger().info(
-            f"Model initialized with {origin_layers} layers (1 loaded, others will be loaded on-demand)"
-        )
+        get_logger().info("Model initialized with %s layers (1 loaded, others will be loaded on-demand)", origin_layers)
 
         _promote_float_buffers_to_parameters(model)
 
@@ -346,7 +340,7 @@ class Gemma4ModelAdapter(
         else:
             sample = inputs
 
-        device = next(model.parameters()).device
+        device = next(model.parameters()).device  # pylint: disable=stop-iteration-return
         text_config = self.config.text_config
 
         # --- Stage 1: unpack calibration sample tensors ---
@@ -371,8 +365,7 @@ class Gemma4ModelAdapter(
             raise UnsupportedError(
                 "Calibration sample is missing image position ids required by Gemma4 vision encoder.",
                 action=(
-                    "Ensure handle_dataset collects image_position_ids from "
-                    "AutoProcessor.apply_chat_template output."
+                    "Ensure handle_dataset collects image_position_ids from AutoProcessor.apply_chat_template output."
                 ),
             )
 
@@ -411,9 +404,7 @@ class Gemma4ModelAdapter(
                 pad_embedding.view(1, 1, -1),
                 inputs_embeds,
             )
-            per_layer_inputs = model.model.language_model.get_per_layer_inputs(
-                llm_input_ids, llm_inputs_embeds
-            )
+            per_layer_inputs = model.model.language_model.get_per_layer_inputs(llm_input_ids, llm_inputs_embeds)
 
         if image_features is not None:
             image_features = image_features.to(inputs_embeds.device, inputs_embeds.dtype)
@@ -424,9 +415,7 @@ class Gemma4ModelAdapter(
             )
 
         if per_layer_inputs is not None:
-            per_layer_inputs = model.model.language_model.project_per_layer_inputs(
-                inputs_embeds, per_layer_inputs
-            )
+            per_layer_inputs = model.model.language_model.project_per_layer_inputs(inputs_embeds, per_layer_inputs)
 
         # --- Stage 4: causal masks, RoPE, and decoder layer forward ---
         position_ids = sample.get('position_ids')
@@ -435,9 +424,7 @@ class Gemma4ModelAdapter(
             if position_ids.ndim == 3:
                 position_ids = position_ids[0]
         else:
-            position_ids = torch.arange(
-                inputs_embeds.shape[1], device=device
-            ).unsqueeze(0)
+            position_ids = torch.arange(inputs_embeds.shape[1], device=device).unsqueeze(0)
 
         if getattr(text_config, 'use_bidirectional_attention', None) == 'vision':
             causal_mask_mapping = create_causal_mask_mapping(
@@ -470,11 +457,7 @@ class Gemma4ModelAdapter(
         shared_kv_states: Dict[int, Tuple[torch.Tensor, torch.Tensor]] = {}
         for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
             layer_type = text_config.layer_types[layer_idx]
-            per_layer_input = (
-                per_layer_inputs[:, :, layer_idx, :]
-                if per_layer_inputs is not None
-                else None
-            )
+            per_layer_input = per_layer_inputs[:, :, layer_idx, :] if per_layer_inputs is not None else None
             hidden_states = yield ProcessRequest(
                 name=name,
                 module=layer,
@@ -502,14 +485,13 @@ class Gemma4ModelAdapter(
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         """Enable/disable KV cache."""
         model.config.use_cache = need_kv_cache
-        get_logger().info(f"KV cache {'enabled' if need_kv_cache else 'disabled'}")
+        get_logger().info("KV cache %s", "enabled" if need_kv_cache else "disabled")
 
     def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
         """Materialize the tied lm_head required by vLLM Ascend without rewriting all shards."""
         text_config = getattr(self.config, "text_config", None)
         tie_word_embeddings = bool(
-            getattr(self.config, "tie_word_embeddings", False)
-            or getattr(text_config, "tie_word_embeddings", False)
+            getattr(self.config, "tie_word_embeddings", False) or getattr(text_config, "tie_word_embeddings", False)
         )
         if not tie_word_embeddings:
             return
@@ -593,7 +575,7 @@ class Gemma4ModelAdapter(
             decoder = model.get_submodule(name)
             try:
                 _ = decoder.input_layernorm.weight.device
-                get_logger().debug(f"Layer {idx} already loaded")
+                get_logger().debug("Layer %s already loaded", idx)
                 _promote_float_buffers_to_parameters(decoder)
                 return decoder
             except RuntimeError:
@@ -601,13 +583,13 @@ class Gemma4ModelAdapter(
         except AttributeError:
             pass
 
-        get_logger().info(f"Loading decoder layer {idx}...")
+        get_logger().info("Loading decoder layer %s...", idx)
 
         from transformers.models.gemma4.modeling_gemma4 import Gemma4TextDecoderLayer
 
         text_config = self.config.text_config
         with patch.object(nn.Linear, 'reset_parameters', lambda _self: None):
-            get_logger().info(f'Creating decoder layer {idx} structure...')
+            get_logger().info('Creating decoder layer %s structure...', idx)
             decoder = Gemma4TextDecoderLayer(
                 text_config,
                 layer_idx=idx,
@@ -624,6 +606,6 @@ class Gemma4ModelAdapter(
             else:
                 module_list[idx] = decoder
 
-            get_logger().info(f'Decoder layer {idx} loaded successfully')
+            get_logger().info('Decoder layer %s loaded successfully', idx)
 
         return decoder
