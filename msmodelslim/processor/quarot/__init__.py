@@ -19,7 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 __all__ = [
     'QuaRotProcessor',
     'QuaRotProcessorConfig',
@@ -32,10 +31,28 @@ __all__ = [
     'OnlineQuaRotProcessorConfig',
     'OnlineQuaRotInterface',
     'RotationConfig',
+    'QuaRotSelfCheckProcessor',
+    'QuaRotSelfCheckProcessorConfig',
+    'check_quarot_hidden_states',
+    'compare_hidden_states',
+    'check_models_hidden_states',
+    'collect_linear_hidden_states',
+    'build_dummy_inputs',
+    'build_rotation_commands',
 ]
 
 from .offline_quarot.quarot import QuaRotProcessor, QuaRotProcessorConfig
 from .offline_quarot.quarot_interface import QuaRotInterface, LAOSOnlineRotationInterface, RotatePair
+from .offline_quarot.self_check import (
+    QuaRotSelfCheckProcessor,
+    QuaRotSelfCheckProcessorConfig,
+    check_quarot_hidden_states,
+    compare_hidden_states,
+    check_models_hidden_states,
+    collect_linear_hidden_states,
+    build_dummy_inputs,
+    build_rotation_commands,
+)
 from .common.quarot_utils import create_rot, QuaRotMode
 from .online_quarot.online_quarot import OnlineQuaRotProcessor, OnlineQuaRotProcessorConfig
 from .online_quarot.online_quarot_interface import OnlineQuaRotInterface, RotationConfig
