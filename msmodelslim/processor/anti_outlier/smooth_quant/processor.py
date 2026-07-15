@@ -27,6 +27,7 @@ from pydantic import AfterValidator
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.ir.norm_bias import RMSNormBias
+from msmodelslim.ir.rms_norm import RMSNorm
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.logging import get_logger, logger_setter
@@ -181,11 +182,15 @@ class SmoothQuantProcessor(BaseSmoothProcessor):
                 if not hasattr(norm_module, 'weight'):
                     get_logger().warning("Norm module %s does not have weight attribute", norm_name)
                     continue
-                norm_bias = RMSNormBias(norm_module.weight.shape[-1])
+                hidden_size = norm_module.weight.shape[-1]
+                original_bias = getattr(norm_module, 'bias', None)
+                need_bias = not self.config.symmetric or original_bias is not None
+
+                norm_bias = RMSNormBias(hidden_size) if need_bias else RMSNorm(hidden_size)
                 norm_bias.weight.data.copy_(norm_module.weight.data)
                 norm_bias.weight.data = norm_bias.weight.data.type(norm_module.weight.data.dtype)
-                if hasattr(norm_module, 'bias') and norm_module.bias is not None:
-                    norm_bias.bias.data.copy_(norm_module.bias.data)
+                if original_bias is not None:
+                    norm_bias.bias.data.copy_(original_bias.data)
                     norm_bias.bias.data = norm_bias.bias.data.type(norm_module.weight.data.dtype)
                 norm_bias.to(norm_module.weight.data.device)
                 self.model.set_submodule(norm_name, norm_bias)
