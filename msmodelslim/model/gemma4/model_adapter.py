@@ -19,7 +19,6 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-import glob
 import os
 from collections import defaultdict
 from functools import lru_cache
@@ -29,6 +28,7 @@ from unittest.mock import patch
 
 import torch
 from safetensors import safe_open
+from safetensors.torch import save_file
 from torch import nn
 from tqdm import tqdm
 from transformers import AutoProcessor
@@ -46,10 +46,33 @@ from msmodelslim.utils.exception import InvalidModelError, UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import (
     get_valid_read_path,
+    get_valid_write_path,
     json_safe_dump,
     json_safe_load,
     MAX_READ_FILE_SIZE_512G,
 )
+
+
+_FLOAT_BUFFER_ATTRS_TO_PROMOTE = ("std_bias", "std_scale", "layer_scalar")
+
+
+def _promote_float_buffers_to_parameters(root: nn.Module) -> None:
+    """Make Gemma4 float buffers visible to the parameters-only AscendV1 saver."""
+    for _, module in root.named_modules():
+        for attr_name in _FLOAT_BUFFER_ATTRS_TO_PROMOTE:
+            if not hasattr(module, attr_name):
+                continue
+            existing = getattr(module, attr_name)
+            if existing is None or isinstance(existing, nn.Parameter):
+                continue
+            if not isinstance(existing, torch.Tensor):
+                continue
+            if attr_name in module._buffers:
+                del module._buffers[attr_name]
+            module.register_parameter(
+                attr_name,
+                nn.Parameter(existing.detach().to(torch.float32), requires_grad=False),
+            )
 
 
 def _unwrap_forward_output(output: Any, field: str = "last_hidden_state") -> Any:
@@ -247,6 +270,8 @@ class Gemma4ModelAdapter(
         get_logger().info(
             f"Model initialized with {origin_layers} layers (1 loaded, others will be loaded on-demand)"
         )
+
+        _promote_float_buffers_to_parameters(model)
 
         return model
 
@@ -479,114 +504,55 @@ class Gemma4ModelAdapter(
         model.config.use_cache = need_kv_cache
         get_logger().info(f"KV cache {'enabled' if need_kv_cache else 'disabled'}")
 
-    def _copy_missing_float_tensors(
-        self,
-        items: dict[str, Any],
-        *,
-        stack_tensors: bool,
-    ) -> dict[str, Any]:
-        """Copy float-only tensors (layer_scalar, vision std buffers, ...) from source checkpoint."""
-        float_weight_map = self._get_weight_map()
-        missing_keys = [key for key in float_weight_map if key not in items]
-        if not missing_keys:
-            return items
-
-        copied = dict(items)
-        if stack_tensors:
-            file_groups: dict[str, list[str]] = defaultdict(list)
-            for key in missing_keys:
-                file_groups[float_weight_map[key]].append(key)
-            for file_name, keys in file_groups.items():
-                file_path = os.path.join(self.model_path, file_name)
-                file_path = get_valid_read_path(
-                    file_path, extensions="safetensors", size_max=MAX_READ_FILE_SIZE_512G
-                )
-                with safe_open(file_path, framework="pt", device="cpu") as f:
-                    for key in keys:
-                        copied[key] = f.get_tensor(key)
-        else:
-            for key in missing_keys:
-                copied[key] = "FLOAT"
-        return copied
-
-    @classmethod
-    def _rewrite_sharded_quant_weights(
-        cls,
-        save_directory: str,
-        tensors: dict[str, torch.Tensor],
-        *,
-        part_file_size_gb: int = 4,
-    ) -> None:
-        from msmodelslim.core.quant_service.modelslim_v1.save.utils.safetensors import (
-            BufferedSafetensorsWriter,
-        )
-
-        for path in glob.glob(os.path.join(save_directory, "quant_model_weights*.safetensors")):
-            os.remove(path)
-
-        writer = BufferedSafetensorsWriter(
-            logger=get_logger(),
-            max_gb_size=part_file_size_gb,
-            save_directory=save_directory,
-            save_prefix="quant_model_weights",
-        )
-        for key, tensor in sorted(tensors.items()):
-            writer.write(key, tensor)
-        writer.close()
-
-        index_path = os.path.join(save_directory, "quant_model_weights.safetensors.index.json")
-        if os.path.isfile(index_path):
-            index_data = json_safe_load(index_path)
-            index_data.setdefault("metadata", {})["total_size"] = sum(
-                tensor.numel() * tensor.element_size() for tensor in tensors.values()
-            )
-            json_safe_dump(index_data, index_path, indent=2)
-
-    def ascendv1_save_module_preprocess(
-        self, prefix: str, module: nn.Module, model: nn.Module
-    ) -> Tuple[str, nn.Module]:
-        """Keep HF checkpoint-style module prefixes in exported quant artifacts."""
-        return prefix, module
-
     def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
-        """
-        Merge missing float tensors from the source checkpoint into quant export artifacts.
-
-        Quantized visit skips vision tower / embed_vision (YAML exclude) and never quantizes
-        buffers such as ``layer_scalar``; those must be copied here for a deployable checkpoint.
-        """
+        """Materialize the tied lm_head required by vLLM Ascend without rewriting all shards."""
         text_config = getattr(self.config, "text_config", None)
         tie_word_embeddings = bool(
             getattr(self.config, "tie_word_embeddings", False)
             or getattr(text_config, "tie_word_embeddings", False)
         )
+        if not tie_word_embeddings:
+            return
+
+        index_path = os.path.join(save_directory, "quant_model_weights.safetensors.index.json")
+        index_data = json_safe_load(index_path)
+        weight_map = index_data["weight_map"]
+        lm_head_key = "lm_head.weight"
+        embed_key = "model.language_model.embed_tokens.weight"
+
+        if lm_head_key not in weight_map:
+            embed_file = weight_map.get(embed_key)
+            if embed_file is None:
+                raise InvalidModelError(
+                    "Cannot export tied lm_head.weight because embed_tokens.weight is missing.",
+                    action="Check the generated quant_model_weights.safetensors.index.json.",
+                )
+            embed_path = get_valid_read_path(
+                os.path.join(save_directory, embed_file),
+                extensions="safetensors",
+                size_max=MAX_READ_FILE_SIZE_512G,
+            )
+            with safe_open(embed_path, framework="pt", device="cpu") as f:
+                lm_head_weight = f.get_tensor(embed_key).clone()
+
+            lm_head_file = "quant_model_weights-tied-lm-head.safetensors"
+            lm_head_path = get_valid_write_path(
+                os.path.join(save_directory, lm_head_file),
+                extensions="safetensors",
+                warn_exists=False,
+            )
+            save_file({lm_head_key: lm_head_weight}, lm_head_path)
+            weight_map[lm_head_key] = lm_head_file
+            metadata = index_data.get("metadata")
+            if isinstance(metadata, dict) and isinstance(metadata.get("total_size"), int):
+                metadata["total_size"] += lm_head_weight.numel() * lm_head_weight.element_size()
+            json_safe_dump(index_data, index_path, indent=2)
 
         desc_path = os.path.join(save_directory, "quant_model_description.json")
-        if os.path.isfile(desc_path):
-            desc = json_safe_load(desc_path)
-            desc = self._copy_missing_float_tensors(desc, stack_tensors=False)
-            if tie_word_embeddings:
-                desc.setdefault("lm_head.weight", "FLOAT")
-            json_safe_dump(desc, desc_path, indent=2)
-
-        all_tensors: dict[str, torch.Tensor] = {}
-        for path in glob.glob(os.path.join(save_directory, "quant_model_weights*.safetensors")):
-            with safe_open(path, framework="pt", device="cpu") as f:
-                for key in f.keys():
-                    all_tensors[key] = f.get_tensor(key)
-
-        if all_tensors:
-            all_tensors = self._copy_missing_float_tensors(all_tensors, stack_tensors=True)
-            if tie_word_embeddings and "lm_head.weight" not in all_tensors:
-                embed_key = "model.language_model.embed_tokens.weight"
-                if embed_key in all_tensors:
-                    all_tensors["lm_head.weight"] = all_tensors[embed_key].clone()
-            self._rewrite_sharded_quant_weights(save_directory, all_tensors)
-
-        get_logger().info(
-            "Gemma4 dense export: merged missing float tensors in %s",
-            save_directory,
-        )
+        desc = json_safe_load(desc_path)
+        desc.setdefault(lm_head_key, "FLOAT")
+        json_safe_dump(desc, desc_path, indent=2)
+        get_logger().info("Gemma4 dense export: materialized tied lm_head.weight")
 
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
@@ -628,6 +594,7 @@ class Gemma4ModelAdapter(
             try:
                 _ = decoder.input_layernorm.weight.device
                 get_logger().debug(f"Layer {idx} already loaded")
+                _promote_float_buffers_to_parameters(decoder)
                 return decoder
             except RuntimeError:
                 pass
@@ -649,6 +616,7 @@ class Gemma4ModelAdapter(
             state_dict = self._get_state_dict(decoder, prefix=name)
             decoder.load_state_dict(state_dict, strict=False)
             decoder.eval()
+            _promote_float_buffers_to_parameters(decoder)
 
             module_list: nn.ModuleList = model.model.language_model.layers
             if len(module_list) <= idx:
