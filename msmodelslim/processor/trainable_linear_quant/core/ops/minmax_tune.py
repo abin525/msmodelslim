@@ -16,11 +16,11 @@ from torch import nn
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.plugin import register_plugin
 
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.base import FakeQuantStage
-from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.context import FakeQuantContext, kernel_family_from_config
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.int import IntFakeQuantContext
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels.mxfp import MxFakeQuantContext
+from msmodelslim.processor.trainable_linear_quant.core.kernels.base import FakeQuantStage
+from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableLinearQuantWrapper
+from msmodelslim.processor.trainable_linear_quant.core.kernels.context import FakeQuantContext, kernel_family_from_config
+from msmodelslim.processor.trainable_linear_quant.core.kernels.int import IntFakeQuantContext
+from msmodelslim.processor.trainable_linear_quant.core.kernels.mxfp import MxFakeQuantContext
 
 from .base import LinearTLQOp, TLQOpConfig
 

@@ -28,8 +28,8 @@ from msmodelslim.processor.base import AutoSessionProcessor
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger, logger_setter
 
-from .api import TrainableLinearQuantProcessorConfig
-from .core.install.ops.base import operations_need_adapter_subgraph
+from .config import TrainableLinearQuantProcessorConfig
+from .core.ops.base import operations_need_adapter_subgraph
 from .pipeline.resolve import resolve_layer_qconfigs
 from .data import (
     BlockOutput,
@@ -43,7 +43,7 @@ from .pipeline.runtime import (
     capture_quant_propagation,
     log_npu_mem,
 )
-from .core.train.trainer import TrainableLinearQuantBlockTrainer
+from .core.train import TrainableLinearQuantBlockTrainer
 from .pipeline.setup import BlockSetup
 
 

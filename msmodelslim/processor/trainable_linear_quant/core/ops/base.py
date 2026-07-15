@@ -21,7 +21,7 @@ from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.plugin import TypedConfig, TypedFactory
 from msmodelslim.utils.plugin.plugin_utils import list_registered_plugin_types, load_plugin_component_class
 
-from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
+from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableLinearQuantWrapper
 
 TRAIN_OPERATION_ENTRY_GROUP = "msmodelslim.train_operation.plugins"
 
