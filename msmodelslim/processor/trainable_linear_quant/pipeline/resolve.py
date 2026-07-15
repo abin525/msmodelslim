@@ -11,7 +11,7 @@ import torch
 from torch import nn
 
 from msmodelslim.core.quantizer.linear import LinearQConfig
-from msmodelslim.processor.trainable_linear_quant.api.processor_config import QuantStrategyConfig
+from msmodelslim.processor.trainable_linear_quant.config.processor_config import QuantStrategyConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import get_logger

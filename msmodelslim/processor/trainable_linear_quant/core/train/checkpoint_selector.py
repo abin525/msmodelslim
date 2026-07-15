@@ -16,8 +16,8 @@ from typing import Deque, Optional, Sequence, Tuple, TYPE_CHECKING
 import torch
 
 if TYPE_CHECKING:
-    from msmodelslim.processor.trainable_linear_quant.api.train_config import BlockTrainConfig
-    from msmodelslim.processor.trainable_linear_quant.core.install.ops.base import TLQOp
+    from msmodelslim.processor.trainable_linear_quant.config.train_config import BlockTrainConfig
+    from msmodelslim.processor.trainable_linear_quant.core.ops.base import TLQOp
 
 
 @dataclass(frozen=True)
@@ -55,19 +55,20 @@ class CheckpointSelector(ABC):
 
     @classmethod
     def from_config(cls, config: BlockTrainConfig) -> CheckpointSelector:
-        common = {
-            "iters": config.iters,
-            "early_stop_patience": config.early_stop_patience,
-        }
-        if config.save_last_iter:
-            return LastIterSelector(**common)
-        if config.select_best_by_ema:
+        select_best = config.select_best
+        if select_best.mode == "last":
+            return LastIterSelector(iters=config.iters)
+        if select_best.mode == "ema":
             return EmaCheckpointSelector(
-                ema_beta=config.ema_beta,
-                ema_window_size=config.ema_window_size,
-                **common,
+                iters=config.iters,
+                ema_beta=select_best.ema_beta,
+                ema_window_size=select_best.ema_window_size,
+                early_stop_patience=select_best.early_stop_patience,
             )
-        return MinLossCheckpointSelector(**common)
+        return MinLossCheckpointSelector(
+            iters=config.iters,
+            early_stop_patience=select_best.early_stop_patience,
+        )
 
     @property
     def last_saved_iter(self) -> int:

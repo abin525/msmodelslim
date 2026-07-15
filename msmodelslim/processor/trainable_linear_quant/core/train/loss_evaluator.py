@@ -11,11 +11,10 @@ from __future__ import annotations
 from typing import Any, Iterator, List, Sequence, Tuple, Union
 
 import torch
-from torch import autocast
 from torch import nn
 
-from msmodelslim.processor.trainable_linear_quant.api.train_config import BlockTrainConfig
-from ..loss_functions import (
+from msmodelslim.processor.trainable_linear_quant.config.train_config import BlockTrainConfig
+from .loss_functions import (
     TLQElementwiseLossFn,
     TLQLossType,
     get_elementwise_loss_fn,
@@ -30,9 +29,12 @@ from msmodelslim.processor.trainable_linear_quant.data import (
 
 TrainingAccumulateSlot = Sequence[Tuple[BlockInput, BlockOutput]]
 
+# 反向前固定 loss 缩放；效果可用 lr 调节，不暴露为用户配置
+_DEFAULT_LOSS_SCALE = 1000.0
+
 
 def resolve_device_type(device: Union[str, torch.device]) -> str:
-    """Return autocast-compatible device type string (e.g. ``cpu``, ``cuda``, ``npu``)."""
+    """Return device type string (e.g. ``cpu``, ``cuda``, ``npu``)."""
     return torch.device(device).type
 
 
@@ -90,18 +92,14 @@ class BlockLossEvaluator:
     def __init__(
         self,
         data_handler: TLQBlockDataHandler,
-        amp: bool = False,
-        amp_dtype: torch.dtype = torch.float16,
-        loss_scale: float = 1000.0,
         loss_type: TLQLossType = "l1",
         batch_size: int = 1,
         gradient_accumulate_steps: int = 1,
+        loss_scale: float = _DEFAULT_LOSS_SCALE,
     ) -> None:
         if data_handler is None:
             raise ValueError("data_handler is required for BlockLossEvaluator")
         self._data_handler = data_handler
-        self._amp = amp
-        self._amp_dtype = amp_dtype
         self._loss_scale = loss_scale
         self._loss_type = loss_type
         self._batch_size = batch_size
@@ -117,9 +115,6 @@ class BlockLossEvaluator:
     ) -> BlockLossEvaluator:
         return cls(
             data_handler,
-            amp=config.amp,
-            amp_dtype=config.resolved_amp_dtype(),
-            loss_scale=config.loss_scale,
             loss_type=config.loss_type,
             batch_size=batch_size,
             gradient_accumulate_steps=config.gradient_accumulate_steps,
@@ -135,7 +130,6 @@ class BlockLossEvaluator:
     ) -> float:
         """Mean loss over accumulate slots; accumulates gradients when backward."""
         gas = max(self._gradient_accumulate_steps, 1)
-        device_type = resolve_device_type(device)
         total_loss = 0.0
 
         with torch.enable_grad():
@@ -146,9 +140,7 @@ class BlockLossEvaluator:
                 batch_size=self._batch_size,
                 gradient_accumulate_steps=self._gradient_accumulate_steps,
             ):
-                microbatch_loss = self._compute_microbatch_loss(
-                    block, slot, device, device_type
-                )
+                microbatch_loss = self._compute_microbatch_loss(block, slot, device)
                 self._scale_loss_and_backward(microbatch_loss)
                 total_loss += microbatch_loss.detach().item()
 
@@ -159,15 +151,12 @@ class BlockLossEvaluator:
         block: nn.Module,
         slot: Sequence[tuple[BlockInput, BlockOutput]],
         device: Union[str, torch.device],
-        device_type: str,
     ) -> torch.Tensor:
         """Mean sample loss over one accumulate slot (microbatch)."""
         sample_losses: List[torch.Tensor] = []
         for block_input, teacher_output in slot:
             sample_losses.append(
-                self._compute_sample_loss(
-                    block, block_input, teacher_output, device, device_type
-                )
+                self._compute_sample_loss(block, block_input, teacher_output, device)
             )
         return sum(sample_losses) / len(sample_losses)
 
@@ -177,7 +166,6 @@ class BlockLossEvaluator:
         block_input: BlockInput,
         teacher_output: BlockOutput,
         device: Union[str, torch.device],
-        device_type: str,
     ) -> torch.Tensor:
         """Quantized block forward + teacher-aligned reconstruction loss for one sample."""
         args, kwargs = block_input
@@ -188,12 +176,7 @@ class BlockLossEvaluator:
             )
             kwargs = to_device(kwargs, device)
 
-        if self._amp:
-            with autocast(device_type=device_type, dtype=self._amp_dtype):  # pragma: no cover
-                output_q_raw = block(*args, **kwargs)
-        else:
-            output_q_raw = block(*args, **kwargs)
-
+        output_q_raw = block(*args, **kwargs)
         output_q_raw = to_device(output_q_raw, device)
         teacher_on_device = to_device(teacher_output, device)
 
@@ -202,14 +185,10 @@ class BlockLossEvaluator:
 
         loss = None
         for output_q, current_output in tensor_pairs:
-            if self._amp:
-                with autocast(device_type=device_type, dtype=self._amp_dtype):
-                    elem_loss = self._elementwise_loss_fn(output_q, current_output)
-            else:
-                elem_loss = self._elementwise_loss_fn(
-                    output_q.to(torch.float32),
-                    current_output.to(torch.float32),
-                )
+            elem_loss = self._elementwise_loss_fn(
+                output_q.to(torch.float32),
+                current_output.to(torch.float32),
+            )
             pair_loss = masked_mean_loss(elem_loss, loss_mask)
             loss = pair_loss if loss is None else loss + pair_loss
         return loss / len(tensor_pairs)

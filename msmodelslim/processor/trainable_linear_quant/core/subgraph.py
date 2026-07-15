@@ -27,10 +27,10 @@ from msmodelslim.processor.anti_outlier.common.subgraph_type import (
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 
-from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
+from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableLinearQuantWrapper
 
 if TYPE_CHECKING:
-    from msmodelslim.processor.trainable_linear_quant.core.install.ops.base import (
+    from msmodelslim.processor.trainable_linear_quant.core.ops.base import (
         TLQOp,
         TLQOpConfig,
     )
