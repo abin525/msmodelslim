@@ -15,7 +15,7 @@ from msmodelslim.core.quantizer.linear import LinearQConfig
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 
-from msmodelslim.processor.trainable_linear_quant.core.install.ops import (
+from msmodelslim.processor.trainable_linear_quant.core.ops import (
     TLQOp,
     TLQOpConfig,
     create_linear_tlq_op,
@@ -23,10 +23,10 @@ from msmodelslim.processor.trainable_linear_quant.core.install.ops import (
     is_subgraph_op_config,
     load_tlq_op_class,
 )
-from msmodelslim.processor.trainable_linear_quant.core.install.subgraph import (
+from msmodelslim.processor.trainable_linear_quant.core.subgraph import (
     resolve_subgraphs_for_op,
 )
-from msmodelslim.processor.trainable_linear_quant.core.quant.wrapper import TrainableLinearQuantWrapper
+from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableLinearQuantWrapper
 
 
 def _subgraph_types_for_op_install(

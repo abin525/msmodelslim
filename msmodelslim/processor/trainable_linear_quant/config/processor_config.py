@@ -12,13 +12,13 @@ from msmodelslim.ir.qal import QDType, QScope
 from msmodelslim.processor.base import AutoProcessorConfig
 from msmodelslim.utils.exception import SchemaValidateError
 
-from msmodelslim.processor.trainable_linear_quant.core.install.ops import (
+from msmodelslim.processor.trainable_linear_quant.core.ops import (
     MinmaxTuneOpConfig,
     RoundTuneOpConfig,
     TLQOpConfig,
     registered_tlq_op_types,
 )
-from msmodelslim.processor.trainable_linear_quant.core.quant.kernels import ensure_tlq_kernel_registered
+from msmodelslim.processor.trainable_linear_quant.core.kernels import ensure_tlq_kernel_registered
 from .train_config import BlockTrainConfig
 
 
@@ -122,8 +122,8 @@ class TrainableLinearQuantProcessorConfig(AutoProcessorConfig):
     train_config: BlockTrainConfig = Field(
         default_factory=BlockTrainConfig,
         description=(
-            "块级 Trainer 超参：iters、gradient_accumulate_steps、select_best_by_ema、"
-            "lr（或 learning_rate）、amp、loss_type；各 OP 可单独配置 lr 覆盖全局值"
+            "块级 Trainer 超参：iters、gradient_accumulate_steps、select_best、"
+            "lr（或 learning_rate）、loss_type；各 OP 可单独配置 lr 覆盖全局值"
         ),
     )
 
