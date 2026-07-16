@@ -6,13 +6,17 @@
 from .block_data import (
     BlockInput,
     BlockOutput,
-    TLQBlockDataHandler,
-    get_tlq_block_data_handler,
+    DefaultTLQBlockDataInterface,
+    TLQBlockDataInterface,
+    propagate_outputs_to_inputs,
+    resolve_tlq_block_data_interface,
 )
 
 __all__ = [
     "BlockInput",
     "BlockOutput",
-    "TLQBlockDataHandler",
-    "get_tlq_block_data_handler",
+    "DefaultTLQBlockDataInterface",
+    "TLQBlockDataInterface",
+    "propagate_outputs_to_inputs",
+    "resolve_tlq_block_data_interface",
 ]

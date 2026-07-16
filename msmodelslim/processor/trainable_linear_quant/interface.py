@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 from typing import List, Protocol
 
 from msmodelslim.core.graph.adapter_types import AdapterConfig
-from msmodelslim.processor.trainable_linear_quant.data import TLQBlockDataHandler
+from msmodelslim.processor.trainable_linear_quant.data import TLQBlockDataInterface
 
 
 class TLQSubgraphAdapter(Protocol):
@@ -36,10 +36,7 @@ class TLQSubgraphAdapter(Protocol):
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]: ...
 
 
-class TLQBlockDataAdapter(Protocol):
-    """模型 adapter 的可选能力：提供 TLQ block 数据处理器。
-
-    未实现时 Processor 使用 ``DefaultTLQBlockDataHandler``。
-    """
-
-    def get_tlq_block_data_handler(self) -> TLQBlockDataHandler: ...
+__all__ = [
+    "TLQBlockDataInterface",
+    "TLQSubgraphAdapter",
+]
