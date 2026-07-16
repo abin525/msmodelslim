@@ -11,7 +11,6 @@
  [![快速入门](https://badgen.net/badge/快速入门/QuickStart/blue)](./docs/zh/quick_start/quantization_quick_start.md)
  [![AI问答(DeepWiki)](https://badgen.net/badge/AI问答/DeepWiki/blue)](https://deepwiki.com/Keithwwa/msmodelslim)
  [![AI问答(ZRead)](https://badgen.net/badge/AI问答/ZRead/blue)](https://zread.ai/mindstudio-docs/master)
- [![精确搜索](https://badgen.net/badge/精确搜索/ReadTheDocs/blue)](https://msmodelslim.readthedocs.io/zh-cn/latest/)
  [![昇腾社区](https://badgen.net/badge/昇腾社区/Community/blue)](https://www.hiascend.com/cn/developer/software/mindstudio)
  [![报告问题](https://badgen.net/badge/报告问题/Issues/blue)](https://gitcode.com/Ascend/msmodelslim/issues/new)
 
@@ -41,6 +40,7 @@
 <summary>🗂️ 历史更新（点击展开）</summary>
 
 **2026年2月**
+  
 - msModelSlim 支持 Qwen3-Omni-30B-A3B-Thinking、Qwen3-Omni-30B-A3B-Instruct W8A8 量化
 - msModelSlim 支持 Qwen2.5-Omni-7B W8A8 量化
 - msModelSlim 支持 Qwen3.5-397B-A17B W8A8 量化
@@ -48,9 +48,11 @@
 - msModelSlim 优化一键量化场景推荐
 
 **2026年1月**
+  
 - msModelSlim 支持 Qwen3-VL-32B-Instruct W8A8 量化
 
 **2025年12月**
+  
 - msModelSlim 支持量化精度反馈自动调优，可根据精度需求自动搜索最优量化配置
 - msModelSlim 支持自主量化多模态理解模型，支持多模态理解模型的量化接入
 - msModelSlim 一键量化支持多卡量化，支持分布式逐层量化，提升大模型量化效率
@@ -59,9 +61,11 @@
 - msModelSlim 支持 Qwen3-VL-235B-A22B W8A8 量化
 
 **2025年11月**
+  
 - msModelSlim 模型适配支持插件化和配置注册，支持依赖预检
 
 **2025年10月**
+  
 - msModelSlim 支持 Qwen3-235B-A22B W4A8、Qwen3-30B-A3B W4A8 量化，vLLM-Ascend 已支持量化模型推理部署
 
 ### 🗓️ 2025年9月
@@ -72,6 +76,7 @@
 - msModelSlim 支持大模型量化敏感层分析
 
 **2025年8月**
+  
 - msModelSlim 支持 Wan2.1 模型一键量化
 - msModelSlim 支持大模型逐层量化，显著降低大模型量化内存占用
 - msModelSlim 支持大模型 SSZ 权重量化算法，通过迭代搜索最优缩放因子和偏移量提升量化精度
