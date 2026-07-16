@@ -38,7 +38,8 @@ from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableL
 from .base import SubgraphTLQOp, TLQOpConfig
 
 SMOOTH_SCALE_KEY = "smooth_scale"
-SMOOTH_SCALE_EPS = 1e-5
+SMOOTH_SCALE_MIN = 0.1
+SMOOTH_SCALE_MAX = 10.0
 
 SMOOTH_SUPPORTED_SUBGRAPH_TYPES = (
     "norm-linear",
@@ -143,6 +144,14 @@ class TrainableSmoothOp(SubgraphTLQOp):
         if self.subgraph_type != "non-fusion" and smooth_source_module(self.subgraph) is None:
             raise UnsupportedError("TrainableSmoothOp requires a smooth source module")
 
+    def _effective_scale(self, scale: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """约束到 ``[SMOOTH_SCALE_MIN, SMOOTH_SCALE_MAX]``（Parameter 就地投影）。"""
+        raw = self._smooth_scale if scale is None else scale
+        if isinstance(raw, nn.Parameter):
+            raw.data.clamp_(SMOOTH_SCALE_MIN, SMOOTH_SCALE_MAX)
+            return raw
+        return raw.clamp(SMOOTH_SCALE_MIN, SMOOTH_SCALE_MAX)
+
     def bind(self) -> None:
         first = next(iter(self.target_modules.values()))
         in_features = first.orig_layer.weight.shape[1]
@@ -169,8 +178,8 @@ class TrainableSmoothOp(SubgraphTLQOp):
                 )
 
     def _listener_smooth_scale(self, scale: torch.Tensor) -> torch.Tensor:
-        """1D smooth scale；OV/GQA 时按 head 数展开。"""
-        flat = scale.reshape(-1).clamp(min=SMOOTH_SCALE_EPS)
+        """1D smooth scale；OV/GQA 时按 head 数展开。``scale`` 须已是有效区间内的值。"""
+        flat = scale.reshape(-1)
         if self.subgraph_type != "ov" or not isinstance(self.subgraph, OVSubgraph):
             return flat
         n_attn = self.subgraph.num_attention_heads
@@ -199,7 +208,7 @@ class TrainableSmoothOp(SubgraphTLQOp):
         if source is None:
             raise UnsupportedError("TrainableSmoothOp missing smooth source module")
         layer = _resolve_smooth_fusion_layer(source)
-        inv = (1.0 / scale.reshape(-1).clamp(min=SMOOTH_SCALE_EPS)).to(
+        inv = (1.0 / scale.reshape(-1)).to(
             dtype=layer.weight.dtype, device=layer.weight.device
         )
         if getattr(layer, "bias", None) is not None:
@@ -227,7 +236,7 @@ class TrainableSmoothOp(SubgraphTLQOp):
         """
         if not isinstance(self.subgraph, NonFusionSubgraph):
             raise UnsupportedError("expected NonFusionSubgraph for non-fusion finalize")
-        s_t = scale.reshape(-1).clamp(min=SMOOTH_SCALE_EPS)
+        s_t = scale.reshape(-1)
         names = self.subgraph.linear_names or []
         for idx, linear in enumerate(self.subgraph.linears):
             layer = _resolve_smooth_fusion_layer(linear)
@@ -235,7 +244,7 @@ class TrainableSmoothOp(SubgraphTLQOp):
             prior_s = get_non_fusion_smooth_hook_scales(layer)
             if prior_s is not None:
                 merged = (prior_s.to(device=s_t.device, dtype=s_t.dtype) / s_t).clamp(
-                    min=SMOOTH_SCALE_EPS
+                    min=SMOOTH_SCALE_MIN
                 )
                 get_logger().info(
                     "[trainable_smooth] finalize %s s_o(%s) s_t(%s) s(%s)",
@@ -262,7 +271,7 @@ class TrainableSmoothOp(SubgraphTLQOp):
             wrapper.w_kernel.remove_listeners(self.op_id)
             wrapper.unregister_forward_act_transform(self.apply_forward_act_smooth)
         ref = next(iter(self.target_modules.values())).orig_layer
-        scale = self.train_params[self.PARAM_KEY].to(dtype=ref.weight.dtype, device=ref.weight.device)
+        scale = self._effective_scale().to(dtype=ref.weight.dtype, device=ref.weight.device)
         if self.subgraph_type == "non-fusion":
             self._fuse_non_fusion_activation(scale)
         else:
@@ -273,13 +282,11 @@ class TrainableSmoothOp(SubgraphTLQOp):
         return {self.PARAM_KEY: self._smooth_scale}
 
     def _get_scale_tensor(self, ctx: FakeQuantPipelineContext) -> torch.Tensor:
-        scale = ctx.train_tensors[self.PARAM_KEY]
-        return scale.clamp(min=SMOOTH_SCALE_EPS)
+        return self._effective_scale(ctx.train_tensors[self.PARAM_KEY])
 
     def apply_forward_act_smooth(self, x: torch.Tensor) -> torch.Tensor:
         """前向激活 SmoothQuant 迁移 ``×s_t``（与 ``W/s_t`` 成对，不依赖 act fake-quant）。"""
-        scale = self.train_params[self.PARAM_KEY].clamp(min=SMOOTH_SCALE_EPS)
-        factor = self._smooth_factor(scale, x, for_weight=False)
+        factor = self._smooth_factor(self._effective_scale(), x, for_weight=False)
         return x * factor
 
     def _on_weight_quant_input(self, stage: FakeQuantStage, ctx: FakeQuantPipelineContext) -> None:
