@@ -19,7 +19,7 @@ from msmodelslim.processor.trainable_linear_quant.config.train_config import Blo
 from msmodelslim.processor.trainable_linear_quant.data import (
     BlockInput,
     BlockOutput,
-    TLQBlockDataHandler,
+    TLQBlockDataInterface,
 )
 from msmodelslim.utils.logging import get_logger
 from .sign_sgd import SignSGD
@@ -41,15 +41,15 @@ class TrainableLinearQuantBlockTrainer:
     def __init__(
         self,
         config: BlockTrainConfig,
-        data_handler: TLQBlockDataHandler,
+        block_data: TLQBlockDataInterface,
         lr_scheduler=None,
     ) -> None:
-        if data_handler is None:
-            raise ValueError("data_handler is required for TrainableLinearQuantBlockTrainer")
+        if block_data is None:
+            raise ValueError("block_data is required for TrainableLinearQuantBlockTrainer")
         self._config = config
         self._lr_scheduler = lr_scheduler
         self._loss_evaluator = BlockLossEvaluator.from_config(
-            data_handler,
+            block_data,
             config,
             batch_size=_BATCH_SIZE,
         )
