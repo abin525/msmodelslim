@@ -138,7 +138,7 @@ python3 example/Qwen/quant_qwen.py \
 
 ### 4.1 一键量化输出目录
 
-```yaml
+```tex
 ├── config.json                          # 原始模型配置文件
 ├── generation_config.json               # 原始生成配置文件
 ├── quant_model_description.json         # 量化权重描述文件
@@ -151,7 +151,7 @@ python3 example/Qwen/quant_qwen.py \
 
 ### 4.2 传统量化输出目录
 
-```yaml
+```tex
 ├── config.json                          # 原始模型配置文件
 ├── generation_config.json               # 原始生成配置文件
 ├── quant_model_description.json         # 量化权重描述文件
