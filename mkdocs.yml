@@ -101,6 +101,8 @@ nav:
       - 权重转换与使用:
           - 权重转换案例 (AutoAWQ/AutoGPTQ): "zh/best_practices/msmodelslim_quantized_weight_to_autoawq_autogptq.md"
           - 权重在加速库/MindIE中的使用: "zh/best_practices/quantization_weight_use_cases_in_acceleration_and_mindie_torch.md"
+      - 量化实践案例:
+          - Qwen3-Omni-30B-A3B-Instruct 量化实践案例: "zh/best_practices/qwen3_omni_30b_a3b_instruct_w8a8_end_to_end_quantization_case_study.md"
   - 八、Python API:
       - 传统 V0 API（已停止演进）:
           - 公共接口: "zh/python_api_v0/common_apis.md"
