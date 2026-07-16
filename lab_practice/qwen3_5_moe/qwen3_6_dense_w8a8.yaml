@@ -1,8 +1,8 @@
-# Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+# Copyright (c) Huawei Technologies Co., Ltd. 2026-2026. All rights reserved.
 apiversion: multimodal_vlm_modelslim_v1
 metadata:
-  config_id: qwen3_6_dense_w8a8
-  score: 90
+  config_id: qwen3_6_27B_w8a8
+  score: 100
   verified_tags:
     Qwen3.6-27B:
       - - vLLM_Ascend
@@ -35,6 +35,8 @@ spec:
         - "*self_attn*"
         - "*mlp*"
         - "*visual.blocks*"
+        - "*linear_attn.in_proj_qkv*"
+        - "*linear_attn.in_proj_z*"
       exclude:
         - "*linear_fc2*"
   save:
