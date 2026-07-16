@@ -53,7 +53,6 @@ spec:
       include:
         - "*self_attn*"
       exclude:
-        - "model.layers.78.*"
         - "*kv_b_proj"
         - "*wk"
         - "*weights_proj"
@@ -63,7 +62,7 @@ spec:
         - "*mlp*"
       exclude:
         - "*gate"
-        - "model.layers.78.*"
+
   dataset: mix_calib.jsonl
   save:
     - type: "ascendv1_saver"
