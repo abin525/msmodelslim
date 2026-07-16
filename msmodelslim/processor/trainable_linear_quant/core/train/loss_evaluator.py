@@ -24,7 +24,7 @@ from .loss_functions import (
 from msmodelslim.processor.trainable_linear_quant.data import (
     BlockInput,
     BlockOutput,
-    TLQBlockDataHandler,
+    TLQBlockDataInterface,
 )
 
 TrainingAccumulateSlot = Sequence[Tuple[BlockInput, BlockOutput]]
@@ -91,15 +91,15 @@ class BlockLossEvaluator:
 
     def __init__(
         self,
-        data_handler: TLQBlockDataHandler,
+        block_data: TLQBlockDataInterface,
         loss_type: TLQLossType = "l1",
         batch_size: int = 1,
         gradient_accumulate_steps: int = 1,
         loss_scale: float = _DEFAULT_LOSS_SCALE,
     ) -> None:
-        if data_handler is None:
-            raise ValueError("data_handler is required for BlockLossEvaluator")
-        self._data_handler = data_handler
+        if block_data is None:
+            raise ValueError("block_data is required for BlockLossEvaluator")
+        self._block_data = block_data
         self._loss_scale = loss_scale
         self._loss_type = loss_type
         self._batch_size = batch_size
@@ -109,12 +109,12 @@ class BlockLossEvaluator:
     @classmethod
     def from_config(
         cls,
-        data_handler: TLQBlockDataHandler,
+        block_data: TLQBlockDataInterface,
         config: BlockTrainConfig,
         batch_size: int = 1,
     ) -> BlockLossEvaluator:
         return cls(
-            data_handler,
+            block_data,
             loss_type=config.loss_type,
             batch_size=batch_size,
             gradient_accumulate_steps=config.gradient_accumulate_steps,
@@ -180,9 +180,9 @@ class BlockLossEvaluator:
         output_q_raw = to_device(output_q_raw, device)
         teacher_on_device = to_device(teacher_output, device)
 
-        tensor_pairs = loss_tensor_pairs(self._data_handler, output_q_raw, teacher_on_device)
+        tensor_pairs = loss_tensor_pairs(self._block_data, output_q_raw, teacher_on_device)
         # Prefer kwargs already on device; still pin mask to loss device for safety.
-        loss_mask = self._data_handler.get_loss_mask(
+        loss_mask = self._block_data.get_loss_mask(
             (args, kwargs), tensor_pairs[0][0]
         ).to(device=tensor_pairs[0][0].device)
 

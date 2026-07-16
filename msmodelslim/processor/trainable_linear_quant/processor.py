@@ -33,8 +33,9 @@ from .core.ops.base import operations_need_adapter_subgraph
 from .pipeline.resolve import StrategyResolver
 from .data import (
     BlockOutput,
-    TLQBlockDataHandler,
-    get_tlq_block_data_handler,
+    TLQBlockDataInterface,
+    propagate_outputs_to_inputs,
+    resolve_tlq_block_data_interface,
 )
 from .pipeline.finalize import finalize_block
 from .pipeline.runtime import (
@@ -71,7 +72,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         self._propagation_outputs: Optional[List[BlockOutput]] = None
         self._global_adapter_configs: List = []
         self._block_setup: Optional[BlockSetup] = None
-        self._data_handler: TLQBlockDataHandler = get_tlq_block_data_handler(adapter)
+        self._block_data: TLQBlockDataInterface = resolve_tlq_block_data_interface(adapter)
 
     def support_distributed(self) -> bool:
         return False
@@ -151,7 +152,7 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
 
         log_npu_mem("BEFORE_TRAINING")
         ops = ctx.require_ops()
-        trainer = TrainableLinearQuantBlockTrainer(self.train_config, self._data_handler)
+        trainer = TrainableLinearQuantBlockTrainer(self.train_config, self._block_data)
         all_datas = request.datas
         get_logger().info(
             "block %s: starting TLQ training (%d iters, %d samples)",
@@ -220,7 +221,8 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
 
     def _inject_propagation_inputs(self, request: BatchProcessRequest) -> None:
         get_logger().debug("block %s: inject propagation inputs", request.name)
-        self._data_handler.propagate_outputs_to_inputs(
+        propagate_outputs_to_inputs(
+            self._block_data,
             request.datas,
             self._propagation_outputs,
         )
