@@ -53,7 +53,7 @@ msmodelslim quant [ARGS]
 |device|可选| 量化设备。<br>1. 类型：Str。 <br>2. 参考值：'npu','npu:0,1,2,3','cpu'。 <br>3. 默认值为"npu"（单设备）。<br>4. 当配置文件启用分布式逐层量化，且指定多个设备时（如：'npu:0,1,2,3'），系统启动DP逐层量化，请确定配置的算法是否支持分布式执行，配置方式及算法支持详见[逐层量化及分布式逐层量化](#41-逐层量化及分布式逐层量化)。                                                                                                    |
 |model_type|必选| 模型名称。<br>1. 类型：Str。 <br>2. 大小写敏感，请参考《[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md)》。                                                                                                                                                                                                  |
 |config_path|与"quant_type"不共存。| 指定配置路径。<br>1. 类型：Str。 <br>2. 配置文件格式为yaml。<br>3. 当前只支持最佳实践库中已验证的配置，若自定义配置，msModelSlim不为量化结果负责。配置指导可参考[量化配置协议详解](#5-量化配置协议详解)。 <br> 4. 用户选用config_path后，tag参数无效。                                                                                                                                              |
-|quant_type|与"config_path"不共存| 量化类型。<br>w4a4, w4a8, w4a4c8, w4a4f8, w4a8c8, w8a16, w8a8, w8a8s, w8a8c8, w8a8f8, w4a4f4, w16a16s，请参考《[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md)》。                                                                                                                                                                |
+|quant_type|与"config_path"不共存| 量化类型。<br>w4a4, w4a8, w4a4c8, w4a4f8, w4a8c8, w8a16, w8a8, w8a8s, w8a8c8, w8a8f8, w4a4f4, w16a16s，请参考《[大模型支持矩阵](../../model_support/foundation_model_support_matrix.md)》。若未找到匹配的最佳实践配置，将与用户交互，询问是否采用推荐配置，详见[命令格式搜索优先级](#31-命令格式)。                                                                                                                                                                |
 |tag|可选| 校验指定场景标签。<br>1. 类型：Str。<br> 2. 大小写不敏感，支持多个标签，用空格分割；支持用户确定地指定一种场景。<br> 3. 当前支持两类标签，每一类别可指定一种场景：指定使用的推理引擎，包含MindIE、vLLM-Ascend、SGLang等；指定推理用的硬件形态，包含Atlas_A2_Inference、Atlas_A3_Inference、Atlas_A2_Training、Atlas_A3_Training、Atlas_300I_Duo、CPU等。 <br> 4. 如果未找到已验证当前场景的配置，则与用户交互，询问是否采用匹配 quant_type 或 model_type 的量化配置。 |
 |debug|可选| 启用调试模式。<br>1. 类型：Bool，默认值：False。 <br>2. 启用后会在量化完成时自动保存量化过程中的上下文信息到 `save_path/debug_info` 目录，用于问题排查和算法分析，详见《[调试模式使用指南](debug_mode.md)》。                                                                                                                                                                   |
 |trust_remote_code|可选| 是否信任自定义代码。<br>1. 类型：Bool，默认值：False。 <br>2. 请确保加载的自定义代码文件的安全性，设置为True有安全风险。                                                                                                                                                                                                                                |
@@ -79,6 +79,10 @@ msmodelslim quant \
 
 - `${MODEL_PATH}` 为 Qwen2.5-7B-Instruct 原始浮点权重路径
 - `${SAVE_PATH}` 为用户自定义的量化权重保存路径
+- `--device npu` 指定使用单卡NPU进行量化
+- `--model_type Qwen2.5-7B-Instruct` 指定模型类型，需与支持矩阵中的名称一致
+- `--quant_type w8a8` 指定量化类型为W8A8
+- `--trust_remote_code True` 信任远程代码，部分模型需要开启此选项
 
 #### 3.3.2 示例2：使用配置文件参数
 
@@ -94,6 +98,15 @@ msmodelslim quant \
   --trust_remote_code ${TRUST_REMOTE_CODE}
 ```
 
+其中：
+
+- `${MODEL_PATH}` 为原始浮点权重路径
+- `${SAVE_PATH}` 为用户自定义的量化权重保存路径
+- `--device npu` 指定使用单卡NPU进行量化
+- `${MODEL_TYPE}` 为模型类型，需与支持矩阵中的名称一致
+- `${CONFIG_PATH}` 为自定义YAML配置文件路径
+- `${TRUST_REMOTE_CODE}` 为是否信任远程代码
+
 #### 3.3.3 示例3：多卡分布式量化
 
 使用4张NPU卡进行分布式量化：
@@ -107,6 +120,15 @@ msmodelslim quant \
   --quant_type w8a8 \
   --trust_remote_code True
 ```
+
+其中：
+
+- `${MODEL_PATH}` 为原始浮点权重路径
+- `${SAVE_PATH}` 为用户自定义的量化权重保存路径
+- `--device npu:0,1,2,3` 指定使用4张NPU卡进行分布式量化
+- `${MODEL_TYPE}` 为模型类型，需与支持矩阵中的名称一致
+- `--quant_type w8a8` 指定量化类型为W8A8
+- `--trust_remote_code True` 信任远程代码
 
 >[!NOTE]
 >
@@ -297,7 +319,7 @@ modelslim_v1是量化工具推出的新一代量化处理框架，目前正在�
 
 **典型用法**: 使用 [Adapt Rotation](../../quantization_algorithms/outlier_suppression_algorithms/adapt_rotation.md) 时，将 Stage1 放在 `prior` 的某一阶段的 `process` 中并配置该阶段的 `dataset`，将 Stage2 与后续量化放在 `spec.process` 中。示例见 Adapt Rotation 文档中的 YAML 配置示例。
 
-#### 6.2.4 process - 处理器配置字段
+#### 5.2.4 process - 处理器配置字段
 
 **作用**: 定义量化处理的处理器列表，按顺序执行每个处理器。
 
@@ -538,7 +560,7 @@ multimodal_sd_modelslim_v1 面向文生视频 / 图生视频等多模态**生成
 
 #### 5.3.3 process - 处理器配置字段
 
-此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 配置详解/process - 处理器配置字段](#624-process---处理器配置字段)
+此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 配置详解/process - 处理器配置字段](#524-process---处理器配置字段)
 
 #### 5.3.4 <span id="save---保存器配置字段-sd">save - 保存器配置字段</span>
 
@@ -691,7 +713,7 @@ multimodal_vlm_modelslim_v1是专门为多模态视觉语言模型（VLM）设�
 
 - Qwen2.5-Omni系列：Qwen2.5-Omni-7B 等多模态端到端模型（文本/图像/音频/视频）
 - Qwen3-VL-MoE系列：Qwen3-VL-235B-A22B、Qwen3-VL-30B-A3B等多模态模型
-- 其他多模态VLM模型：待后续逐步支持
+- 其他多模态VLM模型：请参考《[多模态模型支持列表](../../model_support/foundation_model_support_matrix.md#多模态模型支持列表)》
 
 **配置特点**:
 
@@ -705,7 +727,7 @@ multimodal_vlm_modelslim_v1是专门为多模态视觉语言模型（VLM）设�
 
 #### 5.4.3 <span id="process---处理器配置字段-vlm">process - 处理器配置字段</span>
 
-此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 配置详解/process - 处理器配置字段](#624-process---处理器配置字段)
+此配置字段与 modelslim_v1 保持一致，参考[modelslim_v1 配置详解/process - 处理器配置字段](#524-process---处理器配置字段)
 
 #### 5.4.4 default_text - 默认文本prompt配置
 
