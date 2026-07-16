@@ -37,7 +37,7 @@ __all__ = [
     "IterSmoothProcessorConfig",
     "IterSmoothProcessor",
     "OASQProcessor",
- 	"OASQProcessorConfig",
+    "OASQProcessorConfig",
     "FlexSmoothQuantProcessorConfig",
     "FlexSmoothQuantProcessor",
     "FlexAWQSSZProcessorConfig",
