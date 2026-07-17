@@ -77,19 +77,27 @@ def _mx_format(config: QConfig) -> _MxFormat:
     )
 
 
-def _parse_mx_ext(config: QConfig) -> tuple[float, str]:
-    ext = config.ext
-    init_scale = float(ext.get("init_scale", 1.0))
-    mantissa_rounding = str(ext.get("mantissa_rounding", "even"))
-    return init_scale, mantissa_rounding
+_MXFP4_C7_DST_TYPE_MAX = 7.25
+_MX_EPS = 9.6e-7
+_FP32_MIN_NORMAL = 2 ** (-127 + 1)
+
+
+def _parse_mx_scale(config: QConfig) -> str:
+    """``qconfig.ext["mx_scale"]``: ``base``（默认，对齐 mx_quantization.py）或 ``c7``。"""
+    raw = (config.ext or {}).get("mx_scale", "base")
+    if raw not in ("base", "c7"):
+        raise ValueError(f"Unsupported mx_scale={raw!r}; expected 'base' or 'c7'")
+    if raw == "c7" and QDType(config.dtype) != QDType.MXFP4:
+        raise ValueError("mx_scale='c7' is only valid for MXFP4")
+    return raw
 
 
 def _floor_ste(x: torch.Tensor) -> torch.Tensor:
     return (x.floor() - x).detach() + x
 
 
-def _round_ste(x: torch.Tensor) -> torch.Tensor:
-    return (x.round() - x).detach() + x
+def _ceil_ste(x: torch.Tensor) -> torch.Tensor:
+    return (x.ceil() - x).detach() + x
 
 
 def _reshape_blocks_last_dim(
@@ -129,44 +137,21 @@ def _quantize_mx_element(
     ebits: int,
     mbits: int,
     max_norm: float,
-    mantissa_rounding: str,
 ) -> torch.Tensor:
+    """元素量化：对齐 mx_quantization._quant（floor(abs + 0.5)）。"""
+    bits_ = float(mbits - 2)
     if ebits != 0:
         private_exp = _floor_ste(torch.log2(torch.abs(tensor) + (tensor == 0).type(tensor.dtype)))
         min_exp = -(2 ** (ebits - 1)) + 2
         private_exp = private_exp.clip(min=min_exp)
+        tensor = tensor / (2.0 ** private_exp.float()) * (2.0 ** bits_)
+        tensor = torch.sign(tensor) * _floor_ste(torch.abs(tensor) + 0.5)
+        tensor = tensor / (2.0 ** bits_) * (2.0 ** private_exp.float())
     else:
-        private_exp = None
-
-    if private_exp is None:
-        tensor = tensor * (2.0 ** float(mbits - 2))
-    else:
-        tensor = tensor / (2.0 ** private_exp.float()) * (2.0 ** float(mbits - 2))
-
-    if mantissa_rounding == "even":
-        abs_tensor = torch.abs(tensor)
-        mask_tensor = ((abs_tensor - 0.5) % 2 == torch.zeros_like(abs_tensor)).type(tensor.dtype)
-        tensor = torch.sign(tensor) * (_floor_ste(abs_tensor + 0.5) - mask_tensor)
-    elif mantissa_rounding == "nearest":
-        tensor = torch.sign(tensor) * _round_ste(torch.abs(tensor))
-    elif mantissa_rounding == "floor":
-        tensor = torch.sign(tensor) * _floor_ste(torch.abs(tensor))
-    else:
-        raise ValueError(f"mantissa_rounding only supports even, nearest, floor; got {mantissa_rounding!r}")
-
-    if private_exp is None:
-        tensor = tensor / (2.0 ** float(mbits - 2))
-    else:
-        tensor = tensor / (2.0 ** float(mbits - 2)) * (2.0 ** private_exp.float())
-
+        tensor = tensor * (2.0 ** bits_)
+        tensor = torch.sign(tensor) * _floor_ste(torch.abs(tensor) + 0.5)
+        tensor = tensor / (2.0 ** bits_)
     return torch.clamp(tensor, min=-max_norm, max=max_norm)
-
-
-def _train_scale_tensor(ctx: MxFakeQuantContext, key: str, default: float = 1.0) -> torch.Tensor | float:
-    value = ctx.train_tensors.get(key, default)
-    if isinstance(value, torch.Tensor):
-        return value
-    return float(value)
 
 
 def _compute_block_max(ctx: MxFakeQuantContext, block_size: int) -> None:
@@ -180,23 +165,46 @@ def _compute_shared_exp(
     ctx: MxFakeQuantContext,
     config: QConfig,
     mx_fmt: _MxFormat,
-    init_scale: float,
+    mx_scale: str,
 ) -> None:
     if ctx.block_max is None:
         raise RuntimeError("compute_shared_exp requires block_max")
-    # ``max_scale`` 由 MinmaxTuneOp 在 BEFORE_QPARAM 写入 block_max；此处仅应用 init_scale。
     max_val = ctx.block_max
-    init_scale_t = _train_scale_tensor(ctx, "init_scale", init_scale)
-    max_val = max_val * float(init_scale_t)
-
-    shared_exp = torch.where(max_val == 0, torch.ones_like(max_val), torch.log2(max_val))
-    shared_exp = _floor_ste(shared_exp)
     scale_emax = 2.0 ** float(mx_fmt.scale_bits - 1) - 1
-    shared_exp = (shared_exp - float(mx_fmt.emax)).clamp(min=-scale_emax, max=scale_emax)
+    q_dtype = QDType(config.dtype)
+
+    if mx_scale == "c7":
+        # MindIE-SD MXFP4 C7：ceil(log2(M / 7.25 + eps))
+        shared_exp = _ceil_ste(
+            torch.log2((max_val / _MXFP4_C7_DST_TYPE_MAX).clamp(min=0) + _MX_EPS)
+        )
+        shared_exp = shared_exp.clamp(
+            min=-scale_emax - float(mx_fmt.emax),
+            max=scale_emax - float(mx_fmt.emax),
+        )
+    elif mx_scale == "base":
+        if q_dtype == QDType.MXFP4:
+            # calculate_mxfp4_qparam：floor(log2(M / 0.875 + eps)) - emax
+            man_shift_bit = mx_fmt.mbits - 2
+            denom = 1.0 - 0.5 ** (man_shift_bit + 2)
+            shared_exp = _floor_ste(torch.log2(max_val / denom + _MX_EPS))
+            shared_exp = (shared_exp - float(mx_fmt.emax)).clamp(
+                min=-scale_emax - float(mx_fmt.emax),
+                max=scale_emax - float(mx_fmt.emax),
+            )
+        else:
+            # calculate_mx_qparam（MXFP8）：floor(log2(M + eps_zero)) - emax
+            shared_exp = _floor_ste(
+                torch.log2(max_val + _FP32_MIN_NORMAL * (max_val == 0).to(max_val.dtype))
+            )
+            # 训练用 clamp 替代 IR overflow→NaN
+            shared_exp = (shared_exp - float(mx_fmt.emax)).clamp(min=-scale_emax, max=scale_emax)
+    else:
+        raise ValueError(f"Unsupported mx_scale={mx_scale!r}")
 
     ctx.q_param = QParam(
         scheme=QScheme(
-            dtype=QDType(config.dtype),
+            dtype=q_dtype,
             scope=QScope(config.scope),
             symmetric=config.symmetric,
         ),
@@ -223,25 +231,19 @@ def _affine_normalize_mx(ctx: MxFakeQuantContext, block_size: int, mx_fmt: _MxFo
     ctx.normed = torch.clamp(normed, min=-mx_fmt.max_norm, max=mx_fmt.max_norm)
 
 
-def _quantize_mx_storage(
-    ctx: MxFakeQuantContext,
-    mx_fmt: _MxFormat,
-    mantissa_rounding: str,
-) -> None:
+def _quantize_mx_storage(ctx: MxFakeQuantContext, mx_fmt: _MxFormat) -> None:
     if ctx.quantized is not None:
         return
     if ctx.normed is None:
         raise RuntimeError("quantize_mx_storage requires normed")
     if ctx.q_param is None:
         raise RuntimeError("quantize_mx_storage requires q_param")
-    quantized = _quantize_mx_element(
+    ctx.quantized = _quantize_mx_element(
         ctx.normed,
         ebits=mx_fmt.ebits,
         mbits=mx_fmt.mbits,
         max_norm=mx_fmt.max_norm,
-        mantissa_rounding=mantissa_rounding,
     )
-    ctx.quantized = quantized
 
 
 def _finalize_mx_output(ctx: MxFakeQuantContext, return_quantized_weight: bool) -> torch.Tensor:
@@ -260,8 +262,7 @@ def mxfp_fake_quant_driver(
     ctx: MxFakeQuantContext,
     config: QConfig,
     mx_fmt: _MxFormat,
-    init_scale: float,
-    mantissa_rounding: str,
+    mx_scale: str,
     return_quantized_weight: bool = False,
 ) -> Generator[FakeQuantStage, None, FakeQuantResult]:
     yield FakeQuantStage.QUANT_INPUT
@@ -269,13 +270,13 @@ def mxfp_fake_quant_driver(
     _compute_block_max(ctx, mx_fmt.block_size)
     yield FakeQuantStage.BEFORE_QPARAM
 
-    _compute_shared_exp(ctx, config=config, mx_fmt=mx_fmt, init_scale=init_scale)
+    _compute_shared_exp(ctx, config=config, mx_fmt=mx_fmt, mx_scale=mx_scale)
     yield FakeQuantStage.QPARAM_READY
 
     _affine_normalize_mx(ctx, block_size=mx_fmt.block_size, mx_fmt=mx_fmt)
     yield FakeQuantStage.PRE_ROUND
 
-    _quantize_mx_storage(ctx, mx_fmt=mx_fmt, mantissa_rounding=mantissa_rounding)
+    _quantize_mx_storage(ctx, mx_fmt=mx_fmt)
     yield FakeQuantStage.QUANTIZED
 
     out = _finalize_mx_output(ctx, return_quantized_weight=return_quantized_weight)
@@ -295,12 +296,11 @@ def mxfp_fake_quant_driver(
 )
 def create_mxfp_kernel(config: QConfig) -> TLQKernel:
     mx_fmt = _mx_format(config)
-    init_scale, mantissa_rounding = _parse_mx_ext(config)
+    mx_scale = _parse_mx_scale(config)
     driver: FakeQuantDriver = partial(
         mxfp_fake_quant_driver,
         config=config,
         mx_fmt=mx_fmt,
-        init_scale=init_scale,
-        mantissa_rounding=mantissa_rounding,
+        mx_scale=mx_scale,
     )
     return TLQKernel(config, driver, build_mx_context)
