@@ -19,7 +19,11 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from msmodelslim.processor.anti_outlier.iter_smooth.interface import IterSmoothInterface
+from abc import ABC, abstractmethod
+from typing import List
+from msmodelslim.core.graph.adapter_types import AdapterConfig
 
-# OASQ uses the same subgraph topology as other smooth processors (via get_adapter_config_for_subgraph).
-OASQInterface = IterSmoothInterface
+
+class OASQInterface(ABC):
+    @abstractmethod
+    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]: ...
