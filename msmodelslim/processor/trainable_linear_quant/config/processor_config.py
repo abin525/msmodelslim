@@ -117,7 +117,10 @@ class TrainableLinearQuantProcessorConfig(AutoProcessorConfig):
     )
     enable_quanted_input: bool = Field(
         default=False,
-        description="postprocess 是否用已量化激活作为下一 block 输入（层间传播）",
+        description=(
+            "是否将本层量化前向结果作为下一层训练/量化传播的旁路输入（q_input）；"
+            "不影响浮点 teacher：Runner 层间 datas 始终传递 teacher 输出"
+        ),
     )
     train_config: BlockTrainConfig = Field(
         default_factory=BlockTrainConfig,

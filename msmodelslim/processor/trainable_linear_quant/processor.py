@@ -197,7 +197,8 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
                 request.name,
             )
 
-        self._assign_request_outputs(request, ctx)
+        # 始终把浮点 teacher 交给 Runner，保证下一层 preprocess 采 teacher 仍用 FP 输入。
+        request.outputs = list(ctx.teacher_outputs)
         ctx.release()
         self._sessions.pop(request.name, None)
         get_logger().debug("block %s: released TLQ session", request.name)
@@ -220,26 +221,13 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             op.load_best_params()
 
     def _inject_propagation_inputs(self, request: BatchProcessRequest) -> None:
+        """将上一层量化前向结果注入本层 datas（仅影响训练 / 量化传播，不影响 teacher）。"""
         get_logger().debug("block %s: inject propagation inputs", request.name)
         propagate_outputs_to_inputs(
             self._block_data,
             request.datas,
             self._propagation_outputs,
         )
-
-    def _assign_request_outputs(
-        self,
-        request: BatchProcessRequest,
-        ctx: BlockTLQContext,
-    ) -> None:
-        if self.config.enable_quanted_input:
-            if self._propagation_outputs is None:
-                raise RuntimeError(
-                    f"block {request.name!r}: enable_quanted_input requires propagation outputs"
-                )
-            request.outputs = list(self._propagation_outputs)
-        else:
-            request.outputs = list(ctx.teacher_outputs)
 
     def _load_global_adapter_configs(self) -> list:
         action = (
