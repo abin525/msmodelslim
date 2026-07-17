@@ -122,7 +122,6 @@ class TrainableLinearQuantBlockTrainer:
         optimizer = self.get_optimizer()(
             self._build_optimizer_param_groups(tlq_ops),
             lr=self._config.lr,
-            weight_decay=0,
         )
         if self._lr_scheduler is None:
             lr_schedule = torch.optim.lr_scheduler.LinearLR(
