@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 # pylint: disable=duplicate-code
 
+import copy
 import logging
 from dataclasses import dataclass
 from typing import Dict, Any, Optional, Union, List
@@ -49,21 +50,11 @@ class DumpConfig(BaseModel):
     dump_data_dir: str = Field(default="")
 
 
-class PerExpertProcessConfig(BaseModel):
-    """Per-expert quantization processor override.
-
-    When specified in `MultimodalSDConfig.per_expert`, overrides the default
-    `spec.process` for the matching expert model during quantization.
-    """
-    process: Optional[AutoProcessorConfigList] = None
-
-
 # 多模态基础配置
 class MultimodalSDConfig(BaseModel):
     dump_config: DumpConfig
     # 推理参数
     inference_config: Optional[Dict[str, Any]] = Field(default=None)
-    per_expert: Optional[Dict[str, PerExpertProcessConfig]] = None
     # 允许接收未定义的额外参数（迁移期旧字段 model_config 等可落在 model_extra）
     model_config = {"extra": "allow"}
 
@@ -109,6 +100,10 @@ class MultimodalSDServiceConfig(BaseModel):
     runner: RunnerType = RunnerType.LAYER_WISE
     prior: List[PriorStageConfig] = Field(default_factory=list, description="前置阶段列表，每阶段含 process 与 dataset")
     process: AutoProcessorConfigList = Field(default_factory=list)
+    per_expert: Optional[Dict[str, AutoProcessorConfigList]] = Field(
+        default=None,
+        description="按专家覆盖 process；值为 Processor 列表。某专家在此出现则整链替换，否则回退 process",
+    )
     save: AutoSaverConfigList = Field(default_factory=list)
     dataset: str = Field(default='mix_calib.jsonl')
     # 支持直接传入字典作为配置，或使用 MultimodalSDConfig 实例
@@ -123,6 +118,12 @@ class MultimodalSDServiceConfig(BaseModel):
             # 将字典转换 MultimodalSDConfig 实例（会保留额外字段）
             self.multimodal_sd_config = MultimodalSDConfig(**self.multimodal_sd_config)
         return self
+
+    def resolve_process_for_expert(self, expert_name: str) -> AutoProcessorConfigList:
+        """返回该专家应使用的 Processor 链（整链替换，非字段级 merge）。"""
+        if self.per_expert is not None and expert_name in self.per_expert:
+            return copy.copy(self.per_expert[expert_name])
+        return copy.copy(self.process)
 
 
 class MultimodalSDModelslimV1QuantConfig(ModelslimV1QuantConfig):
