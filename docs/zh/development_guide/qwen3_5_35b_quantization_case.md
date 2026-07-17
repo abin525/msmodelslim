@@ -403,7 +403,7 @@ vllm serve ${MODEL_PATH} \
 ```bash
 vllm serve ${QUANT_PATH} \
   --served-model-name qwen3.5-35b \
-  --host 0.0.0.0 \
+  --host 127.0.0.1 \
   --port 8000 \
   --dtype bfloat16 \
   --quantization ascend \
