@@ -83,6 +83,9 @@ SchemaValidateError: Type[ModelslimError] = MisbehaviorError.create_exception(
 SecurityError: Type[ModelslimError] = MisbehaviorError.create_exception(
     "SecurityError", 204, "Potential security risk."
 )
+ContextCapacityError: Type[ModelslimError] = MisbehaviorError.create_exception(
+    "ContextCapacityError", 205, "Context capacity exhausted across all storage tiers."
+)
 
 # TrivialError
 TrivialError: Type[ModelslimError] = ModelslimError.create_exception(

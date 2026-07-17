@@ -26,13 +26,27 @@ __all__ = [
     'Namespace',
     'LocalDictContext',
     'ContextFactory',
-    
+
     'ContextManager',
     'get_current_context',
 
+    'AdaptiveContext',
+    'AdaptiveSharedContext',
+    'AdaptiveNamespace',
+    'AdaptiveContextFactory',
+    'TieredCacheStore',
+    'ContextCapacityError',
 ]
 
 from .local_dict_context.context import LocalDictContext, Namespace
 from .interface import IContextFactory, IContext, INamespace, ContextManager, get_current_context
 from .context_factory import ContextFactory
+from .adaptive_context import (
+    AdaptiveContext,
+    AdaptiveSharedContext,
+    AdaptiveNamespace,
+    AdaptiveContextFactory,
+    TieredCacheStore,
+)
+from msmodelslim.utils.exception import ContextCapacityError
 
