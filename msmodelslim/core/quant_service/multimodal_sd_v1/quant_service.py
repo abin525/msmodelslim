@@ -21,7 +21,6 @@ See the Mulan PSL v2 for more details.
 
 # pylint: disable=logging-fstring-interpolation
 
-import copy
 import functools
 import os
 from pathlib import Path
@@ -154,12 +153,12 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                 expert_save_path = save_path
 
             # ★ Check per_expert config for per-expert processor overrides
-            per_expert = quant_config.spec.multimodal_sd_config.per_expert
-            if per_expert and expert_name in per_expert and per_expert[expert_name].process:
-                final_process_cfg = copy.copy(per_expert[expert_name].process)
+            if (
+                quant_config.spec.per_expert is not None
+                and expert_name in quant_config.spec.per_expert
+            ):
                 get_logger().info(f"========== Using per-expert process config for {expert_name} ==========")
-            else:
-                final_process_cfg = copy.copy(quant_config.spec.process)
+            final_process_cfg = quant_config.spec.resolve_process_for_expert(expert_name)
 
             if expert_save_path is not None:
                 get_logger().warning("========== QUANTIZATION: Prepare Save Path ==========")
@@ -226,12 +225,12 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                 expert_save_path = config.save_path
 
             # ★ Check per_expert config for per-expert processor overrides
-            per_expert = config.quant_config.spec.multimodal_sd_config.per_expert
-            if per_expert and expert_name in per_expert and per_expert[expert_name].process:
-                final_process_cfg = copy.copy(per_expert[expert_name].process)
+            if (
+                config.quant_config.spec.per_expert is not None
+                and expert_name in config.quant_config.spec.per_expert
+            ):
                 get_logger().info(f"========== Using per-expert process config for {expert_name} ==========")
-            else:
-                final_process_cfg = copy.copy(config.quant_config.spec.process)
+            final_process_cfg = config.quant_config.spec.resolve_process_for_expert(expert_name)
 
             if expert_save_path is not None:
                 get_logger().warning("========== QUANTIZATION: Prepare Save Path ==========")
