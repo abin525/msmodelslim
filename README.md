@@ -122,7 +122,7 @@
 
 ## 💡 典型案例
 
-通过典型问题场景帮助用户理解并掌握工具使用，请参见《[msModelSlim 典型案例](./docs/zh/best_practices/basic_cases.md)》。
+通过典型问题场景帮助用户理解并掌握工具使用，请参见《[msModelSlim 典型案例](./docs/zh/best_practices/basic_cases.md)》。多模态模型可直接参考《[Qwen3.5-35B-A3B W8A8 多模态量化实践](./docs/zh/development_guide/qwen3_5_35b_quantization_case.md)》完成一键量化、服务化部署、TextVQA 精度和性能验证。
 
 ## ❓ FAQ
 

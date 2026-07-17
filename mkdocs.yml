@@ -88,6 +88,7 @@ nav:
       - 编码规范: "zh/common/coding_standards.md"
       - LLM大模型接入指南: "zh/development_guide/integrating_models.md"
       - 多模态理解模型接入: "zh/development_guide/integrating_multimodal_understanding_model.md"
+      - Qwen3.5-35B-A3B W8A8 多模态量化实践: "zh/development_guide/qwen3_5_35b_quantization_case.md"
       - 量化格式接入指南: "zh/development_guide/iformat_integration_guide.md"
       - 多卡量化适配指南: "zh/development_guide/multi-card_quantization_adaptation.md"
       - 项目目录结构: "zh/dir_structure.md"
