@@ -383,7 +383,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3
 ```bash
 vllm serve ${MODEL_PATH} \
   --served-model-name qwen3.5-35b \
-  --host 0.0.0.0 \
+  --host 127.0.0.1 \
   --port 8000 \
   --dtype bfloat16 \
   --tensor-parallel-size 4 \
