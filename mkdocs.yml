@@ -58,7 +58,11 @@ nav:
           - Attention MSE: "zh/knowledge_base/quantization_algorithms/attention_mse/attention_mse.md"
           - 层级 MSE（mse_layer_wise）: "zh/knowledge_base/quantization_algorithms/mse_layer_wise/mse_layer_wise.md"
           - 模型级 MSE（mse_model_wise）: "zh/knowledge_base/quantization_algorithms/mse_model_wise/mse_model_wise.md"
-  - 四、功能指南:
+  - 四、量化格式:
+      - 格式支持矩阵: "zh/knowledge_base/quantization_format/README.md"
+      - AscendV1 格式说明: "zh/knowledge_base/quantization_format/ascendv1/ascendv1.md"
+      - compressed-tensors 格式说明: "zh/knowledge_base/quantization_format/compressed_tensors/compressed_tensors.md"
+  - 五、功能指南:
       - 一键量化 (V1):
           - 使用指南: "zh/user_guide/usage_quick_quantization.md"
           - 调试模式: "zh/user_guide/usage_debug_mode.md"
@@ -80,11 +84,7 @@ nav:
           - 伪量化精度测试工具: "zh/user_guide/traditional_quantization_v0/fake_quantization_accuracy_testing_tool.md"
           - 多模态生成模型推理优化: "zh/user_guide/traditional_quantization_v0/inference_optimization_for_multimodal_generative_model.md"
           - 常见代码示例: "zh/user_guide/traditional_quantization_v0/quantization_and_sparse_quantization_scenario_import_code_examples.md"
-  - 量化格式:
-      - 格式支持矩阵: "zh/knowledge_base/quantization_format/README.md"
-      - AscendV1 格式说明: "zh/knowledge_base/quantization_format/ascendv1/ascendv1.md"
-      - compressed-tensors 格式说明: "zh/knowledge_base/quantization_format/compressed_tensors/compressed_tensors.md"
-  - 五、开发者指南:
+  - 六、开发者指南:
       - 架构说明: "zh/contributing/development_guide/architecture.md"
       - 编码规范: "zh/contributing/development_guide/coding_standards.md"
       - LLM大模型接入指南: "zh/knowledge_base/model/integrating_models.md"
@@ -92,14 +92,14 @@ nav:
       - 量化格式接入指南: "zh/knowledge_base/quantization_format/iformat_integration_guide.md"
       - 多卡量化适配指南: "zh/knowledge_base/parallel/multi-card_quantization_adaptation.md"
       - 项目目录结构: "zh/contributing/development_guide/dir_structure.md"
-  - 六、调试案例集:
+  - 七、调试案例集:
       - 精度调优案例:
           - 量化精度调优指南: "zh/user_guide/guide_quantization_precision_tuning.md"
           - Qwen3-32B W8A8 调优案例: "zh/best_practices/qwen3_32b_w8a8_precision_tuning_case.md"
           - 基础案例: "zh/best_practices/README.md"
       - 权重转换与使用:
           - 权重转换案例 (AutoAWQ/AutoGPTQ): "zh/best_practices/msmodelslim_quantized_weight_to_autoawq_autogptq.md"
-  - 七、Python API:
+  - 八、Python API:
       - 传统 V0 API:
           - 公共接口: "zh/api_reference/python_api_v0/common_apis.md"
           - 基础模型压缩 API:
@@ -138,7 +138,7 @@ nav:
               - ReStep: "zh/api_reference/python_api_v0/multimodal_inference_apis/sampling_optimization_apis/ReStepAdaptor.md"
           - 统一多模态生成 API:
               - SessionConfig: "zh/api_reference/python_api_v0/unified_multimodal_generation_apis/SessionConfig.md"
-  - 八、附录:
+  - 九、附录:
       - 常见问题: "zh/support/faq.md"
       - 版本说明: "zh/release_notes/release_notes.md"
       - 安全声明: "zh/legal/SECURITY.md"
