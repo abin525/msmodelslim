@@ -120,6 +120,10 @@
 
 工具的详细使用方法，请参见《[msModelSlim 使用指南](./docs/zh/user_guide/README.md)》。
 
+## 📚 知识库
+
+工具相关的术语和概念，请参见《[推理加速知识库](./docs/zh/knowledge_base/README.md)》。
+
 ## 💡 典型案例
 
 通过典型问题场景帮助用户理解并掌握工具使用，请参见《[msModelSlim 典型案例](./docs/zh/best_practices/README.md)》。
