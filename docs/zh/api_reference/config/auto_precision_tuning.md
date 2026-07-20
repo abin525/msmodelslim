@@ -34,7 +34,7 @@ evaluation:
 
 ## 2. 配置字段详解
 
-### 2.1 strategy - 调优策略配置
+### <span id="21-strategy---调优策略配置">2.1 strategy - 调优策略配置</span>
 
 **作用**: 定义调优策略的类型、参数和量化基础配置。
 
