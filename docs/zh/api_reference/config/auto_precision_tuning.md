@@ -11,7 +11,7 @@
 
 ### 1.2 配置文件位置
 
-用户需要自定义调优配置文件，可以参考各策略目录下的 YAML 示例（如 [standing_high.yaml](../../knowledge_base/auto_tuning_strategies/standing_high/standing_high.yaml)）进行自定义。
+用户需要自定义调优配置文件，可以参考各策略目录下的 YAML 示例（如 [standing_high.yaml](../../knowledge_base/tuning_strategies/standing_high/standing_high.yaml)）进行自定义。
 
 ### 1.3 基础配置结构
 
@@ -62,11 +62,11 @@ evaluation:
 
 **策略特有配置字段**
 
-不同调优策略的配置字段差异较大，详细的配置项请参考相应算法文档的「YAML 配置字段详解」章节。策略总览见《[自动调优策略总览](../../knowledge_base/auto_tuning_strategies/README.md)》。目前已支持的算法如下：
+不同调优策略的配置字段差异较大，详细的配置项请参考相应算法文档的「YAML 配置字段详解」章节。策略总览见《[自动调优策略总览](../../knowledge_base/tuning_strategies/README.md)》。目前已支持的算法如下：
 
-- 《[Standing High 调优算法](../../knowledge_base/auto_tuning_strategies/standing_high/standing_high.md)》
-- 《[Standing High With Experience 调优算法](../../knowledge_base/auto_tuning_strategies/standing_high_with_experience/standing_high_with_experience.md)》
-- 《[Binary Fallback 调优算法](../../knowledge_base/auto_tuning_strategies/binary_fallback/binary_fallback.md)》
+- 《[Standing High 调优算法](../../knowledge_base/tuning_strategies/standing_high/standing_high.md)》
+- 《[Standing High With Experience 调优算法](../../knowledge_base/tuning_strategies/standing_high_with_experience/standing_high_with_experience.md)》
+- 《[Binary Fallback 调优算法](../../knowledge_base/tuning_strategies/binary_fallback/binary_fallback.md)》
 
 ### 2.2 evaluation - 评估服务配置
 
@@ -374,6 +374,6 @@ inference_engine:
 
 完整的自动调优配置示例请参考：
 
-- standing_high 调优策略配置：[standing_high.yaml](../../knowledge_base/auto_tuning_strategies/standing_high/standing_high.yaml)
-- standing_high_with_experience 调优策略配置：[standing_high_with_experience.yaml](../../knowledge_base/auto_tuning_strategies/standing_high_with_experience/standing_high_with_experience.yaml)
-- binary_fallback 调优策略配置：[binary_fallback.yaml](../../knowledge_base/auto_tuning_strategies/binary_fallback/binary_fallback.yaml)
+- standing_high 调优策略配置：[standing_high.yaml](../../knowledge_base/tuning_strategies/standing_high/standing_high.yaml)
+- standing_high_with_experience 调优策略配置：[standing_high_with_experience.yaml](../../knowledge_base/tuning_strategies/standing_high_with_experience/standing_high_with_experience.yaml)
+- binary_fallback 调优策略配置：[binary_fallback.yaml](../../knowledge_base/tuning_strategies/binary_fallback/binary_fallback.yaml)
