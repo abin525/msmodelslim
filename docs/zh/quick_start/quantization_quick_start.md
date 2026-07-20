@@ -88,15 +88,11 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 在容器内执行以下命令：
 
 ```bash
-python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
-  install --only-binary=:all: \
-  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
+pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: \
   "torch==2.9.0+cpu" "torchvision==0.24.0" "torchaudio==2.9.0" \
   --find-links https://mirrors.aliyun.com/pytorch-wheels/cpu
-python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
-  install --only-binary=:all: \
-  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
-  "torch-npu==2.9.0.post2"
+pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: "torch-npu==2.9.0.post2"
+pip install modelscope
 pip install transformers==5.2.0
 pip install https://ascend-package.obs.cn-north-4.myhuaweicloud.com/mindstudio_version/26.1.0/B091/x86_64/msmodelslim-26.1.0-py3-none-any.whl
 ```
@@ -118,7 +114,6 @@ python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is un
 #### 2.2.1 准备模型
 
 ```bash
-pip install modelscope
 modelscope download --model ~/model/Qwen/Qwen3.6-27B
 ```
 
@@ -138,8 +133,6 @@ msmodelslim quant --model_path ~/model/Qwen/Qwen3.6-27B --save_path ~/quant_outp
 #### 2.2.3 量化结果输出
 
 量化完成后，在保存路径目录下会生成量化权重及相关配置文件。不同量化方式的输出文件略有差异，分别说明如下：
-
-### 4.1 一键量化输出目录
 
 ```tex
 ├── config.json                          # 原始模型配置文件
@@ -161,6 +154,9 @@ msmodelslim quant --model_path ~/model/Qwen/Qwen3.6-27B --save_path ~/quant_outp
 
 ### 2.3 量化结果验证
 
+使用vllm来部署量化模型
+
+
 #### 2.3.1 安装vllm
 
 ##### 2.3.1.1 安装系统运行依赖
@@ -169,8 +165,7 @@ msmodelslim quant --model_path ~/model/Qwen/Qwen3.6-27B --save_path ~/quant_outp
 dnf install -y clang numactl jemalloc
 ```
 
-
-##### Step 4：安装 vLLM 和 vllm-ascend 核心包（不装依赖）
+##### 2.3.1.2 安装 vLLM 和 vllm-ascend
 
 ```bash
 python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
@@ -187,7 +182,7 @@ python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout
 - `vllm-ascend` 是华为维护的插件包，将 vLLM 的推理后端从 CUDA 替换为 Ascend NPU（通过注册自定义 ModelRunner、Attention backend 等）。
 
 
-##### 2.3.1.2 根据 wheel 元数据自动安装其余依赖
+**根据 wheel 元数据自动安装其余依赖**
 
 先运行以下 Python 脚本，从 `vllm` 和 `vllm-ascend` 的 `METADATA` 中提取依赖列表，过滤掉不兼容的包，生成 `requirements.txt`：
 
@@ -253,7 +248,7 @@ python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout
 - `modelscope`：模型下载工具，vLLM 的模型加载器会调用它从 ModelScope 拉取模型权重。
 
 
-##### 2.3.1.3 用 triton-ascend 替换标准 Triton
+##### 2.3.1.3 安装triton：用 triton-ascend 替换标准 Triton
 
 ```bash
 python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
@@ -305,16 +300,6 @@ PY
 - `source set_env.sh` 将 CANN 的 `LD_LIBRARY_PATH`、`PYTHONPATH`、`ASCEND_HOME_PATH` 等注入当前 shell，`torch_npu` 在 `import` 时会通过 `LD_LIBRARY_PATH` 查找 `libascendcl.so` 等运行时库。
 - 版本校验确保没有因依赖解析导致某个包被意外升级/降级。`torch==2.9.0+cpu` 的 `+cpu` 后缀尤其重要——如果装成了 `2.9.0`（无后缀），说明可能拉到了带 CUDA 依赖的版本。
 
-
-
-
-
-
-
-
-
-
-
 #### 2.3.2 启动服务
 
 在 Ascend 设备上使用 vllm-ascend 提供在线服务时，可执行：
@@ -352,5 +337,195 @@ curl http://localhost:8000/v1/completions \
 - `model` 字段需要与 `--served-model-name` 保持一致。
 - 推理时仅需指定量化后模型目录，无需再传入原始浮点权重。
 
+## 3. 附录 A：内网环境无公网访问权限的应对方案
+
+### 3.1 Docker 镜像在隔离内网的获取方法
+
+**方案一：配置 Docker 代理直接拉取**
+
+适用于大多数 Linux 发行版且 Docker 版本 ≥ 18.0 的环境（不保证所有场景兼容）。若遇异常，请结合实际情况调整。
+
+编辑 Docker 服务代理配置文件 `/etc/systemd/system/docker.service.d/http-proxy.conf`，内容示例如下（请根据实际环境替换用户名、密码、代理地址及端口）：
+
+```text
+[Service]
+Environment="HTTP_PROXY=http://username:password@proxy.example.com:8080"
+Environment="HTTPS_PROXY=http://username:password@proxy.example.com:8080"
+Environment="NO_PROXY=localhost,127.0.0.1,.example.com"
+```
+
+保存后重载并重启 Docker 服务：
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart docker
+```
+
+随后即可正常执行 `docker pull`。
+
+**方案二：离线导入 CANN 镜像**
+
+如果代理方案不可行，请先在内网 NPU 服务器上执行 [第 2.1.2 节](#212-宿主机自动识别并配置镜像环境变量)，并记录 `MY_STUDY_VAR_CANN_IMAGE` 的完整值。然后登录一台具备公网访问能力且 CPU 架构相同的中转机，将下方 `CANN_IMAGE` 的值替换为刚才记录的镜像地址并执行命令：
+
+```bash
+CANN_IMAGE='完整镜像地址'
+docker pull "${CANN_IMAGE}"
+docker save -o cann.tar "${CANN_IMAGE}"
+```
+
+将 `cann.tar` 通过 U 盘等方式传输至内网服务器后，在内网服务器执行以下命令加载：
+
+```bash
+docker load -i cann.tar
+docker images | grep cann
+```
+
+加载完成后，继续完成 [第 3.2 节](#32-传输容器启动脚本)，再返回 [第 2.1.5 节](#215-宿主机启动容器) 启动容器。如果已切换宿主机 Shell，请重新执行第 2.1.2 节中的命令以恢复镜像环境变量。
+
+### 3.2 传输容器启动脚本
+
+在可访问当前网页的浏览器中输入如下链接，下载 `ctr_in.py` 脚本文件，并将其手动复制至内网服务器的 `~/` 目录：
+
+```text
+https://inst.obs.cn-north-4.myhuaweicloud.com/env/ctr_in.py
+```
+
+复制完成后，在内网服务器的宿主机上执行：
+
+```bash
+cd ~
+chmod +x ctr_in.py
+ls -l ctr_in.py
+```
+
+确认 `ctr_in.py` 存在且具有执行权限后，返回 [第 2.1.5 节](#215-宿主机启动容器) 启动容器。
+
+### 3.3 离线安装 Python 依赖
+
+优先使用内网 pip 源安装依赖。若没有可用的内网软件源，请在具备公网访问能力、与内网 NPU 服务器的 CPU 架构和 Python 版本均相同的中转环境中，按以下方式下载所需安装包：
+
+```bash
+mkdir -p offline_wheels
+python3 -m pip download xxx --dest offline_wheels
+```
+
+将 `offline_wheels` 目录传输到内网服务器并复制到容器的用户主目录，然后在容器内执行：
+
+```bash
+pip3 install --no-index --find-links="${HOME}/offline_wheels" xxx
+```
+
+安装完成后，返回 [第 2.1.7 节](#217-容器内检查环境安装正确性) 执行验证命令，无需再次执行联网安装命令。
+
+## 4. 附录 B：离线推理
+
+如果希望在 Python 脚本中直接加载量化后模型进行离线推理，可以使用 vllm-ascend 的 `LLM` 接口：
+
+```python
+from vllm import LLM, SamplingParams
+
+prompts = [
+    "Hello, my name is",
+    "The future of AI is",
+]
+
+sampling_params = SamplingParams(
+    temperature=0.6,
+    top_p=0.95,
+    top_k=40,
+)
+
+llm = LLM(
+    model="/home/models/Qwen2.5-7B-w8a8",  # msModelSlim 量化输出目录
+    max_model_len=4096,
+    quantization="ascend",                # 启用 Ascend 量化推理
+)
+
+outputs = llm.generate(prompts, sampling_params)
+for output in outputs:
+    prompt = output.prompt
+    generated_text = output.outputs[0].text
+    print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
+```
+
+要点说明：
+
+- `model` 依然指向量化后权重所在目录。
+- `quantization="ascend"` 必须显式设置，以启用 Ascend 量化推理路径。
+- 其余采样参数可根据业务调整。
+
+## 5. 常见问题（FAQ）
+
+### 5.1 退出容器后如何重新进入？
+
+在宿主机上选择以下任一方法重新进入容器：
+
+**方法一（推荐）：使用容器启动脚本**
+
+```bash
+~/ctr_in.py
+```
+
+根据提示选择目标容器；若仅有一个可进入的容器，脚本会自动进入该容器。
+
+**方法二：使用 Docker 原生命令**
+
+```bash
+docker exec -it alice_YYMMDD_HHMMSS bash
+```
+
+请将 `alice_YYMMDD_HHMMSS` 替换为实际容器名称。可先执行 `docker ps` 查看正在运行的容器及其名称。
+
+### 5.2 执行 Docker 命令时提示 permission denied 如何处理？
+
+当前用户可能未加入 Docker 用户组。可使用 root 权限在宿主机执行：
+
+```bash
+sudo usermod -aG docker "${USER}"
+```
+
+执行后需退出当前用户会话并重新登录，或执行以下命令使用户组变更立即生效：
+
+```bash
+newgrp docker
+```
+
+完成后执行 `docker ps` 验证 Docker 命令是否可正常使用。不建议以 root 用户身份进行日常操作。Docker 用户组具有较高的系统权限，请仅将可信用户加入该用户组。
+
+### 5.3 TensorBoard 端口被防火墙拦截时如何访问？
+
+当服务器防火墙限制直接访问 TensorBoard 端口时，可使用 **VS Code 端口转发** 或 **SSH 本地端口转发**。这两种方式仅需 SSH 端口连通，无需额外开放 6006 端口。
+
+#### 方法一：VS Code 端口转发（推荐）
+
+若已使用 VS Code Remote-SSH 连接服务器，可通过图形化界面快速完成端口映射：
+
+1. 中止上面启动的 TensorBoard 进程，改为在 VS Code 远程终端中启动 TensorBoard：
+
+    ```bash
+    tensorboard --logdir "${HOME}/graph_visualize_output" --bind_all
+    ```
+
+2. VS Code 通常会自动检测终端中的端口监听信息并在右下角弹出提示，直接点击链接即可访问；
+3. 若没有弹出提示，也可以点击 VS Code 底部面板的 **“端口 (Ports)”** 选项卡，选择 **“转发端口”**，输入 `6006` 并确认；
+4. 转发成功后，点击列表中生成的 **“本地地址”** 链接（如 `http://localhost:6006`），即可在本地浏览器中直接访问。
+
+#### 方法二：SSH 命令行端口转发
+
+若未使用 VS Code，可通过原生 SSH 命令建立隧道：
+
+1. 在本地终端（Windows PowerShell / CMD / Linux / macOS）执行以下命令，按提示输入密码：
+
+    ```bash
+    ssh -L 6006:localhost:6006 your_username@192.168.1.1
+    ```
+
+    > 请将 `your_username` 和 `192.168.1.1` 替换为实际的用户名和服务器 IP，并保持该 SSH 会话处于连接状态。
+
+2. 在本地浏览器中打开：
+
+    ```text
+    http://localhost:6006/
+    ```
 
 
