@@ -25,7 +25,7 @@
 1. git clone msmodelslim代码。
 
    ```shell
-   git clone https://gitcode.com/Ascend/msmodelslim.git
+   git clone https://gitcode.com/Ascend/msmodelslim.git -b 26.1.0
    ```
 
 2. 进入到msmodelslim目录并运行安装脚本。
@@ -90,7 +90,7 @@ msmodelslim --help
 1. 下载脚本。
 
    ```bash
-   curl -O https://inst.obs.cn-north-4.myhuaweicloud.com/26.0.0/ms_install.py
+   curl -O https://inst.obs.cn-north-4.myhuaweicloud.com/26.1.0/ms_install.py
    ```
 
    > [!NOTE]
