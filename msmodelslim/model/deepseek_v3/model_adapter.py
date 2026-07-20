@@ -42,7 +42,12 @@ from msmodelslim import ir as qir
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
-from msmodelslim.model.common.layer_wise_forward import generated_decoder_layer_visit_func, TransformersForwardBreak
+from msmodelslim.model.common.layer_wise_forward import TransformersForwardBreak
+from msmodelslim.model.common.lossless_check import (
+    LOSSLESS_CHECK_MTP_REQUEST,
+    LosslessCheckAdapterMixin,
+    LosslessCheckCallableBoundary,
+)
 from msmodelslim.model.common.utils import _get_expert_range
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
@@ -79,6 +84,7 @@ def default_dtype(dtype):
 @logger_setter("msmodelslim.model.deepseek_v3")
 # pylint: disable=too-many-ancestors
 class DeepSeekV3ModelAdapter(
+    LosslessCheckAdapterMixin,
     DefaultModelAdapter,
     AttentionAnalysisInterface,
     ModelInfoInterface,  # support naive quantization
@@ -136,7 +142,17 @@ class DeepSeekV3ModelAdapter(
         return self._get_tokenized_data(dataset, device)
 
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
-        return generated_decoder_layer_visit_func(model, transformer_blocks=self.generate_decoder_layer(model))
+        final_layer_name = f'model.layers.{self.config.num_hidden_layers - 1}'
+        for name, block in self.generate_decoder_layer(model):
+            if name == final_layer_name and self.is_lossless_check_requests_enabled():
+                yield ProcessRequest(
+                    LOSSLESS_CHECK_MTP_REQUEST,
+                    self._build_lossless_check_mtp_boundary(model, name, block),
+                    tuple(),
+                    {},
+                )
+            else:
+                yield ProcessRequest(name, block, tuple(), {})
 
     # pylint: disable=duplicate-code
     def generate_model_forward(
@@ -185,10 +201,52 @@ class DeepSeekV3ModelAdapter(
         for name, block in self.generate_decoder_layer(model):
             args, kwargs = current_inputs
             if name == f'model.layers.{self.config.num_hidden_layers - 1}':
-                args, kwargs = self.mtp_preprocess(model, mtp_decoder=block, inputs=inputs, args=args, kwargs=kwargs)
-            outputs = yield ProcessRequest(name, block, args, kwargs)
+                if self.is_lossless_check_requests_enabled():
+                    outputs = yield ProcessRequest(
+                        LOSSLESS_CHECK_MTP_REQUEST,
+                        self._build_lossless_check_mtp_boundary(model, name, block),
+                        (args, kwargs, inputs),
+                        {},
+                    )
+                else:
+                    args, kwargs = self.mtp_preprocess(
+                        model,
+                        mtp_decoder=block,
+                        inputs=inputs,
+                        args=args,
+                        kwargs=kwargs,
+                    )
+                    outputs = yield ProcessRequest(name, block, args, kwargs)
+            else:
+                outputs = yield ProcessRequest(name, block, args, kwargs)
             hidden_states = outputs[0]
             current_inputs = ((hidden_states,), current_inputs[1])
+
+    def _build_lossless_check_mtp_boundary(
+        self,
+        model: nn.Module,
+        layer_name: str,
+        mtp_decoder: nn.Module,
+    ) -> LosslessCheckCallableBoundary:
+        def forward(layer_args, layer_kwargs, inputs):
+            mtp_args, mtp_kwargs = self.mtp_preprocess(
+                model,
+                mtp_decoder=mtp_decoder,
+                inputs=inputs,
+                args=layer_args,
+                kwargs=layer_kwargs,
+            )
+            return mtp_decoder(*mtp_args, **mtp_kwargs)
+
+        return LosslessCheckCallableBoundary(
+            {
+                "model.norm": model.model.norm,
+                "lm_head": model.lm_head,
+                layer_name: mtp_decoder,
+            },
+            forward,
+            output_space="hidden",
+        )
 
     def mtp_preprocess(
         self,
