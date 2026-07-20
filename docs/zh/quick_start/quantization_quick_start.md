@@ -95,9 +95,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 在容器内执行以下命令：
 
 ```bash
-pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: \
-  "torch==2.9.0+cpu" "torchvision==0.24.0" "torchaudio==2.9.0" \
-  --find-links https://mirrors.aliyun.com/pytorch-wheels/cpu
+pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: "torch==2.9.0+cpu" "torchvision==0.24.0" "torchaudio==2.9.0" --find-links https://mirrors.aliyun.com/pytorch-wheels/cpu
 pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: "torch-npu==2.9.0.post2"
 pip install modelscope
 pip install transformers==5.2.0
@@ -139,24 +137,42 @@ msmodelslim quant --model_path ~/model/Qwen/Qwen3.6-27B --save_path ~/quant_outp
 
 #### 2.2.3 量化结果输出
 
-量化完成后，在保存路径目录下会生成量化权重及相关配置文件。不同量化方式的输出文件略有差异，分别说明如下：
+量化完成后，在保存路径目录下会生成量化权重及相关配置文件。
 
-```tex
-├── config.json                          # 原始模型配置文件
-├── generation_config.json               # 原始生成配置文件
-├── quant_model_description.json         # 量化权重描述文件
-├── quant_model_weight_w8a8.safetensors  # 量化权重文件
-├── tokenizer_config.json                # 原始分词器配置文件
-├── tokenizer.json                       # 原始分词器词汇表
-├── {model_type}_best_practice.yaml      # 量化配置协议文件
-└── vocab.json                           # 原始词汇映射文件（部分模型）
+对比一下大小：
+
+```bash
+du -sh ~/model/Qwen/Qwen3.6-27B
+du -sh ~/quant_output
+```
+
+可以看到量化权重文件大小比原始权重文件由50+G降为30+G，说明模型已量化成功。
+
+生成的量化模型目录中的文件分别说明如下（不同模型可能略不同，仅供参考）：
+
+```text
+|-- Qwen3.6-27B_best_practice.yaml                      # 量化配置协议文件
+|-- chat_template.jinja                                 # 原始对话模板文件
+|-- config.json                                         # 原始模型配置文件
+|-- configuration.json                                  # 原始模型框架配置文件
+|-- generation_config.json                              # 原始生成配置文件
+|-- merges.txt                                          # 原始 BPE 合并规则文件
+|-- preprocessor_config.json                            # 原始预处理器配置文件
+|-- quant_model_description.json                        # 量化权重描述文件
+|-- quant_model_weights-00001-of-00009.safetensors      # 量化权重文件
+|-- quant_model_weights-00002-of-00009.safetensors      # 量化权重文件
+|-- quant_model_weights.safetensors.index.json          # 量化权重分片索引文件
+|-- tokenizer.json                                      # 原始分词器词汇表
+|-- tokenizer_config.json                               # 原始分词器配置文件
+|-- video_preprocessor_config.json                      # 原始视频预处理器配置文件（多模态模型）
+`-- vocab.json                                          # 原始词汇映射文件（部分模型）
 ```
 
 文件说明
 
 - `quant_model_description.json`（或 `quant_model_description_{quant_type}.json`）- 包含量化参数和配置信息，描述了每个权重的量化类型（W8A8、FLOAT 等）
 - `quant_model_weight_{quant_type}.safetensors` - 实际的量化模型权重文件
-- `{model_type}_best_practice.yaml`（仅一键量化生成）- 记录本次量化所使用的完整配置信息，可用于复现该量化权重
+- `{model_type}_best_practice.yaml` - 记录本次量化所使用的完整配置信息，可用于复现该量化权重
 - 其他文件为模型推理所需的配置和词汇表文件，来自原始浮点目录
 
 ### 2.3 量化结果验证
