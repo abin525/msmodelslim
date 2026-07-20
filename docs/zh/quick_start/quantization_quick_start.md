@@ -2,65 +2,132 @@
 
 ## 1. 概述
 
-msModelSlim 提供了两种量化方式：**一键量化（V1）**和**传统量化（V0）**。
-
-- **一键量化（V1）**：面向零基础用户，通过命令行方式快速完成量化，具备“开箱即用”的特性。系统会自动匹配最佳实践配置，用户只需指定必要参数即可；此外也支持自定义精细化混合量化策略，灵活性高。
-- **传统量化（V0）**：通过 Python 脚本方式执行量化，在泛化性、可读性等方面均低于一键量化，已停止演进，通常用于一键量化尚未支持的模型。
-
 下面将以 Qwen2.5-7B-Instruct 为例完成量化并基于vllm-ascend完成一次推理。
 
-## 2. 环境准备
 
-### 2.1 镜像准备
+## 2. 操作步骤
 
-vllm-ascend 提供用于部署的 Docker 镜像，可以从镜像仓库[ascend/vllm-ascend](https://quay.io/repository/ascend/vllm-ascend?tab=tags)拉取预构建镜像，具体参考[vllm-ascend 快速入门](https://docs.vllm.ai/projects/ascend/en/latest/)。
+### 2.1 环境准备（必做）
 
-### 2.2 镜像内安装 msModelSlim
+🛑 **本节为强制前置步骤！跳过本节可能导致后续多项操作失败。**
 
-安装命令具体参考《[msModelSlim安装指导](../install_guide/install_guide.md)》
+本教程**仅支持**在标准化 CANN 容器中执行，不支持直接在裸机、虚拟机或其他非标准容器环境中执行。
 
-### 2.3 下载大模型原始浮点权重
+#### 2.1.1 前置条件
 
-以 Qwen2.5-7B-Instruct 为例，可前往 [Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct) 获取原始模型权重。
+开始前，请确认服务器满足以下要求：
 
-### 2.4 安装其他依赖（与模型相关，参考huggingface Model card）
+| 项目 | 要求 | 验证方法 |
+| --- | --- | --- |
+| **硬件算力** | Linux 服务器配备至少 1 张 NPU 卡，驱动与固件已安装 | 执行 `npu-smi info`，确认 NPU 卡状态正常 |
+| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0） | 执行 `docker ps`，无报错即表示服务正常启动 |
+| **脚本执行** | 宿主机已安装 Python 3 | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
+| **网络通信** | 已安装 curl（任意版本） | 执行 `curl -V`，有版本信息输出即表示已安装 |
 
-```shell
-pip install transformers==4.43.1
-```
+> 👉 确认前置条件满足后，若环境具备公网访问能力，本章 NPU 侧命令可全程直接 **Copy/Paste** 执行，无需手动输入或拼接，以避免因输入错误导致命令执行失败。
 
-### 2.5 准备校准数据
+#### 2.1.2 宿主机：自动识别并配置镜像环境变量
 
-传统量化方式需要准备校准数据文件（`.jsonl` 格式），用于量化过程中的校准。示例数据文件位于 [`example/common/`](../../../example/common/) 目录下，如 [`boolq.jsonl`](../../../example/common/boolq.jsonl)、[`teacher_qualification.jsonl`](../../../example/common/teacher_qualification.jsonl) 等。
-
-## 3. 量化方式选择
-
-### 3.1 方式一：一键量化（推荐）
-
-一键量化通过命令行方式启动，系统会自动匹配最佳实践配置。
-
-#### 3.1.1 命令格式
+在宿主机执行以下命令（该命令依次完成：读取 NPU PCI ID，匹配镜像版本，写入环境变量供后续流程使用）：
 
 ```bash
-msmodelslim quant [ARGS]
+source /dev/stdin <<< "$(dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | head -n1 | cut -d: -f2); case "$dev_id" in 'd500' ) echo "export MY_STUDY_VAR_CANN_IMAGE=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.0.0-310p-openeuler24.03-py3.11-devel; export MY_CHIP_NAME=310P";; 'd802' ) echo "export MY_STUDY_VAR_CANN_IMAGE=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.0.0-910b-openeuler24.03-py3.11-devel; export MY_CHIP_NAME=910B";; 'd803' ) echo "export MY_STUDY_VAR_CANN_IMAGE=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.0.0-a3-openeuler24.03-py3.11-devel; export MY_CHIP_NAME=A3";; 'd806' ) echo "export MY_STUDY_VAR_CANN_IMAGE=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.0.0-950-openeuler24.03-py3.11-devel; export MY_CHIP_NAME=950";; * ) echo "unset MY_STUDY_VAR_CANN_IMAGE MY_CHIP_NAME; echo >&2; echo -e '\033[31m[FAIL] Get device ID: $dev_id. Learning is not supported in the current environment.\033[0m' >&2";; esac)"
+[ -n "$MY_STUDY_VAR_CANN_IMAGE" ] && echo -e "\e[32m[PASS] Successfully identified chip [$MY_CHIP_NAME] and auto-selected image:\n    $MY_STUDY_VAR_CANN_IMAGE\e[0m"
 ```
 
-#### 3.1.2 参数说明
+> [!NOTE]说明
+>
+> **命令原理**
+>
+> 通过 `lspci` 获取 NPU 的 PCI ID，自动匹配 CANN 官方镜像，并将镜像地址赋给环境变量 `MY_STUDY_VAR_CANN_IMAGE`，供后续使用。  
+> 所有镜像均来自华为云 AscendHub 上发布的 CANN 官方镜像。如需了解镜像详情，请参阅 [CANN 官方镜像仓库](https://www.hiascend.com/developer/ascendhub/detail/17da20d1c2b6493cb38765adeba85884)。
 
-参数说明可以参考《[一键量化参数说明](../user_guide/feature_guide/quick_quantization_v1/usage.md#32-参数说明)》
+若命令执行后输出 `[PASS]`，则表示执行成功；若输出 `[FAIL]`，可能原因如下：
 
-**说明：**
+1. 硬件不在本教程支持范围内：本学习环境仅支持昇腾 310P、A2、A3 及 950 系列产品，请切换至兼容的硬件环境后重试；
+2. 底层环境异常：未安装 `lspci`，或当前用户无法通过 `lspci -n -D` 查询 NPU PCI ID，请联系环境管理员确认底层环境。
 
-- 最佳实践库中的配置文件放在 `msmodelslim/lab_practice` 中。
-- 若最佳实践库中未匹配到符合条件的最优配置，系统将依据预设规则为你推荐其他可用配置，并向你确认是否使用该推荐配置继续量化。
-- 如果需要打印量化运行日志，可通过环境变量 `MSMODELSLIM_LOG_LEVEL` 进行设置，可选值为 `INFO`（默认）或 `DEBUG`。
+#### 2.1.3 宿主机：拉取镜像
 
-#### 3.1.3 使用示例
-
-使用一键量化功能量化 Qwen2.5-7B-Instruct 模型，量化方式采用 w8a8：
+在宿主机执行：
 
 ```bash
-msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device npu --model_type Qwen2.5-7B-Instruct --quant_type w8a8 --trust_remote_code True
+docker pull ${MY_STUDY_VAR_CANN_IMAGE}
+```
+
+若因处于企业内网导致拉取失败，请参考 [第 3.1 节](#31-docker-镜像在隔离内网的获取方法) 的解决方案。
+
+#### 2.1.4 宿主机：下载容器启动脚本
+
+在宿主机执行：
+
+```bash
+cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ctr_in.py && chmod +x ctr_in.py
+```
+
+若因网络限制无法下载，请参考 [第 3.2 节](#32-传输容器启动脚本) 的解决方案。
+
+#### 2.1.5 宿主机：启动容器
+
+在宿主机执行以下命令，并根据终端提示确认容器创建信息：
+
+```bash
+~/ctr_in.py ${MY_STUDY_VAR_CANN_IMAGE}
+```
+
+**预期结果**：终端显示类似以下的 root Shell 提示符，表示容器已成功启动并进入容器：
+
+```text
+[root@xxxxxx ~]#
+```
+
+若提示错误或出现容器选择界面，请返回 [第 2.1.2 节](#212-宿主机自动识别并配置镜像环境变量)，确认命令输出 `[PASS]`，再重新启动容器。
+
+#### 2.1.6 容器内：安装 Python 依赖和 msProbe
+
+在容器内执行以下命令：
+
+```bash
+python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
+  install --only-binary=:all: \
+  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
+  "torch==2.9.0+cpu" "torchvision==0.24.0" "torchaudio==2.9.0" \
+  --find-links https://mirrors.aliyun.com/pytorch-wheels/cpu
+python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
+  install --only-binary=:all: \
+  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
+  "torch-npu==2.9.0.post2"
+pip install transformers==5.2.0
+pip install https://ascend-package.obs.cn-north-4.myhuaweicloud.com/mindstudio_version/26.1.0/B091/x86_64/msmodelslim-26.1.0-py3-none-any.whl
+```
+
+若因处于企业内网导致安装失败，请参考 [第 3.3 节](#33-离线安装-python-依赖) 的解决方案。
+
+#### 2.1.7 容器内：检查环境安装正确性
+
+安装完成后执行环境检查命令：
+
+```bash
+python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is unavailable"; print("PyTorch:", torch.__version__)' && msmodelslim --help >/dev/null && echo -e "\e[32m[PASS] NPU environment check passed.\e[0m"
+```
+
+若显示 `[PASS]`，表示 NPU 环境、Python 依赖、msProbe 和 TensorBoard 均已正常配置，可以继续进行下一步操作。
+
+### 2.2 量化
+
+#### 2.2.1 准备模型
+
+```bash
+pip install modelscope
+modelscope download --model ~/model/Qwen/Qwen3.6-27B
+```
+
+#### 2.2.2 模型量化
+
+使用一键量化功能量化模型，系统会自动匹配最佳实践配置，量化方式采用 w8a8：
+
+```bash
+msmodelslim quant --model_path ~/model/Qwen/Qwen3.6-27B --save_path ~/quant_output --device npu:0 --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True 
 ```
 
 其中：
@@ -68,71 +135,7 @@ msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device n
 - `${MODEL_PATH}` 为 Qwen2.5-7B-Instruct 原始浮点权重路径
 - `${SAVE_PATH}` 为用户自定义的量化权重保存路径
 
-### 3.2 方式二：传统量化（Python 脚本方式）
-
-传统量化通过 Python 脚本执行。
-
-#### 3.2.1 命令格式
-
-不同模型有对应的量化脚本，以 Qwen 模型为例：
-
-```bash
-python3 example/Qwen/quant_qwen.py [ARGS]
-```
-
-#### 3.2.2 主要参数说明
-
-| 参数名称 | 解释 | 是否可选 | 说明 |
-|---------|------|---------|------|
-| `model_path` | 模型路径 | 必选 | 原始浮点模型权重路径 |
-| `save_directory` | 量化权重保存路径 | 必选 | 量化后权重的保存目录 |
-| `calib_file` | 校准数据文件 | 可选 | 校准数据文件路径（`.jsonl` 格式），默认使用 `example/common/teacher_qualification.jsonl` |
-| `w_bit` | 权重量化位数 | 可选 | 默认值：8。大模型量化场景下，可配置为 8 或 16；稀疏量化场景下，需配置为 4 |
-| `a_bit` | 激活值量化位数 | 可选 | 默认值：8。大模型量化场景下，可配置为 8 或 16；稀疏量化场景下，需配置为 8 |
-| `device_type` | 设备类型 | 可选 | 默认值：`cpu`。可选值：`cpu`、`npu` |
-| `act_method` | 激活值量化方法 | 可选 | 默认值：1。1 代表 min-max 量化方式；2 代表 histogram 量化方式；3 代表自动混合量化方式（推荐） |
-| `anti_method` | 离群值抑制方法 | 可选 | 可选值：`m1`（SmoothQuant）、`m2`（SmoothQuant 加强版）、`m3`（AWQ）、`m4`（smooth 优化）、`m5`（CBQ）、`m6`（Flex smooth） |
-| `model_type` | 模型类型 | 可选 | 对于 Qwen 模型，可选值：`qwen1`、`qwen1.5`、`qwen2`、`qwen2.5`、`qwen3`，默认值：`qwen2` |
-| `trust_remote_code` | 是否信任自定义代码 | 可选 | 默认值：`False` |
-
-**更多参数：** 传统量化支持更多高级参数，如 `disable_names`（手动回退的量化层）、`fraction`（稀疏量化异常值占比）、`use_kvcache_quant`（KV Cache 量化）等。详细参数说明请参考各模型目录下的 README.md 文件。
-
-#### 3.2.3 使用示例
-
-**示例 1：Qwen2.5-7B-Instruct W8A8 量化**
-
-> **注意：** 传统量化方式需要**通过源码安装 msModelSlim**。执行以下命令克隆代码并进入源码目录：
->
-> ```bash
-> git clone https://gitcode.com/Ascend/msmodelslim.git
-> cd msmodelslim
-> ```
-
-进入源码目录后，执行量化脚本：
-
-```bash
-python3 example/Qwen/quant_qwen.py \
-    --model_path ${MODEL_PATH} \
-    --save_directory ${SAVE_PATH} \
-    --calib_file example/common/boolq.jsonl \
-    --w_bit 8 \
-    --a_bit 8 \
-    --device_type npu \
-    --trust_remote_code True
-```
-
-**说明：**
-
-- 不同模型的量化脚本位于 [`example/`](../../../example/) 目录下对应的模型子目录中，如 [`example/Qwen/quant_qwen.py`](../../../example/Qwen/quant_qwen.py)、[`example/Llama/quant_llama.py`](../../../example/Llama/quant_llama.py) 等。
-- 各模型的具体量化参数和最佳实践请参考对应模型目录下的 README.md 文件。
-- 如果需要使用 NPU 多卡量化，请先配置环境变量：
-
-  ```shell
-  export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
-  export PYTORCH_NPU_ALLOC_CONF=expandable_segments:False
-  ```
-
-## 4. 量化结果输出
+#### 2.2.3 量化结果输出
 
 量化完成后，在保存路径目录下会生成量化权重及相关配置文件。不同量化方式的输出文件略有差异，分别说明如下：
 
@@ -149,45 +152,170 @@ python3 example/Qwen/quant_qwen.py \
 └── vocab.json                           # 原始词汇映射文件（部分模型）
 ```
 
-### 4.2 传统量化输出目录
-
-```tex
-├── config.json                          # 原始模型配置文件
-├── generation_config.json               # 原始生成配置文件
-├── quant_model_description.json         # 量化权重描述文件
-├── quant_model_weight_w8a8.safetensors  # 量化权重文件
-├── tokenizer_config.json                # 原始分词器配置文件
-└── tokenizer.json                       # 原始分词器词汇表
-```
-
->[!NOTE]
->
->传统量化方式不会生成 `best_practice.yaml` 文件，其他文件内容与一键量化基本一致。
-
-### 4.3 文件说明
+文件说明
 
 - `quant_model_description.json`（或 `quant_model_description_{quant_type}.json`）- 包含量化参数和配置信息，描述了每个权重的量化类型（W8A8、FLOAT 等）
 - `quant_model_weight_{quant_type}.safetensors` - 实际的量化模型权重文件
 - `{model_type}_best_practice.yaml`（仅一键量化生成）- 记录本次量化所使用的完整配置信息，可用于复现该量化权重
 - 其他文件为模型推理所需的配置和词汇表文件，来自原始浮点目录
 
-## 5. 量化后权重的使用
+### 2.3 量化结果验证
 
-量化完成后，您可以使用生成的量化权重进行推理。根据不同的推理框架，使用方法如下：
+#### 2.3.1 安装vllm
 
-### 5.1 在 vllm-ascend 中使用
-
-可参考 vllm-ascend 官方文档 [Qwen3-32B-W4A4 教程](https://docs.vllm.ai/projects/ascend/zh-cn/v0.18.0/tutorials/models/Qwen3-32B-W4A4.html)运行 Docker 容器。
-
-#### 5.1.1 环境准备与模型目录结构
-
-假设您已经参考前文使用 msModelSlim 完成了 Qwen2.5-7B-Instruct 的 W8A8 量化，量化后权重保存路径为：
+##### 2.3.1.1 安装系统运行依赖
 
 ```bash
-SAVE_PATH=/home/models/Qwen2.5-7B-w8a8
+dnf install -y clang numactl jemalloc
 ```
 
-#### 5.1.2 单卡在线服务部署
+
+##### Step 4：安装 vLLM 和 vllm-ascend 核心包（不装依赖）
+
+```bash
+python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
+  install --only-binary=:all: \
+  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
+  --no-deps \
+  "vllm==0.18.0" "vllm-ascend==0.18.0"
+```
+
+**原理：**
+
+- `--no-deps` 是关键：vLLM 的 wheel 元数据中声明了 `triton`（x86_64 only）等与 aarch64/Ascend 不兼容的依赖。如果让 pip 自动解析，会拉入错误的包。
+- 先装包骨架，下一步再根据元数据**手动筛选**安装剩余依赖。
+- `vllm-ascend` 是华为维护的插件包，将 vLLM 的推理后端从 CUDA 替换为 Ascend NPU（通过注册自定义 ModelRunner、Attention backend 等）。
+
+
+##### 2.3.1.2 根据 wheel 元数据自动安装其余依赖
+
+先运行以下 Python 脚本，从 `vllm` 和 `vllm-ascend` 的 `METADATA` 中提取依赖列表，过滤掉不兼容的包，生成 `requirements.txt`：
+
+```bash
+python3 - <<'PY'
+from importlib.metadata import requires
+try:
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+except ImportError:
+    from pip._vendor.packaging.requirements import Requirement
+    from pip._vendor.packaging.utils import canonicalize_name
+import sys
+
+blocked = {
+    "arctic-inference",
+    "torch", "torch-npu", "torchvision", "torchaudio",
+    "triton", "triton-ascend", "vllm", "vllm-ascend",
+}
+selected = []
+for package in ("vllm", "vllm-ascend"):
+    for raw in requires(package) or ():
+        req = Requirement(raw)
+        name = canonicalize_name(req.name)
+        if name in blocked:
+            continue
+        if req.marker and not req.marker.evaluate({"extra": "audio"}):
+            continue
+        # 通用 vLLM 与 Ascend wheel 的 OpenCV 约束冲突，采用 Ascend 定义
+        if package == "vllm" and name == "opencv-python-headless":
+            continue
+        selected.append(str(req))
+
+with open("/tmp/vllm_deps.txt", "w", encoding="utf-8") as f:
+    f.write("\n".join(dict.fromkeys(selected)) + "\n")
+PY
+```
+
+然后安装这些依赖：
+
+```bash
+python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
+  install --only-binary=:all: \
+  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
+  -r /tmp/vllm_deps.txt
+
+python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
+  install --only-binary=:all: \
+  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
+  modelscope
+```
+
+**原理：**
+
+- `importlib.metadata.requires()` 读取已安装 wheel 的 `METADATA` 文件中的 `Requires-Dist` 字段，这是 pip 解析依赖的同一数据源。
+- **blocked 集合**排除的包：
+  - `torch*`：已在 Step 2/3 手动安装，避免 pip 覆盖为 CUDA 版本。
+  - `triton` / `triton-ascend`：标准 triton 不支持 aarch64，留到 Step 6 单独处理。
+  - `arctic-inference`：x86 专用的推理加速库，aarch64 不可用。
+  - `vllm` / `vllm-ascend`：避免循环依赖。
+- `marker.evaluate({"extra": "audio"})`：vLLM 声明了 `audio` extra 相关的依赖，这里主动激活以支持多模态。
+- **OpenCV 冲突**：`vllm` 和 `vllm-ascend` 对 `opencv-python-headless` 的版本约束不同，脚本选择保留 `vllm-ascend` 的版本（在 Ascend 环境下经过验证）。
+- `modelscope`：模型下载工具，vLLM 的模型加载器会调用它从 ModelScope 拉取模型权重。
+
+
+##### 2.3.1.3 用 triton-ascend 替换标准 Triton
+
+```bash
+python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
+  uninstall -y triton || true
+
+python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
+  install --only-binary=:all: \
+  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
+  --extra-index-url https://triton-ascend.osinfra.cn/pypi/simple \
+  "triton-ascend==3.2.1"
+```
+
+**原理：**
+
+- 标准 `triton` 是 OpenAI 开发的 GPU kernel 编译器，仅支持 x86_64 + CUDA，在 aarch64 上无 wheel。
+- `triton-ascend` 是华为基于 Triton 接口规范为 Ascend NPU 实现的兼容层，提供相同的 Python API（`triton.jit`、`triton.language` 等），但后端编译为 Ascend 的 CANN 算子。
+- 先 `uninstall triton` 防止两个包的文件冲突（它们共享 `triton/` 命名空间）。
+- `--extra-index-url` 指向 triton-ascend 的专用源，因为该包发布在独立的 PyPI 镜像上。
+
+
+##### 2.3.1.4 验证安装
+
+然后运行版本校验：
+
+```bash
+python3 - <<'PY'
+from importlib.metadata import version
+import torch, torch_npu, vllm, vllm_ascend
+
+expected = {
+    "torch": "2.9.0+cpu",
+    "torch-npu": "2.9.0.post2",
+    "torchvision": "0.24.0",
+    "torchaudio": "2.9.0",
+    "vllm": "0.18.0",
+    "vllm-ascend": "0.18.0",
+    "triton-ascend": "3.2.1",
+}
+for name, wanted in expected.items():
+    actual = version(name)
+    assert actual == wanted, f"{name}: 期望 {wanted}，实际 {actual}"
+    print(f"{name}=={actual}")
+print("aarch64 安装完成")
+PY
+```
+
+**原理：**
+
+- `source set_env.sh` 将 CANN 的 `LD_LIBRARY_PATH`、`PYTHONPATH`、`ASCEND_HOME_PATH` 等注入当前 shell，`torch_npu` 在 `import` 时会通过 `LD_LIBRARY_PATH` 查找 `libascendcl.so` 等运行时库。
+- 版本校验确保没有因依赖解析导致某个包被意外升级/降级。`torch==2.9.0+cpu` 的 `+cpu` 后缀尤其重要——如果装成了 `2.9.0`（无后缀），说明可能拉到了带 CUDA 依赖的版本。
+
+
+
+
+
+
+
+
+
+
+
+#### 2.3.2 启动服务
 
 在 Ascend 设备上使用 vllm-ascend 提供在线服务时，可执行：
 
@@ -224,94 +352,5 @@ curl http://localhost:8000/v1/completions \
 - `model` 字段需要与 `--served-model-name` 保持一致。
 - 推理时仅需指定量化后模型目录，无需再传入原始浮点权重。
 
-#### 5.1.3 单卡离线推理（Python API）
 
-如果希望在 Python 脚本中直接加载量化后模型进行离线推理，可以使用 vllm-ascend 的 `LLM` 接口：
 
-```python
-from vllm import LLM, SamplingParams
-
-prompts = [
-    "Hello, my name is",
-    "The future of AI is",
-]
-
-sampling_params = SamplingParams(
-    temperature=0.6,
-    top_p=0.95,
-    top_k=40,
-)
-
-llm = LLM(
-    model="/home/models/Qwen2.5-7B-w8a8",  # msModelSlim 量化输出目录
-    max_model_len=4096,
-    quantization="ascend",                # 启用 Ascend 量化推理
-)
-
-outputs = llm.generate(prompts, sampling_params)
-for output in outputs:
-    prompt = output.prompt
-    generated_text = output.outputs[0].text
-    print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
-```
-
-要点说明：
-
-- `model` 依然指向量化后权重所在目录。
-- `quantization="ascend"` 必须显式设置，以启用 Ascend 量化推理路径。
-- 其余采样参数可根据业务调整。
-
-## 6. 其他说明
-
-### 6.1 支持的模型和量化类型
-
-可通过《[大模型支持矩阵](../user_guide/model_support/foundation_model_support_matrix.md)》查看不同模型的支持情况：
-
-- 标记了`一键量化`的模型支持一键量化方式。
-- 所有在 [`example/`](../../../example/) 目录下有量化脚本的模型都支持传统量化方式。
-
-### 6.2 大模型量化建议
-
-对于过大的模型（7B 及以上），如果遇到显存不足的问题，可以尝试：
-
-1. **使用逐层量化**：在一键量化中默认生效《[逐层量化](../user_guide/feature_guide/quick_quantization_v1/usage.md#41-逐层量化及分布式逐层量化)》，传统量化中不支持。
-2. **使用 CPU 量化**：设置 `--device cpu`（一键量化）或 `--device_type cpu`（传统量化），速度较慢但显存占用低。
-
-### 6.3 支持的量化算法
-
-对于一键量化支持的多种算法，可以参考《[一键量化 V1 架构支持的算法](../user_guide/quantization_algorithms/README.md)》。
-
-### 6.4 常见问题
-
-**Q: 量化过程中出现显存不足怎么办？**
-
-A: 可以尝试以下方法：
-
-1. 使用逐层量化，在一键量化中默认生效，传统量化中不支持。
-2. 使用 CPU 进行量化（`--device cpu` 或 `--device_type cpu`，速度较慢但显存占用低）。
-
-**Q: 量化后的模型精度下降明显怎么办？**
-
-A: 可以尝试：
-
-1. 使用更高精度的量化类型（如从 w4a8 改为 w8a8）。
-2. 参考 [`msmodelslim/lab_practice`](../../../lab_practice/) 路径下模型对应的最佳实践配置。
-3. 检查离群值抑制算法、量化策略、校准数据集等是否合适，参考《[量化精度调优指南](../best_practices/quantization_precision_tuning_guide.md)》。
-
-**Q: 如何验证量化效果？**
-
-A: 可以使用推理框架在线/离线推理，在相同输入下对比量化前后的输出差异，以及比较量化前后的[数据集评分](https://ais-bench-benchmark.readthedocs.io/zh-cn/latest/base_tutorials/all_params/mode.html#id2)差值。
-
-**Q: 如何选择使用哪种量化方式？**
-
-A: 量化方式选择建议：
-
-- 如果模型支持一键量化，建议使用一键量化。
-- 如果模型不支持一键量化，建议使用传统量化（已停止演进）。
-
-**Q: 一键量化和传统量化生成的权重文件有什么区别？**
-
-A: 两种方式生成的权重文件格式相同，都可以用于推理。主要区别在于：
-
-- 一键量化使用最佳实践配置，可能包含一些优化。
-- 传统量化支持生成 MindIE 推理框架独占格式，可用于老版本兼容；一键量化支持 AscendV1 格式（关于该格式的更多信息，请参考 [AscendV1Config](../../../msmodelslim/core/quant_service/modelslim_v1/save/ascendv1.py) 中的说明），可用于多框架（MindIE、vllm-ascend、SGLang）使用。
