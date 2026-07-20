@@ -180,6 +180,73 @@ spec:
 | down_proj_online_layers | 指定使用在线旋转的down层 | `array[int]` | 用于指定哪些层的down_proj使用在线旋转，类型为由层索引组成的列表        | `[]`       |
 | export_extra_info       | 是否导出全局旋转信息     | `bool`       | 为 True 时注入相应 HookIR；若使用 ascend_v1_saver，会在量化权重路径下生成 optional 目录保存额外 safetensors（含 QuaRot 全局旋转矩阵），并在 quant_model_description.json 中追加描述字段；为 False 则不导出 | `True`     |
 
+### 离线自检配置
+
+QuaRot离线自检通过通用`lossless_check`容器运行。容器使用项目标准数据集和
+模型Adapter生成的逐层请求，在同一请求内依次执行处理前前向、QuaRot处理、
+处理后前向、语义对齐和比较。比较完成后立即释放激活与Hook，不累积整网hidden states。
+
+自检不是data-free流程。输入必须经过数据集加载、Adapter的`handle_dataset`和
+`generate_model_forward`，容器不会自行构造token、图像、音频或hidden states。
+模型的MTP预处理、输出头和其他特殊前向边界也由Adapter提供；Adapter未实现
+`generate_model_forward`时会直接报告能力缺失，不回退到整模型dummy前向。
+
+使用自检时，只配置一个`lossless_check`处理器，并将普通离线`quarot`作为其子配置。
+不要在同一流程中再单独配置第二个`quarot`，否则模型权重会被重复处理。
+QuaRot自检仅支持`online: False`。
+
+YAML配置示例如下：
+
+```yaml
+spec:
+  process:
+    - type: "lossless_check"             # 通用无损自检容器。
+      patterns:                           # 可选，仅检查匹配的结构；默认检查全部结构。
+        - "model.layers.0.self_attn.*_proj"
+      configs:                           # 按列表顺序处理，按逆序恢复到共同语义空间。
+        - type: "quarot"                # QuaRot作为子处理器运行。
+          online: False                  # 自检仅支持离线QuaRot。
+          block_size: -1                 # 与普通QuaRot处理器含义一致。
+          export_extra_info: True        # 控制是否导出全局旋转信息。
+```
+
+字段说明如下：
+
+| 字段名 | 作用 | 类型 | 说明 | 默认值 |
+| --- | --- | --- | --- | --- |
+| type | 容器类型标识 | `string` | 外层固定为`lossless_check` | `"lossless_check"` |
+| configs | 子处理器列表 | `array[object]` | 至少包含一个支持无损自检协议的处理器；处理顺序与列表一致 | 无 |
+| patterns | 检查结构范围 | `array[string]` | 大小写敏感通配符匹配完整结构名；仅过滤检查范围 | `["*"]` |
+| configs[].type | 子处理器类型 | `string` | QuaRot自检固定为`quarot` | `"quarot"` |
+| configs[].online | 在线旋转开关 | `bool` | 自检仅支持`False` | `False` |
+| configs[].block_size | 旋转矩阵的对角块大小 | `int` | 与普通QuaRot处理器含义一致 | `-1` |
+| configs[].export_extra_info | 是否导出全局旋转信息 | `bool` | 与普通QuaRot处理器一致 | `True` |
+
+容器会同时捕获目标线性层的input和output，并按真实调用顺序逐次比较。
+同一结构被多次调用时，每次调用使用独立的`invocation`编号。QuaRot右旋会恢复
+处理后input的坐标，左旋会恢复处理后output的坐标；同一目标存在多条命令时
+按严格逆序恢复。Norm融合、bake mean、split旋转、MTP embedding和全局embedding
+也会进入相应的共同语义空间或覆盖检查。
+
+`patterns`是自检容器唯一的结构范围配置。多个pattern取并集，同一结构只检查一次；
+未命中的pattern会在本轮结束时统一告警。范围外结构仍按原流程完成QuaRot处理，
+但不会进入input/output比较，也不会产生缺失或未执行错误。范围内理论结构不存在时报告
+`structure_not_found`，结构存在但校准数据未执行时报告`unexecuted_target`。部分范围下，
+只有当前请求的全部理论目标都被选中时才比较请求整体输出，避免范围外结构变化污染范围内结论。
+
+容器会在内部保证两次前向具有可比性：比较期间临时使用评估态，处理后前向前回放
+Python、CPU及已初始化加速器的随机状态，并在退出时逐模块恢复原训练状态。内部前向使用
+`no_grad`；成功后随机状态等价于只执行一次正式处理后前向，异常时恢复到请求开始前状态。
+这些行为无需配置，也不会新增公开的eval、seed或deterministic参数。
+
+误差阈值由容器根据处理前后Tensor的实际dtype和数值尺度自动推导，普通用户无需配置`atol`或`rtol`。空Tensor可正常比较；shape、dtype、device、非有限值和数值不一致会使用不同的`reason`。异常日志包含processor、request、structure、side、invocation、path、metric和threshold，且在抛出异常前写入Context。
+
+理论计划中的结构若不存在于模型，结果为`structure_not_found`；结构存在但当前数据未执行，结果为`unexecuted_target`，不会被计为通过。条件专家模型应提供能覆盖必验路由的校准样本。
+
+运行结果写入Context的`lossless_check.state.result`。结果只保留可序列化的检查摘要，
+不保存Tensor、Module、Hook或Session。当前容器不支持分布式执行，也不支持需要
+KV Cache的子处理器。
+
 ## 模型适配
 
 ### 接口与数据结构
@@ -196,12 +263,10 @@ class QuaRotMode(Enum):
     BLOCK_HADAMARD = "block_hadamard"
     BLOCK_HADAMARD_SHIFTED = "block_hadamard_shifted"
 
-
 class RotSide(Enum):
     """旋转方向枚举"""
     LEFT = "left"  # 左旋转
     RIGHT = "right"  # 右旋转
-
 
 @dataclass
 class RotateCommand:
@@ -209,7 +274,6 @@ class RotateCommand:
     target: str  # 目标模块名称
     rot: Any  # 旋转矩阵
     side: RotSide  # 旋转方向
-
 
 @dataclass
 class RotatePair:

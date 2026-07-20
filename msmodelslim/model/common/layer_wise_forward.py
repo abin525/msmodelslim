@@ -18,11 +18,11 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 from collections.abc import Generator, Iterable
 from typing import Tuple, Dict, Optional, Any
 
-import torch.nn
-from torch import nn, distributed as dist
+from torch import distributed as dist, nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.utils.exception import InvalidModelError
@@ -30,23 +30,24 @@ from msmodelslim.utils.exception import InvalidModelError
 
 class TransformersForwardBreak(Exception):
     """内部使用的异常类，用于中断前向传播并捕获输入"""
+
     pass
 
 
-def generated_decoder_layer_visit_func_with_keyword(model: torch.nn.Module,
-                                                    keyword: str = "decoderlayer",
-                                                    ) -> Generator[ProcessRequest, Any, None]:
+def generated_decoder_layer_visit_func_with_keyword(
+    model: nn.Module,
+    keyword: str = "decoderlayer",
+) -> Generator[ProcessRequest, Any, None]:
     transformer_blocks = [
-        (name, module)
-        for name, module in model.named_modules()
-        if keyword in module.__class__.__name__.lower()
+        (name, module) for name, module in model.named_modules() if keyword in module.__class__.__name__.lower()
     ]
     return generated_decoder_layer_visit_func(model, transformer_blocks=transformer_blocks)
 
 
-def generated_decoder_layer_visit_func(model: torch.nn.Module,
-                                       transformer_blocks: Optional[Iterable[Tuple[str, torch.nn.Module]]] = None,
-                                       ) -> Generator[ProcessRequest, Any, None]:
+def generated_decoder_layer_visit_func(
+    model: nn.Module,
+    transformer_blocks: Optional[Iterable[Tuple[str, nn.Module]]] = None,
+) -> Generator[ProcessRequest, Any, None]:
     if transformer_blocks is None:
         transformer_blocks = [
             (name, module)
@@ -61,28 +62,31 @@ def generated_decoder_layer_visit_func(model: torch.nn.Module,
         yield ProcessRequest(name, block, tuple(), {})
 
 
-def transformers_generated_forward_func(model: torch.nn.Module,
-                                        inputs: Any,
-                                        ) -> Generator[ProcessRequest, Any, None]:
+def transformers_generated_forward_func(
+    model: nn.Module,
+    inputs: Any,
+) -> Generator[ProcessRequest, Any, None]:
     transformer_blocks = [
-        (name, module)
-        for name, module in model.named_modules()
-        if "decoderlayer" in module.__class__.__name__.lower()
+        (name, module) for name, module in model.named_modules() if "decoderlayer" in module.__class__.__name__.lower()
     ]
 
     # 存储第一个transformer block的输入
-    first_block_input = None
+    first_block_args: Tuple[Any, ...] = ()
+    first_block_kwargs: Dict[str, Any] = {}
+    first_block_captured = False
 
     def break_hook(module: nn.Module, hook_args: Tuple[Any, ...], hook_kwargs: Dict[str, Any]):
-        nonlocal first_block_input
-        first_block_input = (hook_args, hook_kwargs,)
+        nonlocal first_block_args, first_block_kwargs, first_block_captured
+        first_block_args = hook_args
+        first_block_kwargs = hook_kwargs
+        first_block_captured = True
         raise TransformersForwardBreak()
 
     hooks = [transformer_blocks[0][1].register_forward_pre_hook(break_hook, with_kwargs=True, prepend=True)]
 
     # 执行一次前向传播以获取输入
     try:
-        if isinstance(inputs, list) or isinstance(inputs, tuple):
+        if isinstance(inputs, (list, tuple)):
             model(*inputs)
         elif isinstance(inputs, dict):
             model(**inputs)
@@ -96,17 +100,19 @@ def transformers_generated_forward_func(model: torch.nn.Module,
         for hook in hooks:
             hook.remove()
 
-    if first_block_input is None:
+    if not first_block_captured:
         raise InvalidModelError("Can't get first block input.", action="Please check the model and input")
 
     # 循环处理每个transformer block
-    current_inputs = first_block_input
+    current_args = first_block_args
+    current_kwargs = first_block_kwargs
 
     if dist.is_initialized():
         dist.barrier()
 
     for name, block in transformer_blocks:
-        args, kwargs = current_inputs
-        outputs = yield ProcessRequest(name, block, args, kwargs)
+        outputs = yield ProcessRequest(name, block, current_args, current_kwargs)
         hidden_states = outputs[0] if isinstance(outputs, tuple) else outputs
-        current_inputs = ((hidden_states,), current_inputs[1])
+        current_args = (hidden_states,)
+
+    return hidden_states
