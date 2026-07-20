@@ -47,10 +47,10 @@ nav:
           - PDMIX: "zh/knowledge_base/quantization_algorithms/pdmix/pdmix.md"
           - SSZ: "zh/knowledge_base/quantization_algorithms/ssz/ssz.md"
       - 自动调优策略:
-          - 策略总览: "zh/knowledge_base/auto_tuning_strategies/README.md"
-          - Standing High: "zh/knowledge_base/auto_tuning_strategies/standing_high/standing_high.md"
-          - Standing High With Experience: "zh/knowledge_base/auto_tuning_strategies/standing_high_with_experience/standing_high_with_experience.md"
-          - Binary Fallback: "zh/knowledge_base/auto_tuning_strategies/binary_fallback/binary_fallback.md"
+          - 策略总览: "zh/knowledge_base/tuning_strategies/README.md"
+          - Standing High: "zh/knowledge_base/tuning_strategies/standing_high/standing_high.md"
+          - Standing High With Experience: "zh/knowledge_base/tuning_strategies/standing_high_with_experience/standing_high_with_experience.md"
+          - Binary Fallback: "zh/knowledge_base/tuning_strategies/binary_fallback/binary_fallback.md"
       - 敏感层分析算法:
           - Std: "zh/knowledge_base/quantization_algorithms/std/std.md"
           - Quantile: "zh/knowledge_base/quantization_algorithms/quantile/quantile.md"

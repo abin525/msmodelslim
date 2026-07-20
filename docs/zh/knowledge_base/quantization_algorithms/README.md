@@ -60,6 +60,6 @@ msModelSlim 支持多种先进的量化算法，涵盖了从离群值抑制到�
 
 - **初学者**：建议优先使用《[一键量化 (V1)](../../user_guide/usage_quick_quantization.md)》，它会自动集成合适的算法组合。
 - **敏感层与回退**：在定稿 YAML 前可用《[敏感层分析](../../user_guide/usage_sensitive_layer_analysis.md)》结合上表 metrics 做层/结构排序；`linear`可首选**Kurtosis**，`layer`可优先**mse_layer_wise**。
-- **自动调优**：精度不达标且希望自动搜索配置时，参见《[自动调优策略总览](../auto_tuning_strategies/README.md)》。
+- **自动调优**：精度不达标且希望自动搜索配置时，参见《[自动调优策略总览](../tuning_strategies/README.md)》。
 - **追求极致精度**：可以尝试组合使用 **QuaRot** + **AutoRound**。
 - **长序列推理**：推荐开启 **FA3 Quant** 和 **KVCache Quant**。
