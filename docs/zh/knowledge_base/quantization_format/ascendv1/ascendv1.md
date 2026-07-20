@@ -469,7 +469,7 @@ $$x = x \cdot div.mul\_scale$$
 
 ---
 
-## QuaRot（旋转量化）
+## <span id="quarot-旋转量化">QuaRot（旋转量化）</span>
 
 ### 1 参数详解
 
