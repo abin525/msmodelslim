@@ -165,9 +165,16 @@ du -sh ~/qwen36_27b_w8a8
 
 ### 2.3 量化模型功能验证
 
+执行如下命令，根据输出提示，选择对应方法执行量化模型功能验证：
+
+```bash
+dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | head -n1 | cut -d: -f2); [ "$dev_id" == "d802" ] && echo -e "\033[32m请使用第一节方法\033[0m" || echo -e "\033[32m使用第二节方法\033[0m"
+```
+
+
 使用 vllm-ascend 部署量化模型并完成一次推理验证。
 
-#### 2.3.1 安装vllm
+#### 2.3.1 二进制安装vllm
 
 ##### 2.3.1.1 安装系统运行依赖
 
@@ -184,7 +191,7 @@ dnf install -y clang numactl jemalloc
 
 
 ```bash
-pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: --no-deps "vllm==0.18.0" "vllm-ascend==0.18.0"
+pip install --no-cache-dir --only-binary=:all: --no-deps "vllm==0.18.0" "vllm-ascend==0.18.0"
 ```
 
 根据 wheel 元数据自动安装其余依赖，执行以下命令从 `METADATA` 中提取依赖列表，过滤掉不兼容的包，再精确安装这些依赖：
@@ -228,7 +235,7 @@ pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 12
 
 ```bash
 pip uninstall -y triton triton-ascend
-pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: --extra-index-url https://triton-ascend.osinfra.cn/pypi/simple "triton-ascend==3.2.1"
+pip install --no-cache-dir --only-binary=:all: --extra-index-url https://triton-ascend.osinfra.cn/pypi/simple "triton-ascend==3.2.1"
 ```
 
 > [!NOTE]说明
@@ -266,7 +273,89 @@ PY
 >
 > 版本校验确保没有因依赖解析导致某个包被意外升级/降级。`torch==2.9.0+cpu` 的 `+cpu` 后缀尤其重要——如果装成了 `2.9.0`（无后缀），说明可能拉到了带 CUDA 依赖的版本。
 
-#### 2.3.2 启动服务
+#### 2.3.2 源码安装vLLM
+
+##### 2.3.2.1 下载源码
+
+```bash
+cd ~
+git clone --depth 1 --branch v0.18.0 https://github.com/vllm-project/vllm-ascend.git
+cd vllm-ascend
+git submodule update --init --recursive
+```
+
+##### 2.3.2.2 安装依赖
+
+```bash
+pip install --no-cache-dir --only-binary=:all: --extra-index-url https://triton-ascend.osinfra.cn/pypi/simple "triton-ascend==3.2.1"
+```
+
+##### 2.3.2.3 源码适配
+
+修复 CANN 9.0.0 兼容性:
+
+```bash
+sed -i '/RT_LIMIT_TYPE_SIMT_WARP_STACK_SIZE/d' /usr/local/python3.11.15/lib/python3.11/site-packages/triton/backends/ascend/npu_utils.cpp
+```
+
+使能triton-ascend，激活 NPU 的高性能计算能力：
+
+```bash
+sed -i '1i import triton; import vllm.triton_utils as tu, vllm.triton_utils.importing as tui; tu.triton=tui.triton=triton; tu.tl=tui.tl=triton.language; tu.HAS_TRITON=tui.HAS_TRITON=True' vllm_ascend/__init__.py
+```
+
+修改原因：vLLM 框架高度依赖标准的 Triton 库（针对 GPU）来执行 FlashAttention 等高性能底层算子。在华为昇腾环境中，为避免底层文件冲突，必须使用华为专属的 triton-ascend 替代标准版。
+
+然而，标准版的缺失会触发 vLLM 的保护降级机制，使其加载无效的空占位符并彻底关闭硬件加速（设 HAS_TRITON=False）。此代码的作用是在 vLLM 初始化前，强制将华为版 Triton 注入到框架的命名空间中，并篡改标志位为 True。通过这种环境“伪装”，成功绕过框架的硬件校验，从而顺利激活 NPU 的高性能计算能力。
+
+##### 2.3.2.4 编译安装
+
+```bash
+pip install -e ~/vllm-ascend
+```
+
+```bash
+pip install --no-cache-dir --only-binary=:all: --no-deps "vllm==0.18.0"
+```
+
+根据 wheel 元数据自动安装其余依赖，执行以下命令从 `METADATA` 中提取依赖列表，过滤掉不兼容的包，再精确安装这些依赖：
+
+```bash
+python3 - <<'PY'
+from importlib.metadata import requires
+try:
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+except ImportError:
+    from pip._vendor.packaging.requirements import Requirement
+    from pip._vendor.packaging.utils import canonicalize_name
+
+blocked = {
+    "arctic-inference",
+    "torch", "torch-npu", "torchvision", "torchaudio",
+    "triton", "triton-ascend", "vllm", "vllm-ascend",
+}
+selected = []
+for package in ("vllm", "vllm-ascend"):
+    for raw in requires(package) or ():
+        req = Requirement(raw)
+        name = canonicalize_name(req.name)
+        if name in blocked:
+            continue
+        if req.marker and not req.marker.evaluate({"extra": "audio"}):
+            continue
+        # 通用 vLLM 与 Ascend wheel 的 OpenCV 约束冲突，采用 Ascend 定义
+        if package == "vllm" and name == "opencv-python-headless":
+            continue
+        selected.append(str(req))
+
+with open("/tmp/vllm_deps.txt", "w", encoding="utf-8") as f:
+    f.write("\n".join(dict.fromkeys(selected)) + "\n")
+PY
+pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: -r /tmp/vllm_deps.txt
+```
+
+#### 2.3.3 启动服务
 
 在 Ascend 设备上使用 vllm-ascend 提供在线服务时，可执行：
 
@@ -318,7 +407,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 (APIServer pid=6036) INFO:     Application startup complete.
 ```
 
-#### 2.3.3 推理
+#### 2.3.4 推理
 
 服务成功启动后，可以通过 HTTP 接口发起推理请求，再打开1个新的终端，在宿主机或容器中都可以，执行以下命令，发起推理请求：
 
@@ -335,7 +424,7 @@ curl http://localhost:8000/v1/completions \
       }'
 ```
 
-第一次可能会有延迟或异常，可以多请求几次，服务会自动预热，返回如下信息则表明推理成功：
+第一次请求会有延迟，因为当模型第一次运行到某些复杂算子（如 FlashAttention）时，Triton 编译器会在后台进行动态编译和自动调优（Autotuning），后续请求会快起来，返回如下信息则表明推理成功：
 
 ```text
 {"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"qwen3.6","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
