@@ -42,6 +42,7 @@ spec:
   process:
   - type: quarot
     export_extra_info: true
+
   - type: flex_smooth_quant
     enable_subgraph_type:
     - norm-linear
