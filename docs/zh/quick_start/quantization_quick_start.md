@@ -190,11 +190,7 @@ dnf install -y clang numactl jemalloc
 ##### 2.3.1.2 安装 vLLM 和 vllm-ascend
 
 ```bash
-python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
-  install --only-binary=:all: \
-  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
-  --no-deps \
-  "vllm==0.18.0" "vllm-ascend==0.18.0"
+pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: --no-deps "vllm==0.18.0" "vllm-ascend==0.18.0"
 ```
 
 > [!NOTE]说明
@@ -243,15 +239,7 @@ PY
 然后安装这些依赖：
 
 ```bash
-python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
-  install --only-binary=:all: \
-  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
-  -r /tmp/vllm_deps.txt
-
-python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
-  install --only-binary=:all: \
-  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
-  modelscope
+pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: -r /tmp/vllm_deps.txt
 ```
 
 > [!NOTE]说明
@@ -262,14 +250,7 @@ python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout
 ##### 2.3.1.3 安装triton：用 triton-ascend 替换标准 Triton
 
 ```bash
-python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
-  uninstall -y triton || true
-
-python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 \
-  install --only-binary=:all: \
-  --index-url https://repo.huaweicloud.com/repository/pypi/simple \
-  --extra-index-url https://triton-ascend.osinfra.cn/pypi/simple \
-  "triton-ascend==3.2.1"
+pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: --extra-index-url https://triton-ascend.osinfra.cn/pypi/simple "triton-ascend==3.2.1"
 ```
 
 > [!NOTE]说明
@@ -312,11 +293,45 @@ PY
 在 Ascend 设备上使用 vllm-ascend 提供在线服务时，可执行：
 
 ```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1
 vllm serve ~/quant_output \
-  --served-model-name "Qwen3.6-27B-w8a8" \
-  --max-model-len 4096 \
-  --quantization ascend
+    --host 0.0.0.0 \
+    --port 8000 \
+    --data-parallel-size 1 \
+    --tensor-parallel-size 2 \
+    --seed 1024 \
+    --quantization ascend \
+    --served-model-name Qwen3.6-27B-w8a8 \
+    --max-num-seqs 32 \
+    --max-model-len 8192 \
+    --max-num-batched-tokens 8096 \
+    --trust-remote-code \
+    --gpu-memory-utilization 0.90 \
+    --no-enable-prefix-caching \
+    --speculative_config '{"method": "qwen3_5_mtp", "num_speculative_tokens": 3, "enforce_eager": true}' \
+    --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' \
+    --additional-config '{"enable_cpu_binding":true}' \
+    --async-scheduling
 ```
+
+> [!NOTE]说明
+> 
+> **启动过程中会报错：Failed to import Triton kernels，可以忽略**  
+> 这属于vLLM的“探测性报错”。vLLM 只是通过报错告诉你：“我无法使用传统的英伟达/标准 Triton 算子加速流”，但紧接着它就转手用上了华为昇腾专门为它量身定制的 ACL Graph 图加速。 
+> 所以，这个错误纯粹是一个“视觉污染”，对实际的模型推理功能、量化精度和整体业务完全没有伤害。你可以放心忽略它，服务该怎么用就怎么用。
+
+启动大约需要5分钟左右，主要步骤如下，请耐心等待：
+| 步骤与阶段 | 耗时估计 | 核心说明 |
+| --- | --- | --- |
+| **1. 解析配置分词** *(准备)* | 毫秒级（极快） | 读取 Tokenizer，准备文本与 Token 互译。 |
+| **2. 物理设备握手** *(基础)* | 约 15 秒 | 容器激活 NPU 插件，多卡分布式（HCCL）建立网络。 |
+| **3. 绑定亲和核心** *(优化)* | 毫秒级（极快） | CPU 核心与 NPU 建立 NUMA 近端绑定，消灭数据传输延迟。 |
+| **4. 快速加载权重** *(装载)* | **10 秒** *(基于本地缓存)* | 在极短时间内将 36GB 主模型权重分片读入显存。 |
+| **5. 共享嵌入权重** *(特化)* | **1 秒** *(Drafter 加载)* | MTP 独有，主、草模型共享词表显存。 |
+| **6. 编译算子网络** *(编译)* | **约 90 秒** *(77.74s + 3.15s)* | CANN 编译器将 Python 网络固化为 NPU 静态二进制图。 |
+| **7. 分配显存缓存** *(划界)* | 毫秒级（极快） | 锁定 6.01 GB 剩余显存作为 KV Cache，确定服务最大并发度。 |
+| **8. 捕获静态图轨** *(热身)* | **120 秒** *(CUDA/NPU Graph)* | 固化 15 种常用 Batch 大小的执行路径，对外开放 Web API 端口。 |
+
 
 说明：
 
@@ -325,6 +340,11 @@ vllm serve ~/quant_output \
 - 其余参数（如 `--max-model-len`）可根据实际业务场景调整。
 
 服务启动后，可以通过 HTTP 接口发起推理请求，例如：
+
+
+#### 2.3.3 推理
+
+再打开1个新的终端，在宿主机或容器中都可以，执行以下命令，发起推理请求：
 
 ```bash
 curl http://localhost:8000/v1/completions \
