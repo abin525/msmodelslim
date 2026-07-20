@@ -31,6 +31,10 @@ from msmodelslim.processor.kv_smooth import KVSmoothFusedType, KVSmoothFusedUnit
 from msmodelslim.processor.quarot import QuaRotInterface, LAOSOnlineRotationInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
+from ..common.lossless_check import (
+    LOSSLESS_CHECK_OUTPUT_HEAD_REQUEST,
+    LosslessCheckAdapterMixin,
+)
 from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
 from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import (
@@ -56,6 +60,7 @@ from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import (
 
 @logger_setter()
 class Qwen3ModelAdapter(  # pylint: disable=too-many-ancestors
+    LosslessCheckAdapterMixin,
     DefaultModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV0,
@@ -111,13 +116,27 @@ class Qwen3ModelAdapter(  # pylint: disable=too-many-ancestors
 
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         yield from generated_decoder_layer_visit_func(model)
+        if self.is_lossless_check_requests_enabled():
+            yield ProcessRequest(
+                LOSSLESS_CHECK_OUTPUT_HEAD_REQUEST,
+                self.get_lossless_check_output_head(model),
+                tuple(),
+                {},
+            )
 
     def generate_model_forward(
         self,
         model: nn.Module,
         inputs: Any,
     ) -> Generator[ProcessRequest, Any, None]:
-        yield from transformers_generated_forward_func(model, inputs)
+        hidden_states = yield from transformers_generated_forward_func(model, inputs)
+        if self.is_lossless_check_requests_enabled():
+            yield ProcessRequest(
+                LOSSLESS_CHECK_OUTPUT_HEAD_REQUEST,
+                self.get_lossless_check_output_head(model),
+                (hidden_states,),
+                {},
+            )
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         return self._enable_kv_cache(model, need_kv_cache)

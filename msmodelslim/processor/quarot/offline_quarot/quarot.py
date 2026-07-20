@@ -19,11 +19,9 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-
 from typing import List, Literal, Dict
 
-import torch
-import torch.nn as nn
+from torch import nn
 from pydantic import field_validator
 
 import msmodelslim.ir as qir
@@ -76,10 +74,22 @@ class QuaRotProcessor(AutoSessionProcessor):
         self.fused_map = {}
         self.bake_names = []
         self.rotate_commands = []
+        self.rotate_pairs = []
+        self._plan_ready = False
+        self._pre_run_fused_map = {}
+        self._pre_run_bake_names = []
+        self._pre_run_pairs = []
+        self._lossless_fused_map = {}
+        self._lossless_bake_names = []
+        self._lossless_pre_run_commands = []
+        self._pending_lossless_pre_run_commands = []
+        self._lossless_rotate_commands = []
+        self._lossless_global_rotation = None
         if not isinstance(adapter, QuaRotInterface):
-            raise UnsupportedError(f'{adapter.__class__.__name__} does not support QuaRot',
-                                   action='Please provide a valid model adapter '
-                                          'which implements QuaRotInterface')
+            raise UnsupportedError(
+                f'{adapter.__class__.__name__} does not support QuaRot',
+                action='Please provide a valid model adapter which implements QuaRotInterface',
+            )
         if self.config.online:
             self.online_processor = LAOSOnlineRotationProcessor(model, config, adapter)
 
@@ -89,23 +99,65 @@ class QuaRotProcessor(AutoSessionProcessor):
     def is_data_free(self) -> bool:
         return True
 
+    def prepare_lossless_check(self) -> None:
+        if self.config.online:
+            raise UnsupportedError(
+                "Lossless check only supports offline QuaRot",
+                action="Please set online to False in the nested QuaRot config",
+            )
+        self._prepare_plan()
+        self._pending_lossless_pre_run_commands = list(self._lossless_pre_run_commands)
+
+    def create_lossless_check_session(self, request: BatchProcessRequest):
+        from .quarot_lossless import QuaRotLosslessCheckSession
+
+        if not self._plan_ready:
+            raise UnsupportedError("QuaRot lossless-check plan is not prepared")
+        return QuaRotLosslessCheckSession(self, request)
+
+    def get_pending_lossless_check_targets(self):
+        pending = [command.target for command in self._pending_lossless_pre_run_commands]
+        pending.extend(command.target for command in self.rotate_commands)
+        pending.extend(self.bake_names)
+        for targets in self.fused_map.values():
+            if isinstance(targets, (list, tuple)):
+                pending.extend(targets)
+            else:
+                pending.append(targets)
+        return tuple(pending)
+
     def pre_run(self) -> None:
-
-        pre_run_fused_ln, self.fused_map = self.adapter.get_ln_fuse_map()
-        pre_run_bake_names, self.bake_names = self.adapter.get_bake_names()
-        pre_run_pairs, self.rotate_pairs = self.adapter.get_rotate_map(block_size=self.config.block_size)
-
-        self._record_debug_info(pre_run_pairs, self.rotate_pairs)
-        pre_run_commands = get_rotate_command(pre_run_pairs)
-        self._fuse_norm(pre_run_fused_ln)
-        self._bake_mean(pre_run_bake_names)
+        self._prepare_plan()
+        self._record_debug_info(self._pre_run_pairs, self.rotate_pairs)
+        pre_run_commands = get_rotate_command(self._pre_run_pairs)
+        self._fuse_norm(self._pre_run_fused_map)
+        self._bake_mean(self._pre_run_bake_names)
         self._rotate(pre_run_commands)
-        self.rotate_commands = get_rotate_command(self.rotate_pairs)
+        _consume_matching_commands(self._pending_lossless_pre_run_commands, pre_run_commands)
 
         self._inject_global_rotation_export_hook(pre_run_commands)
 
         if self.config.online:
             self.online_processor.pre_run()
+
+    def _prepare_plan(self) -> None:
+        if self._plan_ready:
+            return
+        self._pre_run_fused_map, fused_map = self.adapter.get_ln_fuse_map()
+        self._pre_run_bake_names, bake_names = self.adapter.get_bake_names()
+        self._pre_run_pairs, self.rotate_pairs = self.adapter.get_rotate_map(block_size=self.config.block_size)
+        self.fused_map = _copy_mapping(fused_map)
+        self.bake_names = list(bake_names)
+        self.rotate_commands = get_rotate_command(self.rotate_pairs)
+        self._lossless_fused_map = _copy_mapping(fused_map)
+        self._lossless_bake_names = list(bake_names)
+        self._lossless_pre_run_commands = list(get_rotate_command(self._pre_run_pairs))
+        self._lossless_rotate_commands = list(self.rotate_commands)
+        for command in get_rotate_command(self._pre_run_pairs):
+            if command.side == RotSide.RIGHT:
+                self._lossless_global_rotation = command.rot
+                break
+        self._plan_ready = True
 
     def _inject_global_rotation_export_hook(self, pre_run_commands: List) -> None:
         """向首个旋转目标模块注入 QuaRotExtraInfoHookIR，用于导出 optional.quarot.global_rotation。
@@ -126,20 +178,19 @@ class QuaRotProcessor(AutoSessionProcessor):
                 "no global rotation matrix available for export (optional.quarot.global_rotation)."
             )
 
-    def _record_debug_info(self,pre_run_pairs, rotate_pairs):
+    def _record_debug_info(self, pre_run_pairs, rotate_pairs):
         from msmodelslim.core.context import get_current_context
 
         ctx = get_current_context()
 
         if ctx is not None and ctx.is_enable_debug():
-            ns = ctx["quarot_rotate_matrices"]
+            ns = ctx["quarot_rotate_matrices"]  # pylint: disable=unsubscriptable-object
 
             for pre_run in pre_run_pairs:
                 self._record_rotate_pair_mapping(pre_run, ns)
 
             for rotate_pair in rotate_pairs:
                 self._record_rotate_pair_mapping(rotate_pair, ns)
-
 
     def _record_rotate_pair_mapping(self, rotate_pair, ns):
         for side_name, rot_dict in [
@@ -206,16 +257,16 @@ class QuaRotProcessor(AutoSessionProcessor):
 
     def _fuse_norm(self, fused_map: Dict[str, str]):
         for key, value in fused_map.items():
-            get_logger().debug(f"start to fuse layer norm and linear: {key} and {value}")
+            get_logger().debug("start to fuse layer norm and linear: %s and %s", key, value)
             layernorms = []
-            if isinstance(key, list) or isinstance(key, tuple):
+            if isinstance(key, (list, tuple)):
                 for k in key:
                     layernorms.append(self.model.get_submodule(k))
             else:
                 layernorms.append(self.model.get_submodule(key))
             linears = []
 
-            if isinstance(value, list) or isinstance(value, tuple):
+            if isinstance(value, (list, tuple)):
                 for v in value:
                     linears.append(self.model.get_submodule(v))
             else:
@@ -223,34 +274,59 @@ class QuaRotProcessor(AutoSessionProcessor):
             try:
                 fuse_ln_linear(layernorms, linears)
             except UnsupportedError as e:
-                raise UnsupportedError("fuse layer norm and linear error!",
-                                    action=f"Please check the {key} and {value} size!") from e
-            get_logger().debug(f"successfully fuse layer norm and linear: {key} and {value}")
+                raise UnsupportedError(
+                    "fuse layer norm and linear error!", action=f"Please check the {key} and {value} size!"
+                ) from e
+            get_logger().debug("successfully fuse layer norm and linear: %s and %s", key, value)
 
     def _bake_mean(self, bake_names: List[str]):
         for name in bake_names:
-            get_logger().debug(f"start to bake mean into linear: {name}")
+            get_logger().debug("start to bake mean into linear: %s", name)
             mod = self.model.get_submodule(name)
-            if isinstance(mod, torch.nn.Linear):
+            if isinstance(mod, nn.Linear):
                 bake_mean_into_linear(mod)
-                get_logger().debug(f"successfully bake mean into linear: {name}")
+                get_logger().debug("successfully bake mean into linear: %s", name)
             else:
-                raise UnsupportedError("bake mean into linear error!",
-                                    action=f"Please check the {name} type and model adapter implementation!")
+                raise UnsupportedError(
+                    "bake mean into linear error!",
+                    action=f"Please check the {name} type and model adapter implementation!",
+                )
 
     def _rotate(self, rotate_commands: List[str]):
         for command in rotate_commands:
-            get_logger().debug(f"start to {command.side.value} rotate linear: {command.target}")
+            get_logger().debug("start to %s rotate linear: %s", command.side.value, command.target)
             try:
                 mod = self.model.get_submodule(command.target)
                 rotate_linear(mod, command.rot, command.side == RotSide.RIGHT)
-            except AttributeError as e:
+            except AttributeError:
                 path_list = command.target.split('.')
                 mod = self.model.get_submodule('.'.join(path_list[:-1]))
                 weight = getattr(mod, path_list[-1])
                 rotate_weight(weight, command.rot, command.side == RotSide.RIGHT)
             except UnsupportedError as e:
-                raise UnsupportedError(f"{command.side.value} rotate linear error!",
-                                    action=f"Please check whether the {command.target} size is equal \
-                                    to the rotate matrix size: {command.rot.shape[0]}!") from e
-            get_logger().debug(f"{command.side.value} rotate linear success: {command.target}")
+                raise UnsupportedError(
+                    f"{command.side.value} rotate linear error!",
+                    action=f"Please check whether the {command.target} size is equal \
+                                    to the rotate matrix size: {command.rot.shape[0]}!",
+                ) from e
+            get_logger().debug("%s rotate linear success: %s", command.side.value, command.target)
+
+
+def _copy_mapping(mapping):
+    copied = {}
+    for key, value in mapping.items():
+        if isinstance(value, list):
+            copied[key] = list(value)
+        elif isinstance(value, tuple):
+            copied[key] = tuple(value)
+        else:
+            copied[key] = value
+    return copied
+
+
+def _consume_matching_commands(pending, applied):
+    for command in applied:
+        for index, candidate in enumerate(pending):
+            if candidate.target == command.target and candidate.side == command.side:
+                pending.pop(index)
+                break
