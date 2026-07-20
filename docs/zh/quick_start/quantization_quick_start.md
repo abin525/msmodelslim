@@ -2,8 +2,15 @@
 
 ## 1. 概述
 
-下面将以 Qwen2.5-7B-Instruct 为例完成量化并基于vllm-ascend完成一次推理。
+下面将以 Qwen3.6-27B 为例完成量化并基于 vllm-ascend 完成一次推理。
 
+**体验地图（核心操作约需 15 分钟）**
+
+| 步骤 | 环节 | 核心工具 | 操作耗时 | 原理学习 |
+| :---: | :--- | :--- | :---: | :---: |
+| 1 | 环境准备 | CANN 容器 | 5 min | 5 min |
+| 2 | 模型量化 | msmodelslim quant | 5 min | 5 min |
+| 3 | 量化结果验证 | vllm-ascend | 5 min | 5 min |
 
 ## 2. 操作步骤
 
@@ -83,7 +90,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 
 若提示错误或出现容器选择界面，请返回 [第 2.1.2 节](#212-宿主机自动识别并配置镜像环境变量)，确认命令输出 `[PASS]`，再重新启动容器。
 
-#### 2.1.6 容器内：安装 Python 依赖和 msProbe
+#### 2.1.6 容器内：安装 Python 依赖和 msModelSlim
 
 在容器内执行以下命令：
 
@@ -107,14 +114,14 @@ pip install https://ascend-package.obs.cn-north-4.myhuaweicloud.com/mindstudio_v
 python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is unavailable"; print("PyTorch:", torch.__version__)' && msmodelslim --help >/dev/null && echo -e "\e[32m[PASS] NPU environment check passed.\e[0m"
 ```
 
-若显示 `[PASS]`，表示 NPU 环境、Python 依赖、msProbe 和 TensorBoard 均已正常配置，可以继续进行下一步操作。
+若显示 `[PASS]`，表示 NPU 环境、Python 依赖和 msModelSlim 均已正常配置，可以继续进行下一步操作。
 
 ### 2.2 量化
 
 #### 2.2.1 准备模型
 
 ```bash
-modelscope download --model ~/model/Qwen/Qwen3.6-27B
+modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/model/Qwen/Qwen3.6-27B
 ```
 
 #### 2.2.2 模型量化
@@ -122,13 +129,13 @@ modelscope download --model ~/model/Qwen/Qwen3.6-27B
 使用一键量化功能量化模型，系统会自动匹配最佳实践配置，量化方式采用 w8a8：
 
 ```bash
-msmodelslim quant --model_path ~/model/Qwen/Qwen3.6-27B --save_path ~/quant_output --device npu:0 --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True 
+msmodelslim quant --model_path ~/model/Qwen/Qwen3.6-27B --save_path ~/quant_output --device npu:0 --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
 其中：
 
-- `${MODEL_PATH}` 为 Qwen2.5-7B-Instruct 原始浮点权重路径
-- `${SAVE_PATH}` 为用户自定义的量化权重保存路径
+- `--model_path` 为 Qwen3.6-27B 原始浮点权重路径
+- `--save_path` 为用户自定义的量化权重保存路径
 
 #### 2.2.3 量化结果输出
 
@@ -154,8 +161,7 @@ msmodelslim quant --model_path ~/model/Qwen/Qwen3.6-27B --save_path ~/quant_outp
 
 ### 2.3 量化结果验证
 
-使用vllm来部署量化模型
-
+使用 vllm-ascend 部署量化模型并完成一次推理验证。
 
 #### 2.3.1 安装vllm
 
@@ -175,16 +181,14 @@ python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout
   "vllm==0.18.0" "vllm-ascend==0.18.0"
 ```
 
-**原理：**
-
-- `--no-deps` 是关键：vLLM 的 wheel 元数据中声明了 `triton`（x86_64 only）等与 aarch64/Ascend 不兼容的依赖。如果让 pip 自动解析，会拉入错误的包。
-- 先装包骨架，下一步再根据元数据**手动筛选**安装剩余依赖。
-- `vllm-ascend` 是华为维护的插件包，将 vLLM 的推理后端从 CUDA 替换为 Ascend NPU（通过注册自定义 ModelRunner、Attention backend 等）。
+> [!NOTE]说明
+>
+> `--no-deps` 用于跳过 vLLM 声明的与 Ascend 不兼容的依赖（如 `triton`），后续步骤手动安装兼容依赖。`vllm-ascend` 是华为维护的插件包，将 vLLM 推理后端适配为 Ascend NPU。
 
 
 **根据 wheel 元数据自动安装其余依赖**
 
-先运行以下 Python 脚本，从 `vllm` 和 `vllm-ascend` 的 `METADATA` 中提取依赖列表，过滤掉不兼容的包，生成 `requirements.txt`：
+先运行以下 Python 脚本，从 `vllm` 和 `vllm-ascend` 的 `METADATA` 中提取依赖列表，过滤掉不兼容的包，生成 `/tmp/vllm_deps.txt`：
 
 ```bash
 python3 - <<'PY'
@@ -195,7 +199,6 @@ try:
 except ImportError:
     from pip._vendor.packaging.requirements import Requirement
     from pip._vendor.packaging.utils import canonicalize_name
-import sys
 
 blocked = {
     "arctic-inference",
@@ -235,17 +238,9 @@ python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout
   modelscope
 ```
 
-**原理：**
-
-- `importlib.metadata.requires()` 读取已安装 wheel 的 `METADATA` 文件中的 `Requires-Dist` 字段，这是 pip 解析依赖的同一数据源。
-- **blocked 集合**排除的包：
-  - `torch*`：已在 Step 2/3 手动安装，避免 pip 覆盖为 CUDA 版本。
-  - `triton` / `triton-ascend`：标准 triton 不支持 aarch64，留到 Step 6 单独处理。
-  - `arctic-inference`：x86 专用的推理加速库，aarch64 不可用。
-  - `vllm` / `vllm-ascend`：避免循环依赖。
-- `marker.evaluate({"extra": "audio"})`：vLLM 声明了 `audio` extra 相关的依赖，这里主动激活以支持多模态。
-- **OpenCV 冲突**：`vllm` 和 `vllm-ascend` 对 `opencv-python-headless` 的版本约束不同，脚本选择保留 `vllm-ascend` 的版本（在 Ascend 环境下经过验证）。
-- `modelscope`：模型下载工具，vLLM 的模型加载器会调用它从 ModelScope 拉取模型权重。
+> [!NOTE]说明
+>
+> 脚本从已安装 wheel 的 `METADATA` 中提取依赖列表，过滤掉已手动安装的 `torch*`、不兼容的 `triton`/`arctic-inference` 及循环依赖，仅安装剩余兼容依赖。
 
 
 ##### 2.3.1.3 安装triton：用 triton-ascend 替换标准 Triton
@@ -261,12 +256,9 @@ python3 -m pip --disable-pip-version-check --no-cache-dir --retries 20 --timeout
   "triton-ascend==3.2.1"
 ```
 
-**原理：**
-
-- 标准 `triton` 是 OpenAI 开发的 GPU kernel 编译器，仅支持 x86_64 + CUDA，在 aarch64 上无 wheel。
-- `triton-ascend` 是华为基于 Triton 接口规范为 Ascend NPU 实现的兼容层，提供相同的 Python API（`triton.jit`、`triton.language` 等），但后端编译为 Ascend 的 CANN 算子。
-- 先 `uninstall triton` 防止两个包的文件冲突（它们共享 `triton/` 命名空间）。
-- `--extra-index-url` 指向 triton-ascend 的专用源，因为该包发布在独立的 PyPI 镜像上。
+> [!NOTE]说明
+>
+> 标准 `triton` 仅支持 x86_64 + CUDA，`triton-ascend` 是华为为 Ascend NPU 实现的兼容层。先卸载标准 `triton` 以避免命名空间冲突。
 
 
 ##### 2.3.1.4 验证安装
@@ -291,29 +283,28 @@ for name, wanted in expected.items():
     actual = version(name)
     assert actual == wanted, f"{name}: 期望 {wanted}，实际 {actual}"
     print(f"{name}=={actual}")
-print("aarch64 安装完成")
+print("环境安装完成")
 PY
 ```
 
-**原理：**
-
-- `source set_env.sh` 将 CANN 的 `LD_LIBRARY_PATH`、`PYTHONPATH`、`ASCEND_HOME_PATH` 等注入当前 shell，`torch_npu` 在 `import` 时会通过 `LD_LIBRARY_PATH` 查找 `libascendcl.so` 等运行时库。
-- 版本校验确保没有因依赖解析导致某个包被意外升级/降级。`torch==2.9.0+cpu` 的 `+cpu` 后缀尤其重要——如果装成了 `2.9.0`（无后缀），说明可能拉到了带 CUDA 依赖的版本。
+> [!NOTE]说明
+>
+> 版本校验确保没有因依赖解析导致某个包被意外升级/降级。`torch==2.9.0+cpu` 的 `+cpu` 后缀尤其重要——如果装成了 `2.9.0`（无后缀），说明可能拉到了带 CUDA 依赖的版本。
 
 #### 2.3.2 启动服务
 
 在 Ascend 设备上使用 vllm-ascend 提供在线服务时，可执行：
 
 ```bash
-vllm serve /home/models/Qwen2.5-7B-w8a8 \
-  --served-model-name "Qwen2.5-7B-w8a8" \
+vllm serve ~/quant_output \
+  --served-model-name "Qwen3.6-27B-w8a8" \
   --max-model-len 4096 \
   --quantization ascend
 ```
 
 说明：
 
-- `model` 路径 `/home/models/Qwen2.5-7B-w8a8` 即为 msModelSlim 输出的量化模型目录。
+- `model` 路径 `~/quant_output` 即为 msModelSlim 输出的量化模型目录。
 - `--quantization ascend`：指定使用适配 Ascend 的量化推理后端，加载由 msModelSlim 生成的权重。
 - 其余参数（如 `--max-model-len`）可根据实际业务场景调整。
 
@@ -323,7 +314,7 @@ vllm serve /home/models/Qwen2.5-7B-w8a8 \
 curl http://localhost:8000/v1/completions \
   -H "Content-Type: application/json" \
   -d '{
-        "model": "Qwen2.5-7B-w8a8",
+        "model": "Qwen3.6-27B-w8a8",
         "prompt": "what is large language model?",
         "max_tokens": 128,
         "top_p": 0.95,
@@ -336,6 +327,14 @@ curl http://localhost:8000/v1/completions \
 
 - `model` 字段需要与 `--served-model-name` 保持一致。
 - 推理时仅需指定量化后模型目录，无需再传入原始浮点权重。
+
+### 2.4 后续进阶路径
+
+恭喜您完成量化快速入门体验，您已掌握 msModelSlim 一键量化和 vllm-ascend 部署的基础使用方法。如需深入了解其功能用法，请参考：
+
+- 《[量化配置协议说明](../user_guide/quant_config_instruct.md)》
+- 《[自定义量化流程](../user_guide/custom_quant_instruct.md)》
+- 《[支持模型列表](../user_guide/supported_models.md)》
 
 ## 3. 附录 A：内网环境无公网访问权限的应对方案
 
@@ -422,6 +421,8 @@ pip3 install --no-index --find-links="${HOME}/offline_wheels" xxx
 如果希望在 Python 脚本中直接加载量化后模型进行离线推理，可以使用 vllm-ascend 的 `LLM` 接口：
 
 ```python
+import os
+
 from vllm import LLM, SamplingParams
 
 prompts = [
@@ -436,7 +437,7 @@ sampling_params = SamplingParams(
 )
 
 llm = LLM(
-    model="/home/models/Qwen2.5-7B-w8a8",  # msModelSlim 量化输出目录
+    model=os.path.expanduser("~/quant_output"),  # msModelSlim 量化输出目录
     max_model_len=4096,
     quantization="ascend",                # 启用 Ascend 量化推理
 )
