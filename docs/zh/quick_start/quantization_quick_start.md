@@ -2,9 +2,9 @@
 
 ## 1. 概述
 
-msModelSlim 是面向昇腾生态的模型压缩工具，支持稠密 LLM、MoE 及多模态模型的量化与压缩。本文以 Qwen3.6-27B 为例，带您体验如何使用一键量化功能将模型权重量化为 W8A8 格式，并通过 vllm-ascend 完成推理验证。
+msModelSlim 是面向昇腾生态的模型压缩工具，覆盖稠密 LLM、MoE 及多模态模型的量化与压缩。本文以 Qwen3.6-27B 为例，带你体验如何通过一键量化将模型权重压缩为 W8A8 格式，并基于 vllm-ascend 完成推理部署验证。
 
-**体验地图（核心操作约 10 分钟，不含不可控的镜像和模型下载时间）**
+**体验地图（核心操作约 10 分钟，不含镜像与模型下载等网络传输时间）**
 
 | 步骤 | 环节 | 核心工具           | 操作耗时 | 原理学习 |
 |:--:|:-------|:---------------|:----------------:|:-----:|
@@ -39,8 +39,25 @@ msModelSlim 是面向昇腾生态的模型压缩工具，支持稠密 LLM、MoE 
 在宿主机执行以下命令（该命令依次完成：读取 NPU PCI ID，匹配镜像版本，写入环境变量供后续流程使用）：
 
 ```bash
-source /dev/stdin <<< "$(dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | head -n1 | cut -d: -f2); case "$dev_id" in 'd802' ) echo "export MY_STUDY_VAR_VLLM_IMAGE=quay.io/ascend/vllm-ascend:v0.18.0; export MY_CHIP_NAME=910B";; 'd803' ) echo "export MY_STUDY_VAR_VLLM_IMAGE=quay.io/ascend/vllm-ascend:v0.18.0-a3; export MY_CHIP_NAME=A3";; * ) echo "unset MY_STUDY_VAR_VLLM_IMAGE MY_CHIP_NAME; echo >&2; echo -e '\033[31m[FAIL] Get device ID: $dev_id. Learning is not supported in the current environment.\033[0m' >&2";; esac)"
-[ -n "$MY_STUDY_VAR_VLLM_IMAGE" ] && echo -e "\e[32m[PASS] Successfully identified chip [$MY_CHIP_NAME] and auto-selected image:\n    $MY_STUDY_VAR_VLLM_IMAGE\e[0m"
+dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | head -n1 | cut -d: -f2)
+source /dev/stdin <<< "$(
+  case "$dev_id" in
+    'd802' )
+      echo "export MY_STUDY_VAR_VLLM_IMAGE=quay.io/ascend/vllm-ascend:v0.18.0"
+      ;;
+    'd803' )
+      echo "export MY_STUDY_VAR_VLLM_IMAGE=quay.io/ascend/vllm-ascend:v0.18.0-a3"
+      ;;
+    * )
+      echo "unset MY_STUDY_VAR_VLLM_IMAGE"
+      echo >&2
+      echo -e '\033[31m[FAIL] Get device ID: '"$dev_id"'. Learning is not supported in the current environment.\033[0m' >&2
+      ;;
+  esac
+)"
+if [ -n "$MY_STUDY_VAR_VLLM_IMAGE" ]; then
+  echo -e "\e[32m[PASS] Successfully auto-selected image:\n    $MY_STUDY_VAR_VLLM_IMAGE\e[0m"
+fi
 ```
 
 > [!NOTE]说明
@@ -124,7 +141,7 @@ python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is un
 从 ModelScope 下载 Qwen3.6-27B 原始权重（约 50 GB，耗时受网速影响较大，千兆带宽约 10 分钟）：
 
 ```bash
-modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen35_27b_base
+modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 ```
 
 #### 2.2.2 执行模型量化
@@ -132,7 +149,7 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen35_27b_base
 使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（权重 8-bit、激活 8-bit）模式完成量化：
 
 ```bash
-msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
+msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
 执行时间约 5 分钟，请耐心等待。
@@ -171,7 +188,7 @@ msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 -
 对比量化前后的目录大小，验证量化效果：
 
 ```bash
-du -sh ~/qwen35_27b_base
+du -sh ~/qwen36_27b_base
 du -sh ~/qwen36_27b_w8a8
 ```
 
@@ -227,17 +244,19 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 主要参数说明：
 
-| 参数                               | 说明                                            |
-|----------------------------------|-----------------------------------------------|
-| `--tensor-parallel-size 2`       | 张量并行度，将模型切分到 2 张 NPU 卡上                       |
-| `--quantization ascend`          | 指定使用 Ascend 量化推理后端，加载 msModelSlim 生成的 W8A8 权重 |
-| `--max-model-len 8192`           | 最大序列长度（Token 数），超出此长度的请求将被拒绝                  |
-| `--max-num-seqs 32`              | 最大并发请求数，受 KV Cache 显存容量约束                     |
-| `--max-num-batched-tokens 8192`  | 单次调度最大 Token 数，控制 Prefill 阶段显存峰值              |
-| `--gpu-memory-utilization 0.90`  | 全局内存使用比例上限，预留 10% 防止 OOM                      |
-| `--compilation-config`           | 启用 FULL_DECODE_ONLY 图模式，将 Decode 阶段编译为静态图加速推理 |
-| `--additional-config`            | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟      |
-| `--async-scheduling`             | 启用异步调度，调度与执行流水线化，提升吞吐                         |
+| 类型 | 参数 | 说明 |
+| --- | --- | --- |
+| 模型与量化 | `--quantization ascend` | 指定使用 Ascend 量化推理后端，加载 msModelSlim 生成的 W8A8 权重 |
+| 模型与量化 | `--served-model-name` | 对外暴露的模型名称，需与客户端请求中的 `model` 字段一致 |
+| 模型与量化 | `--trust-remote-code` | 允许加载模型仓库中的自定义代码（Qwen 系列必需） |
+| 硬件与资源 | `--tensor-parallel-size 2` | 张量并行度，将模型切分到 2 张 NPU 卡上 |
+| 硬件与资源 | `--gpu-memory-utilization 0.90` | HBM 使用比例上限，预留 10% 防止 OOM |
+| 硬件与资源 | `--max-model-len 8192` | 最大序列长度（Token 数），超出此长度的请求将被拒绝 |
+| 硬件与资源 | `--max-num-seqs 32` | 最大并发请求数，受 KV Cache 显存容量约束 |
+| 硬件与资源 | `--max-num-batched-tokens 8192` | 单次调度最大 Token 数，控制 Prefill 阶段显存峰值 |
+| 性能优化 | `--compilation-config` | 启用 FULL_DECODE_ONLY 图模式，将 Decode 阶段编译为静态图加速推理 |
+| 性能优化 | `--additional-config` | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟 |
+| 性能优化 | `--async-scheduling` | 启用异步调度，调度与执行流水线化，提升吞吐 |
 
 启动约需 4 分钟，输出日志较多，主要阶段如下：
 
