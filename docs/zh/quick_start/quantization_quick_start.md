@@ -320,7 +320,7 @@ curl http://localhost:5678/v1/completions \
 >
 > **处理方法**：采用业界标准的“**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
 
-第二次请求返回如下格式的 JSON 并且 text 字段有推理内容，即表明推理成功：
+第二次请求返回 HTTP 200，返回内容为如下格式的 JSON 并且 choices[0].text 非空且可读，即表明推理成功：
 
 ```text
 {"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"Qwen3.6-27B-w8a8","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
