@@ -2,30 +2,77 @@
 # -*- coding: UTF-8 -*-
 
 """
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+
 DeepSeek-V4 DSpark MTP 模型结构。
 
 从官方 DSpark 推理代码移植，复用 deepseek_v4 的基础模块（Block / Attention / sparse_attn 等），
 供量化校准前向与权重加载使用。
 """
 
-from __future__ import annotations
-
 from functools import lru_cache
 from typing import Optional, Tuple
 
 import torch
+import torch.distributed as dist
 import torch.nn.functional as F
 from torch import nn
 
 from ..deepseek_v4.model import (
+    USE_DP_MODE,
     Attention,
     Block,
+    MoE,
     ModelArgs,
     ParallelEmbedding,
     RMSNorm,
     sparse_attn,
     world_size,
 )
+
+
+def _dist_comm_device(tensor: torch.Tensor) -> torch.device:
+    """逐层 offload 后激活可能在 CPU，HCCL/NCCL 集合通信需落回 NPU。"""
+    if tensor.device.type != "cpu":
+        return tensor.device
+    if dist.is_initialized() and hasattr(torch, "npu") and torch.npu.is_available():
+        return torch.device(f"npu:{torch.npu.current_device()}")
+    return tensor.device
+
+
+class DSparkMoE(MoE):
+    """DSpark 校准路径：CPU 激活进入 MoE DP all_gather 前先对齐到通信设备。"""
+
+    def forward(self, x: torch.Tensor, input_ids: torch.Tensor) -> torch.Tensor:
+        if world_size > 1 and USE_DP_MODE:
+            comm_device = _dist_comm_device(x)
+            if x.device != comm_device:
+                x = x.to(comm_device)
+            if input_ids is not None and input_ids.device != comm_device:
+                input_ids = input_ids.to(comm_device)
+        return super().forward(x, input_ids)
+
+
+def enable_dspark_moe_comm(module: nn.Module) -> None:
+    """将模块内的 MoE 切换为 DSparkMoE（保留已有权重，不重新初始化）。"""
+    for child in module.modules():
+        # 仅替换基类 MoE，避免重复包装已是 DSparkMoE 的实例
+        if isinstance(child, MoE) and not isinstance(child, DSparkMoE):
+            child.__class__ = DSparkMoE
 
 
 @lru_cache(1)
@@ -112,8 +159,6 @@ class ParallelHead(nn.Module):
             x = x[:, -1]
         logits = F.linear(x.float(), self.weight)
         if world_size > 1:
-            import torch.distributed as dist
-
             all_logits = [torch.empty_like(logits) for _ in range(world_size)]
             dist.all_gather(all_logits, logits)
             logits = torch.cat(all_logits, dim=-1)
@@ -147,6 +192,7 @@ class DSparkBlock(Block):
 
     def __init__(self, layer_id: int, args: ModelArgs):
         super().__init__(layer_id, args)
+        enable_dspark_moe_comm(self)
         self.attn = DSparkAttention(layer_id, args)
 
         self.dim = args.dim

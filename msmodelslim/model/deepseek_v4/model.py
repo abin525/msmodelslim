@@ -38,15 +38,6 @@ block_size = 128
 USE_DP_MODE = True  # True: DP+EP mode, False: TP+EP mode
 
 
-def _dist_comm_device(tensor: torch.Tensor) -> torch.device:
-    """Return a device suitable for HCCL/NCCL collectives when activations were offloaded to CPU."""
-    if tensor.device.type != "cpu":
-        return tensor.device
-    if dist.is_initialized() and hasattr(torch, "npu") and torch.npu.is_available():
-        return torch.device(f"npu:{torch.npu.current_device()}")
-    return tensor.device
-
-
 def hc_split_sinkhorn(
     mixes: torch.Tensor,  # [b, s, mix_hc] => [b, s, (2 + hc) * hc]
     hc_scale: torch.Tensor,  # [3]
@@ -919,13 +910,8 @@ class MoE(nn.Module):
         # DP mode: gather all tokens from all ranks before routing
         # TP mode: each rank has the same tokens
         if world_size > 1 and USE_DP_MODE:
-            comm_device = _dist_comm_device(x)
-            if x.device != comm_device:
-                x = x.to(comm_device)
-            if input_ids is not None and input_ids.device != comm_device:
-                input_ids = input_ids.to(comm_device)
             seq_len_this_rank = x.size(-2)
-            seq_len_tensor = torch.tensor([seq_len_this_rank], dtype=torch.long, device=comm_device)
+            seq_len_tensor = torch.tensor([seq_len_this_rank], dtype=torch.long, device=x.device)
             seq_len_list = [torch.zeros_like(seq_len_tensor) for _ in range(world_size)]
             dist.all_gather(seq_len_list, seq_len_tensor)
             seq_lens = [s.item() for s in seq_len_list]

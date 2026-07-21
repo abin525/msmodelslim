@@ -2,6 +2,22 @@
 # -*- coding: UTF-8 -*-
 
 """
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+
 DeepSeek-V4-Flash-DSpark 模型适配器。
 
 在 DeepSeekV4ModelAdapter 基础上：
@@ -9,8 +25,6 @@ DeepSeek-V4-Flash-DSpark 模型适配器。
   - DSpark draft（mtp.*）其余模块不做 QuaRot；mtp.0.main_proj 右旋以抵消 Q 域 main_hidden
   - 在 QuaRot 前缓存主模型 embed/head；mtp.0.embed / mtp.{N-1}.head 复制并落盘为旋转前原始权重
 """
-
-from __future__ import annotations
 
 import os
 from typing import Any, Dict, Generator, List, Optional, Tuple
@@ -29,7 +43,7 @@ from msmodelslim.utils.security import json_safe_load
 
 from ..deepseek_v4.model_adapter import DeepSeekV4ModelAdapter
 from ..common.layer_wise_forward import TransformersForwardBreak
-from .model import DSparkBlock
+from .model import DSparkBlock, enable_dspark_moe_comm
 from .mtp_quant_module import (
     ensure_config_n_mtp_layers,
     ensure_dedicated_mtp_embed,
@@ -56,8 +70,15 @@ class DeepSeekV4DSparkModelAdapter(DeepSeekV4ModelAdapter):  # pylint: disable=t
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
         """加载主模型后立刻缓存旋转前的 embed/head，供 MTP 复制与落盘。"""
         model = super().init_model(device=device)
+        # 主模型 layers 的 MoE 也需支持逐层 offload 后的 CPU 激活 + HCCL
+        enable_dspark_moe_comm(model)
         self._cache_unrotated_shared_weights(model)
         return model
+
+    def load_decoder_if_not_exist(self, model: nn.Module, layer_prefix: str, idx: int):
+        decoder = super().load_decoder_if_not_exist(model, layer_prefix=layer_prefix, idx=idx)
+        enable_dspark_moe_comm(decoder)
+        return decoder
 
     def _cache_unrotated_shared_weights(self, model: nn.Module) -> None:
         embed = getattr(model, "embed", None)
