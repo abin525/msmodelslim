@@ -141,7 +141,7 @@ msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 -
 >
 > **0 号 NPU 卡被占用导致显存不足或异常故障等，如何更换其它 NPU 卡？**
 >
-> 默认使用第 0 号 NPU 卡。若需指定其他卡，可通过 `ASCEND_RT_VISIBLE_DEVICES` 设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。例如要切为 5 号卡，执行以下命令后再执行量化命令：
+> 默认使用第 0 号 NPU 卡，若需指定其他卡，可通过 `ASCEND_RT_VISIBLE_DEVICES` 设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。例如要切为 5 号卡，执行以下命令后再执行量化命令：
 > 
 > ```bash
 > export ASCEND_RT_VISIBLE_DEVICES=5
@@ -186,12 +186,12 @@ du -sh ~/qwen36_27b_w8a8
 msModelSlim 量化阶段需要 transformers 5.x，而 vLLM 运行时需要 transformers 4.x，因此推理前需降级：
 
 ```bash
-pip install transformers==4.57.6
+pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ transformers==4.57.6
 ```
 
 #### 2.3.2 启动服务
 
-设置推理使用的 NPU 卡（此处使用 2 卡张量并行）：
+通过执行 npu-smi info 查看空闲可用的卡，执行如下命令设置推理使用的 NPU 卡（此处使用 2 张 NPU 卡张量并行）：
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0,1
@@ -201,11 +201,13 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1
 >
 > **关于 NPU 卡选择**
 >
-> 默认使用第 0 号 NPU 卡。如需指定其他卡，通过 `ASCEND_RT_VISIBLE_DEVICES` 设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
+> 默认使用第 0 和 1 号 NPU 卡，如需指定其他卡，通过修改 `ASCEND_RT_VISIBLE_DEVICES` 值设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1,2`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
-启动 vllm-ascend 在线推理服务：
+执行如下命令启动 vllm-ascend 在线推理服务：
 
 ```bash
+export HCCL_OP_EXPANSION_MODE=AIV
+export PYTHONWARNINGS="ignore"
 vllm serve ~/qwen36_27b_w8a8 \
     --host 0.0.0.0 \
     --port 8000 \
@@ -220,8 +222,7 @@ vllm serve ~/qwen36_27b_w8a8 \
     --trust-remote-code \
     --gpu-memory-utilization 0.90 \
     --no-enable-prefix-caching \
-    --speculative_config '{"method": "qwen3_5_mtp", "num_speculative_tokens": 3, "enforce_eager": true}' \
-    --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' \
+    --speculative_config '{"method": "mtp", "num_speculative_tokens": 3, "enforce_eager": true}' \
     --additional-config '{"enable_cpu_binding":true}' \
     --async-scheduling
 ```
