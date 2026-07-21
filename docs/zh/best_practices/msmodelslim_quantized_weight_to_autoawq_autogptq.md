@@ -61,7 +61,7 @@ quant_config = QuantConfig(
 
 c.关于保存的权重文件
 本脚本仅支持未切片的safetensors权重转换，所以使用保存量化权重文件的时候，不要使用分片保存。
-参考链接：[save()接口说明](../api_reference/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_save%28%29.md)
+参考链接：《[save()接口说明](../api_reference/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_save%28%29.md)》
 
 ```python
 calibrator.save(output_path, safetensors_name=None, json_name=None, save_type=None, part_file_size=None)
