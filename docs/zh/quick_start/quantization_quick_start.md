@@ -8,7 +8,7 @@ msModelSlim 是昇腾生态下的高性能模型压缩工具，支持稠密LLM�
 
 | 步骤 | 环节     | 核心工具              |       操作耗时       | 原理学习  |
 |:--:|:-------|:------------------|:----------------:|:-----:|
-| 1  | 容器环境准备 | CANN 容器           | 约 3 分钟（取决实际网络速度） | 5 分钟  |
+| 1  | 容器环境准备 | vllm-ascend 容器           | 约 3 分钟（取决实际网络速度） | 5 分钟  |
 | 2  | 模型文件准备 | modelscope             | 约 5 分钟（取决实际网络速度） | 2 分钟  |
 | 2  | 模型量化   | msmodelslim quant |       5 分钟       | 5 分钟  |
 | 3  | 量化结果验证 | vllm-ascend       |       5 分钟       | 10 分钟 |
@@ -19,20 +19,20 @@ msModelSlim 是昇腾生态下的高性能模型压缩工具，支持稠密LLM�
 
 🛑 **本节为强制前置步骤！跳过本节可能导致后续多项操作失败。**
 
-本教程**仅支持**在标准化 CANN 容器中执行，不支持直接在裸机、虚拟机或其他非标准容器环境中执行。
+本教程**仅支持**在标准化 vllm-ascend 容器中执行，不支持直接在裸机、虚拟机或其他非标准容器环境中执行。
 
 #### 2.1.1 前置条件
 
 开始前，请确认服务器满足以下要求：
 
-| 项目 | 要求 | 验证方法 |
-| --- | --- | --- |
-| **硬件算力** | Linux 服务器配备至少 1 张 NPU 卡，驱动与固件已安装 | 执行 `npu-smi info`，确认 NPU 卡状态正常 |
-| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0） | 执行 `docker ps`，无报错即表示服务正常启动 |
-| **脚本执行** | 宿主机已安装 Python 3 | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
-| **网络通信** | 已安装 curl（任意版本） | 执行 `curl -V`，有版本信息输出即表示已安装 |
+| 项目 | 要求                                           | 验证方法 |
+| --- |----------------------------------------------| --- |
+| **硬件算力** | Linux 服务器配备至少 1 张 NPU 卡（A2 或 A3 系列），驱动与固件已安装 | 执行 `npu-smi info`，确认 NPU 卡状态正常 |
+| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0）                   | 执行 `docker ps`，无报错即表示服务正常启动 |
+| **脚本执行** | 宿主机已安装 Python 3                              | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
+| **网络通信** | 已安装 curl（任意版本）                               | 执行 `curl -V`，有版本信息输出即表示已安装 |
 
-> 👉 确认前置条件满足后，若环境具备公网访问能力，本章 NPU 侧命令可全程直接 **Copy/Paste** 执行，无需手动输入或拼接，以避免因输入错误导致命令执行失败。
+> 👉 确认前置条件满足后，若环境具备公网访问能力，本章命令可全程直接 **Copy/Paste** 执行，无需手动输入或拼接，以避免因输入错误导致命令执行失败。
 
 #### 2.1.2 宿主机：自动识别并配置镜像环境变量
 
@@ -47,12 +47,12 @@ source /dev/stdin <<< "$(dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | 
 >
 > **命令原理**
 >
-> 通过 `lspci` 获取 NPU 的 PCI ID，自动匹配 CANN 官方镜像，并将镜像地址赋给环境变量 `MY_STUDY_VAR_VLLM_IMAGE`，供后续使用。  
+> 通过 `lspci` 获取 NPU 的 PCI ID，自动匹配 vllm-ascend 官方镜像，并将镜像地址赋给环境变量 `MY_STUDY_VAR_VLLM_IMAGE`，供后续使用。  
 > 所有镜像均来自 Quay.io 上发布的 vllm-ascend 官方镜像。如需了解镜像详情，请参阅 [vllm-ascend 官方镜像仓库](https://quay.io/repository/ascend/vllm-ascend?tab=tags)。
 
 若命令执行后输出 `[PASS]`，则表示执行成功；若输出 `[FAIL]`，可能原因如下：
 
-1. 硬件不在本教程支持范围内：本学习环境仅支持昇腾 A2、A3 及 950 系列产品，请切换至兼容的硬件环境后重试；
+1. 硬件不在本教程支持范围内：本学习环境仅支持昇腾 A2 和 A3 系列产品，请切换至兼容的硬件环境后重试；
 2. 底层环境异常：未安装 `lspci`，或当前用户无法通过 `lspci -n -D` 查询 NPU PCI ID，请联系环境管理员确认底层环境。
 
 #### 2.1.3 宿主机：拉取镜像
@@ -91,7 +91,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 
 若提示错误或出现容器选择界面，请返回 [第 2.1.2 节](#212-宿主机自动识别并配置镜像环境变量)，确认命令输出 `[PASS]`，再重新启动容器。
 
-#### 2.1.6 容器内：安装 Python 依赖和 msModelSlim
+#### 2.1.6 容器内：安装 msModelSlim
 
 在容器内执行以下命令：
 
@@ -111,16 +111,16 @@ pip install https://ascend-package.obs.cn-north-4.myhuaweicloud.com/mindstudio_v
 python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is unavailable"; print("PyTorch:", torch.__version__)' && msmodelslim --help >/dev/null && echo -e "\e[32m[PASS] NPU environment and msmodelslim check passed.\e[0m"
 ```
 
-若显示 `[PASS]`，表示 NPU 环境、Python 依赖和 msModelSlim 均已正常配置，可以继续进行下一步操作。
+若显示 `[PASS]`，表示 NPU 环境、Python 依赖和 msModelSlim 均已正常安装，可以继续进行下一步操作。
 
 ### 2.2 执行量化
 
 #### 2.2.1 准备模型文件
 
-执行以下命令下载模型文件，文件大于约 50 G，耗时取决于实际网速（千兆带宽下约耗时 10 分钟）：
+执行以下命令下载模型文件，文件大于约 50 G，耗时取决于实际网速（千兆带宽耗时约 10 分钟）：
 
 ```bash
-modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/model/Qwen3.6-27B
+modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen35_27b_base
 ```
 
 #### 2.2.2 执行模型量化
@@ -128,14 +128,14 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/model/Qwen3.6-27B
 使用一键量化功能量化模型，系统会自动匹配最佳实践配置，量化方式采用 w8a8：
 
 ```bash
-msmodelslim quant --model_path ~/model/Qwen3.6-27B --save_path ~/qwen36_27b_w8a8 --device npu:0 --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
+msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 --device npu:0 --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
 执行时间大约 5 分钟，请耐心等待。
 
 #### 2.2.3 查看量化输出结果
 
-量化完成后，在保存路径目录下会生成量化权重及相关配置文件，3个标记量化的为主要量化相关配置文件，其他文件为模型推理所需的配置和词汇表文件，来自原始浮点目录（不同模型可能略不同，仅供参考）：
+量化完成后，在输出目录下会生成类似如下的量化权重及相关配置文件，3个标记量化的为主要量化相关文件，其他文件为来自原始目录的模型推理所需的配置和词汇表文件等（如下文件不同模型可能略不同，仅供参考）：
 
 ```text
 ~/qwen36_27b_w8a8
@@ -155,7 +155,7 @@ msmodelslim quant --model_path ~/model/Qwen3.6-27B --save_path ~/qwen36_27b_w8a8
 对比一下大小可看到量化的效果：
 
 ```bash
-du -sh ~/model/Qwen3.6-27B
+du -sh ~/qwen35_27b_base
 du -sh ~/qwen36_27b_w8a8
 ```
 
@@ -173,10 +173,14 @@ pip install transformers==4.57.6
 
 #### 2.3.2 启动服务
 
-在 Ascend 设备上使用 vllm-ascend 提供在线服务时，可执行：
+设置使用哪2张卡，默认使用0，1号卡，如果使用其他卡，请修改卡号，例如：`export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3`
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0,1
+```
+
+在 Ascend 设备上使用 vllm-ascend 提供在线服务时，可执行：
+```bash
 vllm serve ~/qwen36_27b_w8a8 \
     --host 0.0.0.0 \
     --port 8000 \
@@ -196,11 +200,6 @@ vllm serve ~/qwen36_27b_w8a8 \
     --additional-config '{"enable_cpu_binding":true}' \
     --async-scheduling
 ```
-
-> [!NOTE]说明
-> 
-> **启动过程中会报错：`Failed to import Triton kernels`？**  
-> 此为 vLLM 的探测性日志，不影响实际功能。该提示仅表明标准 NVIDIA/通用 Triton 算子不可用，系统已自动加载昇腾专用的 ACL Graph 图加速后端，对模型推理、量化精度及业务运行均无影响，可安全忽略。
 
 启动大约需要5分钟左右，主要步骤如下，请耐心等待：
 
@@ -239,6 +238,9 @@ curl http://localhost:8000/v1/completions \
         "temperature": 0.0
       }'
 ```
+
+第一次请求耗时较和或返回乱码，因为当模型第一次运行到某些复杂算子（如 FlashAttention）时，Triton 编译器会在后台进行动态编译和自动调优（Autotuning），后续请求会快起来，返回如下信息则表明推理成功：
+
 >[!NOTE]说明
 > 为什么第一次请求返回的是乱码？    
 > “首字乱码（First-token garbage）”现象是 vLLM 在 NPU 等环境冷启动时的已知技术特性。其核心原因有三：
@@ -247,7 +249,7 @@ curl http://localhost:8000/v1/completions \
 > 3. **W8A8 量化算子首次触发 JIT 编译**，造成主板与 NPU 间的张量同步延迟。
 > **解决方案：** 采用业界标准的“**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
 
-第一次请求会有延迟，因为当模型第一次运行到某些复杂算子（如 FlashAttention）时，Triton 编译器会在后台进行动态编译和自动调优（Autotuning），后续请求会快起来，返回如下信息则表明推理成功：
+
 
 ```text
 {"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"qwen3.6","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
