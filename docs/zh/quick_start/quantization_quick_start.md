@@ -121,7 +121,7 @@ python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is un
 
 #### 2.2.1 准备模型文件
 
-执行以下命令从 ModelScope 下载模型权重（约 50 GB，千兆带宽耗时约 10 分钟）：
+执行以下命令从 ModelScope 下载模型权重（约 50 GB，耗时受网速影响较大，千兆带宽耗时约 10 分钟）：
 
 ```bash
 modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen35_27b_base
@@ -142,7 +142,7 @@ msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 -
 >
 > **关于 NPU 卡选择**
 >
-> 默认使用第 0 号 NPU 卡。如需指定其他卡，通过 `ASCEND_RT_VISIBLE_DEVICES` 设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
+> 默认使用第 0 号 NPU 卡。如 0 号卡被占用或异常，需指定其他卡，可通过 `ASCEND_RT_VISIBLE_DEVICES` 设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
 #### 2.2.3 查看量化输出结果
 
