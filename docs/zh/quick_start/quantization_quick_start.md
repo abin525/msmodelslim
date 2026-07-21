@@ -43,21 +43,19 @@ dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | head -n1 | cut -d: -f2)
 source /dev/stdin <<< "$(
   case "$dev_id" in
     'd802' )
-      echo "export MY_STUDY_VAR_VLLM_IMAGE=quay.io/ascend/vllm-ascend:v0.18.0"
+      echo 'export MY_STUDY_VAR_VLLM_IMAGE="quay.io/ascend/vllm-ascend:v0.18.0"'
+      echo 'echo -e "\e[32m[PASS] Successfully auto-selected image:\n    $MY_STUDY_VAR_VLLM_IMAGE\e[0m"'
       ;;
     'd803' )
-      echo "export MY_STUDY_VAR_VLLM_IMAGE=quay.io/ascend/vllm-ascend:v0.18.0-a3"
+      echo 'export MY_STUDY_VAR_VLLM_IMAGE="quay.io/ascend/vllm-ascend:v0.18.0-a3"'
+      echo 'echo -e "\e[32m[PASS] Successfully auto-selected image:\n    $MY_STUDY_VAR_VLLM_IMAGE\e[0m"'
       ;;
     * )
-      echo "unset MY_STUDY_VAR_VLLM_IMAGE"
-      echo >&2
-      echo -e '\033[31m[FAIL] Get device ID: '"$dev_id"'. Learning is not supported in the current environment.\033[0m' >&2
+      echo 'unset MY_STUDY_VAR_VLLM_IMAGE'
+      echo 'echo -e "\033[31m[FAIL] Get device ID: '"$dev_id"'. Learning is not supported in the current environment.\033[0m" >&2'
       ;;
   esac
 )"
-if [ -n "$MY_STUDY_VAR_VLLM_IMAGE" ]; then
-  echo -e "\e[32m[PASS] Successfully auto-selected image:\n    $MY_STUDY_VAR_VLLM_IMAGE\e[0m"
-fi
 ```
 
 > [!NOTE]说明
