@@ -248,7 +248,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 | 模型与量化 | `--served-model-name` | 对外暴露的模型名称，需与客户端请求中的 `model` 字段一致 |
 | 模型与量化 | `--trust-remote-code` | 允许加载模型仓库中的自定义代码（Qwen 系列必需） |
 | 硬件与资源 | `--tensor-parallel-size 2` | 张量并行度，将模型切分到 2 张 NPU 卡上 |
-| 硬件与资源 | `--gpu-memory-utilization 0.90` | HBM 使用比例上限，预留 10% 防止 OOM |
+| 硬件与资源 | `--gpu-memory-utilization 0.90` | 全局内存使用比例上限，预留 10% 防止 OOM |
 | 硬件与资源 | `--max-model-len 8192` | 最大序列长度（Token 数），超出此长度的请求将被拒绝 |
 | 硬件与资源 | `--max-num-seqs 32` | 最大并发请求数，受 KV Cache 显存容量约束 |
 | 硬件与资源 | `--max-num-batched-tokens 8192` | 单次调度最大 Token 数，控制 Prefill 阶段显存峰值 |
@@ -263,9 +263,9 @@ vllm serve ~/qwen36_27b_w8a8 \
 | **1. 配置解析与插件激活** | 约 10 秒 | 加载 vllm-ascend 平台插件，解析模型架构与调度参数 |
 | **2. Worker 启动与 HCCL 分布式握手** | 约 50 秒 | 拉起多卡 Worker 进程，建立通信链路，分配 TP Rank |
 | **3. CPU-NPU 亲和绑定** | 约 5 秒  | 按 NUMA 拓扑将 Worker 绑定至 NPU 近端 CPU 核心及中断 |
-| **4. 加载模型权重** | 约 10 秒 | 将 9 个 safetensors 分片（每卡约 16.7 GB）加载至 HBM |
+| **4. 加载模型权重** | 约 10 秒 | 将 9 个 safetensors 分片（每卡约 16.7 GB）加载至全局内存 |
 | **5. 图编译与算子融合** | 约 80 秒 | Dynamo 字节码转换（19s）+ CANN 算子编译（47s）+ 融合预热 |
-| **6. KV Cache 显存分配** | 毫秒级    | 根据剩余 HBM（约 7.5 GiB）分配 KV Cache，决定最大并发数 |
+| **6. KV Cache 显存分配** | 毫秒级    | 根据剩余全局内存（约 7.5 GiB）分配 KV Cache，决定最大并发数 |
 | **7. NPU Graph 捕获** | 约 30 秒 | 预编译 7 种 Batch 大小（1~32）的静态执行路径 |
 | **8. API 服务启动** | 约 10 秒 | 多模态预热、注册路由，开放 HTTP 端口 |
 
@@ -306,7 +306,7 @@ curl http://localhost:8000/v1/completions \
 >
 > 服务启动后首次推理会触发若干一次性初始化操作：
 > 1. **Triton 算子 JIT 编译**：FlashAttention 等算子首次执行时进行动态编译与自动调优（Autotuning），产生数秒至数十秒延迟；
-> 2. **KV Cache 脏数据**：HBM 预分配后未逐字节清零，首次注意力计算可能读取到无效数据，导致输出乱码；
+> 2. **KV Cache 脏数据**：全局内存预分配后未逐字节清零，首次注意力计算可能读取到无效数据，导致输出乱码；
 > 3. **NPU Graph 首次执行**：静态图路径在首次实际推理时才真正走通完整数据流。
 >
 > **处理方法**：服务启动后先发送一条测试请求并丢弃其结果（即"预热"），后续请求即可正常响应。
