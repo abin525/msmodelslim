@@ -324,7 +324,7 @@ curl http://localhost:5678/v1/completions \
 {"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"qwen3.6","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
 ```
 
-至此，快速入门体验结束，恭喜您完成学习，您已掌握了 msModelSlim 一键量化与 vllm-ascend 部署推理的基本操作。
+至此，快速入门全部完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程。
 
 <br>
 
