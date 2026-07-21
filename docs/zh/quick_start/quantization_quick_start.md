@@ -178,7 +178,9 @@ msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 ~/qwen36_27b_w8a8
 |-- Qwen3.6-27B_best_practice.yaml                      # 【量化】一键量化配置文件：记录本次量化的完整配置，可用于复现
 |-- quant_model_description.json                        # 【量化】量化描述文件：记录每个权重的量化类型（W8A8、FLOAT 等）及参数
-|-- quant_model_weights-00001-of-00009.safetensors      # 【量化】量化权重文件：INT8 量化后的模型权重
+|-- quant_model_weights-00001-of-00009.safetensors      # 【量化】量化权重分片（共 9 个，INT8 量化后的模型权重）
+|-- ...                                                 #       其余权重分片（00002 ~ 00008）
+|-- quant_model_weights-00009-of-00009.safetensors      #
 |-- chat_template.jinja                                 # 【原始】对话模板文件
 |-- config.json                                         # 【原始】模型配置文件
 |-- configuration.json                                  # 【原始】模型框架配置文件
@@ -196,7 +198,7 @@ du -sh ~/qwen36_27b_base
 du -sh ~/qwen36_27b_w8a8
 ```
 
-预期结果：原始权重约 50+ GB，量化后约 30+ GB，体积缩减约 40%，表明量化成功。接下来部署量化模型并验证推理功能。
+预期结果：原始权重约 50+ GB，量化后约 30+ GB，体积缩减约 40%，表明量化大幅压缩了模型体积。接下来部署量化模型并验证推理功能。
 
 ### 2.3 量化模型功能验证
 
@@ -224,11 +226,11 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1
 >
 > 默认使用第 0 和 1 号 NPU 卡，如需指定其他卡，通过修改 `ASCEND_RT_VISIBLE_DEVICES` 值设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1,2`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
-启动 vllm-ascend 在线推理服务：
+启动 vllm-ascend 在线推理服务（命令会持续占用当前终端）：
 
 ```bash
 vllm serve ~/qwen36_27b_w8a8 \
-    --host 0.0.0.0 \
+    --host localhost \
     --port 5678 \
     --data-parallel-size 1 \
     --tensor-parallel-size 2 \
@@ -263,7 +265,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 > | 性能 | `--additional-config` | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟 |
 > | 性能 | `--async-scheduling` | 启用异步调度，调度与执行流水线化，提升吞吐 |
 
-启动约需 5 分钟，输出日志较多，主要阶段如下：
+启动约需 5 分钟，输出日志较多，主要阶段如下（耗时为某次实测值，仅供参考）：
 
 | 阶段 | 耗时估计   | 说明 |
 | --- |--------| --- |
@@ -286,13 +288,13 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 > [!NOTE]说明
 >
-> **启动过程中的 WARNING 日志均为正常提示，不影响功能。** 主要包含两类：
+> **启动过程中的一些 WARNING 日志均为正常提示，不影响功能。** 主要包含如下：
 > 1. **GPU 专属参数重置**：`--disable-cascade-attn`、`--disable-flashinfer-prefill` 等参数仅适用于 NVIDIA GPU，vLLM 在 Ascend 环境下会自动将其重置为 `False` 并忽略。
 > 2. **FULL_DECODE_ONLY 图模式风险提示**：该模式处于实验阶段，提示过多 Batch 捕获可能导致显存不足的风险。若最终输出 `Application startup complete`，即表明图捕获成功，服务可正常使用。
 
 #### 2.3.3 推理验证
 
-服务启动成功后，新开一个终端（宿主机或容器内均可），发起推理请求。首次请求可能返回乱码，再次执行同一命令即可正常返回：
+服务启动成功后，因服务会持续占用当前终端，请新开一个宿主机终端（是否进入容器内执行均可），先执行如下命令发送一次预热请求并忽略响应内容（首次响应较慢且可能乱码），再执行如下命令发送一次推理请求，等待服务返回正常的推理结果：
 
 ```bash
 curl http://localhost:5678/v1/completions \
@@ -318,10 +320,10 @@ curl http://localhost:5678/v1/completions \
 >
 > **处理方法**：采用业界标准的“**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
 
-返回如下格式的 JSON 即表明推理成功：
+第二次请求返回如下格式的 JSON 并且 text 字段有推理内容，即表明推理成功：
 
 ```text
-{"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"qwen3.6","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
+{"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"Qwen3.6-27B-w8a8","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
 ```
 
 至此，快速入门全部完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程。
@@ -408,48 +410,9 @@ pip3 install --no-index --find-links="${HOME}/offline_wheels" xxx
 
 安装完成后，返回 [第 2.1.7 节](#217-容器内检查环境安装正确性) 执行验证命令，无需再次执行联网安装命令。
 
-## 4. 附录 B：离线推理
+## 4. 常见问题（FAQ）
 
-若无需启动 HTTP 服务，可在 Python 脚本中通过 vLLM 的 `LLM` 接口直接进行离线批量推理：
-
-```python
-import os
-
-from vllm import LLM, SamplingParams
-
-prompts = [
-    "Hello, my name is",
-    "The future of AI is",
-]
-
-sampling_params = SamplingParams(
-    temperature=0.6,
-    top_p=0.95,
-    top_k=40,
-)
-
-llm = LLM(
-    model=os.path.expanduser("~/qwen36_27b_w8a8"),  # msModelSlim 量化输出目录
-    max_model_len=4096,
-    quantization="ascend",                # 启用 Ascend 量化推理后端
-)
-
-outputs = llm.generate(prompts, sampling_params)
-for output in outputs:
-    prompt = output.prompt
-    generated_text = output.outputs[0].text
-    print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
-```
-
-要点说明：
-
-- `model`：指向 msModelSlim 量化输出目录（即 `--save_path` 指定的路径）。
-- `quantization="ascend"`：必须显式指定，以加载 Ascend 格式的量化权重。
-- 采样参数（temperature、top_p 等）可根据业务需求调整。
-
-## 5. 常见问题（FAQ）
-
-### 5.1 退出容器后如何重新进入？
+### 4.1 退出容器后如何重新进入？
 
 在宿主机上选择以下任一方法：
 
@@ -469,7 +432,7 @@ docker exec -it alice_YYMMDD_HHMMSS bash
 
 将 `alice_YYMMDD_HHMMSS` 替换为实际容器名称，可先执行 `docker ps` 查看。
 
-### 5.2 执行 Docker 命令时提示 permission denied 如何处理？
+### 4.2 执行 Docker 命令时提示 permission denied 如何处理？
 
 当前用户可能未加入 Docker 用户组。在宿主机以 root 权限执行：
 
