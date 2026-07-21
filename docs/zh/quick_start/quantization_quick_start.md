@@ -25,14 +25,14 @@ msModelSlim 是面向昇腾生态的模型压缩工具，支持稠密 LLM、MoE 
 
 开始前，请确认服务器满足以下要求：
 
-| 项目 | 要求 | 验证方法 |
-| --- | --- | --- |
-| **硬件算力** | Linux 服务器配备至少 1 张 NPU 卡（A2 或 A3 系列），驱动与固件已安装 | 执行 `npu-smi info`，确认 NPU 卡状态正常 |
-| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0） | 执行 `docker ps`，无报错即表示服务正常启动 |
-| **脚本执行** | 宿主机已安装 Python 3 | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
-| **网络通信** | 已安装 curl（任意版本） | 执行 `curl -V`，有版本信息输出即表示已安装 |
+| 项目 | 要求                                           | 验证方法 |
+| --- |----------------------------------------------| --- |
+| **硬件算力** | Linux 服务器配备至少 2 张 NPU 卡（A2 或 A3 系列），驱动与固件已安装 | 执行 `npu-smi info`，确认 NPU 卡状态正常 |
+| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0）                   | 执行 `docker ps`，无报错即表示服务正常启动 |
+| **脚本执行** | 宿主机已安装 Python 3                              | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
+| **网络通信** | 已安装 curl（任意版本）                               | 执行 `curl -V`，有版本信息输出即表示已安装 |
 
-> 👉 确认前置条件满足后，若环境具备公网访问能力，本章所有命令可直接 **Copy/Paste** 执行，无需手动输入或拼接。
+> 👉 确认前置条件满足后，若环境具备公网访问能力，0和1号 NPU 卡可用，则本章所有命令可直接 **Copy/Paste** 执行，无需手动输入或拼接。
 
 #### 2.1.2 宿主机：自动识别并配置镜像环境变量
 
@@ -96,9 +96,9 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 在容器内执行以下命令：
 
 ```bash
-export PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple/
-pip install transformers==5.2.0
-pip install https://ascend-package.obs.cn-north-4.myhuaweicloud.com/mindstudio_version/26.1.0/B091/x86_64/msmodelslim-26.1.0-py3-none-any.whl
+pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ \
+    transformers==5.2.0 \
+    https://ascend-package.obs.cn-north-4.myhuaweicloud.com/mindstudio_version/26.1.0/B091/x86_64/msmodelslim-26.1.0-py3-none-any.whl
 ```
 
 > [!NOTE]说明
