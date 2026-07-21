@@ -2,16 +2,16 @@
 
 ## 1. 概述
 
-msModelSlim 是昇腾生态下的高性能模型压缩工具，支持稠密LLM、MoE及多模态模型的量化与压缩，本文将以 Qwen3.6-27B 为例，带你完成量化并基于 vllm-ascend 进行推理，直观体验高效的模型量化和部署的能力。
+msModelSlim 是面向昇腾生态的模型压缩工具，支持稠密 LLM、MoE 及多模态模型的量化与压缩。本文以 Qwen3.6-27B 为例，演示如何使用一键量化功能将模型权重量化为 W8A8 格式，并通过 vllm-ascend 完成推理验证。
 
-**体验地图（核心操作约需 10 分钟，去掉镜像和模型文件下载等待时间）**
+**体验地图（核心操作约 10 分钟，不含镜像和模型下载等待时间）**
 
-| 步骤 | 环节     | 核心工具              |       操作耗时       | 原理学习  |
+| 步骤 | 环节 | 核心工具 | 操作耗时 | 原理学习 |
 |:--:|:-------|:------------------|:----------------:|:-----:|
-| 1  | 容器环境准备 | vllm-ascend 容器           | 约 3 分钟（取决实际网络速度） | 5 分钟  |
-| 2  | 模型文件准备 | modelscope             | 约 5 分钟（取决实际网络速度） | 2 分钟  |
-| 2  | 模型量化   | msmodelslim quant |       5 分钟       | 5 分钟  |
-| 3  | 量化结果验证 | vllm-ascend       |       5 分钟       | 10 分钟 |
+| 1 | 容器环境准备 | vllm-ascend 容器 | 约 3 分钟（取决于实际网络速度） | 5 分钟 |
+| 2 | 模型文件准备 | modelscope | 约 5 分钟（取决于实际网络速度） | 2 分钟 |
+| 3 | 模型量化 | msmodelslim quant | 约 5 分钟 | 5 分钟 |
+| 4 | 量化结果验证 | vllm-ascend | 约 5 分钟 | 10 分钟 |
 
 ## 2. 操作步骤
 
@@ -19,20 +19,20 @@ msModelSlim 是昇腾生态下的高性能模型压缩工具，支持稠密LLM�
 
 🛑 **本节为强制前置步骤！跳过本节可能导致后续多项操作失败。**
 
-本教程**仅支持**在标准化 vllm-ascend 容器中执行，不支持直接在裸机、虚拟机或其他非标准容器环境中执行。
+本教程**仅支持**在标准化 vllm-ascend 容器中执行，不支持直接在裸机、虚拟机或其他非标准容器环境中运行。
 
 #### 2.1.1 前置条件
 
 开始前，请确认服务器满足以下要求：
 
-| 项目 | 要求                                           | 验证方法 |
-| --- |----------------------------------------------| --- |
+| 项目 | 要求 | 验证方法 |
+| --- | --- | --- |
 | **硬件算力** | Linux 服务器配备至少 1 张 NPU 卡（A2 或 A3 系列），驱动与固件已安装 | 执行 `npu-smi info`，确认 NPU 卡状态正常 |
-| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0）                   | 执行 `docker ps`，无报错即表示服务正常启动 |
-| **脚本执行** | 宿主机已安装 Python 3                              | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
-| **网络通信** | 已安装 curl（任意版本）                               | 执行 `curl -V`，有版本信息输出即表示已安装 |
+| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0） | 执行 `docker ps`，无报错即表示服务正常启动 |
+| **脚本执行** | 宿主机已安装 Python 3 | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
+| **网络通信** | 已安装 curl（任意版本） | 执行 `curl -V`，有版本信息输出即表示已安装 |
 
-> 👉 确认前置条件满足后，若环境具备公网访问能力，本章命令可全程直接 **Copy/Paste** 执行，无需手动输入或拼接，以避免因输入错误导致命令执行失败。
+> 👉 确认前置条件满足后，若环境具备公网访问能力，本章所有命令可直接 **Copy/Paste** 执行，无需手动输入或拼接。
 
 #### 2.1.2 宿主机：自动识别并配置镜像环境变量
 
@@ -48,7 +48,7 @@ source /dev/stdin <<< "$(dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | 
 > **命令原理**
 >
 > 通过 `lspci` 获取 NPU 的 PCI ID，自动匹配 vllm-ascend 官方镜像，并将镜像地址赋给环境变量 `MY_STUDY_VAR_VLLM_IMAGE`，供后续使用。  
-> 所有镜像均来自 Quay.io 上发布的 vllm-ascend 官方镜像。如需了解镜像详情，请参阅 [vllm-ascend 官方镜像仓库](https://quay.io/repository/ascend/vllm-ascend?tab=tags)。
+> 所有镜像均来自 Quay.io 发布的 vllm-ascend 官方仓库。镜像详情参阅 [vllm-ascend 官方镜像仓库](https://quay.io/repository/ascend/vllm-ascend?tab=tags)。
 
 若命令执行后输出 `[PASS]`，则表示执行成功；若输出 `[FAIL]`，可能原因如下：
 
@@ -63,7 +63,7 @@ source /dev/stdin <<< "$(dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | 
 docker pull ${MY_STUDY_VAR_VLLM_IMAGE}
 ```
 
-若因处于企业内网导致拉取失败，请参考 [第 3.1 节](#31-docker-镜像在隔离内网的获取方法) 的解决方案。
+若因企业内网限制导致拉取失败，请参考 [第 3.1 节](#31-docker-镜像在隔离内网的获取方法)。
 
 #### 2.1.4 宿主机：下载容器启动脚本
 
@@ -73,7 +73,7 @@ docker pull ${MY_STUDY_VAR_VLLM_IMAGE}
 cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ctr_in.py && chmod +x ctr_in.py
 ```
 
-若因网络限制无法下载，请参考 [第 3.2 节](#32-传输容器启动脚本) 的解决方案。
+若因网络限制无法下载，请参考 [第 3.2 节](#32-传输容器启动脚本)。
 
 #### 2.1.5 宿主机：启动容器
 
@@ -83,13 +83,13 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 ~/ctr_in.py ${MY_STUDY_VAR_VLLM_IMAGE}
 ```
 
-**预期结果**：等待10秒左右，终端显示类似以下的 root Shell 提示符，表示容器已成功启动并进入容器：
+**预期结果**：等待约 10 秒后，终端显示如下 root Shell 提示符，表示容器已成功启动：
 
 ```text
 [root@xxxxxx ~]#
 ```
 
-若提示错误或出现容器选择界面，请返回 [第 2.1.2 节](#212-宿主机自动识别并配置镜像环境变量)，确认命令输出 `[PASS]`，再重新启动容器。
+若出现报错或容器选择界面，请返回 [第 2.1.2 节](#212-宿主机自动识别并配置镜像环境变量) 确认输出 `[PASS]` 后重试。
 
 #### 2.1.6 容器内：安装 msModelSlim
 
@@ -101,23 +101,27 @@ pip install transformers==5.2.0
 pip install https://ascend-package.obs.cn-north-4.myhuaweicloud.com/mindstudio_version/26.1.0/B091/x86_64/msmodelslim-26.1.0-py3-none-any.whl
 ```
 
-若因处于企业内网导致安装失败，请参考 [第 3.3 节](#33-离线安装-python-依赖) 的解决方案。
+> [!NOTE]说明
+>
+> vllm-ascend 容器已预装 PyTorch、torch-npu 及 vLLM 等基础依赖，此处仅需安装 msModelSlim 及其所需的 transformers 版本。
+
+若因企业内网限制导致安装失败，请参考 [第 3.3 节](#33-离线安装-python-依赖)。
 
 #### 2.1.7 容器内：检查环境安装正确性
 
-安装完成后执行环境检查命令：
+执行以下环境检查命令：
 
 ```bash
 python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is unavailable"; print("PyTorch:", torch.__version__)' && msmodelslim --help >/dev/null && echo -e "\e[32m[PASS] NPU environment and msmodelslim check passed.\e[0m"
 ```
 
-若显示 `[PASS]`，表示 NPU 环境、Python 依赖和 msModelSlim 均已正常安装，可以继续进行下一步操作。
+若输出 `[PASS]`，表示 NPU 驱动、PyTorch 及 msModelSlim 均已就绪，可继续下一步。
 
 ### 2.2 执行量化
 
 #### 2.2.1 准备模型文件
 
-执行以下命令下载模型文件，文件大于约 50 G，耗时取决于实际网速（千兆带宽耗时约 10 分钟）：
+执行以下命令从 ModelScope 下载模型权重（约 50 GB，千兆带宽耗时约 10 分钟）：
 
 ```bash
 modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen35_27b_base
@@ -125,30 +129,30 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen35_27b_base
 
 #### 2.2.2 执行模型量化
 
-使用一键量化功能量化模型，系统会自动匹配最佳实践配置，量化方式采用 w8a8：
+使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（权重 8-bit、激活 8-bit）模式完成量化：
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0
 msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
-执行时间大约 5 分钟，请耐心等待。
+执行时间约 5 分钟，请耐心等待。
 
 > [!NOTE]说明
-> 关于使用 NPU 卡的选择
-> 
-> 默认使用第 0 个 NPU 卡，如需使用其他卡，通过ASCEND_RT_VISIBLE_DEVICES指定可见Device ID，多卡用英文逗号分隔，禁含空格或无效ID。注意：该变量为试用特性，后续可能变更，严禁用于商用产品。
-
+>
+> **关于 NPU 卡选择**
+>
+> 默认使用第 0 号 NPU 卡。如需指定其他卡，通过 `ASCEND_RT_VISIBLE_DEVICES` 设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
 #### 2.2.3 查看量化输出结果
 
-量化完成后，在输出目录下会生成类似如下的量化权重及相关配置文件，3个标记量化的为主要量化相关文件，其他文件为来自原始目录的模型推理所需的配置和词汇表文件等（如下文件不同模型可能略不同，仅供参考）：
+量化完成后，输出目录将生成如下文件。其中标记【量化】的为本次量化产出的核心文件，标记【原始】的为从原始模型目录复制的推理配置文件（不同模型的输出文件可能略有差异）：
 
 ```text
 ~/qwen36_27b_w8a8
-|-- Qwen3.6-27B_best_practice.yaml                      # 【量化】一键量化配置文件：记录本次量化所使用的完整配置信息，可用于复现该量化权重
-|-- quant_model_description.json                        # 【量化】量化权重描述文件：包含量化参数和配置信息，描述了每个权重的量化类型（W8A8、FLOAT 等）
-|-- quant_model_weights-00001-of-00009.safetensors      # 【量化】量化权重文件：实际的量化模型权重文件
+|-- Qwen3.6-27B_best_practice.yaml                      # 【量化】一键量化配置文件：记录本次量化的完整配置，可用于复现
+|-- quant_model_description.json                        # 【量化】量化描述文件：记录每个权重的量化类型（W8A8、FLOAT 等）及参数
+|-- quant_model_weights-00001-of-00009.safetensors      # 【量化】量化权重文件：INT8 量化后的模型权重
 |-- chat_template.jinja                                 # 【原始】对话模板文件
 |-- config.json                                         # 【原始】模型配置文件
 |-- configuration.json                                  # 【原始】模型框架配置文件
@@ -159,20 +163,22 @@ msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 -
 `-- vocab.json                                          # 【原始】词汇映射文件
 ```
 
-对比一下大小可看到量化的效果：
+对比量化前后的目录大小，验证量化效果：
 
 ```bash
 du -sh ~/qwen35_27b_base
 du -sh ~/qwen36_27b_w8a8
 ```
 
-可以看到量化权重文件大小比原始权重文件由50+G降为30+G，说明模型已量化成功。
+预期结果：原始权重约 50+ GB，量化后约 30+ GB，体积缩减约 40%，表明量化成功。
 
 ### 2.3 量化模型功能验证
 
 使用 vllm-ascend 部署量化模型并完成一次推理验证。
 
-#### 2.3.1 恢复 vLLM 运行环境：
+#### 2.3.1 恢复 vLLM 运行环境
+
+msModelSlim 量化阶段需要 transformers 5.x，而 vLLM 运行时需要 transformers 4.x，因此推理前需降级：
 
 ```bash
 pip install transformers==4.57.6
@@ -180,19 +186,20 @@ pip install transformers==4.57.6
 
 #### 2.3.2 启动服务
 
-设置使用些 NPU 卡：
+设置推理使用的 NPU 卡（此处使用 2 卡张量并行）：
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0,1
 ```
 
 > [!NOTE]说明
-> 关于使用 NPU 卡的选择
-> 
-> 默认使用第 0 个 NPU 卡，如需使用其他卡，通过ASCEND_RT_VISIBLE_DEVICES指定可见Device ID，多卡用英文逗号分隔，禁含空格或无效ID。注意：该变量为试用特性，后续可能变更，严禁用于商用产品。
+>
+> **关于 NPU 卡选择**
+>
+> 默认使用第 0 号 NPU 卡。如需指定其他卡，通过 `ASCEND_RT_VISIBLE_DEVICES` 设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
+启动 vllm-ascend 在线推理服务：
 
-在 Ascend 设备上使用 vllm-ascend 提供在线服务时，可执行：
 ```bash
 vllm serve ~/qwen36_27b_w8a8 \
     --host 0.0.0.0 \
@@ -214,20 +221,20 @@ vllm serve ~/qwen36_27b_w8a8 \
     --async-scheduling
 ```
 
-启动大约需要5分钟左右，主要步骤如下，请耐心等待：
+启动约需 5 分钟，主要阶段如下：
 
-| 步骤与阶段 | 耗时估计 | 核心说明 |
+| 阶段 | 耗时估计 | 说明 |
 | --- | --- | --- |
-| **1. 解析配置分词** *(准备)* | 毫秒级（极快） | 读取 Tokenizer，准备文本与 Token 互译。 |
-| **2. 物理设备握手** *(基础)* | 约 15 秒 | 容器激活 NPU 插件，多卡分布式（HCCL）建立网络。 |
-| **3. 绑定亲和核心** *(优化)* | 毫秒级（极快） | CPU 核心与 NPU 建立 NUMA 近端绑定，消灭数据传输延迟。 |
-| **4. 快速加载权重** *(装载)* | **10 秒** *(基于本地缓存)* | 在极短时间内将 36GB 主模型权重分片读入显存。 |
-| **5. 共享嵌入权重** *(特化)* | **1 秒** *(Drafter 加载)* | MTP 独有，主、草模型共享词表显存。 |
-| **6. 编译算子网络** *(编译)* | **约 90 秒** *(77.74s + 3.15s)* | CANN 编译器将 Python 网络固化为 NPU 静态二进制图。 |
-| **7. 分配显存缓存** *(划界)* | 毫秒级（极快） | 锁定 6.01 GB 剩余显存作为 KV Cache，确定服务最大并发度。 |
-| **8. 捕获静态图轨** *(热身)* | **120 秒** *(CUDA/NPU Graph)* | 固化 15 种常用 Batch 大小的执行路径，对外开放 Web API 端口。 |
+| **1. 解析配置与分词器** | 毫秒级 | 加载 Tokenizer，建立文本与 Token 的映射关系 |
+| **2. 设备初始化与分布式握手** | 约 15 秒 | 激活 NPU 插件，建立多卡 HCCL 通信链路 |
+| **3. CPU-NPU 亲和绑定** | 毫秒级 | 建立 NUMA 近端绑定，降低 Host-Device 数据传输延迟 |
+| **4. 加载模型权重** | 约 10 秒 | 将约 30 GB 量化权重分片加载至 HBM |
+| **5. 加载 MTP Drafter** | 约 1 秒 | 加载投机采样草稿模型，与主模型共享 Embedding 权重 |
+| **6. 算子编译** | 约 90 秒 | CANN 编译器将计算图编译为 NPU 静态二进制指令 |
+| **7. KV Cache 显存分配** | 毫秒级 | 根据剩余 HBM 分配 KV Cache，决定最大并发容量 |
+| **8. NPU Graph 捕获与预热** | 约 120 秒 | 预编译多种 Batch 大小的执行路径，随后开放 API 端口 |
 
-出现如下信息时，则表示服务启动成功：
+出现如下日志时，表示服务启动成功：
 
 ```text
 (APIServer pid=6036) INFO:     Started server process [6036]
@@ -235,9 +242,9 @@ vllm serve ~/qwen36_27b_w8a8 \
 (APIServer pid=6036) INFO:     Application startup complete.
 ```
 
-#### 2.3.3 推理
+#### 2.3.3 推理验证
 
-服务成功启动后，可以通过 HTTP 接口发起推理请求，再打开1个新的终端，在宿主机或容器中都可以，执行以下命令，发起推理请求：
+新开一个终端（宿主机或容器内均可），通过 HTTP 接口发起推理请求：
 
 ```bash
 curl http://localhost:8000/v1/completions \
@@ -252,17 +259,18 @@ curl http://localhost:8000/v1/completions \
       }'
 ```
 
-第一次请求耗时较和或返回乱码，因为当模型第一次运行到某些复杂算子（如 FlashAttention）时，Triton 编译器会在后台进行动态编译和自动调优（Autotuning），后续请求会快起来，返回如下信息则表明推理成功：
+> [!NOTE]说明
+>
+> **首次请求可能耗时较长或返回乱码**
+>
+> 这是 vLLM 在 NPU 环境冷启动时的已知行为，原因包括：
+> 1. **KV Cache 未清零**：显存预分配后未初始化，注意力算子读取到脏数据；
+> 2. **计算图首次录制**：ACL Graph 录制阶段异步返回了占位数据；
+> 3. **算子 JIT 编译**：W8A8 量化算子首次触发即时编译，产生额外延迟。
+>
+> **解决方法**：采用"预热（Warmup）"机制——服务启动后先发送一条测试请求并丢弃结果，后续请求即可正常响应。
 
->[!NOTE]说明
-> 为什么第一次请求返回的是乱码？    
-> “首字乱码（First-token garbage）”现象是 vLLM 在 NPU 等环境冷启动时的已知技术特性。其核心原因有三：
-> 1. **KV Cache 显存预分配未清零**，导致注意力算子读取到脏数据；
-> 2. **ACL Graph 首次录制计算图**时，异步返回了假数据（Dummy Data）测试的残影；
-> 3. **W8A8 量化算子首次触发 JIT 编译**，造成主板与 NPU 间的张量同步延迟。
-> **解决方案：** 采用业界标准的“**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
-
-
+返回如下格式的 JSON 即表明推理成功：
 
 ```text
 {"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"qwen3.6","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
@@ -270,11 +278,11 @@ curl http://localhost:8000/v1/completions \
 
 ### 2.4 后续进阶路径
 
-恭喜您完成量化快速入门体验，您已掌握 msModelSlim 一键量化和 vllm-ascend 部署量化模型及推理的基础使用方法。如需深入了解其功能用法，请参考：
+恭喜您完成量化快速入门！您已掌握 msModelSlim 一键量化与 vllm-ascend 部署推理的完整流程。如需深入了解，请参考：
 
-- 《[量化配置协议说明](../user_guide/quant_config_instruct.md)》
-- 《[自定义量化流程](../user_guide/custom_quant_instruct.md)》
-- 《[支持模型列表](../user_guide/supported_models.md)》
+- 《[一键量化使用指南](../user_guide/feature_guide/quick_quantization_v1/usage.md)》—— 含量化配置协议详解、高级参数说明
+- 《[组合处理器与混合量化](../user_guide/feature_guide/quick_quantization_v1/group.md)》—— 自定义逐层量化策略
+- 《[大模型支持矩阵](../user_guide/model_support/foundation_model_support_matrix.md)》—— 查看支持的模型与量化模式
 
 ## 3. 附录 A：内网环境无公网访问权限的应对方案
 
@@ -282,9 +290,9 @@ curl http://localhost:8000/v1/completions \
 
 **方案一：配置 Docker 代理直接拉取**
 
-适用于大多数 Linux 发行版且 Docker 版本 ≥ 18.0 的环境（不保证所有场景兼容）。若遇异常，请结合实际情况调整。
+适用于 Docker 版本 ≥ 18.0 的大多数 Linux 发行版（不保证所有场景兼容，若遇异常请结合实际调整）。
 
-编辑 Docker 服务代理配置文件 `/etc/systemd/system/docker.service.d/http-proxy.conf`，内容示例如下（请根据实际环境替换用户名、密码、代理地址及端口）：
+编辑 Docker 服务代理配置文件 `/etc/systemd/system/docker.service.d/http-proxy.conf`（请根据实际环境替换用户名、密码、代理地址及端口）：
 
 ```text
 [Service]
@@ -302,34 +310,34 @@ sudo systemctl restart docker
 
 随后即可正常执行 `docker pull`。
 
-**方案二：离线导入 CANN 镜像**
+**方案二：离线导入镜像**
 
-如果代理方案不可行，请先在内网 NPU 服务器上执行 [第 2.1.2 节](#212-宿主机自动识别并配置镜像环境变量)，并记录 `MY_STUDY_VAR_VLLM_IMAGE` 的完整值。然后登录一台具备公网访问能力且 CPU 架构相同的中转机，将下方 `CANN_IMAGE` 的值替换为刚才记录的镜像地址并执行命令：
-
-```bash
-CANN_IMAGE='完整镜像地址'
-docker pull "${CANN_IMAGE}"
-docker save -o cann.tar "${CANN_IMAGE}"
-```
-
-将 `cann.tar` 通过 U 盘等方式传输至内网服务器后，在内网服务器执行以下命令加载：
+若代理方案不可行，请先在内网 NPU 服务器上执行 [第 2.1.2 节](#212-宿主机自动识别并配置镜像环境变量)，记录 `MY_STUDY_VAR_VLLM_IMAGE` 的完整值。然后在一台具备公网访问能力且 CPU 架构相同的中转机上执行：
 
 ```bash
-docker load -i cann.tar
-docker images | grep cann
+VLLM_IMAGE='完整镜像地址'   # 替换为 MY_STUDY_VAR_VLLM_IMAGE 的值
+docker pull "${VLLM_IMAGE}"
+docker save -o vllm-ascend.tar "${VLLM_IMAGE}"
 ```
 
-加载完成后，继续完成 [第 3.2 节](#32-传输容器启动脚本)，再返回 [第 2.1.5 节](#215-宿主机启动容器) 启动容器。如果已切换宿主机 Shell，请重新执行第 2.1.2 节中的命令以恢复镜像环境变量。
+将 `vllm-ascend.tar` 通过 U 盘等方式传输至内网服务器后加载：
+
+```bash
+docker load -i vllm-ascend.tar
+docker images | grep vllm-ascend
+```
+
+加载完成后，继续 [第 3.2 节](#32-传输容器启动脚本) 传输启动脚本，再返回 [第 2.1.5 节](#215-宿主机启动容器) 启动容器。若已切换宿主机 Shell 会话，需重新执行第 2.1.2 节恢复环境变量。
 
 ### 3.2 传输容器启动脚本
 
-在可访问当前网页的浏览器中输入如下链接，下载 `ctr_in.py` 脚本文件，并将其手动复制至内网服务器的 `~/` 目录：
+在可访问公网的浏览器中打开以下链接，下载 `ctr_in.py` 脚本，并将其传输至内网服务器的 `~/` 目录：
 
 ```text
 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ctr_in.py
 ```
 
-复制完成后，在内网服务器的宿主机上执行：
+在内网服务器宿主机上执行：
 
 ```bash
 cd ~
@@ -337,7 +345,7 @@ chmod +x ctr_in.py
 ls -l ctr_in.py
 ```
 
-确认 `ctr_in.py` 存在且具有执行权限后，返回 [第 2.1.5 节](#215-宿主机启动容器) 启动容器。
+确认文件存在且具有执行权限后，返回 [第 2.1.5 节](#215-宿主机启动容器) 启动容器。
 
 ### 3.3 离线安装 Python 依赖
 
@@ -358,7 +366,7 @@ pip3 install --no-index --find-links="${HOME}/offline_wheels" xxx
 
 ## 4. 附录 B：离线推理
 
-如果希望在 Python 脚本中直接加载量化后模型进行离线推理，可以使用 vllm-ascend 的 `LLM` 接口：
+若无需启动 HTTP 服务，可在 Python 脚本中通过 vLLM 的 `LLM` 接口直接进行离线批量推理：
 
 ```python
 import os
@@ -379,7 +387,7 @@ sampling_params = SamplingParams(
 llm = LLM(
     model=os.path.expanduser("~/qwen36_27b_w8a8"),  # msModelSlim 量化输出目录
     max_model_len=4096,
-    quantization="ascend",                # 启用 Ascend 量化推理
+    quantization="ascend",                # 启用 Ascend 量化推理后端
 )
 
 outputs = llm.generate(prompts, sampling_params)
@@ -391,15 +399,15 @@ for output in outputs:
 
 要点说明：
 
-- `model` 依然指向量化后权重所在目录。
-- `quantization="ascend"` 必须显式设置，以启用 Ascend 量化推理路径。
-- 其余采样参数可根据业务调整。
+- `model`：指向 msModelSlim 量化输出目录（即 `--save_path` 指定的路径）。
+- `quantization="ascend"`：必须显式指定，以加载 Ascend 格式的量化权重。
+- 采样参数（temperature、top_p 等）可根据业务需求调整。
 
 ## 5. 常见问题（FAQ）
 
 ### 5.1 退出容器后如何重新进入？
 
-在宿主机上选择以下任一方法重新进入容器：
+在宿主机上选择以下任一方法：
 
 **方法一（推荐）：使用容器启动脚本**
 
@@ -407,7 +415,7 @@ for output in outputs:
 ~/ctr_in.py
 ```
 
-根据提示选择目标容器；若仅有一个可进入的容器，脚本会自动进入该容器。
+根据提示选择目标容器；若仅有一个运行中的容器，脚本会自动进入。
 
 **方法二：使用 Docker 原生命令**
 
@@ -415,20 +423,16 @@ for output in outputs:
 docker exec -it alice_YYMMDD_HHMMSS bash
 ```
 
-请将 `alice_YYMMDD_HHMMSS` 替换为实际容器名称。可先执行 `docker ps` 查看正在运行的容器及其名称。
+将 `alice_YYMMDD_HHMMSS` 替换为实际容器名称，可先执行 `docker ps` 查看。
 
 ### 5.2 执行 Docker 命令时提示 permission denied 如何处理？
 
-当前用户可能未加入 Docker 用户组。可使用 root 权限在宿主机执行：
+当前用户可能未加入 Docker 用户组。在宿主机以 root 权限执行：
 
 ```bash
 sudo usermod -aG docker "${USER}"
 ```
 
-执行后需退出当前用户会话并重新登录，或执行以下命令使用户组变更立即生效：
+执行后需退出当前会话并重新登录，或执行 `newgrp docker` 使用户组变更立即生效。完成后执行 `docker ps` 验证。
 
-```bash
-newgrp docker
-```
-
-完成后执行 `docker ps` 验证 Docker 命令是否可正常使用。不建议以 root 用户身份进行日常操作。Docker 用户组具有较高的系统权限，请仅将可信用户加入该用户组。
+> 注意：Docker 用户组具有较高系统权限，请仅将可信用户加入该组，不建议日常以 root 身份操作。
