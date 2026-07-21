@@ -44,11 +44,11 @@ source /dev/stdin <<< "$(
   case "$dev_id" in
     'd802' )
       echo 'export MY_STUDY_VAR_VLLM_IMAGE="quay.io/ascend/vllm-ascend:v0.18.0"'
-      echo 'echo -e "\e[32m[PASS] Successfully auto-selected image:\n    $MY_STUDY_VAR_VLLM_IMAGE\e[0m"'
+      echo 'echo -e "\e[32m[PASS] Successfully auto-selected image: $MY_STUDY_VAR_VLLM_IMAGE\e[0m"'
       ;;
     'd803' )
       echo 'export MY_STUDY_VAR_VLLM_IMAGE="quay.io/ascend/vllm-ascend:v0.18.0-a3"'
-      echo 'echo -e "\e[32m[PASS] Successfully auto-selected image:\n    $MY_STUDY_VAR_VLLM_IMAGE\e[0m"'
+      echo 'echo -e "\e[32m[PASS] Successfully auto-selected image: $MY_STUDY_VAR_VLLM_IMAGE\e[0m"'
       ;;
     * )
       echo 'unset MY_STUDY_VAR_VLLM_IMAGE'
@@ -98,7 +98,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 ~/ctr_in.py ${MY_STUDY_VAR_VLLM_IMAGE}
 ```
 
-**预期结果**：等待约 10 秒后，终端显示如下 root Shell 提示符，表示容器已成功启动：
+**预期结果**：等待约 10 秒左右，终端显示如下 root Shell 提示符，表示容器已成功启动：
 
 ```text
 [root@xxxxxx ~]#
@@ -150,7 +150,11 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
-执行时间约 5 分钟，请耐心等待。
+执行时间约 3 分钟，请耐心等待，出现如下输出，表示量化完成：
+
+```text
+msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
+```
 
 > [!NOTE]说明
 >
