@@ -146,10 +146,10 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化。执行前，先通过以下命令确认 0 号卡状态正常且空闲：
 
 ```bash
-npu-smi info
+npu-smi info | grep -q "No running processes found in NPU 0" && echo "PASS: NPU 0 is ready." || echo "FAIL: switch to other NPU."
 ```
 
-确认无误后，执行量化命令（如需使用非 0 号卡，请修改 `ASCEND_RT_VISIBLE_DEVICES` 的值）：
+返回 `PASS`，执行如下量化命令（如返回 `FAIL`，请查找空闲 NPU 卡并修改 `ASCEND_RT_VISIBLE_DEVICES` 的值）：
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0
