@@ -255,7 +255,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 #### 2.3.3 推理验证
 
-新开一个终端（宿主机或容器内均可），通过 HTTP 接口发起推理请求：
+新开一个终端（宿主机或容器内均可），通过 HTTP 接口发起推理请求，首次可能乱码，多次请求可正常返回结果：
 
 ```bash
 curl http://localhost:8000/v1/completions \
@@ -287,13 +287,9 @@ curl http://localhost:8000/v1/completions \
 {"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"qwen3.6","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
 ```
 
-### 2.4 后续进阶路径
+恭喜您完成量化快速入门！您已掌握 msModelSlim 一键量化与 vllm-ascend 部署推理的完整流程。
 
-恭喜您完成量化快速入门！您已掌握 msModelSlim 一键量化与 vllm-ascend 部署推理的完整流程。如需深入了解，请参考：
-
-- 《[一键量化使用指南](../user_guide/feature_guide/quick_quantization_v1/usage.md)》—— 含量化配置协议详解、高级参数说明
-- 《[组合处理器与混合量化](../user_guide/feature_guide/quick_quantization_v1/group.md)》—— 自定义逐层量化策略
-- 《[大模型支持矩阵](../user_guide/model_support/foundation_model_support_matrix.md)》—— 查看支持的模型与量化模式
+<br>
 
 ## 3. 附录 A：内网环境无公网访问权限的应对方案
 
