@@ -25,12 +25,13 @@ msModelSlim 是面向昇腾生态的模型压缩工具，覆盖稠密 LLM、MoE 
 
 开始前，请确认服务器满足以下要求：
 
-| 项目 | 要求 | 验证方法 |
-| --- | --- | --- |
-| **硬件算力** | Linux 服务器配备至少 2 张 NPU 卡（A2 或 A3 系列），驱动与固件已安装 | 执行 `npu-smi info`，确认 NPU 卡状态正常 |
-| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0） | 执行 `docker ps`，无报错即表示服务正常启动 |
-| **脚本执行** | 宿主机已安装 Python 3（任意版本） | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
-| **网络通信** | 已安装 curl（任意版本） | 执行 `curl -V`，有版本信息输出即表示已安装 |
+| 项目       | 要求                                           | 验证方法                              |
+|----------|----------------------------------------------|-----------------------------------|
+| **硬件算力** | Linux 服务器配备至少 2 张 NPU 卡（A2 或 A3 系列），驱动与固件已安装 | 执行 `npu-smi info`，确认 NPU 卡状态正常    |
+| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0）                   | 执行 `docker ps`，无报错即表示服务正常启动       |
+| **脚本执行** | 宿主机已安装 Python 3（任意版本）                        | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
+| **网络通信** | 已安装 curl（任意版本）                               | 执行 `curl -V`，有版本信息输出即表示已安装        |
+| **磁盘空间** | 至少 100G 空闲磁盘空间（用于模型权重下载）                     | 执行 `df -h`，查看磁盘空间使用情况                     |
 
 > 👉 确认前置条件满足后，若环境具备公网访问能力且 0、1 号 NPU 卡可用，则本章所有命令可直接 **Copy/Paste** 执行，无需手动输入或拼接。
 
@@ -202,7 +203,7 @@ du -sh ~/qwen36_27b_w8a8
 
 #### 2.3.1 容器内：恢复 vLLM 运行环境
 
-msModelSlim 量化阶段需要 transformers 5.x，而 vLLM 运行时需要 transformers 4.x，因此推理前需降级：
+msModelSlim 量化阶段需要 transformers 5.x，而 vLLM 运行时需要 transformers 4.x，因此推理前需降级恢复为镜像中原来的版本：
 
 ```bash
 pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ transformers==4.57.6
@@ -220,7 +221,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1
 >
 > **关于 NPU 卡选择**
 >
-> 默认使用第 0 和 1 号 NPU 卡，如需指定其他卡，通过修改 `ASCEND_RT_VISIBLE_DEVICES` 值设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1,2`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
+> 默认使用第 0 和 1 号 NPU 卡，如需指定其他卡，通过修改 `ASCEND_RT_VISIBLE_DEVICES` 值设置可见的 NPU 卡 ID，多卡以英文逗号分隔（如 `0,1,2`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
 启动 vllm-ascend 在线推理服务（命令会持续占用当前终端）：
 
@@ -232,7 +233,7 @@ vllm serve ~/qwen36_27b_w8a8 \
     --tensor-parallel-size 2 \
     --seed 1024 \
     --quantization ascend \
-    --served-model-name Qwen3.6-27B-w8a8 \
+    --served-model-name Qwen3.6-27B-W8A8 \
     --max-num-seqs 32 \
     --max-model-len 8192 \
     --max-num-batched-tokens 8192 \
@@ -290,19 +291,18 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 #### 2.3.3 推理验证
 
-服务启动成功后，因服务会持续占用当前终端，请新开一个宿主机终端（是否进入容器内执行均可），先执行如下命令发送一次预热请求并忽略响应内容（首次响应较慢且可能乱码），再执行如下命令发送一次推理请求，等待服务返回正常的推理结果：
+服务启动成功后，因服务会持续占用当前终端，请新开一个宿主机终端（是否进入容器内执行均可）。
+
+**第一步：发送预热请求**（首次响应较慢且可能乱码，忽略返回内容即可）：
 
 ```bash
-curl http://localhost:5678/v1/completions \
+curl -s http://localhost:5678/v1/completions \
   -H "Content-Type: application/json" \
   -d '{
-        "model": "Qwen3.6-27B-w8a8",
-        "prompt": "what is large language model?",
-        "max_tokens": 128,
-        "top_p": 0.95,
-        "top_k": 40,
-        "temperature": 0.0
-      }'
+        "model": "Qwen3.6-27B-W8A8",
+        "prompt": "hello",
+        "max_tokens": 16
+      }' > /dev/null
 ```
 
 > [!NOTE]说明
@@ -316,13 +316,43 @@ curl http://localhost:5678/v1/completions \
 >
 > **处理方法**：采用业界标准的“**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
 
-第二次请求返回 HTTP 200，返回内容为如下格式的 JSON 并且 choices[0].text 非空且可读，即表明推理成功：
+**第二步：发送正式推理请求**，等待服务返回正常结果：
 
-```text
-{"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"Qwen3.6-27B-w8a8","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
+```bash
+curl http://localhost:5678/v1/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+        "model": "Qwen3.6-27B-W8A8",
+        "prompt": "what is large language model?",
+        "max_tokens": 128,
+        "top_p": 0.95,
+        "top_k": 40,
+        "temperature": 0.0
+      }'
 ```
 
-🎉 至此，快速入门全部完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程。
+返回 HTTP 200，返回内容为如下格式的 JSON 并且 choices[0].text 非空且可读，即表明推理成功：
+
+```text
+{"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"Qwen3.6-27B-W8A8","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
+```
+
+### 2.4 清理资源
+
+**停止推理服务**
+
+在 vLLM 启动终端中按 `Ctrl+C` 停止服务，释放占用的 NPU 卡资源。
+
+**删除容器（可选）**
+
+若不再需要本教程的容器环境，可在宿主机执行以下命令，选择目标容器进行删除以释放磁盘空间：
+
+```bash
+~/ctr_in.py -d
+```
+
+
+🎉 至此，快速入门全部体验完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程，如需要了解更多功能，请阅读《使用指南》等进阶文档。
 
 <br>
 
