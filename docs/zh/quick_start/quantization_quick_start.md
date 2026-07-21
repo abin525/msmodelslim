@@ -63,7 +63,7 @@ source /dev/stdin <<< "$(
 > **命令原理**
 >
 > 通过 `lspci` 获取 NPU 的 PCI ID，自动匹配 vllm-ascend 官方镜像，并将镜像地址赋给环境变量 `MY_STUDY_VAR_VLLM_IMAGE`，供后续使用。  
-> 所有镜像均来自 Quay.io 发布的 vllm-ascend 官方仓库。镜像详情参阅 [vllm-ascend 官方镜像仓库](https://quay.io/repository/ascend/vllm-ascend?tab=tags)。
+> 所有镜像均来自 Quay.io 发布的 vllm-ascend 官方仓库，镜像详情参阅 [vllm-ascend 官方镜像仓库](https://quay.io/repository/ascend/vllm-ascend?tab=tags)。
 
 若输出 `[PASS]`，表示识别成功，继续下一步；若输出 `[FAIL]`，可能原因如下：
 
@@ -92,13 +92,15 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 
 #### 2.1.5 宿主机：启动容器
 
-在宿主机执行以下命令，并根据终端提示确认容器创建信息：
+在宿主机执行以下命令，终端将显示容器创建信息并等待确认，直接回车即可完成创建：
 
 ```bash
 ~/ctr_in.py ${MY_STUDY_VAR_VLLM_IMAGE}
 ```
 
-**预期结果**：等待约 10 秒左右，终端显示如下 root Shell 提示符，表示容器已成功启动：
+**预期结果**：
+
+等待约 10 秒左右，终端显示如下 root Shell 提示符，表示容器已成功启动：
 
 ```text
 [root@xxxxxx ~]#
@@ -158,15 +160,15 @@ msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 
 > [!NOTE]说明
 >
-> **0 号 NPU 卡被占用导致显存不足或异常故障等，如何更换其它 NPU 卡？**
+> **如何指定量化使用的 NPU 卡？**
 >
-> 默认使用第 0 号 NPU 卡，若需指定其他卡，可通过 `ASCEND_RT_VISIBLE_DEVICES` 设置，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。例如要切为 5 号卡，执行以下命令后再执行量化命令：
+> 量化过程需要调用 NPU 算力，默认使用第 0 号卡。若该卡被占用（显存不足或进程冲突），可通过 `ASCEND_RT_VISIBLE_DEVICES` 切换至其他空闲卡，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。例如切换至 5 号卡：
 > 
 > ```bash
 > export ASCEND_RT_VISIBLE_DEVICES=5
 > ```
 > 
-> 注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
+> 设置后重新执行量化命令即可生效。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
 #### 2.2.3 容器内：查看量化输出结果
 
@@ -198,7 +200,7 @@ du -sh ~/qwen36_27b_w8a8
 
 ### 2.3 量化模型功能验证
 
-使用 vllm-ascend 部署量化模型并完成一次推理验证。
+本节使用 vllm-ascend 部署量化模型并完成一次推理验证。
 
 #### 2.3.1 容器内：恢复 vLLM 运行环境
 
@@ -210,7 +212,7 @@ pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ transformers
 
 #### 2.3.2 容器内：启动服务
 
-通过 `npu-smi info` 确认空闲卡号，然后设置推理使用的 NPU 卡（此处使用 2 张卡做张量并行）：
+需要使用 2 张卡做张量并行，执行如下命令设置推理使用的 NPU 卡（如果不确定用哪些卡，可通过 `npu-smi info` 确认卡号并修改为有效 ID）：
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0,1
@@ -222,7 +224,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1
 >
 > 默认使用第 0 和 1 号 NPU 卡，如需指定其他卡，通过修改 `ASCEND_RT_VISIBLE_DEVICES` 值设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1,2`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
-接着启动 vllm-ascend 在线推理服务：
+启动 vllm-ascend 在线推理服务：
 
 ```bash
 vllm serve ~/qwen36_27b_w8a8 \
@@ -244,21 +246,23 @@ vllm serve ~/qwen36_27b_w8a8 \
     --async-scheduling
 ```
 
-主要参数说明：
-
-| 类型 | 参数 | 说明 |
-| --- | --- | --- |
-| 模型与量化 | `--quantization ascend` | 指定使用 Ascend 量化推理后端，加载 msModelSlim 生成的 W8A8 权重 |
-| 模型与量化 | `--served-model-name` | 对外暴露的模型名称，需与客户端请求中的 `model` 字段一致 |
-| 模型与量化 | `--trust-remote-code` | 允许加载模型仓库中的自定义代码（Qwen 系列必需） |
-| 硬件与资源 | `--tensor-parallel-size 2` | 张量并行度，将模型切分到 2 张 NPU 卡上 |
-| 硬件与资源 | `--gpu-memory-utilization 0.90` | 全局内存使用比例上限，预留 10% 防止 OOM |
-| 硬件与资源 | `--max-model-len 8192` | 最大序列长度（Token 数），超出此长度的请求将被拒绝 |
-| 硬件与资源 | `--max-num-seqs 32` | 最大并发请求数，受 KV Cache 显存容量约束 |
-| 硬件与资源 | `--max-num-batched-tokens 8192` | 单次调度最大 Token 数，控制 Prefill 阶段显存峰值 |
-| 性能优化 | `--compilation-config` | 启用 FULL_DECODE_ONLY 图模式，将 Decode 阶段编译为静态图加速推理 |
-| 性能优化 | `--additional-config` | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟 |
-| 性能优化 | `--async-scheduling` | 启用异步调度，调度与执行流水线化，提升吞吐 |
+> [!NOTE]说明
+>
+> **主要参数说明**
+>
+> | 类型 | 参数 | 说明 |
+> | -- | --- | --- |
+> | 量化 | `--quantization ascend` | 指定使用 Ascend 量化推理后端，加载 msModelSlim 生成的 W8A8 权重 |
+> | 量化 | `--served-model-name` | 对外暴露的模型名称，需与客户端请求中的 `model` 字段一致 |
+> | 量化 | `--trust-remote-code` | 允许加载模型仓库中的自定义代码（Qwen 系列必需） |
+> | 资源 | `--tensor-parallel-size 2` | 张量并行度，将模型切分到 2 张 NPU 卡上 |
+> | 资源 | `--gpu-memory-utilization 0.90` | 全局内存使用比例上限，预留 10% 防止 OOM |
+> | 资源 | `--max-model-len 8192` | 最大序列长度（Token 数），超出此长度的请求将被拒绝 |
+> | 资源 | `--max-num-seqs 32` | 最大并发请求数，受 KV Cache 显存容量约束 |
+> | 资源 | `--max-num-batched-tokens 8192` | 单次调度最大 Token 数，控制 Prefill 阶段显存峰值 |
+> | 性能 | `--compilation-config` | 启用 FULL_DECODE_ONLY 图模式，将 Decode 阶段编译为静态图加速推理 |
+> | 性能 | `--additional-config` | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟 |
+> | 性能 | `--async-scheduling` | 启用异步调度，调度与执行流水线化，提升吞吐 |
 
 启动约需 4 分钟，输出日志较多，主要阶段如下：
 
