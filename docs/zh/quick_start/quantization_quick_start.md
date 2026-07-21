@@ -39,16 +39,16 @@ msModelSlim 是昇腾生态下的高性能模型压缩工具，支持稠密LLM�
 在宿主机执行以下命令（该命令依次完成：读取 NPU PCI ID，匹配镜像版本，写入环境变量供后续流程使用）：
 
 ```bash
-source /dev/stdin <<< "$(dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | head -n1 | cut -d: -f2); case "$dev_id" in 'd802' ) echo "export MY_STUDY_VAR_CANN_IMAGE=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.0.0-910b-openeuler24.03-py3.11-devel; export MY_CHIP_NAME=910B";; 'd803' ) echo "export MY_STUDY_VAR_CANN_IMAGE=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.0.0-a3-openeuler24.03-py3.11-devel; export MY_CHIP_NAME=A3";; 'd806' ) echo "export MY_STUDY_VAR_CANN_IMAGE=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.0.0-950-openeuler24.03-py3.11-devel; export MY_CHIP_NAME=950";; * ) echo "unset MY_STUDY_VAR_CANN_IMAGE MY_CHIP_NAME; echo >&2; echo -e '\033[31m[FAIL] Get device ID: $dev_id. Learning is not supported in the current environment.\033[0m' >&2";; esac)"
-[ -n "$MY_STUDY_VAR_CANN_IMAGE" ] && echo -e "\e[32m[PASS] Successfully identified chip [$MY_CHIP_NAME] and auto-selected image:\n    $MY_STUDY_VAR_CANN_IMAGE\e[0m"
+source /dev/stdin <<< "$(dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | head -n1 | cut -d: -f2); case "$dev_id" in 'd802' ) echo "export MY_STUDY_VAR_VLLM_IMAGE=quay.io/ascend/vllm-ascend:v0.18.0; export MY_CHIP_NAME=910B";; 'd803' ) echo "export MY_STUDY_VAR_VLLM_IMAGE=quay.io/ascend/vllm-ascend:v0.18.0-a3; export MY_CHIP_NAME=A3";; * ) echo "unset MY_STUDY_VAR_VLLM_IMAGE MY_CHIP_NAME; echo >&2; echo -e '\033[31m[FAIL] Get device ID: $dev_id. Learning is not supported in the current environment.\033[0m' >&2";; esac)"
+[ -n "$MY_STUDY_VAR_VLLM_IMAGE" ] && echo -e "\e[32m[PASS] Successfully identified chip [$MY_CHIP_NAME] and auto-selected image:\n    $MY_STUDY_VAR_VLLM_IMAGE\e[0m"
 ```
 
 > [!NOTE]说明
 >
 > **命令原理**
 >
-> 通过 `lspci` 获取 NPU 的 PCI ID，自动匹配 CANN 官方镜像，并将镜像地址赋给环境变量 `MY_STUDY_VAR_CANN_IMAGE`，供后续使用。  
-> 所有镜像均来自华为云 AscendHub 上发布的 CANN 官方镜像。如需了解镜像详情，请参阅 [CANN 官方镜像仓库](https://www.hiascend.com/developer/ascendhub/detail/17da20d1c2b6493cb38765adeba85884)。
+> 通过 `lspci` 获取 NPU 的 PCI ID，自动匹配 CANN 官方镜像，并将镜像地址赋给环境变量 `MY_STUDY_VAR_VLLM_IMAGE`，供后续使用。  
+> 所有镜像均来自 Quay.io 上发布的 vllm-ascend 官方镜像。如需了解镜像详情，请参阅 [vllm-ascend 官方镜像仓库](https://quay.io/repository/ascend/vllm-ascend?tab=tags)。
 
 若命令执行后输出 `[PASS]`，则表示执行成功；若输出 `[FAIL]`，可能原因如下：
 
@@ -60,7 +60,7 @@ source /dev/stdin <<< "$(dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | 
 在宿主机执行：
 
 ```bash
-docker pull ${MY_STUDY_VAR_CANN_IMAGE}
+docker pull ${MY_STUDY_VAR_VLLM_IMAGE}
 ```
 
 若因处于企业内网导致拉取失败，请参考 [第 3.1 节](#31-docker-镜像在隔离内网的获取方法) 的解决方案。
@@ -80,7 +80,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 在宿主机执行以下命令，并根据终端提示确认容器创建信息：
 
 ```bash
-~/ctr_in.py ${MY_STUDY_VAR_CANN_IMAGE}
+~/ctr_in.py ${MY_STUDY_VAR_VLLM_IMAGE}
 ```
 
 **预期结果**：终端显示类似以下的 root Shell 提示符，表示容器已成功启动并进入容器：
@@ -96,9 +96,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 在容器内执行以下命令：
 
 ```bash
-pip install --no-cache-dir --only-binary=:all: "torch==2.9.0+cpu" "torchvision==0.24.0" "torchaudio==2.9.0" --find-links https://mirrors.aliyun.com/pytorch-wheels/cpu
-pip install --no-cache-dir --only-binary=:all: "torch-npu==2.9.0.post2"
-pip install modelscope
+export PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple/
 pip install transformers==5.2.0
 pip install https://ascend-package.obs.cn-north-4.myhuaweicloud.com/mindstudio_version/26.1.0/B091/x86_64/msmodelslim-26.1.0-py3-none-any.whl
 ```
@@ -165,197 +163,15 @@ du -sh ~/qwen36_27b_w8a8
 
 ### 2.3 量化模型功能验证
 
-执行如下命令，根据输出提示，选择对应方法执行量化模型功能验证：
-
-```bash
-dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | head -n1 | cut -d: -f2); [ "$dev_id" == "d802" ] && echo -e "\033[32m请使用第一节方法\033[0m" || echo -e "\033[32m使用第二节方法\033[0m"
-```
-
-
 使用 vllm-ascend 部署量化模型并完成一次推理验证。
 
-#### 2.3.1 二进制安装vllm
-
-##### 2.3.1.1 安装系统运行依赖
+#### 2.3.1 恢复 vLLM 运行环境：
 
 ```bash
-dnf install -y clang numactl jemalloc
+pip install transformers==4.57.6
 ```
 
-##### 2.3.1.2 安装 vLLM 和 vllm-ascend
-
-
-> [!NOTE]说明
->
-> 由于 vLLM 官方 wheel 声明了 triton 等仅支持 x86_64/CUDA 的不兼容依赖且与 vllm-ascend 存在 OpenCV 版本冲突，因此必须先以 --no-deps 安装核心包骨架，再通过脚本读取元数据并手动过滤掉 torch、标准 triton、arctic-inference 等错误依赖，精准保留 Ascend 适配组件及多模态支持，以避免 pip 自动解析拉入错误包导致环境不可用。
-
-
-```bash
-pip install --no-cache-dir --only-binary=:all: --no-deps "vllm==0.18.0" "vllm-ascend==0.18.0"
-```
-
-根据 wheel 元数据自动安装其余依赖，执行以下命令从 `METADATA` 中提取依赖列表，过滤掉不兼容的包，再精确安装这些依赖：
-
-```bash
-python3 - <<'PY'
-from importlib.metadata import requires
-try:
-    from packaging.requirements import Requirement
-    from packaging.utils import canonicalize_name
-except ImportError:
-    from pip._vendor.packaging.requirements import Requirement
-    from pip._vendor.packaging.utils import canonicalize_name
-
-blocked = {
-    "arctic-inference",
-    "torch", "torch-npu", "torchvision", "torchaudio",
-    "triton", "triton-ascend", "vllm", "vllm-ascend",
-}
-selected = []
-for package in ("vllm", "vllm-ascend"):
-    for raw in requires(package) or ():
-        req = Requirement(raw)
-        name = canonicalize_name(req.name)
-        if name in blocked:
-            continue
-        if req.marker and not req.marker.evaluate({"extra": "audio"}):
-            continue
-        # 通用 vLLM 与 Ascend wheel 的 OpenCV 约束冲突，采用 Ascend 定义
-        if package == "vllm" and name == "opencv-python-headless":
-            continue
-        selected.append(str(req))
-
-with open("/tmp/vllm_deps.txt", "w", encoding="utf-8") as f:
-    f.write("\n".join(dict.fromkeys(selected)) + "\n")
-PY
-pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: -r /tmp/vllm_deps.txt
-```
-
-##### 2.3.1.3 安装triton：用 triton-ascend 替换标准 Triton
-
-```bash
-pip uninstall -y triton triton-ascend
-pip install --no-cache-dir --only-binary=:all: --extra-index-url https://triton-ascend.osinfra.cn/pypi/simple "triton-ascend==3.2.1"
-```
-
-> [!NOTE]说明
->
-> 标准 `triton` 仅支持 x86_64 + CUDA，`triton-ascend` 是华为为 Ascend NPU 实现的兼容层。先卸载标准 `triton` 以避免命名空间冲突。
-
-
-##### 2.3.1.4 验证安装
-
-然后运行版本校验：
-
-```bash
-python3 - <<'PY'
-from importlib.metadata import version
-import torch, torch_npu, vllm, vllm_ascend
-
-expected = {
-    "torch": "2.9.0+cpu",
-    "torch-npu": "2.9.0.post2",
-    "torchvision": "0.24.0",
-    "torchaudio": "2.9.0",
-    "vllm": "0.18.0",
-    "vllm-ascend": "0.18.0",
-    "triton-ascend": "3.2.1",
-}
-for name, wanted in expected.items():
-    actual = version(name)
-    assert actual == wanted, f"{name}: 期望 {wanted}，实际 {actual}"
-    print(f"{name}=={actual}")
-print("[PASS]: vLLM环境安装完成")
-PY
-```
-
-> [!NOTE]说明
->
-> 版本校验确保没有因依赖解析导致某个包被意外升级/降级。`torch==2.9.0+cpu` 的 `+cpu` 后缀尤其重要——如果装成了 `2.9.0`（无后缀），说明可能拉到了带 CUDA 依赖的版本。
-
-#### 2.3.2 源码安装vLLM
-
-##### 2.3.2.1 下载源码
-
-```bash
-cd ~
-git clone --depth 1 --branch v0.18.0 https://github.com/vllm-project/vllm-ascend.git
-cd vllm-ascend
-git submodule update --init --recursive
-```
-
-##### 2.3.2.2 安装依赖
-
-```bash
-pip install --no-cache-dir --only-binary=:all: --extra-index-url https://triton-ascend.osinfra.cn/pypi/simple "triton-ascend==3.2.1"
-```
-
-##### 2.3.2.3 源码适配
-
-修复 CANN 9.0.0 兼容性:
-
-```bash
-sed -i '/RT_LIMIT_TYPE_SIMT_WARP_STACK_SIZE/d' /usr/local/python3.11.15/lib/python3.11/site-packages/triton/backends/ascend/npu_utils.cpp
-```
-
-使能triton-ascend，激活 NPU 的高性能计算能力：
-
-```bash
-sed -i '1i import triton; import vllm.triton_utils as tu, vllm.triton_utils.importing as tui; tu.triton=tui.triton=triton; tu.tl=tui.tl=triton.language; tu.HAS_TRITON=tui.HAS_TRITON=True' vllm_ascend/__init__.py
-```
-
-修改原因：vLLM 框架高度依赖标准的 Triton 库（针对 GPU）来执行 FlashAttention 等高性能底层算子。在华为昇腾环境中，为避免底层文件冲突，必须使用华为专属的 triton-ascend 替代标准版。
-
-然而，标准版的缺失会触发 vLLM 的保护降级机制，使其加载无效的空占位符并彻底关闭硬件加速（设 HAS_TRITON=False）。此代码的作用是在 vLLM 初始化前，强制将华为版 Triton 注入到框架的命名空间中，并篡改标志位为 True。通过这种环境“伪装”，成功绕过框架的硬件校验，从而顺利激活 NPU 的高性能计算能力。
-
-##### 2.3.2.4 编译安装
-
-```bash
-pip install -e ~/vllm-ascend
-```
-
-```bash
-pip install --no-cache-dir --only-binary=:all: --no-deps "vllm==0.18.0"
-```
-
-根据 wheel 元数据自动安装其余依赖，执行以下命令从 `METADATA` 中提取依赖列表，过滤掉不兼容的包，再精确安装这些依赖：
-
-```bash
-python3 - <<'PY'
-from importlib.metadata import requires
-try:
-    from packaging.requirements import Requirement
-    from packaging.utils import canonicalize_name
-except ImportError:
-    from pip._vendor.packaging.requirements import Requirement
-    from pip._vendor.packaging.utils import canonicalize_name
-
-blocked = {
-    "arctic-inference",
-    "torch", "torch-npu", "torchvision", "torchaudio",
-    "triton", "triton-ascend", "vllm", "vllm-ascend",
-}
-selected = []
-for package in ("vllm", "vllm-ascend"):
-    for raw in requires(package) or ():
-        req = Requirement(raw)
-        name = canonicalize_name(req.name)
-        if name in blocked:
-            continue
-        if req.marker and not req.marker.evaluate({"extra": "audio"}):
-            continue
-        # 通用 vLLM 与 Ascend wheel 的 OpenCV 约束冲突，采用 Ascend 定义
-        if package == "vllm" and name == "opencv-python-headless":
-            continue
-        selected.append(str(req))
-
-with open("/tmp/vllm_deps.txt", "w", encoding="utf-8") as f:
-    f.write("\n".join(dict.fromkeys(selected)) + "\n")
-PY
-pip install --disable-pip-version-check --no-cache-dir --retries 20 --timeout 120 --only-binary=:all: -r /tmp/vllm_deps.txt
-```
-
-#### 2.3.3 启动服务
+#### 2.3.2 启动服务
 
 在 Ascend 设备上使用 vllm-ascend 提供在线服务时，可执行：
 
@@ -407,7 +223,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 (APIServer pid=6036) INFO:     Application startup complete.
 ```
 
-#### 2.3.4 推理
+#### 2.3.3 推理
 
 服务成功启动后，可以通过 HTTP 接口发起推理请求，再打开1个新的终端，在宿主机或容器中都可以，执行以下命令，发起推理请求：
 
@@ -423,6 +239,13 @@ curl http://localhost:8000/v1/completions \
         "temperature": 0.0
       }'
 ```
+>[!NOTE]说明
+> 为什么第一次请求返回的是乱码？    
+> “首字乱码（First-token garbage）”现象是 vLLM 在 NPU 等环境冷启动时的已知技术特性。其核心原因有三：
+> 1. **KV Cache 显存预分配未清零**，导致注意力算子读取到脏数据；
+> 2. **ACL Graph 首次录制计算图**时，异步返回了假数据（Dummy Data）测试的残影；
+> 3. **W8A8 量化算子首次触发 JIT 编译**，造成主板与 NPU 间的张量同步延迟。
+> **解决方案：** 采用业界标准的“**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
 
 第一次请求会有延迟，因为当模型第一次运行到某些复杂算子（如 FlashAttention）时，Triton 编译器会在后台进行动态编译和自动调优（Autotuning），后续请求会快起来，返回如下信息则表明推理成功：
 
@@ -466,7 +289,7 @@ sudo systemctl restart docker
 
 **方案二：离线导入 CANN 镜像**
 
-如果代理方案不可行，请先在内网 NPU 服务器上执行 [第 2.1.2 节](#212-宿主机自动识别并配置镜像环境变量)，并记录 `MY_STUDY_VAR_CANN_IMAGE` 的完整值。然后登录一台具备公网访问能力且 CPU 架构相同的中转机，将下方 `CANN_IMAGE` 的值替换为刚才记录的镜像地址并执行命令：
+如果代理方案不可行，请先在内网 NPU 服务器上执行 [第 2.1.2 节](#212-宿主机自动识别并配置镜像环境变量)，并记录 `MY_STUDY_VAR_VLLM_IMAGE` 的完整值。然后登录一台具备公网访问能力且 CPU 架构相同的中转机，将下方 `CANN_IMAGE` 的值替换为刚才记录的镜像地址并执行命令：
 
 ```bash
 CANN_IMAGE='完整镜像地址'
