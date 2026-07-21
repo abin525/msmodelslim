@@ -83,7 +83,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 ~/ctr_in.py ${MY_STUDY_VAR_VLLM_IMAGE}
 ```
 
-**预期结果**：终端显示类似以下的 root Shell 提示符，表示容器已成功启动并进入容器：
+**预期结果**：等待10秒左右，终端显示类似以下的 root Shell 提示符，表示容器已成功启动并进入容器：
 
 ```text
 [root@xxxxxx ~]#
@@ -128,7 +128,8 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen35_27b_base
 使用一键量化功能量化模型，系统会自动匹配最佳实践配置，量化方式采用 w8a8：
 
 ```bash
-msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 --device npu:0 --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
+export ASCEND_RT_VISIBLE_DEVICES=0
+msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
 执行时间大约 5 分钟，请耐心等待。
