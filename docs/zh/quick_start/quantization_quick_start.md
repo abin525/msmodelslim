@@ -141,7 +141,7 @@ msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 -
 >
 > **0 号 NPU 卡被占用导致显存不足或异常故障等，如何更换其它 NPU 卡？**
 >
-> 默认使用第 0 号 NPU 卡，若需指定其他卡，可通过 `ASCEND_RT_VISIBLE_DEVICES` 设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。例如要切为 5 号卡，执行以下命令后再执行量化命令：
+> 默认使用第 0 号 NPU 卡，若需指定其他卡，可通过 `ASCEND_RT_VISIBLE_DEVICES` 设置，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。例如要切为 5 号卡，执行以下命令后再执行量化命令：
 > 
 > ```bash
 > export ASCEND_RT_VISIBLE_DEVICES=5
@@ -227,29 +227,29 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 主要参数说明：
 
-| 参数                               | 说明 |
-|----------------------------------| --- |
-| `--tensor-parallel-size 2`       | 张量并行度，将模型切分到 2 张 NPU 卡上 |
+| 参数                               | 说明                                            |
+|----------------------------------|-----------------------------------------------|
+| `--tensor-parallel-size 2`       | 张量并行度，将模型切分到 2 张 NPU 卡上                       |
 | `--quantization ascend`          | 指定使用 Ascend 量化推理后端，加载 msModelSlim 生成的 W8A8 权重 |
-| `--max-model-len 8192`           | 最大序列长度（Token 数），超出此长度的请求将被拒绝 |
-| `--max-num-seqs 32`              | 最大并发请求数，受 KV Cache 显存容量约束 |
-| `--max-num-batched-tokens 8192`  | 单次调度最大 Token 数，控制 Prefill 阶段显存峰值 |
-| `--gpu-memory-utilization 0.90`  | HBM 使用比例上限，预留 10% 防止 OOM |
+| `--max-model-len 8192`           | 最大序列长度（Token 数），超出此长度的请求将被拒绝                  |
+| `--max-num-seqs 32`              | 最大并发请求数，受 KV Cache 显存容量约束                     |
+| `--max-num-batched-tokens 8192`  | 单次调度最大 Token 数，控制 Prefill 阶段显存峰值              |
+| `--gpu-memory-utilization 0.90`  | 全局内存使用比例上限，预留 10% 防止 OOM                      |
 | `--compilation-config`           | 启用 FULL_DECODE_ONLY 图模式，将 Decode 阶段编译为静态图加速推理 |
-| `--additional-config`            | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟 |
-| `--async-scheduling`             | 启用异步调度，调度与执行流水线化，提升吞吐 |
+| `--additional-config`            | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟      |
+| `--async-scheduling`             | 启用异步调度，调度与执行流水线化，提升吞吐                         |
 
 启动约需 4 分钟，输出日志较多，主要阶段如下：
 
-| 阶段 | 耗时估计 | 说明 |
-| --- | --- | --- |
-| **1. 配置解析与插件激活** | 约 9 秒 | 加载 vllm-ascend 平台插件，解析模型架构与调度参数 |
-| **2. Worker 启动与 HCCL 分布式握手** | 约 47 秒 | 拉起多卡 Worker 进程，建立 HCCL/Gloo 通信链路，分配 TP Rank |
-| **3. CPU-NPU 亲和绑定** | 约 4 秒 | 按 NUMA 拓扑将 Worker 绑定至 NPU 近端 CPU 核心及中断 |
-| **4. 加载模型权重** | 约 9 秒 | 将 9 个 safetensors 分片（每卡约 16.7 GB）加载至 HBM |
-| **5. 图编译与算子融合** | 约 73 秒 | Dynamo 字节码转换（19s）+ CANN 算子编译（47s）+ 融合预热 |
-| **6. KV Cache 显存分配** | 毫秒级 | 根据剩余 HBM（约 7.5 GiB）分配 KV Cache，决定最大并发数 |
-| **7. NPU Graph 捕获** | 约 28 秒 | 预编译 7 种 Batch 大小（1~32）的静态执行路径 |
+| 阶段 | 耗时估计   | 说明 |
+| --- |--------| --- |
+| **1. 配置解析与插件激活** | 约 10 秒 | 加载 vllm-ascend 平台插件，解析模型架构与调度参数 |
+| **2. Worker 启动与 HCCL 分布式握手** | 约 50 秒 | 拉起多卡 Worker 进程，建立通信链路，分配 TP Rank |
+| **3. CPU-NPU 亲和绑定** | 约 5 秒  | 按 NUMA 拓扑将 Worker 绑定至 NPU 近端 CPU 核心及中断 |
+| **4. 加载模型权重** | 约 10 秒 | 将 9 个 safetensors 分片（每卡约 16.7 GB）加载至 HBM |
+| **5. 图编译与算子融合** | 约 80 秒 | Dynamo 字节码转换（19s）+ CANN 算子编译（47s）+ 融合预热 |
+| **6. KV Cache 显存分配** | 毫秒级    | 根据剩余 HBM（约 7.5 GiB）分配 KV Cache，决定最大并发数 |
+| **7. NPU Graph 捕获** | 约 30 秒 | 预编译 7 种 Batch 大小（1~32）的静态执行路径 |
 | **8. API 服务启动** | 约 10 秒 | 多模态预热、注册路由，开放 HTTP 端口 |
 
 出现如下日志时，表示服务启动成功：
@@ -300,7 +300,7 @@ curl http://localhost:8000/v1/completions \
 {"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"qwen3.6","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
 ```
 
-恭喜您完成量化快速入门！您已掌握 msModelSlim 一键量化与 vllm-ascend 部署推理的完整流程。
+至此，快速入门体验结束，恭喜您完成学习，您已掌握了 msModelSlim 一键量化与 vllm-ascend 部署推理的基本操作。
 
 <br>
 
