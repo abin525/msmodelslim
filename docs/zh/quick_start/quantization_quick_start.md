@@ -206,7 +206,6 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1
 接着启动 vllm-ascend 在线推理服务：
 
 ```bash
-export HCCL_OP_EXPANSION_MODE=AIV
 vllm serve ~/qwen36_27b_w8a8 \
     --host 0.0.0.0 \
     --port 8000 \
@@ -217,7 +216,7 @@ vllm serve ~/qwen36_27b_w8a8 \
     --served-model-name Qwen3.6-27B-w8a8 \
     --max-num-seqs 32 \
     --max-model-len 8192 \
-    --max-num-batched-tokens 8096 \
+    --max-num-batched-tokens 8192 \
     --trust-remote-code \
     --gpu-memory-utilization 0.90 \
     --no-enable-prefix-caching \
@@ -225,6 +224,20 @@ vllm serve ~/qwen36_27b_w8a8 \
     --additional-config '{"enable_cpu_binding":true}' \
     --async-scheduling
 ```
+
+主要参数说明：
+
+| 参数                               | 说明 |
+|----------------------------------| --- |
+| `--tensor-parallel-size 2`       | 张量并行度，将模型切分到 2 张 NPU 卡上 |
+| `--quantization ascend`          | 指定使用 Ascend 量化推理后端，加载 msModelSlim 生成的 W8A8 权重 |
+| `--max-model-len 8192`           | 最大序列长度（Token 数），超出此长度的请求将被拒绝 |
+| `--max-num-seqs 32`              | 最大并发请求数，受 KV Cache 显存容量约束 |
+| `--max-num-batched-tokens 8192`  | 单次调度最大 Token 数，控制 Prefill 阶段显存峰值 |
+| `--gpu-memory-utilization 0.90`  | HBM 使用比例上限，预留 10% 防止 OOM |
+| `--compilation-config`           | 启用 FULL_DECODE_ONLY 图模式，将 Decode 阶段编译为静态图加速推理 |
+| `--additional-config`            | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟 |
+| `--async-scheduling`             | 启用异步调度，调度与执行流水线化，提升吞吐 |
 
 启动约需 4 分钟，输出日志较多，主要阶段如下：
 
