@@ -143,7 +143,7 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 
 #### 2.2.2 容器内：执行模型量化
 
-使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（权重 8-bit、激活 8-bit）模式完成量化：
+使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化：
 
 ```bash
 msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
@@ -154,6 +154,12 @@ msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 -
 ```text
 msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 ```
+
+若未出现上述成功标志，请按以下步骤排查：
+
+1. **确认 NPU 卡状态正常**：执行 `npu-smi info`，检查目标卡的 Health 状态是否为 `OK`、AICore 占用率是否异常。若显示 `ERR` 或卡被其他进程占满，需先释放资源或更换卡。
+2. **检查 `ASCEND_RT_VISIBLE_DEVICES` 设置**：确认该变量指向的卡 ID 真实存在且未被占用，多卡以英文逗号分隔，不可包含空格或无效 ID。
+3. **排查显存不足（OOM）**：查看终端错误日志中是否包含 `Out of memory` 关键字。若出现，说明当前卡显存不足，尝试通过 `export ASCEND_RT_VISIBLE_DEVICES=<空闲卡号>` 切换至空闲 NPU 卡后重新执行。
 
 > [!NOTE]说明
 >
@@ -283,11 +289,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 (APIServer pid=6036) INFO:     Application startup complete.
 ```
 
-> [!NOTE]说明
->
-> **启动过程中的一些 WARNING 日志均为正常提示，不影响功能。** 主要包含如下：
-> 1. **GPU 专属参数重置**：`--disable-cascade-attn`、`--disable-flashinfer-prefill` 等参数仅适用于 NVIDIA GPU，vLLM 在 Ascend 环境下会自动将其重置为 `False` 并忽略。
-> 2. **FULL_DECODE_ONLY 图模式风险提示**：该模式处于实验阶段，提示过多 Batch 捕获可能导致显存不足的风险。若最终输出 `Application startup complete`，即表明图捕获成功，服务可正常使用。
+启动过程中可能会有一些 Warning 日志，只要上面日志出现，就可忽略，具体原因参考 [FAQ 4.3](#43-vllm-启动时出现-warning-日志是否正常)。
 
 #### 2.3.3 推理验证
 
@@ -469,3 +471,10 @@ sudo usermod -aG docker "${USER}"
 执行后需退出当前会话并重新登录，或执行 `newgrp docker` 使用户组变更立即生效。完成后执行 `docker ps` 验证。
 
 > 注意：Docker 用户组具有较高系统权限，请仅将可信用户加入该组，不建议日常以 root 身份操作。
+
+### 4.3 vLLM 启动时出现 WARNING 日志是否正常？
+
+正常。启动过程中的 WARNING 日志不影响功能，主要包含两类：
+
+1. **GPU 专属参数重置**：`--disable-cascade-attn`、`--disable-flashinfer-prefill` 等参数仅适用于 NVIDIA GPU，vLLM 在 Ascend 环境下会自动将其重置为 `False` 并忽略。
+2. **FULL_DECODE_ONLY 图模式风险提示**：该模式处于实验阶段，提示过多 Batch 捕获可能导致显存不足。若最终输出 `Application startup complete`，即表明图捕获成功，服务可正常使用。
