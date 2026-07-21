@@ -229,7 +229,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1
 ```bash
 vllm serve ~/qwen36_27b_w8a8 \
     --host 0.0.0.0 \
-    --port 8000 \
+    --port 5678 \
     --data-parallel-size 1 \
     --tensor-parallel-size 2 \
     --seed 1024 \
@@ -254,7 +254,6 @@ vllm serve ~/qwen36_27b_w8a8 \
 > | -- | --- | --- |
 > | 量化 | `--quantization ascend` | 指定使用 Ascend 量化推理后端，加载 msModelSlim 生成的 W8A8 权重 |
 > | 量化 | `--served-model-name` | 对外暴露的模型名称，需与客户端请求中的 `model` 字段一致 |
-> | 量化 | `--trust-remote-code` | 允许加载模型仓库中的自定义代码（Qwen 系列必需） |
 > | 资源 | `--tensor-parallel-size 2` | 张量并行度，将模型切分到 2 张 NPU 卡上 |
 > | 资源 | `--gpu-memory-utilization 0.90` | 全局内存使用比例上限，预留 10% 防止 OOM |
 > | 资源 | `--max-model-len 8192` | 最大序列长度（Token 数），超出此长度的请求将被拒绝 |
@@ -264,7 +263,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 > | 性能 | `--additional-config` | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟 |
 > | 性能 | `--async-scheduling` | 启用异步调度，调度与执行流水线化，提升吞吐 |
 
-启动约需 4 分钟，输出日志较多，主要阶段如下：
+启动约需 5 分钟，输出日志较多，主要阶段如下：
 
 | 阶段 | 耗时估计   | 说明 |
 | --- |--------| --- |
@@ -277,7 +276,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 | **7. NPU Graph 捕获** | 约 30 秒 | 预编译 7 种 Batch 大小（1~32）的静态执行路径 |
 | **8. API 服务启动** | 约 10 秒 | 多模态预热、注册路由，开放 HTTP 端口 |
 
-出现如下日志时，表示服务启动成功：
+当出现如下日志时，表示服务启动成功：
 
 ```text
 (APIServer pid=6036) INFO:     Started server process [6036]
@@ -296,7 +295,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 服务启动成功后，新开一个终端（宿主机或容器内均可），发起推理请求。首次请求可能返回乱码，再次执行同一命令即可正常返回：
 
 ```bash
-curl http://localhost:8000/v1/completions \
+curl http://localhost:5678/v1/completions \
   -H "Content-Type: application/json" \
   -d '{
         "model": "Qwen3.6-27B-w8a8",
@@ -310,14 +309,14 @@ curl http://localhost:8000/v1/completions \
 
 > [!NOTE]说明
 >
-> **首次请求可能耗时较长或返回乱码，这是正常现象。**
+> **首次请求耗时较长或返回乱码，这是正常现象。**
 >
 > 服务启动后首次推理会触发若干一次性初始化操作：
 > 1. **Triton 算子 JIT 编译**：FlashAttention 等算子首次执行时进行动态编译与自动调优（Autotuning），产生数秒至数十秒延迟；
 > 2. **KV Cache 脏数据**：全局内存预分配后未逐字节清零，首次注意力计算可能读取到无效数据，导致输出乱码；
 > 3. **NPU Graph 首次执行**：静态图路径在首次实际推理时才真正走通完整数据流。
 >
-> **处理方法**：服务启动后先发送一条测试请求并丢弃其结果（即"预热"），后续请求即可正常响应。
+> **处理方法**：采用业界标准的“**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
 
 返回如下格式的 JSON 即表明推理成功：
 
