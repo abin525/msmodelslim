@@ -143,14 +143,20 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 
 #### 2.2.2 容器内：执行模型量化
 
-使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化：
+使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化。执行前，先通过以下命令确认 0 号卡状态正常且空闲：
+
+```bash
+npu-smi info
+```
+
+确认无误后，执行量化命令（如需使用非 0 号卡，请修改 `ASCEND_RT_VISIBLE_DEVICES` 的值）：
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0
 msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
-执行时间约 3 分钟，请耐心等待，出现如下输出，表示量化完成：
+执行耗时约 4 分钟，出现如下输出即表示量化完成：
 
 ```text
 msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
@@ -292,13 +298,16 @@ vllm serve ~/qwen36_27b_w8a8 \
 **第一步：发送预热请求**（首次响应较慢且可能乱码，忽略返回内容即可）：
 
 ```bash
-curl -s http://localhost:5678/v1/completions \
+curl http://localhost:5678/v1/completions \
   -H "Content-Type: application/json" \
   -d '{
         "model": "Qwen3.6-27B-W8A8",
-        "prompt": "hello",
-        "max_tokens": 16
-      }' > /dev/null
+        "prompt": "this msg is for warm up",
+        "max_tokens": 128,
+        "top_p": 0.95,
+        "top_k": 40,
+        "temperature": 0.0
+      }'
 ```
 
 > [!NOTE]说明
