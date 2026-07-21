@@ -132,7 +132,6 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen35_27b_base
 使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（权重 8-bit、激活 8-bit）模式完成量化：
 
 ```bash
-export ASCEND_RT_VISIBLE_DEVICES=0
 msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
@@ -140,9 +139,15 @@ msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 -
 
 > [!NOTE]说明
 >
-> **关于 NPU 卡选择**
+> **0 号 NPU 卡被占用导致显存不足或异常故障等，如何更换其它 NPU 卡？**
 >
-> 默认使用第 0 号 NPU 卡。如 0 号卡被占用或异常，需指定其他卡，可通过 `ASCEND_RT_VISIBLE_DEVICES` 设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
+> 默认使用第 0 号 NPU 卡。若需指定其他卡，可通过 `ASCEND_RT_VISIBLE_DEVICES` 设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。例如要切为 5 号卡，执行以下命令后再执行量化命令：
+> 
+> ```bash
+> export ASCEND_RT_VISIBLE_DEVICES=5
+> ```
+> 
+> 注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
 #### 2.2.3 查看量化输出结果
 
