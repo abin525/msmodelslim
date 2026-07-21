@@ -134,6 +134,12 @@ msmodelslim quant --model_path ~/qwen35_27b_base --save_path ~/qwen36_27b_w8a8 -
 
 执行时间大约 5 分钟，请耐心等待。
 
+> [!NOTE]说明
+> 关于使用 NPU 卡的选择
+> 
+> 默认使用第 0 个 NPU 卡，如需使用其他卡，通过ASCEND_RT_VISIBLE_DEVICES指定可见Device ID，多卡用英文逗号分隔，禁含空格或无效ID。注意：该变量为试用特性，后续可能变更，严禁用于商用产品。
+
+
 #### 2.2.3 查看量化输出结果
 
 量化完成后，在输出目录下会生成类似如下的量化权重及相关配置文件，3个标记量化的为主要量化相关文件，其他文件为来自原始目录的模型推理所需的配置和词汇表文件等（如下文件不同模型可能略不同，仅供参考）：
@@ -174,11 +180,17 @@ pip install transformers==4.57.6
 
 #### 2.3.2 启动服务
 
-设置使用哪2张卡，默认使用0，1号卡，如果使用其他卡，请修改卡号，例如：`export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3`
+设置使用些 NPU 卡：
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0,1
 ```
+
+> [!NOTE]说明
+> 关于使用 NPU 卡的选择
+> 
+> 默认使用第 0 个 NPU 卡，如需使用其他卡，通过ASCEND_RT_VISIBLE_DEVICES指定可见Device ID，多卡用英文逗号分隔，禁含空格或无效ID。注意：该变量为试用特性，后续可能变更，严禁用于商用产品。
+
 
 在 Ascend 设备上使用 vllm-ascend 提供在线服务时，可执行：
 ```bash
