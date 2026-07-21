@@ -191,14 +191,14 @@ msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 `-- vocab.json                                          # 【原始】词汇映射文件
 ```
 
-对比量化前后的目录大小，验证量化效果：
+执行如下命令，对比量化前后的目录大小，验证量化压缩效果：
 
 ```bash
 du -sh ~/qwen36_27b_base
 du -sh ~/qwen36_27b_w8a8
 ```
 
-预期结果：原始权重约 50+ GB，量化后约 30+ GB，体积缩减约 40%，表明量化大幅压缩了模型体积。接下来部署量化模型并验证推理功能。
+预期结果：原始权重约 50+ GB，量化后约 30+ GB，体积缩减约 40%，表明量化大幅压缩了模型体积。
 
 ### 2.3 量化模型功能验证
 
@@ -311,9 +311,9 @@ curl http://localhost:5678/v1/completions \
 
 > [!NOTE]说明
 >
-> **首次请求耗时较长或返回乱码，这是正常现象。**
+> **知识点（可选阅读）：首次请求耗时较长或返回乱码的原因**
 >
-> 服务启动后首次推理会触发若干一次性初始化操作：
+> 服务启动后首次推理会触发若干一次性初始化操作，导致首次推理耗时较长或返回乱码：
 > 1. **Triton 算子 JIT 编译**：FlashAttention 等算子首次执行时进行动态编译与自动调优（Autotuning），产生数秒至数十秒延迟；
 > 2. **KV Cache 脏数据**：全局内存预分配后未逐字节清零，首次注意力计算可能读取到无效数据，导致输出乱码；
 > 3. **NPU Graph 首次执行**：静态图路径在首次实际推理时才真正走通完整数据流。
@@ -326,7 +326,7 @@ curl http://localhost:5678/v1/completions \
 {"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"Qwen3.6-27B-w8a8","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
 ```
 
-至此，快速入门全部完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程。
+🎉 至此，快速入门全部完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程。
 
 <br>
 
