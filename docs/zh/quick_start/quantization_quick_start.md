@@ -146,6 +146,7 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化：
 
 ```bash
+export ASCEND_RT_VISIBLE_DEVICES=0
 msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
@@ -158,20 +159,8 @@ msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 若未出现上述成功标志，请按以下步骤排查：
 
 1. **确认 NPU 卡状态正常**：执行 `npu-smi info`，检查目标卡的 Health 状态是否为 `OK`、AICore 占用率是否异常。若显示 `ERR` 或卡被其他进程占满，需先释放资源或更换卡。
-2. **检查 `ASCEND_RT_VISIBLE_DEVICES` 设置**：确认该变量指向的卡 ID 真实存在且未被占用，多卡以英文逗号分隔，不可包含空格或无效 ID。
+2. **检查环境变量 `ASCEND_RT_VISIBLE_DEVICES` 设置**：确认该变量指向的卡 ID 真实存在且未被占用，多卡以英文逗号分隔，不可包含空格或无效 ID。
 3. **排查显存不足（OOM）**：查看终端错误日志中是否包含 `Out of memory` 关键字。若出现，说明当前卡显存不足，尝试通过 `export ASCEND_RT_VISIBLE_DEVICES=<空闲卡号>` 切换至空闲 NPU 卡后重新执行。
-
-> [!NOTE]说明
->
-> **知识点（可选阅读）：如何指定量化使用的 NPU 卡**
->
-> 量化过程需要调用 NPU 算力，默认使用第 0 号卡。若该卡被占用（显存不足或进程冲突），可通过 `ASCEND_RT_VISIBLE_DEVICES` 切换至其他空闲卡，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。例如切换至 5 号卡：
-> 
-> ```bash
-> export ASCEND_RT_VISIBLE_DEVICES=5
-> ```
-> 
-> 设置后重新执行量化命令即可生效。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
 #### 2.2.3 容器内：查看量化输出结果
 
