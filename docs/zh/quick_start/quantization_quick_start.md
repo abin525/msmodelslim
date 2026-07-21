@@ -118,10 +118,6 @@ pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ \
     https://ascend-package.obs.cn-north-4.myhuaweicloud.com/mindstudio_version/26.1.0/B091/x86_64/msmodelslim-26.1.0-py3-none-any.whl
 ```
 
-> [!NOTE]说明
->
-> vllm-ascend 容器已预装 PyTorch、torch-npu 及 vLLM 等基础依赖，此处仅需安装 msModelSlim 及其所需的 transformers 版本。
-
 若因企业内网限制导致安装失败，请参考 [第 3.3 节](#33-离线安装-python-依赖)。
 
 #### 2.1.7 容器内：检查环境安装正确性
@@ -160,7 +156,7 @@ msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 
 > [!NOTE]说明
 >
-> **如何指定量化使用的 NPU 卡？**
+> **知识点（可选阅读）：如何指定量化使用的 NPU 卡**
 >
 > 量化过程需要调用 NPU 算力，默认使用第 0 号卡。若该卡被占用（显存不足或进程冲突），可通过 `ASCEND_RT_VISIBLE_DEVICES` 切换至其他空闲卡，多卡以英文逗号分隔（如 `0,1`），不可包含空格或无效 ID。例如切换至 5 号卡：
 > 
