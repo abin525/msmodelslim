@@ -25,14 +25,14 @@ msModelSlim 是面向昇腾生态的模型压缩工具，支持稠密 LLM、MoE 
 
 开始前，请确认服务器满足以下要求：
 
-| 项目 | 要求                                           | 验证方法 |
-| --- |----------------------------------------------| --- |
+| 项目 | 要求 | 验证方法 |
+| --- | --- | --- |
 | **硬件算力** | Linux 服务器配备至少 2 张 NPU 卡（A2 或 A3 系列），驱动与固件已安装 | 执行 `npu-smi info`，确认 NPU 卡状态正常 |
-| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0）                   | 执行 `docker ps`，无报错即表示服务正常启动 |
-| **脚本执行** | 宿主机已安装 Python 3                              | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
-| **网络通信** | 已安装 curl（任意版本）                               | 执行 `curl -V`，有版本信息输出即表示已安装 |
+| **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0） | 执行 `docker ps`，无报错即表示服务正常启动 |
+| **脚本执行** | 宿主机已安装 Python 3（任意版本） | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
+| **网络通信** | 已安装 curl（任意版本） | 执行 `curl -V`，有版本信息输出即表示已安装 |
 
-> 👉 确认前置条件满足后，若环境具备公网访问能力，0和1号 NPU 卡可用，则本章所有命令可直接 **Copy/Paste** 执行，无需手动输入或拼接。
+> 👉 确认前置条件满足后，若环境具备公网访问能力且 0、1 号 NPU 卡可用，则本章所有命令可直接 **Copy/Paste** 执行，无需手动输入或拼接。
 
 #### 2.1.2 宿主机：自动识别并配置镜像环境变量
 
@@ -50,10 +50,10 @@ source /dev/stdin <<< "$(dev_id=$(lspci -n -D | grep -o '19e5:d[0-9a-f]\{3\}' | 
 > 通过 `lspci` 获取 NPU 的 PCI ID，自动匹配 vllm-ascend 官方镜像，并将镜像地址赋给环境变量 `MY_STUDY_VAR_VLLM_IMAGE`，供后续使用。  
 > 所有镜像均来自 Quay.io 发布的 vllm-ascend 官方仓库。镜像详情参阅 [vllm-ascend 官方镜像仓库](https://quay.io/repository/ascend/vllm-ascend?tab=tags)。
 
-若命令执行后输出 `[PASS]`，则表示执行成功；若输出 `[FAIL]`，可能原因如下：
+若输出 `[PASS]`，表示识别成功，继续下一步；若输出 `[FAIL]`，可能原因如下：
 
-1. 硬件不在本教程支持范围内：本学习环境仅支持昇腾 A2 和 A3 系列产品，请切换至兼容的硬件环境后重试；
-2. 底层环境异常：未安装 `lspci`，或当前用户无法通过 `lspci -n -D` 查询 NPU PCI ID，请联系环境管理员确认底层环境。
+1. 硬件不在支持范围内：本教程仅支持昇腾 A2 和 A3 系列，请切换至兼容硬件后重试；
+2. 底层环境异常：未安装 `lspci`，或当前用户无权执行 `lspci -n -D`，请联系环境管理员确认。
 
 #### 2.1.3 宿主机：拉取镜像
 
@@ -93,7 +93,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 
 #### 2.1.6 容器内：安装 msModelSlim
 
-在容器内执行以下命令：
+进入容器后，安装 msModelSlim 及其所需的 transformers 版本：
 
 ```bash
 pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ \
@@ -109,19 +109,19 @@ pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ \
 
 #### 2.1.7 容器内：检查环境安装正确性
 
-执行以下环境检查命令：
+安装完成后，执行一键验证：
 
 ```bash
 python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is unavailable"; print("PyTorch:", torch.__version__)' && msmodelslim --help >/dev/null && echo -e "\e[32m[PASS] NPU environment and msmodelslim check passed.\e[0m"
 ```
 
-若输出 `[PASS]`，表示 NPU 驱动、PyTorch 及 msModelSlim 均已就绪，可继续下一步。
+若输出 `[PASS]`，表示 NPU 驱动、PyTorch 及 msModelSlim 均已就绪，环境准备完成，进入量化阶段。
 
 ### 2.2 执行量化
 
 #### 2.2.1 准备模型文件
 
-执行以下命令从 ModelScope 下载模型权重（约 50 GB，耗时受网速影响较大，千兆带宽耗时约 10 分钟）：
+从 ModelScope 下载 Qwen3.6-27B 原始权重（约 50 GB，耗时受网速影响较大，千兆带宽约 10 分钟）：
 
 ```bash
 modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen35_27b_base
@@ -175,7 +175,7 @@ du -sh ~/qwen35_27b_base
 du -sh ~/qwen36_27b_w8a8
 ```
 
-预期结果：原始权重约 50+ GB，量化后约 30+ GB，体积缩减约 40%，表明量化成功。
+预期结果：原始权重约 50+ GB，量化后约 30+ GB，体积缩减约 40%，表明量化成功。接下来部署量化模型并验证推理功能。
 
 ### 2.3 量化模型功能验证
 
@@ -191,7 +191,7 @@ pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ transformers
 
 #### 2.3.2 启动服务
 
-通过执行 npu-smi info 查看空闲可用的卡，执行如下命令设置推理使用的 NPU 卡（此处使用 2 张 NPU 卡张量并行）：
+通过 `npu-smi info` 确认空闲卡号，然后设置推理使用的 NPU 卡（此处使用 2 张卡做张量并行）：
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0,1
@@ -203,7 +203,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1
 >
 > 默认使用第 0 和 1 号 NPU 卡，如需指定其他卡，通过修改 `ASCEND_RT_VISIBLE_DEVICES` 值设置可见的 Device ID，多卡以英文逗号分隔（如 `0,1,2`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
-执行如下命令启动 vllm-ascend 在线推理服务：
+接着启动 vllm-ascend 在线推理服务：
 
 ```bash
 export HCCL_OP_EXPANSION_MODE=AIV
@@ -226,7 +226,7 @@ vllm serve ~/qwen36_27b_w8a8 \
     --async-scheduling
 ```
 
-启动约需 4 分钟，输出日志非常多，主要阶段如下：
+启动约需 4 分钟，输出日志较多，主要阶段如下：
 
 | 阶段 | 耗时估计 | 说明 |
 | --- | --- | --- |
@@ -255,7 +255,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 #### 2.3.3 推理验证
 
-新开一个终端（宿主机或容器内均可），通过 HTTP 接口发起推理请求，首次可能乱码，多次请求可正常返回结果：
+服务启动成功后，新开一个终端（宿主机或容器内均可），发起推理请求。首次请求可能返回乱码，再次执行同一命令即可正常返回：
 
 ```bash
 curl http://localhost:8000/v1/completions \
