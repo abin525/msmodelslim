@@ -134,7 +134,7 @@ python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is un
 
 ### 2.2 执行量化
 
-#### 2.2.1 准备模型文件
+#### 2.2.1 容器内：准备模型文件
 
 从 ModelScope 下载 Qwen3.6-27B 原始权重（约 50 GB，耗时受网速影响较大，千兆带宽约 10 分钟）：
 
@@ -142,7 +142,7 @@ python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is un
 modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 ```
 
-#### 2.2.2 执行模型量化
+#### 2.2.2 容器内：执行模型量化
 
 使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（权重 8-bit、激活 8-bit）模式完成量化：
 
@@ -164,7 +164,7 @@ msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 -
 > 
 > 注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
-#### 2.2.3 查看量化输出结果
+#### 2.2.3 容器内：查看量化输出结果
 
 量化完成后，输出目录将生成如下文件。其中标记【量化】的为本次量化产出的核心文件，标记【原始】的为从原始模型目录复制的推理配置文件（不同模型的输出文件可能略有差异）：
 
@@ -196,7 +196,7 @@ du -sh ~/qwen36_27b_w8a8
 
 使用 vllm-ascend 部署量化模型并完成一次推理验证。
 
-#### 2.3.1 恢复 vLLM 运行环境
+#### 2.3.1 容器内：恢复 vLLM 运行环境
 
 msModelSlim 量化阶段需要 transformers 5.x，而 vLLM 运行时需要 transformers 4.x，因此推理前需降级：
 
@@ -204,7 +204,7 @@ msModelSlim 量化阶段需要 transformers 5.x，而 vLLM 运行时需要 trans
 pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ transformers==4.57.6
 ```
 
-#### 2.3.2 启动服务
+#### 2.3.2 容器内：启动服务
 
 通过 `npu-smi info` 确认空闲卡号，然后设置推理使用的 NPU 卡（此处使用 2 张卡做张量并行）：
 
