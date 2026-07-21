@@ -101,7 +101,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 
 **预期结果**：
 
-等待约 10 秒左右，终端显示如下 root Shell 提示符，表示容器已成功启动：
+等待约 10 秒，终端显示如下 root Shell 提示符，表示容器已成功启动：
 
 ```text
 [root@xxxxxx ~]#
@@ -111,7 +111,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 
 #### 2.1.6 容器内：安装 msModelSlim
 
-进入容器后，安装 msModelSlim 及其所需的 transformers 版本：
+进入容器后，安装 msModelSlim 及所需的 transformers 版本：
 
 ```bash
 pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ \
@@ -171,8 +171,8 @@ msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 |-- Qwen3.6-27B_best_practice.yaml                      # 【量化】一键量化配置文件：记录本次量化的完整配置，可用于复现
 |-- quant_model_description.json                        # 【量化】量化描述文件：记录每个权重的量化类型（W8A8、FLOAT 等）及参数
 |-- quant_model_weights-00001-of-00009.safetensors      # 【量化】量化权重分片（共 9 个，INT8 量化后的模型权重）
-|-- ...                                                 #       其余权重分片（00002 ~ 00008）
-|-- quant_model_weights-00009-of-00009.safetensors      #
+|-- ...                                                 # 【量化】其余权重分片（00002 ~ 00008）
+|-- quant_model_weights-00009-of-00009.safetensors      # 【量化】量化权重分片（最后一个分片）
 |-- chat_template.jinja                                 # 【原始】对话模板文件
 |-- config.json                                         # 【原始】模型配置文件
 |-- configuration.json                                  # 【原始】模型框架配置文件
@@ -242,7 +242,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 > [!NOTE]说明
 >
-> **知识点（可选阅读）：vllm主要启动参数说明**
+> **知识点（可选阅读）：vLLM 主要启动参数说明**
 >
 > | 类型 | 参数 | 说明 |
 > | -- | --- | --- |
@@ -278,7 +278,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 (APIServer pid=6036) INFO:     Application startup complete.
 ```
 
-启动过程中可能会有一些 Warning 日志，只要上面日志出现，就可忽略，具体原因参考 [FAQ 4.3](#43-vllm-启动时出现-warning-日志是否正常)。
+启动过程中可能会有一些 Warning 日志，只要出现上述成功日志即可忽略，具体原因参考 [FAQ 4.3](#43-vllm-启动时出现-warning-日志是否正常)。
 
 若未出现上述成功日志，请根据终端输出的错误信息定位问题。常见错误及处理方式：
 
@@ -327,7 +327,7 @@ curl http://localhost:5678/v1/completions \
       }'
 ```
 
-返回 HTTP 200，返回内容为如下格式的 JSON 并且 choices[0].text 非空且可读，即表明推理成功：
+返回 HTTP 200 且响应体为如下格式的 JSON，其中 choices[0].text 非空且可读，即表明推理成功：
 
 ```text
 {"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"Qwen3.6-27B-W8A8","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
@@ -347,7 +347,7 @@ curl http://localhost:5678/v1/completions \
 ~/ctr_in.py -d
 ```
 
-🎉 至此，快速入门全部体验完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程，如需要了解更多功能，请阅读《使用指南》等进阶文档。
+🎉 至此，快速入门体验已全部完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程，如需了解更多功能，请阅读《使用指南》等进阶文档。
 
 <br>
 
@@ -420,13 +420,13 @@ ls -l ctr_in.py
 
 ```bash
 mkdir -p offline_wheels
-python3 -m pip download xxx --dest offline_wheels
+python3 -m pip download <package_name> --dest offline_wheels
 ```
 
 将 `offline_wheels` 目录传输到内网服务器并复制到容器的用户主目录，然后在容器内执行：
 
 ```bash
-pip3 install --no-index --find-links="${HOME}/offline_wheels" xxx
+pip3 install --no-index --find-links="${HOME}/offline_wheels" <package_name>
 ```
 
 安装完成后，返回 [第 2.1.7 节](#217-容器内检查环境安装正确性) 执行验证命令，无需再次执行联网安装命令。
