@@ -207,7 +207,6 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1
 
 ```bash
 export HCCL_OP_EXPANSION_MODE=AIV
-export PYTHONWARNINGS="ignore"
 vllm serve ~/qwen36_27b_w8a8 \
     --host 0.0.0.0 \
     --port 8000 \
@@ -222,23 +221,23 @@ vllm serve ~/qwen36_27b_w8a8 \
     --trust-remote-code \
     --gpu-memory-utilization 0.90 \
     --no-enable-prefix-caching \
-    --speculative_config '{"method": "mtp", "num_speculative_tokens": 3, "enforce_eager": true}' \
+    --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' \
     --additional-config '{"enable_cpu_binding":true}' \
     --async-scheduling
 ```
 
-启动约需 5 分钟，主要阶段如下：
+启动约需 4 分钟，输出日志非常多，主要阶段如下：
 
 | 阶段 | 耗时估计 | 说明 |
 | --- | --- | --- |
-| **1. 解析配置与分词器** | 毫秒级 | 加载 Tokenizer，建立文本与 Token 的映射关系 |
-| **2. 设备初始化与分布式握手** | 约 15 秒 | 激活 NPU 插件，建立多卡 HCCL 通信链路 |
-| **3. CPU-NPU 亲和绑定** | 毫秒级 | 建立 NUMA 近端绑定，降低 Host-Device 数据传输延迟 |
-| **4. 加载模型权重** | 约 10 秒 | 将约 30 GB 量化权重分片加载至 HBM |
-| **5. 加载 MTP Drafter** | 约 1 秒 | 加载投机采样草稿模型，与主模型共享 Embedding 权重 |
-| **6. 算子编译** | 约 90 秒 | CANN 编译器将计算图编译为 NPU 静态二进制指令 |
-| **7. KV Cache 显存分配** | 毫秒级 | 根据剩余 HBM 分配 KV Cache，决定最大并发容量 |
-| **8. NPU Graph 捕获与预热** | 约 120 秒 | 预编译多种 Batch 大小的执行路径，随后开放 API 端口 |
+| **1. 配置解析与插件激活** | 约 9 秒 | 加载 vllm-ascend 平台插件，解析模型架构与调度参数 |
+| **2. Worker 启动与 HCCL 分布式握手** | 约 47 秒 | 拉起多卡 Worker 进程，建立 HCCL/Gloo 通信链路，分配 TP Rank |
+| **3. CPU-NPU 亲和绑定** | 约 4 秒 | 按 NUMA 拓扑将 Worker 绑定至 NPU 近端 CPU 核心及中断 |
+| **4. 加载模型权重** | 约 9 秒 | 将 9 个 safetensors 分片（每卡约 16.7 GB）加载至 HBM |
+| **5. 图编译与算子融合** | 约 73 秒 | Dynamo 字节码转换（19s）+ CANN 算子编译（47s）+ 融合预热 |
+| **6. KV Cache 显存分配** | 毫秒级 | 根据剩余 HBM（约 7.5 GiB）分配 KV Cache，决定最大并发数 |
+| **7. NPU Graph 捕获** | 约 28 秒 | 预编译 7 种 Batch 大小（1~32）的静态执行路径 |
+| **8. API 服务启动** | 约 10 秒 | 多模态预热、注册路由，开放 HTTP 端口 |
 
 出现如下日志时，表示服务启动成功：
 
@@ -247,6 +246,12 @@ vllm serve ~/qwen36_27b_w8a8 \
 (APIServer pid=6036) INFO:     Waiting for application startup.
 (APIServer pid=6036) INFO:     Application startup complete.
 ```
+
+> [!NOTE]说明
+>
+> **启动过程中的 WARNING 日志均为正常提示，不影响功能。** 主要包含两类：
+> 1. **GPU 专属参数重置**：`--disable-cascade-attn`、`--disable-flashinfer-prefill` 等参数仅适用于 NVIDIA GPU，vLLM 在 Ascend 环境下会自动将其重置为 `False` 并忽略。
+> 2. **FULL_DECODE_ONLY 图模式风险提示**：该模式处于实验阶段，提示过多 Batch 捕获可能导致显存不足的风险。若最终输出 `Application startup complete`，即表明图捕获成功，服务可正常使用。
 
 #### 2.3.3 推理验证
 
@@ -267,14 +272,14 @@ curl http://localhost:8000/v1/completions \
 
 > [!NOTE]说明
 >
-> **首次请求可能耗时较长或返回乱码**
+> **首次请求可能耗时较长或返回乱码，这是正常现象。**
 >
-> 这是 vLLM 在 NPU 环境冷启动时的已知行为，原因包括：
-> 1. **KV Cache 未清零**：显存预分配后未初始化，注意力算子读取到脏数据；
-> 2. **计算图首次录制**：ACL Graph 录制阶段异步返回了占位数据；
-> 3. **算子 JIT 编译**：W8A8 量化算子首次触发即时编译，产生额外延迟。
+> 服务启动后首次推理会触发若干一次性初始化操作：
+> 1. **Triton 算子 JIT 编译**：FlashAttention 等算子首次执行时进行动态编译与自动调优（Autotuning），产生数秒至数十秒延迟；
+> 2. **KV Cache 脏数据**：HBM 预分配后未逐字节清零，首次注意力计算可能读取到无效数据，导致输出乱码；
+> 3. **NPU Graph 首次执行**：静态图路径在首次实际推理时才真正走通完整数据流。
 >
-> **解决方法**：采用"预热（Warmup）"机制——服务启动后先发送一条测试请求并丢弃结果，后续请求即可正常响应。
+> **处理方法**：服务启动后先发送一条测试请求并丢弃其结果（即"预热"），后续请求即可正常响应。
 
 返回如下格式的 JSON 即表明推理成功：
 
