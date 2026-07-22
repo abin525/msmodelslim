@@ -31,7 +31,7 @@ msModelSlim 是面向昇腾生态的模型压缩工具，覆盖稠密 LLM、MoE 
 | **容器运行** | 已安装并运行 Docker（建议版本 ≥ 18.0）                   | 执行 `docker ps`，无报错即表示服务正常启动       |
 | **脚本执行** | 宿主机已安装 Python 3（任意版本）                        | 在宿主机执行 `python3 -V`，有版本信息输出即表示已安装 |
 | **网络通信** | 已安装 curl（任意版本）                               | 执行 `curl -V`，有版本信息输出即表示已安装        |
-| **磁盘空间** | 至少 100G 空闲磁盘空间（用于模型权重下载）                     | 执行 `df -h`，查看磁盘空间使用情况                     |
+| **磁盘空间** | 至少 100 G 空闲磁盘空间（用于模型权重下载）                    | 执行 `df -h`，查看磁盘空间使用情况                     |
 
 > 👉 确认前置条件满足后，若环境具备公网访问能力，则本章所有命令可直接 **Copy/Paste** 执行，无需手动输入或拼接。
 
@@ -190,10 +190,10 @@ msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 -
 msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 ```
 
-若量化中止、报错，未出现上述成功标志，请按以下步骤排查：
+若量化中止或报错，未出现上述成功标志，请按以下步骤排查：
 
 1. 确认 NPU 卡状态正常：执行 `npu-smi info`，检查目标卡的 Health 状态是否为 `OK`、AICore 占用率是否异常，若异常需先释放资源或更换卡。
-2. 检查环境变量设置：执行  `echo ${ASCEND_RT_VISIBLE_DEVICES}`， 确认该变量指向的卡 ID 真实存在且未被占用，不可包含空格或无效 ID。
+2. 检查环境变量设置：执行 `echo ${ASCEND_RT_VISIBLE_DEVICES}`，确认该变量指向的卡 ID 真实存在且未被占用，不可包含空格或无效 ID。
 3. 排查显存不足（OOM）：查看终端错误日志中是否包含类似 `Out of memory` 的关键字。若出现，说明当前卡显存不足，可切换至空闲 NPU 卡重试。
 
 #### 2.2.4 容器内：查看量化输出结果
@@ -270,7 +270,7 @@ fi
 ```bash
 vllm serve ~/qwen36_27b_w8a8 \
     --port 5678 \
-    --served-model-name Qwen3.6-27B-W8A8 \    
+    --served-model-name Qwen3.6-27B-W8A8 \
     --quantization ascend \
     --tensor-parallel-size 2 \
     --max-model-len 8192 \
@@ -312,14 +312,14 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 > 启动过程中可能会有一些 Warning 日志，只要出现上述成功日志即可忽略，具体原因参考 [FAQ 4.3](#43-vllm-启动时出现-warning-日志是否正常)。
 
-若报错中止，未出现上述成功日志，请根据终端输出的错误信息定位问题。常见错误及处理方式：
+若服务启动中止，未出现上述成功日志，请根据终端输出的错误信息定位问题。常见错误及处理方式：
 
 1. 端口被占用：错误信息包含 `Address already in use` 或 `bind: address already in use`。请通过 `--port` 更换端口，或中止使用此端口的进程。
 2. 显存不足（OOM）：错误信息包含类似 `Out of memory`。可通过 `npu-smi info` 确认目标卡显存占用情况，通过 `ASCEND_RT_VISIBLE_DEVICES` 切换至空闲卡。
 
 #### 2.3.4 推理验证
 
-服务启动成功后，因vLLM服务会持续占用当前终端，请新开一个宿主机终端（是否进入容器内执行均可，网络都是通的）：
+服务启动成功后，因 vLLM 服务会持续占用当前终端，请新开一个宿主机终端（是否进入容器内执行均可，网络都是通的）：
 
 **第一步：发送预热请求**
 
@@ -330,7 +330,7 @@ curl -s http://localhost:5678/v1/completions \
   | python3 -c "import sys, json; print(json.load(sys.stdin)['choices'][0]['text'])"
 ```
 
-首次响应可能较慢且可能乱码，请稍等，有返回信息即可，请忽略返回的内容。
+首次响应可能较慢或返回乱码，等待返回信息即可，返回内容可忽略。
 
 > [!NOTE]说明
 >
@@ -353,7 +353,7 @@ curl -s http://localhost:5678/v1/completions \
   | python3 -c "import sys, json; print(json.load(sys.stdin)['choices'][0]['text'])"
 ```
 
-等待推理完成，如果返回的信息中包括写代码的思考过程或有代码输出即表明推理成功。
+等待推理完成，若返回的信息中包括写代码的思考过程或有代码输出即表明推理成功
 
 ### 2.4 清理资源
 
@@ -489,7 +489,7 @@ sudo usermod -aG docker "${USER}"
 
 ### 4.3 vLLM 启动时出现 WARNING 日志是否正常？
 
-若最终输出 `Application startup complete`，启动过程中的 WARNING 日志如下告警均不影响功能，主要包含以下几类：
+若最终输出 `Application startup complete`，则启动过程中的 WARNING 日志均不影响功能，主要包含以下几类：
 
 1. **GPU 专属参数重置**：`--disable-cascade-attn`、`--disable-flashinfer-prefill` 等参数仅适用于 NVIDIA GPU，vLLM 在 Ascend 环境下会自动将其重置为 `False` 并忽略。
 2. **FULL_DECODE_ONLY 图模式风险提示**：该模式处于实验阶段，提示过多 Batch 捕获可能导致显存不足。若最终输出 `Application startup complete`，即表明图捕获成功，服务可正常使用。
