@@ -326,7 +326,8 @@ vllm serve ~/qwen36_27b_w8a8 \
 ```bash
 curl -s http://localhost:5678/v1/completions \
   -H "Content-Type: application/json" \
-  -d '{"model": "Qwen3.6-27B-W8A8", "prompt": "This is a warm-up request.", "max_tokens": 256}' | jq -r '.choices[0].text'
+  -d '{"model": "Qwen3.6-27B-W8A8", "prompt": "This is a warm-up request.", "max_tokens": 256}' \
+  | python3 -c "import sys, json; print(json.load(sys.stdin)['choices'][0]['text'])"
 ```
 
 > [!NOTE]说明
@@ -346,7 +347,8 @@ curl -s http://localhost:5678/v1/completions \
 ```bash
 curl -s http://localhost:5678/v1/completions \
   -H "Content-Type: application/json" \
-  -d '{"model":"Qwen3.6-27B-W8A8", "prompt":"Write a Python function to calculate the Fibonacci sequence.", "max_tokens":256}' | jq -r '.choices[0].text'
+  -d '{"model":"Qwen3.6-27B-W8A8", "prompt":"Write a Python function to calculate the Fibonacci sequence.", "max_tokens":256}' \
+  | python3 -c "import sys, json; print(json.load(sys.stdin)['choices'][0]['text'])"
 ```
 
 如果返回的思考过程在分析如何写代码或输出代码即表明推理成功。
