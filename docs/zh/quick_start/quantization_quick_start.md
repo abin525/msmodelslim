@@ -277,20 +277,12 @@ fi
 vllm serve ~/qwen36_27b_w8a8 \
     --host localhost \
     --port 5678 \
-    --data-parallel-size 1 \
-    --tensor-parallel-size 2 \
-    --seed 1024 \
+    --served-model-name Qwen3.6-27B-W8A8 \    
     --quantization ascend \
-    --served-model-name Qwen3.6-27B-W8A8 \
-    --max-num-seqs 32 \
+    --tensor-parallel-size 2 \
     --max-model-len 8192 \
-    --max-num-batched-tokens 8192 \
-    --trust-remote-code \
-    --gpu-memory-utilization 0.90 \
-    --no-enable-prefix-caching \
     --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' \
-    --additional-config '{"enable_cpu_binding":true}' \
-    --async-scheduling
+    --additional-config '{"enable_cpu_binding":true}'
 ```
 
 > [!NOTE]说明
@@ -303,19 +295,19 @@ vllm serve ~/qwen36_27b_w8a8 \
 > | 量化 | `--served-model-name` | 对外暴露的模型名称，需与客户端请求中的 `model` 字段一致 |
 > | 资源 | `--tensor-parallel-size 2` | 张量并行度，将模型切分到 2 张 NPU 卡上 |
 > | 资源 | `--max-model-len 8192` | 最大序列长度（Token 数），超出此长度的请求将被拒绝 |
-> | 资源 | `--max-num-seqs 32` | 最大并发请求数，受 KV Cache 显存容量约束 |
 > | 性能 | `--compilation-config` | 启用 FULL_DECODE_ONLY 图模式，将 Decode 阶段编译为静态图加速推理 |
 > | 性能 | `--additional-config` | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟 |
 
-启动约需 5 分钟，输出日志较多，主要耗时阶段如下（耗时为某次实测值，仅供参考）：
+启动约需 4~5 分钟，输出日志较多，主要耗时阶段如下（耗时为某次实测值，仅供参考）：
 
-|  序号  | 阶段             | 耗时   | 说明 |
-|:----:|----------------|------| --- |
-|  1   | 配置解析与插件激活      | 约 10 秒 | 加载 vllm-ascend 平台插件，解析模型架构与调度参数 |
-|  2   | Worker 启动与网络握手 | 约 50 秒 | 拉起多卡 Worker 进程，建立通信链路，分配 TP Rank |
-|  3   | 加载模型权重         | 约 10 秒 | 将 9 个 safetensors 分片（每卡约 16.7 GB）加载至全局内存 |
-|  4   | 图编译与算子融合       | 约 80 秒 | Dynamo 字节码转换（19s）+ CANN 算子编译（47s）+ 融合预热 |
-|  5   | NPU Graph 捕获   | 约 30 秒 | 预编译 7 种 Batch 大小（1~32）的静态执行路径 |
+| 序号 | 阶段 | 耗时     | 说明 |
+|:--:|:--|:-------|:--|
+| 1  | 配置解析与插件激活 | 约 10 秒 | 加载 vllm-ascend 平台插件，解析模型架构与调度参数 |
+| 2  | Worker 启动与 HCCL 握手 | 约 50 秒 | 拉起多卡 Worker 进程，建立通信链路，分配 TP Rank |
+| 3  | CPU-NPU 亲和绑定 | 约 10 秒 | 按 NUMA 拓扑将 Worker 绑定至 NPU 近端 CPU 核心及中断 |
+| 4  | 加载模型权重 | 约 30 秒 | 将 9 个 safetensors 分片（每卡约 16.7 GB）加载至全局内存 |
+| 5  | 图编译与算子融合 | 约 80 秒 | Dynamo 字节码转换（20s）+ CANN 算子编译（48s）+ 融合预热 |
+| 6  | NPU Graph 捕获 | 约 30 秒 | 预编译 22 种 Batch 大小（1~152）的静态执行路径 |
 
 当出现类似如下日志时，表示服务启动成功：
 
@@ -343,7 +335,7 @@ curl http://localhost:5678/v1/completions \
   -H "Content-Type: application/json" \
   -d '{
         "model": "Qwen3.6-27B-W8A8",
-        "prompt": "this msg is for warm up",
+        "prompt": "This is a warm-up request.",
         "max_tokens": 128,
         "top_p": 0.95,
         "top_k": 40,
@@ -356,12 +348,12 @@ curl http://localhost:5678/v1/completions \
 > **知识点（可选阅读）：首次请求耗时较长或返回乱码的原因**
 >
 > 服务启动后首次推理会触发若干一次性初始化操作，导致首次推理耗时较长或返回乱码：
-> 
-> 1. **Triton 算子 JIT 编译**：FlashAttention 等算子首次执行时进行动态编译与自动调优（Autotuning），产生数秒至数十秒延迟；
-> 2. **KV Cache 脏数据**：全局内存预分配后未逐字节清零，首次注意力计算可能读取到无效数据，导致输出乱码；
-> 3. **NPU Graph 首次执行**：静态图路径在首次实际推理时才真正走通完整数据流。
 >
-> **处理方法**：采用业界标准的“**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
+> 1. **NPU Graph 首次执行**：静态图路径在首次实际推理时才真正走通完整数据流，日志中可见 `Replaying aclgraph` 提示；
+> 2. **Triton 算子 JIT 编译**：FlashAttention 等算子首次执行时进行动态编译与自动调优（Autotuning），产生数秒延迟；
+> 3. **KV Cache 脏数据**：全局内存预分配后未逐字节清零，首次注意力计算可能读取到无效数据，导致输出乱码。
+>
+> **处理方法**：采用业界标准的”**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
 
 **第二步：发送正式推理请求**，等待服务返回正常结果：
 
@@ -386,11 +378,11 @@ curl http://localhost:5678/v1/completions \
 
 ### 2.4 清理资源
 
-#### 2.4.1 停止推理服务
+#### 2.4.1 停止推理服务，释放 NPU 卡资源
 
 在 vLLM 启动终端中按 `Ctrl+C` 停止服务，释放占用的 NPU 卡资源。执行 `npu-smi info` 确认 NPU 卡已无异常占用，必要时手动 kill 残留进程。
 
-#### 2.4.2 删除容器（可选）
+#### 2.4.2 删除容器，释放磁盘空间（可选）
 
 若不再需要本教程的容器环境，在**宿主机**执行以下命令，选择目标容器进行删除以释放磁盘空间：
 
@@ -518,7 +510,9 @@ sudo usermod -aG docker "${USER}"
 
 ### 4.3 vLLM 启动时出现 WARNING 日志是否正常？
 
-正常。启动过程中的 WARNING 日志不影响功能，主要包含两类：
+若最终输出 `Application startup complete`，启动过程中的 WARNING 日志如下告警均不影响功能，主要包含以下几类：
 
 1. **GPU 专属参数重置**：`--disable-cascade-attn`、`--disable-flashinfer-prefill` 等参数仅适用于 NVIDIA GPU，vLLM 在 Ascend 环境下会自动将其重置为 `False` 并忽略。
 2. **FULL_DECODE_ONLY 图模式风险提示**：该模式处于实验阶段，提示过多 Batch 捕获可能导致显存不足。若最终输出 `Application startup complete`，即表明图捕获成功，服务可正常使用。
+3. **CUDA Graph 捕获限制**：提示 `Capping cudagraph capture sizes`，表示系统根据可用 Mamba 缓存块自动调整了最大捕获 Batch 大小，属于正常适配行为。
+4. **Gloo 通信回退**：提示 `Unable to resolve hostname`，表示 Gloo 通信库无法解析主机名，已自动回退至 loopback 地址，不影响单机多卡推理。
