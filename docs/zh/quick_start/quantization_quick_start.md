@@ -137,7 +137,7 @@ python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is un
 
 > [!NOTE]说明
 >
-> **并行建议**
+> **高效学习小技巧**
 >
 > 模型文件约 50 GB，千兆带宽下载约需 10 分钟。建议下载期间先阅读后续章节，了解量化原理与部署流程，待下载完成后可直接执行命令体验。
 
