@@ -64,7 +64,8 @@ class MiMoV2FlashAdapter(TransformersModel,
 
     # ==================== ModelInfoInterface ====================
     def get_model_pedigree(self) -> str:
-        return "MiMo-V2-Flash"
+        # Must match the best-practice directory lab_practice/mimo_v2.
+        return "mimo_v2"
 
     def get_model_type(self) -> str:
         return self.model_type
