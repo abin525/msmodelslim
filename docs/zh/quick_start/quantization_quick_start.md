@@ -218,7 +218,13 @@ pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ transformers
 
 #### 2.3.2 容器内：启动服务
 
-需要使用 2 张卡做张量并行，执行如下命令设置推理使用的 NPU 卡（如果不确定用哪些卡，可通过 `npu-smi info` 确认卡号并修改为指定的 ID）：
+需要使用 2 张卡做张量并行，执行如下命令检查 0、1 号卡状态正常且空闲：
+
+```bash
+[ $(npu-smi info | grep -cE "No running processes found in NPU\s+[01]") -eq 2 ] && echo -e "\e[32m[PASS]: NPU 0,1 is ready.\e[0m" || echo -e "\e[31m[FAIL]:switch to other NPU.\e[0m"
+```
+
+如果返回 `PASS`，则继续执行如下命令，否则请查找空闲 NPU 卡并修改如下 `ASCEND_RT_VISIBLE_DEVICES` 的值再执行：
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0,1
@@ -228,7 +234,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1
 >
 > **关于 NPU 卡选择**
 >
-> 默认使用第 0 和 1 号 NPU 卡，如需指定其他卡，通过修改 `ASCEND_RT_VISIBLE_DEVICES` 值设置可见的 NPU 卡 ID，多卡以英文逗号分隔（如 `0,1,2`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
+> 默认使用第 0 和 1 号 NPU 卡，如需指定其他卡，通过修改 `ASCEND_RT_VISIBLE_DEVICES` 值设置可见的 NPU 卡 ID，多卡以英文逗号分隔（如 `4,5,6`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
 
 启动 vllm-ascend 在线推理服务（命令会持续占用当前终端）：
 
