@@ -324,16 +324,9 @@ vllm serve ~/qwen36_27b_w8a8 \
 **第一步：发送预热请求**（首次响应较慢且可能乱码，请忽略返回内容）：
 
 ```bash
-curl http://localhost:5678/v1/completions \
+curl -s http://localhost:5678/v1/completions \
   -H "Content-Type: application/json" \
-  -d '{
-        "model": "Qwen3.6-27B-W8A8",
-        "prompt": "This is a warm-up request.",
-        "max_tokens": 128,
-        "top_p": 0.95,
-        "top_k": 40,
-        "temperature": 0.0
-      }'
+  -d '{"model": "Qwen3.6-27B-W8A8", "prompt": "This is a warm-up request.", "max_tokens": 256}' | jq -r '.choices[0].text'
 ```
 
 > [!NOTE]说明
@@ -351,23 +344,12 @@ curl http://localhost:5678/v1/completions \
 **第二步：发送正式推理请求**，等待服务返回正常结果：
 
 ```bash
-curl http://localhost:5678/v1/completions \
+curl -s http://localhost:5678/v1/completions \
   -H "Content-Type: application/json" \
-  -d '{
-        "model": "Qwen3.6-27B-W8A8",
-        "prompt": "what is large language model?",
-        "max_tokens": 128,
-        "top_p": 0.95,
-        "top_k": 40,
-        "temperature": 0.0
-      }'
+  -d '{"model":"Qwen3.6-27B-W8A8", "prompt":"Write a Python function to calculate the Fibonacci sequence.", "max_tokens":256}' | jq -r '.choices[0].text'
 ```
 
-返回 HTTP 200 且响应体为如下格式的 JSON，其中 choices[0].text 非空且可读，即表明推理成功：
-
-```text
-{"id":"cmpl-a3a828b06015b163","object":"text_completion","created":1784532512,"model":"Qwen3.6-27B-W8A8","choices":[{"index":0,"text":"\n\n<think>\nHere's ......
-```
+如果返回的思考过程在分析如何写代码或输出代码即表明推理成功。
 
 ### 2.4 清理资源
 
