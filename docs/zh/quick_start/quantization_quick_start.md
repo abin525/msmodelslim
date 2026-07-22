@@ -321,7 +321,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 服务启动成功后，因vLLM服务会持续占用当前终端，请新开一个宿主机终端（是否进入容器内执行均可，网络都是通的）：
 
-**第一步：发送预热请求**（首次响应较慢且可能乱码，请忽略返回内容）：
+**第一步：发送预热请求**：
 
 ```bash
 curl -s http://localhost:5678/v1/completions \
@@ -329,6 +329,8 @@ curl -s http://localhost:5678/v1/completions \
   -d '{"model": "Qwen3.6-27B-W8A8", "prompt": "This is a warm-up request.", "max_tokens": 256}' \
   | python3 -c "import sys, json; print(json.load(sys.stdin)['choices'][0]['text'])"
 ```
+
+首次响应可能较慢且可能乱码，请稍等，有返回信息即可，请忽略返回内容。
 
 > [!NOTE]说明
 >
@@ -342,7 +344,7 @@ curl -s http://localhost:5678/v1/completions \
 >
 > 处理方法：采用业界标准的”**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
 
-**第二步：发送正式推理请求**，等待服务返回正常结果：
+**第二步：发送正式推理请求**：
 
 ```bash
 curl -s http://localhost:5678/v1/completions \
@@ -351,7 +353,7 @@ curl -s http://localhost:5678/v1/completions \
   | python3 -c "import sys, json; print(json.load(sys.stdin)['choices'][0]['text'])"
 ```
 
-如果返回的思考过程在分析如何写代码或输出代码即表明推理成功。
+等待推理完成，如果返回的信息中包括写代码的思考过程或有代码输出即表明推理成功。
 
 ### 2.4 清理资源
 
