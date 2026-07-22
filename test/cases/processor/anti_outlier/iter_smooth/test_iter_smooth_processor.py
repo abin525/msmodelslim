@@ -28,6 +28,7 @@ import torch.nn as nn
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
 from msmodelslim.ir.norm_bias import RMSNormBias
+from msmodelslim.ir.rms_norm import RMSNorm
 from msmodelslim.processor.anti_outlier.common.smooth_components import StatKey
 from msmodelslim.processor.anti_outlier.iter_smooth import IterSmoothProcessor, IterSmoothProcessorConfig
 from msmodelslim.processor.anti_outlier.iter_smooth.interface import IterSmoothInterface
@@ -102,6 +103,12 @@ class MockNormWithoutWeight(nn.Module):
         # 故意不设置weight属性
 
 
+class MockRMSNorm(nn.Module):
+    def __init__(self, hidden_size):
+        super().__init__()
+        self.weight = nn.Parameter(torch.arange(hidden_size, dtype=torch.float16))
+
+
 class TestIterSmoothProcessor:
     """测试IterSmoothProcessor的各种功能"""
 
@@ -153,6 +160,22 @@ class TestIterSmoothProcessor:
         assert isinstance(model.norm_layer, RMSNormBias)
         assert model.norm_layer.weight.shape == torch.Size([10])
         assert model.norm_layer.bias.shape == torch.Size([10])
+
+    def test_preprocess_symmetric_preserves_bias_free_norm(self):
+        model = MockModel()
+        model.norm_layer = MockRMSNorm(10)
+        original_weight = model.norm_layer.weight.detach().clone()
+        config = IterSmoothProcessorConfig(symmetric=True)
+        processor = IterSmoothProcessor(model, config, MockAdapter())
+        processor.global_adapter_config = processor.adapter.get_adapter_config_for_subgraph()
+
+        processor.preprocess(BatchProcessRequest(name="model.layers.0", module=model.layer1))
+
+        assert isinstance(model.norm_layer, RMSNorm)
+        assert not hasattr(model.norm_layer, "bias")
+        assert model.norm_layer.weight.dtype == original_weight.dtype
+        assert model.norm_layer.weight.device == original_weight.device
+        assert torch.equal(model.norm_layer.weight, original_weight)
 
     def test_iter_smooth_processor_preprocess_invalid(self):
         """验证preprocess方法在遇到无效norm_module时是否能正确处理异常"""

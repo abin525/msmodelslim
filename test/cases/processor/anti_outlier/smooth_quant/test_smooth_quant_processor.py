@@ -29,6 +29,7 @@ from msmodelslim.processor.anti_outlier.common.subgraph_type import NormLinearSu
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
 from msmodelslim.ir.norm_bias import RMSNormBias
+from msmodelslim.ir.rms_norm import RMSNorm
 from msmodelslim.processor.anti_outlier.common import (
     SmoothQuantConfig,
     SmoothQuantContext,
@@ -192,6 +193,24 @@ class TestSmoothQuantProcessor:
         assert isinstance(replaced_norm, RMSNormBias)
         assert replaced_norm.weight.shape == torch.Size([model.hidden_size])
         assert replaced_norm.bias.shape == torch.Size([model.hidden_size])
+
+    @staticmethod
+    def test_preprocess_symmetric_preserves_bias_free_norm():
+        model = MockModel()
+        model.norm.weight.data = torch.arange(model.hidden_size, dtype=torch.float16)
+        original_weight = model.norm.weight.detach().clone()
+        config = SmoothQuantProcessorConfig(symmetric=True)
+        processor = SmoothQuantProcessor(model, config, MockAdapter())
+        processor.global_adapter_config = processor.adapter.get_adapter_config_for_subgraph()
+
+        processor.preprocess(BatchProcessRequest(name="model.layers.0", module=model.linear1))
+
+        replaced_norm = model.get_submodule("model.layers.0.input_layernorm")
+        assert isinstance(replaced_norm, RMSNorm)
+        assert not hasattr(replaced_norm, "bias")
+        assert replaced_norm.weight.dtype == original_weight.dtype
+        assert replaced_norm.weight.device == original_weight.device
+        assert torch.equal(replaced_norm.weight, original_weight)
 
     @staticmethod
     def test_build_smooth_context_with_stats():
