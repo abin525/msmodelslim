@@ -207,17 +207,17 @@ ls -al ~/qwen36_27b_w8a8
 输出目录结构类似如下，其中标记【量化】的为量化产出文件，标记【原始】的为从原始模型复制的推理配置文件（仅列出主要文件，非完整列表）：
 
 ```text
-~/qwen36_27b_w8a8
-|-- Qwen3.6-27B_best_practice.yaml                      # 【量化】一键量化配置文件：记录本次量化的完整配置，可用于复现
-|-- quant_model_description.json                        # 【量化】量化描述文件：记录每个权重的量化类型（W8A8、FLOAT 等）及参数
-|-- quant_model_weights-00001-of-00009.safetensors      # 【量化】量化权重分片（共 9 个，INT8 量化后的模型权重）
-|-- ...                                                 # 【量化】其余权重分片（00002 ~ 00008）
-|-- quant_model_weights-00009-of-00009.safetensors      # 【量化】量化权重分片（最后一个分片）
-|-- config.json                                         # 【原始】模型配置文件
-|-- tokenizer_config.json                               # 【原始】分词器配置文件
-|-- tokenizer.json                                      # 【原始】分词器词汇表与规则
-|-- chat_template.jinja                                 # 【原始】对话模板文件
-|-- generation_config.json                              # 【原始】生成配置文件
+~/qwen36_27b_w8a8/
+├── Qwen3.6-27B_best_practice.yaml                  # 【量化】量化配置协议文件（记录本次量化的完整配置信息，可用于方案复现）
+├── quant_model_description.json                    # 【量化】量化权重描述文件（记录每个权重张量的量化类型与元数据，是推理框架加载量化模型的重要依据）
+├── quant_model_weights-00001-of-00009.safetensors  # 【量化】量化权重分片 1/9（INT8 量化后的模型权重数据，共 9 个分片）
+├── ...                                             # 【量化】其余权重分片（00002 ~ 00008）
+├── quant_model_weights-00009-of-00009.safetensors  # 【量化】量化权重分片 9/9（INT8 量化后的模型权重数据）
+├── config.json                                     # 【原始】模型配置文件（定义网络架构、层数、隐藏层维度等结构超参数）
+├── tokenizer_config.json                           # 【原始】分词器配置文件（定义特殊 token、词表大小及文本预处理逻辑）
+├── tokenizer.json                                  # 【原始】分词器词汇表（定义 token 与 ID 的映射关系）
+├── chat_template.jinja                             # 【原始】对话模板（定义多轮对话的提示词拼接格式）
+└── generation_config.json                          # 【原始】生成配置文件（定义温度、Top-P、最大生成长度等采样策略）
 ```
 
 **2.验证量化压缩效果**
