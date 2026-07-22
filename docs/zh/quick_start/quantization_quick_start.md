@@ -192,9 +192,9 @@ msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 
 若量化中止、报错，未出现上述成功标志，请按以下步骤排查：
 
-1. 确认 NPU 卡状态正常：执行 `npu-smi info`，检查目标卡的 Health 状态是否为 `OK`、AICore 占用率是否异常。若显示 `ERR` 或卡被其他进程占满，需先释放资源或更换卡。
+1. 确认 NPU 卡状态正常：执行 `npu-smi info`，检查目标卡的 Health 状态是否为 `OK`、AICore 占用率是否异常，若异常需先释放资源或更换卡。
 2. 检查环境变量设置：执行  `echo ${ASCEND_RT_VISIBLE_DEVICES}`， 确认该变量指向的卡 ID 真实存在且未被占用，不可包含空格或无效 ID。
-3. 排查显存不足（OOM）：查看终端错误日志中是否包含类似 `Out of memory` 的关键字。若出现，说明当前卡显存不足，可尝试通过 `export ASCEND_RT_VISIBLE_DEVICES=<空闲卡号>` 切换至空闲 NPU 卡重试。
+3. 排查显存不足（OOM）：查看终端错误日志中是否包含类似 `Out of memory` 的关键字。若出现，说明当前卡显存不足，可切换至空闲 NPU 卡重试。
 
 #### 2.2.4 容器内：查看量化输出结果
 
