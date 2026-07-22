@@ -143,16 +143,24 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 
 #### 2.2.2 容器内：执行模型量化
 
-使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化。执行前，先通过以下命令确认 0 号卡状态正常且空闲：
+使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化。执行前，先通过以下命令选择一个空闲卡执行量化任务：
 
 ```bash
-npu-smi info | grep -q "No running processes found in NPU 0" && echo "PASS: NPU 0 is ready." || echo "FAIL: switch to other NPU."
+# 1. 获取第一张空闲卡号
+free_npu=$(npu-smi info | grep -oE "No running processes found in NPU\s+[0-9]+" | head -n 1 | awk '{print $NF}')
+
+# 2. 判断是否获取成功并执行相应操作
+if [ -n "$free_npu" ]; then
+    export ASCEND_RT_VISIBLE_DEVICES=$free_npu
+    echo -e "\e[32m[PASS] Successfully exported ASCEND_RT_VISIBLE_DEVICES=$free_npu\e[0m"
+else
+    echo -e "\e[31m[FAIL] No free NPU found.\e[0m" >&2
+fi
 ```
 
-返回 `PASS`，执行如下量化命令（如返回 `FAIL`，请查找空闲 NPU 卡并修改 `ASCEND_RT_VISIBLE_DEVICES` 的值）：
+返回 `PASS`，执行如下量化命令（如返回 `FAIL`，请释放出空闲卡后重试上面命令）：
 
 ```bash
-export ASCEND_RT_VISIBLE_DEVICES=0
 msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
