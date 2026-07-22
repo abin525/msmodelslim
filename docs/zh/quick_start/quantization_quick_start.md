@@ -143,38 +143,37 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 
 #### 2.2.2 容器内：执行模型量化
 
-使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化。执行前，先通过以下命令选择一个空闲卡执行量化任务：
+使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化。
+
+执行前，先通过以下命令自动选择一张空闲 NPU 卡：
 
 ```bash
-# 1. 获取第一张空闲卡号
 free_npu=$(npu-smi info | grep -oE "No running processes found in NPU\s+[0-9]+" | head -n 1 | awk '{print $NF}')
-
-# 2. 判断是否获取成功并执行相应操作
 if [ -n "$free_npu" ]; then
     export ASCEND_RT_VISIBLE_DEVICES=$free_npu
     echo -e "\e[32m[PASS] Successfully exported ASCEND_RT_VISIBLE_DEVICES=$free_npu\e[0m"
 else
-    echo -e "\e[31m[FAIL] No free NPU found.\e[0m" >&2
+    echo -e "\e[31m[FAIL] All NPUs are busy. Please release NPUs and try again.\e[0m" >&2
 fi
 ```
 
-返回 `PASS`，执行如下量化命令（如返回 `FAIL`，请释放出空闲卡后重试上面命令）：
+若输出 `[PASS]`，执行以下量化命令；若输出 `[FAIL]`，请先释放 NPU 资源后重试上述命令：
 
 ```bash
 msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
 ```
 
-执行耗时约 4 分钟，出现如下输出即表示量化完成：
+量化耗时约 4 分钟，出现如下输出即表示完成：
 
 ```text
 msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 ```
 
-若报错中止未出现上述成功标志，请按以下步骤排查：
+若量化中止且未出现上述成功标志，请按以下步骤排查：
 
 1. **确认 NPU 卡状态正常**：执行 `npu-smi info`，检查目标卡的 Health 状态是否为 `OK`、AICore 占用率是否异常。若显示 `ERR` 或卡被其他进程占满，需先释放资源或更换卡。
 2. **检查环境变量 `ASCEND_RT_VISIBLE_DEVICES` 设置**：确认该变量指向的卡 ID 真实存在且未被占用，不可包含空格或无效 ID。
-3. **排查显存不足（OOM）**：查看终端错误日志中是否包含类似 `Out of memory` 关键字。若出现，说明当前卡显存不足，尝试通过 `export ASCEND_RT_VISIBLE_DEVICES=<空闲卡号>` 切换至空闲 NPU 卡后重新执行。
+3. **排查显存不足（OOM）**：查看终端错误日志中是否包含类似 `Out of memory` 的关键字。若出现，说明当前卡显存不足，可尝试通过 `export ASCEND_RT_VISIBLE_DEVICES=<空闲卡号>` 切换至空闲 NPU 卡后重新执行。
 
 #### 2.2.3 容器内：查看量化输出结果
 
