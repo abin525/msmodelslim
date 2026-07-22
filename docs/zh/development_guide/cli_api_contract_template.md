@@ -1,4 +1,4 @@
-# {{ command_name }} 命令行 API 契约
+# {{ command_name }} 命令行 API 文档
 
 <!--将 command_name 替换为命令名称。所有 {{ placeholder_name }} 占位符必须替换为实际内容；占位符名称只能使用英文小写字母、数字和下划线，多个单词以下划线连接。发布文档前删除所有填写说明，并从保留的可选章节标题中删除 [OPTIONAL] 前缀。-->
 

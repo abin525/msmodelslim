@@ -14,8 +14,6 @@
 |------|------|
 | 配置类 | `{{ config_class_name }}` |
 | 源码 | [{{ source_file_name }}]({{ source_file_link }}) |
-| 配置路径 | `{{ config_path }}` |
-| API 版本 | `{{ api_version }}` |
 
 ## 参数列表
 
@@ -34,19 +32,15 @@
 
 ## 引用的配置
 
-<!--列出本配置通过 object、list、联合类型或其他嵌套结构引用的配置。链接应指向被引用配置的字段说明或独立配置文档；不得只链接源码。没有引用配置时，用一行“无。”替代表格。-->
+<!--列出本配置通过 object、list、联合类型或其他嵌套结构引用的配置。链接应指向被引用配置的字段说明或独立配置文档；不得只链接源码。没有引用配置时，用一行"无。"替代表格。
 
-| 字段路径 | 配置名称 | 引用关系 | 配置文档 |
-|----------|----------|----------|----------|
-| `{{ referenced_field_path }}` | `{{ referenced_config_name }}` | {{ reference_relationship }} | [{{ referenced_document_name }}]({{ referenced_document_link }}) |
+对于通过 type 字段分派的联合类型子配置，在"适用字段""子配置类别"和"type 或辨识值"列中标明；普通引用配置这三列填写"-"。
 
-## [OPTIONAL] 子配置索引
+当子配置类型数量较少（建议不超过 5 个）时，直接将每个子类型作为一行填入下表。当子配置类型较多时，下表仅保留按字段路径分组的汇总行（"type 或辨识值"列填写"见下方索引"），并在下方增加子配置索引表（如"处理器索引""保存格式索引"），索引表只包含 type 和配置文档等变化列，避免在汇总表中大量重复相同字段值。-->
 
-<!--仅当本配置包含通过 type 字段或其他辨识字段分派的联合类型、处理器列表、保存格式列表等子配置时保留本节。索引用于快速说明可选 type、适用字段和对应文档；复杂子配置字段不在本文完整展开，应链接到对应字段说明或独立配置文档。-->
-
-| 适用字段 | 子配置类别 | `type` 或辨识值 | 配置文档 |
-|----------|------------|-----------------|----------|
-| `{{ union_field_path }}` | {{ sub_config_category }} | `{{ sub_config_type }}` | [{{ sub_config_document_name }}]({{ sub_config_document_link }}) |
+| 字段路径 | 配置名称 | 引用关系 | 适用字段 | 子配置类别 | `type` 或辨识值 | 配置文档 |
+|----------|----------|----------|----------|------------|-----------------|----------|
+| `{{ referenced_field_path }}` | `{{ referenced_config_name }}` | {{ reference_relationship }} | {{ union_field_path }} | {{ sub_config_category }} | `{{ sub_config_type }}` | [{{ referenced_document_name }}]({{ referenced_document_link }}) |
 
 ## 被引用的配置
 
