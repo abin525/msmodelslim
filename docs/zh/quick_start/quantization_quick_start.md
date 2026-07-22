@@ -213,14 +213,11 @@ ls -al ~/qwen36_27b_w8a8
 |-- quant_model_weights-00001-of-00009.safetensors      # 【量化】量化权重分片（共 9 个，INT8 量化后的模型权重）
 |-- ...                                                 # 【量化】其余权重分片（00002 ~ 00008）
 |-- quant_model_weights-00009-of-00009.safetensors      # 【量化】量化权重分片（最后一个分片）
-|-- chat_template.jinja                                 # 【原始】对话模板文件
 |-- config.json                                         # 【原始】模型配置文件
-|-- configuration.json                                  # 【原始】模型框架配置文件
-|-- generation_config.json                              # 【原始】生成配置文件
-|-- preprocessor_config.json                            # 【原始】预处理器配置文件
-|-- tokenizer.json                                      # 【原始】分词器词汇表
 |-- tokenizer_config.json                               # 【原始】分词器配置文件
-`-- vocab.json                                          # 【原始】词汇映射文件
+|-- tokenizer.json                                      # 【原始】分词器词汇表与规则
+|-- chat_template.jinja                                 # 【原始】对话模板文件
+|-- generation_config.json                              # 【原始】生成配置文件
 ```
 
 **2.验证量化压缩效果**
