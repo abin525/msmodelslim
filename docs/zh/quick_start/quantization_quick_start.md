@@ -314,8 +314,8 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 若未出现上述成功日志，请根据终端输出的错误信息定位问题。常见错误及处理方式：
 
-1. 端口被占用：错误信息包含 `Address already in use` 或 `bind: address already in use`。执行 `lsof -i :5678` 查看占用进程，终止该进程或通过 `--port` 更换端口。
-2. 显存不足（OOM）：错误信息包含 `Out of memory` 或 `CANN out of memory`。可通过 `npu-smi info` 确认目标卡显存占用情况，尝试：降低 `--gpu-memory-utilization`（如 `0.85`）、减小 `--max-model-len`、或通过 `ASCEND_RT_VISIBLE_DEVICES` 切换至空闲卡。
+1. 端口被占用：错误信息包含 `Address already in use` 或 `bind: address already in use`。请通过 `--port` 更换端口，或中止使用此端口的进程。
+2. 显存不足（OOM）：错误信息包含类似 `Out of memory`。可通过 `npu-smi info` 确认目标卡显存占用情况，通过 `ASCEND_RT_VISIBLE_DEVICES` 切换至空闲卡。
 
 #### 2.3.4 推理验证
 
