@@ -135,7 +135,13 @@ python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is un
 
 #### 2.2.1 容器内：准备模型文件
 
-从 ModelScope 下载 Qwen3.6-27B 原始权重（约 50 GB，耗时受网速影响较大，千兆带宽约 10 分钟）：
+> [!NOTE]说明
+>
+> **高效学习小技巧**
+>
+> 模型文件约 50 GB，千兆带宽下载约需 10 分钟。建议下载期间先阅读后续章节，了解量化原理与部署操作流程等，待下载完成后即可更快速的直接执行命令体验。
+
+执行如下命令，从 ModelScope 下载 Qwen3.6-27B 原始权重：
 
 ```bash
 modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
@@ -143,7 +149,7 @@ modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 
 #### 2.2.2 容器内：准备 NPU 卡
 
-因量化过程需要 NPU 卡来加速处理，需要一张空闲卡，通过以下命令自动选择一张空闲 NPU 卡：
+量化过程需要 NPU 算力加速，需确保至少有一张空闲 NPU 卡。执行以下命令自动选择一张空闲卡：
 
 ```bash
 free_npu=$(npu-smi info | grep -oE "No running processes found in NPU\s+[0-9]+" | head -n 1 | awk '{print $NF}')
@@ -155,12 +161,11 @@ else
 fi
 ```
 
-若输出 `[PASS]`，则表示已自动选择空闲 NPU 卡，准备量化；若输出 `[FAIL]`，请先释放 NPU 资源后重试上述命令。
-
+若输出 `[PASS]`，表示已成功指定空闲 NPU 卡，可进入下一步；若输出 `[FAIL]`，请先释放 NPU 资源后重试上述命令。
 
 #### 2.2.3 容器内：执行模型量化
 
-使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化。
+使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化：
 
 ```bash
 msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
@@ -228,7 +233,7 @@ pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ transformers
 
 #### 2.3.2 容器内：准备 NPU 卡
 
-推理需要使用 2 张卡做张量并行，执行如下命令，自动选择 2 张空闲卡：
+推理服务需要使用 2 张卡做张量并行，执行如下命令，自动选择 2 张空闲卡：
 
 ```bash
 # 1. 获取最多 2 张空闲卡的编号（结果可能是类似 "0\n1" 的多行文本）
@@ -249,7 +254,7 @@ else
 fi
 ```
 
-若输出 `[PASS]`，则表示已自动选择空闲 NPU 卡，准备量化；若输出 `[FAIL]`，请先释放 NPU 资源后重试上述命令。
+若输出 `[PASS]`，则表示已自动选择空闲 NPU 卡，可以继续执行下一步；若输出 `[FAIL]`，请先释放 NPU 资源后重试上述命令。
 
 > [!NOTE]说明
 >
