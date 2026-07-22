@@ -251,15 +251,12 @@ pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ transformers
 # 1. 获取最多 2 张空闲卡的编号
 free_npus_raw=$(npu-smi info | grep -oE "No running processes found in NPU\s+[0-9]+" | head -n 2 | awk '{print $NF}')
 npu_count=$(echo "$free_npus_raw" | wc -w)
-
-# 2. 判断是否满足 2 张卡的需求并设置控制环境变量
+# 2. 判断是否满足 2 张卡的需求并设置控制环境变量；如果只有 1 张卡，或者完全没有空闲卡，都会报错
 if [ "$npu_count" -eq 2 ]; then
-    # 将多行数字合并为逗号分隔的字符串（把 "0\n1" 变成 "0,1"）
     export_val=$(echo "$free_npus_raw" | paste -s -d ',')
     export ASCEND_RT_VISIBLE_DEVICES=$export_val
     echo -e "\e[32m[PASS] Successfully exported ASCEND_RT_VISIBLE_DEVICES=$export_val\e[0m"
 else
-    # 如果只有 1 张卡，或者完全没有空闲卡，都会报错
     echo -e "\e[31m[FAIL] Insufficient free NPUs (Found $npu_count, Need 2). Please release NPUs and try again.\e[0m" >&2
 fi
 ```
@@ -272,7 +269,6 @@ fi
 
 ```bash
 vllm serve ~/qwen36_27b_w8a8 \
-    --host localhost \
     --port 5678 \
     --served-model-name Qwen3.6-27B-W8A8 \    
     --quantization ascend \
