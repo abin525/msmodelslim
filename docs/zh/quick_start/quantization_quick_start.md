@@ -312,7 +312,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 > 启动过程中可能会有一些 Warning 日志，只要出现上述成功日志即可忽略，具体原因参考 [FAQ 4.3](#43-vllm-启动时出现-warning-日志是否正常)。
 
-若未出现上述成功日志，请根据终端输出的错误信息定位问题。常见错误及处理方式：
+若报错中止，未出现上述成功日志，请根据终端输出的错误信息定位问题。常见错误及处理方式：
 
 1. 端口被占用：错误信息包含 `Address already in use` 或 `bind: address already in use`。请通过 `--port` 更换端口，或中止使用此端口的进程。
 2. 显存不足（OOM）：错误信息包含类似 `Out of memory`。可通过 `npu-smi info` 确认目标卡显存占用情况，通过 `ASCEND_RT_VISIBLE_DEVICES` 切换至空闲卡。
@@ -321,7 +321,7 @@ vllm serve ~/qwen36_27b_w8a8 \
 
 服务启动成功后，因vLLM服务会持续占用当前终端，请新开一个宿主机终端（是否进入容器内执行均可，网络都是通的）：
 
-**第一步：发送预热请求**：
+**第一步：发送预热请求**
 
 ```bash
 curl -s http://localhost:5678/v1/completions \
@@ -330,7 +330,7 @@ curl -s http://localhost:5678/v1/completions \
   | python3 -c "import sys, json; print(json.load(sys.stdin)['choices'][0]['text'])"
 ```
 
-首次响应可能较慢且可能乱码，请稍等，有返回信息即可，请忽略返回内容。
+首次响应可能较慢且可能乱码，请稍等，有返回信息即可，请忽略返回的内容。
 
 > [!NOTE]说明
 >
@@ -342,7 +342,7 @@ curl -s http://localhost:5678/v1/completions \
 > 2. Triton 算子 JIT 编译：FlashAttention 等算子首次执行时进行动态编译与自动调优（Autotuning），产生数秒延迟；
 > 3. KV Cache 脏数据：全局内存预分配后未逐字节清零，首次注意力计算可能读取到无效数据，导致输出乱码。
 >
-> 处理方法：采用业界标准的”**预热（Warmup）**”机制，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
+> 业界通常采用”**预热（Warmup）**”机制应对此类问题，即服务启动后先发送一条测试请求并丢弃其结果，待系统完成初始化后再接入正式流量。
 
 **第二步：发送正式推理请求**：
 
@@ -369,7 +369,7 @@ curl -s http://localhost:5678/v1/completions \
 ~/ctr_in.py -d
 ```
 
-🎉 至此，快速入门体验已全部完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程，如需了解更多功能，请阅读《使用指南》等进阶文档。
+🎉 至此，快速入门体验已全部完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程，如需了解更多功能，请阅读 《[使用指南](../user_guide/msmodelslim_user_guide.md)》 等进阶文档。
 
 <br>
 
