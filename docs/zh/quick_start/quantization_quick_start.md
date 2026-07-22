@@ -141,11 +141,9 @@ python3 -c 'import torch, torch_npu; assert torch.npu.is_available(), "NPU is un
 modelscope download --model Qwen/Qwen3.6-27B --local_dir ~/qwen36_27b_base
 ```
 
-#### 2.2.2 容器内：执行模型量化
+#### 2.2.2 容器内：准备 NPU 卡
 
-使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化。
-
-执行前，先通过以下命令自动选择一张空闲 NPU 卡：
+因量化过程需要 NPU 卡来加速处理，需要一张空闲卡，通过以下命令自动选择一张空闲 NPU 卡：
 
 ```bash
 free_npu=$(npu-smi info | grep -oE "No running processes found in NPU\s+[0-9]+" | head -n 1 | awk '{print $NF}')
@@ -157,7 +155,12 @@ else
 fi
 ```
 
-若输出 `[PASS]`，执行以下量化命令；若输出 `[FAIL]`，请先释放 NPU 资源后重试上述命令：
+若输出 `[PASS]`，则表示已自动选择空闲 NPU 卡，准备量化；若输出 `[FAIL]`，请先释放 NPU 资源后重试上述命令。
+
+
+#### 2.2.3 容器内：执行模型量化
+
+使用一键量化功能，系统将自动匹配该模型的最佳实践配置，以 W8A8（将模型权重和激活均量化为 8-bit）模式完成量化。
 
 ```bash
 msmodelslim quant --model_path ~/qwen36_27b_base --save_path ~/qwen36_27b_w8a8 --device npu --model_type Qwen3.6-27B --quant_type w8a8 --trust_remote_code True
@@ -175,7 +178,7 @@ msmodelslim.app.naive_quantization - INFO - ===========SUCCESS===========
 2. **检查环境变量 `ASCEND_RT_VISIBLE_DEVICES` 设置**：确认该变量指向的卡 ID 真实存在且未被占用，不可包含空格或无效 ID。
 3. **排查显存不足（OOM）**：查看终端错误日志中是否包含类似 `Out of memory` 的关键字。若出现，说明当前卡显存不足，可尝试通过 `export ASCEND_RT_VISIBLE_DEVICES=<空闲卡号>` 切换至空闲 NPU 卡后重新执行。
 
-#### 2.2.3 容器内：查看量化输出结果
+#### 2.2.4 容器内：查看量化输出结果
 
 查看量化结果：
 
@@ -223,25 +226,38 @@ msModelSlim 量化阶段需要 transformers 5.x，而 vLLM 运行时需要 trans
 pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ transformers==4.57.6
 ```
 
-#### 2.3.2 容器内：启动服务
+#### 2.3.2 容器内：准备 NPU 卡
 
-需要使用 2 张卡做张量并行，执行如下命令检查 0、1 号卡状态正常且空闲：
-
-```bash
-[ $(npu-smi info | grep -cE "No running processes found in NPU\s+[01]") -eq 2 ] && echo -e "\e[32m[PASS]: NPU 0,1 is ready.\e[0m" || echo -e "\e[31m[FAIL]:switch to other NPU.\e[0m"
-```
-
-如果返回 `PASS`，则继续执行如下命令，否则请查找空闲 NPU 卡并修改如下 `ASCEND_RT_VISIBLE_DEVICES` 的值再执行：
+推理需要使用 2 张卡做张量并行，执行如下命令，自动选择 2 张空闲卡：
 
 ```bash
-export ASCEND_RT_VISIBLE_DEVICES=0,1
+# 1. 获取最多 2 张空闲卡的编号（结果可能是类似 "0\n1" 的多行文本）
+free_npus_raw=$(npu-smi info | grep -oE "No running processes found in NPU\s+[0-9]+" | head -n 2 | awk '{print $NF}')
+
+# 2. 统计实际拿到了几张卡 (通过 wc -w 统计单词数量)
+npu_count=$(echo "$free_npus_raw" | wc -w)
+
+# 3. 判断是否严格满足 2 张卡的需求
+if [ "$npu_count" -eq 2 ]; then
+    # 将多行数字合并为逗号分隔的字符串（把 "0\n1" 变成 "0,1"）
+    export_val=$(echo "$free_npus_raw" | paste -s -d ',')
+    export ASCEND_RT_VISIBLE_DEVICES=$export_val
+    echo -e "\e[32m[PASS] Successfully exported ASCEND_RT_VISIBLE_DEVICES=$export_val\e[0m"
+else
+    # 如果只有 1 张卡，或者完全没有空闲卡，都会报错
+    echo -e "\e[31m[FAIL] Insufficient free NPUs (Found $npu_count, Need 2). Please release NPUs and try again.\e[0m" >&2
+fi
 ```
+
+若输出 `[PASS]`，则表示已自动选择空闲 NPU 卡，准备量化；若输出 `[FAIL]`，请先释放 NPU 资源后重试上述命令。
 
 > [!NOTE]说明
 >
-> **关于 NPU 卡选择**
+> **关于 NPU 卡选择机制**
 >
-> 默认使用第 0 和 1 号 NPU 卡，如需指定其他卡，通过修改 `ASCEND_RT_VISIBLE_DEVICES` 值设置可见的 NPU 卡 ID，多卡以英文逗号分隔（如 `4,5,6`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
+> 通过修改 `ASCEND_RT_VISIBLE_DEVICES` 值设置可见的 NPU 卡 ID，多卡以英文逗号分隔（如 `4,5,6`），不可包含空格或无效 ID。注意：该环境变量为试用特性，后续版本可能变更，请勿用于生产环境。
+
+#### 2.3.2 容器内：启动服务
 
 启动 vllm-ascend 在线推理服务（命令会持续占用当前终端）：
 
