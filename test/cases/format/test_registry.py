@@ -45,6 +45,12 @@ class TestParseFormatConfig:
         assert isinstance(config, CompressedTensorsQuantFormatConfig)
         assert config.type == "compressed_tensors"
 
+    def test_parse_format_config_keep_compressed_tensors_ignore_format_when_set(self):
+        config = parse_format_config({"type": "compressed_tensors", "ignore_format": "names"})
+
+        assert isinstance(config, CompressedTensorsQuantFormatConfig)
+        assert config.ignore_format == "names"
+
     def test_parse_format_config_return_ascendv1_when_type_set(self):
         config = parse_format_config({"type": "ascendv1_saver"})
 

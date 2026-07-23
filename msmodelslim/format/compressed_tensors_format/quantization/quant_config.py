@@ -93,7 +93,11 @@ class QuantizationConfig(BaseModel):
             )
 
     @classmethod
-    def from_model(cls, model: nn.Module) -> Optional["QuantizationConfig"]:
+    def from_model(
+        cls,
+        model: nn.Module,
+        ignore_format: str = "regex",
+    ) -> Optional["QuantizationConfig"]:
         """从量化后的模型反向推导完整的 ``QuantizationConfig``。"""
         # 暂不支持kv cache量化, 先设置为None; todo: 支持kv cache量化
         config_groups = infer_config_groups(model)
@@ -106,7 +110,7 @@ class QuantizationConfig(BaseModel):
             kv_cache_scheme=None,
             format=infer_root_format(config_groups),
             quantization_status=QuantizationStatus.COMPRESSED,
-            ignore=infer_ignore(model),
+            ignore=infer_ignore(model, ignore_format=ignore_format),
         )
 
     def to_quantization_config_dict(self) -> Dict[str, Any]:

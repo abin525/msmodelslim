@@ -146,6 +146,19 @@ class TestInferIgnore:
         assert patterns[0].startswith("re:")
         assert re.search(patterns[0][3:], "float_linear") is not None
 
+    def test_infer_ignore_return_absolute_names_when_ignore_format_names(self):
+        names = infer_ignore(MixedQuantFloatModel(), ignore_format="names")
+
+        assert names == ["float_linear"]
+
+    def test_infer_ignore_raise_value_error_when_ignore_format_invalid(self):
+        try:
+            infer_ignore(MixedQuantFloatModel(), ignore_format="invalid")
+        except ValueError as exc:
+            assert "ignore_format" in str(exc)
+        else:
+            raise AssertionError("infer_ignore should reject invalid ignore_format")
+
     def test_infer_ignore_return_empty_when_only_quantized_layers(self):
         assert not infer_ignore(QuantizedModel())
 

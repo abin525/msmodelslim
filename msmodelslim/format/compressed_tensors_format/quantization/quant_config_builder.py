@@ -134,11 +134,14 @@ def infer_root_format(config_groups: Dict[str, QuantizationScheme]) -> str:
     return QuantizationFormat.int_quantized.value
 
 
-def infer_ignore(model: nn.Module) -> List[str]:
+def infer_ignore(model: nn.Module, ignore_format: str = "regex") -> List[str]:
     """
     与官方 ``QuantizationConfig.from_pretrained`` 对齐：
     仅忽略「与已量化层同类型、但本身未量化」的模块（当前即未量化的 ``nn.Linear``）。
     """
+    if ignore_format not in {"regex", "names"}:
+        raise ValueError(f"Unsupported compressed-tensors ignore_format: {ignore_format!r}")
+
     quantized_types: Set[str] = set()
     ignore_by_type: Dict[str, List[str]] = defaultdict(list)
 
@@ -154,13 +157,18 @@ def infer_ignore(model: nn.Module) -> List[str]:
     for layer_type, names in ignore_by_type.items():
         if layer_type in quantized_types:
             consolidated.extend(names)
-    ignore_patterns = _compress_module_names_to_regex(consolidated)
+    ignore_names = sorted({name.strip() for name in consolidated if isinstance(name, str) and name.strip()})
+    if ignore_format == "names":
+        ignore_patterns = ignore_names
+    else:
+        ignore_patterns = _compress_module_names_to_regex(ignore_names)
     if consolidated:
         logger.info(
-            "Inferred ignore list: %d unquantized %s layer(s) compressed to %d pattern(s)",
+            "Inferred ignore list: %d unquantized %s layer(s) exported as %d %s item(s)",
             len(consolidated),
             ", ".join(sorted(quantized_types)) or "module",
             len(ignore_patterns),
+            ignore_format,
         )
     return ignore_patterns
 

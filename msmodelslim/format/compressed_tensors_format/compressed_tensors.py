@@ -61,6 +61,7 @@ _WRITE_UMASK = 0o377
 class CompressedTensorsQuantFormatConfig(QuantFormatConfig):
     type: Literal["compressed_tensors"] = "compressed_tensors"
     part_file_size: int = 4
+    ignore_format: Literal["regex", "names"] = "regex"
 
 
 class CompressedTensorsQuantFormat(QuantFormatBase):
@@ -245,7 +246,10 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
         return os.path.exists(config_path)
 
     def _build_quantization_config(self, model: nn.Module) -> Dict[str, Any] | None:
-        qconfig = QuantizationConfig.from_model(model)
+        qconfig = QuantizationConfig.from_model(
+            model,
+            ignore_format=getattr(self.config, "ignore_format", "regex"),
+        )
         if qconfig is None:
             return None
         return qconfig.to_quantization_config_dict()

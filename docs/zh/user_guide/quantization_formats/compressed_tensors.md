@@ -15,6 +15,8 @@ spec:
   save:
     - type: "compressed_tensors"
       part_file_size: 4
+      # 可选：ignore 列表格式。默认 regex；names 表示输出未量化层的绝对 module name。
+      ignore_format: "regex"
 ```
 
 ### 配置参数
@@ -23,6 +25,7 @@ spec:
 |------|------|--------|------|
 | `type` | string | `"compressed_tensors"` | 保存器类型标识，固定值 |
 | `part_file_size` | int | `4` | 权重分片大小（GB）；`>0` 时分片，`0` 表示不分片 |
+| `ignore_format` | string | `"regex"` | `quantization_config.ignore` 的输出格式；`"regex"` 表示压缩为正则列表，`"names"` 表示输出未量化层的绝对 module name 列表 |
 
 ## 导出产物结构
 
@@ -73,7 +76,7 @@ save_directory/
 | `format` | 根格式，如 `int-quantized`、`mixed-precision` |
 | `quantization_status` | 导出时为 `"compressed"` |
 | `global_compression_ratio` | 全局压缩率（0–1 浮点数），可选信息字段，记录量化后相对原始模型的压缩比例，**不参与推理加载**；msModelSlim 当前不计算，恒为 `null` |
-| `ignore` | 未量化但同类型层名的 regex 列表 |
+| `ignore` | 未量化但同类型层名列表；默认由 `ignore_format="regex"` 输出 regex，也可配置 `ignore_format="names"` 输出绝对 module name |
 | `kv_cache_scheme` | KV Cache 量化方案，**当前不支持**，恒为 `null` |
 | `sparsity_config` / `transform_config` | 空对象占位 |
 
@@ -115,7 +118,16 @@ msModelSlim 当前仅对以下 QIR 模块实现了导出 handler：
 | W8A8 Static | `W8A8StaticFakeQuantLinear` | int8, channel, symmetric, static | int8, tensor, asymmetric, static |
 | W8A8 Dynamic | `W8A8DynamicPerChannelFakeQuantLinear` | int8, channel, symmetric, static | int8, token, symmetric, dynamic |
 
-未量化的 `nn.Linear` 层直接写入原始浮点参数，并在 `ignore` 列表中生成对应 regex。
+未量化的 `nn.Linear` 层直接写入原始浮点参数，并在 `ignore` 列表中记录对应 module name。默认 `ignore_format="regex"` 会将多个 module name 压缩为正则；若配置 `ignore_format="names"`，则直接输出不带 `.weight` 后缀的绝对 module name，例如：
+
+```json
+{
+  "ignore": [
+    "model.layers.0.self_attn.indexer.weights_proj",
+    "model.layers.3.mlp.router.gating"
+  ]
+}
+```
 
 ## Safetensors 张量命名
 

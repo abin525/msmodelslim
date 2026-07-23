@@ -40,7 +40,10 @@ from msmodelslim.format.compressed_tensors_format.quantization.quant_scheme impo
     preset_name_to_scheme,
 )
 
-from test.cases.format.compressed_tensors_format.helpers import QuantizedModel
+from test.cases.format.compressed_tensors_format.helpers import (
+    MixedQuantFloatModel,
+    QuantizedModel,
+)
 
 
 class TestQuantizationStatus:
@@ -74,6 +77,16 @@ class TestQuantizationConfig:
         assert config is not None
         assert config.quantization_status == QuantizationStatus.COMPRESSED
         assert len(config.config_groups) >= 1
+
+    def test_quantization_config_from_model_use_absolute_ignore_names_when_configured(
+        self,
+    ):
+        model = MixedQuantFloatModel()
+
+        config = QuantizationConfig.from_model(model, ignore_format="names")
+
+        assert config is not None
+        assert config.ignore == ["float_linear"]
 
     def test_quantization_config_from_model_return_none_when_model_has_no_qir_module(
         self,

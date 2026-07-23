@@ -69,6 +69,14 @@ class TestCompressedTensorsQuantFormatConfig:
         config = CompressedTensorsQuantFormatConfig()
         assert config.part_file_size == 4
 
+    def test_config_ignore_format_is_regex_when_default(self):
+        config = CompressedTensorsQuantFormatConfig()
+        assert config.ignore_format == "regex"
+
+    def test_config_ignore_format_accepts_names(self):
+        config = CompressedTensorsQuantFormatConfig(ignore_format="names")
+        assert config.ignore_format == "names"
+
 
 class TestCompressedTensorsQuantFormatInit:
     """Tests for CompressedTensorsQuantFormat.__init__."""
