@@ -196,3 +196,132 @@ class DebugTieredStore(TieredCacheStore):
     def __setitem__(self, key, value) -> None:
         if self._enable_debug and is_rank_zero():
             super().__setitem__(key, value)
+
+
+class DistributedTieredCacheStore(IValidatedState):
+    """分布式客户端混合调度器：本地 device + 远程 memory/disk。
+
+    device 层在每个 rank 进程本地构建并绑定各自 NPU 卡（零 IPC 命中）；
+    memory/disk 经 :class:`PeercredProxy` 远程访问 server 侧共享后端。
+    详见设计文档 3.6.6 多卡分布式架构。
+
+    Args:
+        local_device: 本 rank 的 :class:`DeviceStorage`（绑本卡 NPU）。
+        remote_store: 指向 server 侧 ``PeercredTieredCacheStore`` 的
+            :class:`PeercredProxy`（server 的 device 容量为 0，仅管 memory/disk）。
+        promote_on_read: 读时是否从远程提升回本地 device（state=True, debug=False）。
+        write_low_first: 写入是否优先低级层（debug=True → 直接写远程 disk）。
+        store_id: 键空间隔离标识；留空则自动生成。
+    """
+
+    def __init__(
+        self,
+        local_device: StorageTier,
+        remote_store: IValidatedState,
+        promote_on_read: bool = True,
+        write_low_first: bool = False,
+        store_id: Optional[str] = None,
+    ) -> None:
+        self._local_device = local_device
+        self._remote = remote_store
+        self._promote_on_read = promote_on_read
+        self._write_low_first = write_low_first
+        self._store_id = store_id or uuid.uuid4().hex
+        # _index[key] = (location, size, is_tensor)  location: "local" | "remote"
+        self._index: Dict[str, tuple] = {}
+        self._lock = threading.RLock()
+
+    def _internal_key(self, key: str) -> str:
+        return "%s::%s" % (self._store_id, key)
+
+    def __setitem__(self, key, value) -> None:
+        _validate_namespace_value(value, allow_npu_tensor=True)
+        size = CapacityMonitor.sizeof(value)
+        is_tensor = CapacityMonitor.is_tensor(value)
+        with self._lock:
+            self._evict_existing(key)
+            # debug 场景（write_low_first=True）直接写远程低层，不经本地 device
+            if not self._write_low_first and is_tensor \
+                    and self._local_device.remaining() >= size:
+                self._local_device.put(self._internal_key(key), value)
+                self._index[key] = ("local", size, True)
+            else:
+                # tensor 放不下本地 device，或非 tensor → 下放到 server memory/disk
+                self._remote[key] = value
+                self._index[key] = ("remote", size, is_tensor)
+
+    def __getitem__(self, key):
+        with self._lock:
+            if key not in self._index:
+                raise KeyError(key)
+            location, size, is_tensor = self._index[key]
+            if location == "local":
+                return self._local_device.get(self._internal_key(key))
+            value = self._remote[key]
+            if self._promote_on_read and is_tensor:
+                self._try_promote(key, value, size)
+            return value
+
+    def __delitem__(self, key) -> None:
+        with self._lock:
+            if key not in self._index:
+                raise KeyError(key)
+            location, _, _ = self._index.pop(key)
+            if location == "local":
+                self._local_device.delete(self._internal_key(key))
+            else:
+                del self._remote[key]
+
+    def __iter__(self):
+        with self._lock:
+            return iter(list(self._index))
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._index)
+
+    def __contains__(self, key) -> bool:
+        with self._lock:
+            return key in self._index
+
+    def _evict_existing(self, key: str) -> None:
+        if key not in self._index:
+            return
+        location, _, _ = self._index.pop(key)
+        ik = self._internal_key(key)
+        if location == "local":
+            if self._local_device.contains(ik):
+                self._local_device.delete(ik)
+        else:
+            try:
+                del self._remote[key]
+            except KeyError:
+                pass
+
+    def _try_promote(self, key: str, value: Any, size: int) -> None:
+        """从远程 memory/disk 提升回本地 device。"""
+        if self._local_device.remaining() >= size:
+            ik = self._internal_key(key)
+            self._local_device.put(ik, value)
+            try:
+                del self._remote[key]
+            except KeyError:
+                pass
+            self._index[key] = ("local", size, True)
+
+    def keys(self):
+        with self._lock:
+            return list(self._index.keys())
+
+    def items(self):
+        for key in list(self._index):
+            yield key, self[key]
+
+    def values(self):
+        for key in list(self._index):
+            yield self[key]
+
+    def __repr__(self) -> str:
+        return "%s(store_id=%s, keys=%d)" % (
+            self.__class__.__name__, self._store_id, len(self._index)
+        )

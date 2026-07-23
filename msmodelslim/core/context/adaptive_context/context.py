@@ -39,6 +39,7 @@ from .capacity_monitor import CapacityMonitor, DEVICE_TIER, MEMORY_TIER, DISK_TI
 from .config_loader import AdaptiveConfig, load_adaptive_config
 from .namespace import AdaptiveNamespace
 from .storage_tier import DeviceStorage, MemoryStorage, DiskStorage, StorageTier
+from .cache_store import DistributedTieredCacheStore
 from msmodelslim.utils.logging import get_logger
 
 logger = get_logger("msmodelslim.core.context.adaptive_context")
@@ -140,8 +141,9 @@ class AdaptiveContextFactory(IContextFactory):
 class AdaptiveSharedContext(AdaptiveContext):
     """多进程自适应上下文，复用 :class:`AdaptiveManager`（Peercred IPC）。
 
-    server 进程持有真实三级后端与容量监测；client 进程经 ``PeercredProxy`` 远程访问。
-    本地不构建 tiers/monitor，所有存储与容量协调在 server 侧完成。
+    device 层在每个 rank 进程本地构建并绑定各自 NPU 卡（零 IPC 命中）；
+    memory/disk 经 ``PeercredProxy`` 远程访问 server 侧共享后端。
+    详见设计文档 3.6.6 多卡分布式架构。
     """
 
     def __init__(
@@ -154,28 +156,54 @@ class AdaptiveSharedContext(AdaptiveContext):
         BaseContext.__init__(self, enable_debug=enable_debug)
         self._config = config or load_adaptive_config()
         self._save_path = save_path
-        self._tiers = None
-        self._monitor = None
+        # server 侧 memory/disk 共享后端
         self._manager = AdaptiveManager(self._config, save_path)
         self._manager.start()
+        # 本地 device 层（绑本 rank 的 NPU），所有 namespace 共享
+        self._local_device = DeviceStorage(
+            capacity_limit=self._config.device_capacity_limit,
+            device=self._resolve_local_npu_device(),
+        )
+
+    def _resolve_local_npu_device(self) -> str:
+        """返回本 rank 的 NPU 设备号；分布式初始化后按 rank 取卡，否则取配置默认。"""
+        try:
+            import torch.distributed as dist
+            if dist.is_initialized():
+                return "npu:%d" % dist.get_rank()
+        except Exception:  # pylint: disable=broad-except
+            pass
+        return self._config.resolve_npu_device()
 
     def _make_namespace(self) -> AdaptiveNamespace:
-        state_proxy = self._manager.tiered_cache(
+        remote_state = self._manager.tiered_cache(
             promote_on_read=self._config.state_promote_on_read,
             write_low_first=False,
         )
-        debug_proxy = self._manager.tiered_cache(
+        remote_debug = self._manager.tiered_cache(
             promote_on_read=False,
             write_low_first=True,
             enable_debug=self._enable_debug,
+        )
+        state_store = DistributedTieredCacheStore(
+            local_device=self._local_device,
+            remote_store=remote_state,
+            promote_on_read=self._config.state_promote_on_read,
+            write_low_first=False,
+        )
+        debug_store = DistributedTieredCacheStore(
+            local_device=self._local_device,
+            remote_store=remote_debug,
+            promote_on_read=False,
+            write_low_first=True,
         )
         return AdaptiveNamespace(
             enable_debug=self._enable_debug,
             tiers=None,
             monitor=None,
             state_promote_on_read=self._config.state_promote_on_read,
-            state_factory=lambda: state_proxy,
-            debug_factory=lambda: debug_proxy,
+            state_factory=lambda: state_store,
+            debug_factory=lambda: debug_store,
         )
 
     def shutdown(self) -> None:

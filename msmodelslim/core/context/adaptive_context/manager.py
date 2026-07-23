@@ -46,10 +46,9 @@ from msmodelslim.core.context.shared_dict_context.peercred_manager import (
 from msmodelslim.utils.logging import get_logger
 
 from .cache_store import TieredCacheStore, DebugTieredStore
-from .capacity_monitor import CapacityMonitor
+from .capacity_monitor import CapacityMonitor, DEVICE_TIER, MEMORY_TIER, DISK_TIER
 from .config_loader import AdaptiveConfig
-from .context import build_tiers
-from .storage_tier import StorageTier
+from .storage_tier import DeviceStorage, MemoryStorage, DiskStorage, StorageTier
 
 logger = get_logger("msmodelslim.core.context.adaptive_context")
 
@@ -168,16 +167,26 @@ _container_registry[TIERED_CACHE_TYPE] = PeercredTieredCacheStore
 
 
 class AdaptivePeercredServer(PeercredServer):
-    """自适应上下文服务端：在 server 侧构建共享的三级后端与容量监测。
+    """自适应上下文服务端：在 server 侧构建共享的 memory/disk 后端与容量监测。
 
-    ``tiered_cache`` 容器创建时注入 server 侧共享的 tiers/monitor，保证全局容量协调。
+    device 层容量设为 0（数据不落 server device，由各 rank 本地 device 承载）；
+    ``tiered_cache`` 容器创建时注入 server 侧共享的 tiers/monitor，保证
+    memory/disk 全局容量协调。详见设计文档 3.6.6。
     """
 
     def __init__(self, address, allowed_uids, config: AdaptiveConfig, save_path: Optional[str]):
         super().__init__(address, allowed_uids)
         self._adaptive_config = config
         self._save_path = save_path
-        self._tiers = build_tiers(config, save_path)
+        # server 侧 device 容量设 0：数据不落 server device，仅 memory/disk 共享
+        self._tiers = {
+            DEVICE_TIER: DeviceStorage(capacity_limit=0, device="npu:0"),
+            MEMORY_TIER: MemoryStorage(capacity_limit=config.memory_capacity_limit),
+            DISK_TIER: DiskStorage(
+                capacity_limit=config.disk_capacity_limit,
+                root_dir=config.resolve_disk_dir(save_path),
+            ),
+        }
         self._monitor = CapacityMonitor(self._tiers)
 
     def _handle_create_dict(self, conn, request: Dict):
