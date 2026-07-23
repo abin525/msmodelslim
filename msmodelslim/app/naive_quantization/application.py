@@ -376,7 +376,7 @@ class NaiveQuantizationApplication:
             quant_type: Optional[QuantType], the quantization type, config_path and quant_type only one can be provided
             config_path: Optional[str], the path to config file, config_path and quant_type only one can be provided
             trust_remote_code: bool, whether to trust the remote code
-            tag: Optional[List[str]], e.g. ['vLLM-Ascend','Atlas_A2_Inference'], tags to match configs with verified_tags
+            tag: Optional[List[str]], e.g. ['vLLM-Ascend','Ascend_950'], tags to match configs with verified_tags
         """
         # 字符串类型与长度校验
         for param_name, value in [("model_path", model_path), ("save_path", save_path)]:
