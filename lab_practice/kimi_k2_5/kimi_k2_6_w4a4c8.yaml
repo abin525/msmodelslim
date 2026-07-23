@@ -5,7 +5,7 @@ metadata:
   verified_tags:
     Kimi-K2.6:
       - - vLLM_Ascend
-        - Atlas_350
+        - Ascend_950
   label:
     w_bit: 4
     a_bit: 4
