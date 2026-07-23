@@ -1,0 +1,39 @@
+apiversion: modelslim_v1
+metadata:
+  config_id: qwen3-32b-dense-w8a8-mxfp8
+  score: 90
+  verified_tags:
+    Qwen3-32B:
+      - - vLLM_Ascend
+        - Atlas_350
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+default_w8a8_dynamic: &default_w8a8_mxfp
+  weight:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+  act:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+
+spec:
+  process:
+    - type: "group"
+      configs:
+        - type: "linear_quant"
+          qconfig: *default_w8a8_mxfp
+          include:
+            - "*self_attn*"
+            - "*mlp*"
+
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
