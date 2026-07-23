@@ -156,7 +156,7 @@ def main():
         '--tag',
         nargs='*',
         default=None,
-        help="Optional tag to match configs with verified scenario tags (e.g. mindie Atlas_A2_Inference, vllm cpu). "
+        help="Optional tag to match configs with verified scenario tags (e.g. mindie Atlas_A2_Inference, vllm Ascend_950). "
         "User can add multiple tags; matching requires all tags to appear in the same scenario."
         "If user specifies this parameter but does not provide a hardware type tag, the current device type will be matched automatically.",
     )
