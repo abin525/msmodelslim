@@ -36,7 +36,7 @@ import pickle
 import hashlib
 import threading
 from abc import ABC, abstractmethod
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
 
 import torch
 
@@ -225,7 +225,7 @@ class DiskStorage(StorageTier):
         digest = hashlib.sha1(key.encode("utf-8")).hexdigest()
         return os.path.join(self.root_dir, digest + ext)
 
-    def _key_path(self, key: str) -> str:
+    def _key_path(self, key: str) -> Tuple[str, str]:
         return self._path(key, _TENSOR_EXT), self._path(key, _NON_TENSOR_EXT)
 
     def put(self, key: str, value: Any) -> int:
