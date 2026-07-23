@@ -6,10 +6,10 @@ metadata:
   verified_tags:
     Qwen3-VL-30B-A3B:
       - - vLLM_Ascend
-        - Atlas_350
+        - Ascend_950
     Qwen3-VL-235B-A22B:
       - - vLLM_Ascend
-        - Atlas_350
+        - Ascend_950
   label:
     w_bit: 8
     a_bit: 8

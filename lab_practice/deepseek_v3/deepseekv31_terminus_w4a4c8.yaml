@@ -6,7 +6,7 @@ metadata:
   verified_tags:
     DeepSeek-V3.1-Terminus:
       - - vLLM_Ascend
-        - Atlas_350
+        - Ascend_950
   label:
     w_bit: 4
     a_bit: 4
