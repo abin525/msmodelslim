@@ -284,14 +284,12 @@ vllm serve ~/qwen36_27b_w8a8 \
 >
 > **知识点（可选阅读）：vLLM 主要启动参数说明**
 >
-> | 类型 | 参数 | 说明 |
-> | -- | --- | --- |
-> | 量化 | `--quantization ascend` | 指定使用 Ascend 量化推理后端，加载 msModelSlim 生成的 W8A8 权重 |
-> | 量化 | `--served-model-name` | 对外暴露的模型名称，需与客户端请求中的 `model` 字段一致 |
-> | 资源 | `--tensor-parallel-size 2` | 张量并行度，将模型切分到 2 张 NPU 卡上 |
-> | 资源 | `--max-model-len 8192` | 最大序列长度（Token 数），超出此长度的请求将被拒绝 |
-> | 性能 | `--compilation-config` | 启用 FULL_DECODE_ONLY 图模式，将 Decode 阶段编译为静态图加速推理 |
-> | 性能 | `--additional-config` | 启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟 |
+> - `--quantization ascend`：指定使用 Ascend 量化推理后端，加载 msModelSlim 生成的 W8A8 权重。
+> - `--served-model-name`：对外暴露的模型名称，需与客户端请求中的 `model` 字段一致。
+> - `--tensor-parallel-size 2`：张量并行度，将模型切分到 2 张 NPU 卡上。
+> - `--max-model-len 8192`：最大序列长度（Token 数），超出此长度的请求将被拒绝。
+> - `--compilation-config`：启用 FULL_DECODE_ONLY 图模式，将 Decode 阶段编译为静态图加速推理。
+> - `--additional-config`：启用 CPU-NPU NUMA 亲和绑定，降低 Host-Device 通信延迟。
 
 启动约需 4~5 分钟，输出日志较多，主要耗时阶段如下（耗时为某次实测值，仅供参考）：
 
