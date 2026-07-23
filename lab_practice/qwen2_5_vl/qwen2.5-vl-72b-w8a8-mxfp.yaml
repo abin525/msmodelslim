@@ -5,7 +5,7 @@ metadata:
   verified_tags:
     Qwen2.5-VL-72B-Instruct:
       - - vLLM_Ascend
-        - Atlas_350
+        - Ascend_950
   label:
     w_bit: 8
     a_bit: 8

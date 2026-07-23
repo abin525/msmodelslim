@@ -53,7 +53,8 @@ class Metadata(BaseModel):
     # verified model types, e.g., ['LLaMa3.1-70B', 'Qwen2.5-72B']
     verified_model_types: List[Annotated[str, AfterValidator(validate_str_length())]] = Field(default_factory=list)
     # verified_tags: Dict[model_type, List[List[tags]]]
-    # key: model_type; value: list of scenarios, each scenario is a list of tags (e.g. ["MindIE","Atlas_A2_Inference"], ["vLLM-Ascend","Atlas_A3_Inference"])
+    # key: model_type; value: list of scenarios, each scenario is a list of tags
+    # (e.g. ["MindIE","Atlas_A2_Inference"], ["vLLM-Ascend","Ascend_950"])
     verified_tags: Dict[str, List[List[str]]] = Field(default_factory=dict)
 
 
