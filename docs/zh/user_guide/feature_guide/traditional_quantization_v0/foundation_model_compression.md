@@ -1,4 +1,4 @@
-﻿# 压缩与结构优化（大模型为主）
+# 压缩与结构优化（大模型为主）
 
 ## 1. 大模型量化
 
@@ -871,7 +871,7 @@ KV Cache的管理需考虑batch, seq_len, num_heads和head_size这四个维度�
 ```bash
 pip3 install numpy==1.26.4
 pip3 install transformers==4.43.1
-pip3 install torch==2.1.0   # 安装CPU版本的PyTorch 2.1.0（不依赖torch_npu）
+pip3 install torch==2.1.0   # 安装CPU版本的PyTorch 2.1.0（不依赖TorchNPU）
 ```
 
 ### 3.3 功能介绍
@@ -965,12 +965,12 @@ RoPE（Rotary Position Embedding）编码是一种高效的位置编码方式，
 执行命令安装如下依赖。
 以下命令若使用非root用户安装，需要在安装命令后加上--user，例如：pip3 install numpy==1.26.4 --user。
 
-> **说明**：torch_npu 的 xxx 需要根据实际情况进行选择，具体请参考[安装指南](../../../install_guide/install_guide.md)中 torch_npu 版本。
+> **说明**：torch_npu 的 xxx 需要根据实际情况进行选择，具体请参考[安装指南](../../../install_guide/install_guide.md)中 TorchNPU 版本。
 
 ```bash
 pip3 install numpy==1.26.4
 pip3 install transformers==4.43.1
-pip3 install torch==2.1.0       # 安装CPU版本的PyTorch 2.1.0（依赖torch_npu）
+pip3 install torch==2.1.0       # 安装CPU版本的PyTorch 2.1.0（依赖TorchNPU）
 pip3 install torch_npu-2.1.0.xxx.whl
 ```
 
