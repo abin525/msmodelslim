@@ -18,7 +18,8 @@ from pathlib import Path
 
 from torch import nn
 
-from msmodelslim.core.convert.protocol import ConvertContext, ISaveProcessorAdapter
+from msmodelslim.core.base.protocol import BatchProcessRequest
+from msmodelslim.core.convert.protocol import ConvertContext, ISaveProcessorAdapter, IStreamingModuleSink
 from msmodelslim.format.registry import parse_format_config
 from msmodelslim.model.interface import IModel
 from msmodelslim.model.base import BaseModelAdapter
@@ -60,14 +61,31 @@ def _lazy_init_unsaved_modules(context: ConvertContext, tree: nn.Module) -> None
 
 
 class SaveProcessorAdapter(ISaveProcessorAdapter):
+    def create_streaming_sink(self, context: ConvertContext, tree: nn.Module) -> IStreamingModuleSink:
+        dst = context.config.dst_format.lower()
+        save_dir = str(context.save_path)
+        adapter = _build_adapter(context)
+
+        if dst in ("huggingface", "hf", "compressed_tensors"):
+            part_file_size = context.config.part_file_size
+            format_cfg = parse_format_config({"type": "compressed_tensors", "part_file_size": part_file_size})
+            cfg = QuantSaveProcessorConfig(type="saver", format=format_cfg)
+            cfg.set_save_directory(save_dir)
+            saver = QuantSaveProcessor(tree, cfg, adapter)
+            return _ProcessorStreamingSink(context, tree, saver, "HF/compressed_tensors", part_file_size)
+        if dst in ("ascendv1", "ascendv1_saver"):
+            from msmodelslim.core.quant_service.modelslim_v1.save.ascendv1 import AscendV1Config, AscendV1Saver
+
+            part_file_size = context.config.part_file_size
+            cfg = AscendV1Config(save_directory=save_dir, part_file_size=part_file_size)
+            saver = AscendV1Saver(model=tree, config=cfg, adapter=adapter)
+            return _ProcessorStreamingSink(context, tree, saver, "AscendV1", part_file_size)
+        raise ValueError(f"Unsupported dst_format for convert save: {dst}")
+
     def save(self, context: ConvertContext, tree: nn.Module) -> None:
         dst = context.config.dst_format.lower()
         save_dir = str(context.save_path)
-        model_type = context.config.model_family or "convert"
-        adapter = BaseModelAdapter(
-            model_type=model_type,
-            model_path=Path(context.model_path),
-        )
+        adapter = _build_adapter(context)
 
         if dst in ("huggingface", "hf", "compressed_tensors"):
             self._save_compressed_tensors(context, tree, save_dir, adapter)
@@ -122,3 +140,79 @@ class SaveProcessorAdapter(ISaveProcessorAdapter):
             save_dir,
             part_file_size,
         )
+
+
+def _build_adapter(context: ConvertContext) -> IModel:
+    model_type = context.config.model_family or "convert"
+    return BaseModelAdapter(
+        model_type=model_type,
+        model_path=Path(context.model_path),
+    )
+
+
+class _ProcessorStreamingSink(IStreamingModuleSink):
+    def __init__(
+        self,
+        context: ConvertContext,
+        tree: nn.Module,
+        saver,
+        label: str,
+        part_file_size: int,
+    ) -> None:
+        self.context = context
+        self.tree = tree
+        self.saver = saver
+        self.label = label
+        self.part_file_size = part_file_size
+        self._accepted = 0
+        self._finalized = False
+        self.saver.pre_run()
+
+    def accept(self, module_path: str, module: nn.Module) -> None:
+        if self._finalized:
+            raise RuntimeError("Cannot accept module after streaming sink finalize()")
+        self.saver.postprocess(BatchProcessRequest(name=module_path, module=module, datas=None, outputs=None))
+        self._accepted += 1
+
+    def finalize(self) -> None:
+        if self._finalized:
+            return
+        try:
+            logger.info("Streaming save finalize: lazy init passthrough / unconverted modules")
+            _lazy_init_unsaved_modules(self.context, self.tree)
+            logger.info("Streaming save finalize: write metadata and close saver")
+            self.saver.post_run()
+            logger.info(
+                "Streaming saved %s checkpoint (modules=%d, part_file_size=%s)",
+                self.label,
+                self._accepted,
+                self.part_file_size,
+            )
+        finally:
+            self._finalized = True
+
+    def abort(self) -> None:
+        if self._finalized:
+            return
+        self._discard_pending_writer_buffers()
+        self._finalized = True
+        logger.warning(
+            "Streaming save aborted before finalize; partial temporary files under %s may be incomplete.",
+            self.context.save_path,
+        )
+
+    def _discard_pending_writer_buffers(self) -> None:
+        writers = []
+        fmt = getattr(self.saver, "_format", None)
+        if fmt is not None:
+            writers.append(getattr(fmt, "safetensors_writer", None))
+        writers.append(getattr(self.saver, "safetensors_writer", None))
+        writers.append(getattr(self.saver, "json_writer", None))
+
+        for writer in writers:
+            if writer is None:
+                continue
+            for attr in ("wait_save_keys", "safetensors_weight", "value_map"):
+                value = getattr(writer, attr, None)
+                if hasattr(value, "clear"):
+                    value.clear()

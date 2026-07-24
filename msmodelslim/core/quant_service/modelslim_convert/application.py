@@ -19,6 +19,7 @@ from __future__ import annotations
 import time
 
 from tqdm import tqdm
+from torch import nn
 
 from msmodelslim.core.convert.config import ConvertConfig
 from msmodelslim.core.convert.device import resolve_worker_device
@@ -122,14 +123,43 @@ class ConvertApplication:
             len(routed),
         )
 
-        phase_t0 = time.perf_counter()
-        for result in self._executor.run(context, routed):
-            set_submodule_by_path(tree, result.module_path, result.resolve_module())
-        logger.info("Convert phase timing: convert_ir=%.2fs", time.perf_counter() - phase_t0)
+        if callable(getattr(type(self._save_adapter), "create_streaming_sink", None)):
+            self._run_convert_with_streaming_save(context, tree, routed)
+        else:
+            phase_t0 = time.perf_counter()
+            for result in self._executor.run(context, routed):
+                set_submodule_by_path(tree, result.module_path, result.resolve_module())
+            logger.info("Convert phase timing: convert_ir=%.2fs", time.perf_counter() - phase_t0)
 
-        phase_t0 = time.perf_counter()
-        with tqdm(total=1, desc="save checkpoint") as pbar:
-            self._save_adapter.save(context, tree)
-            pbar.update(1)
-        logger.info("Convert phase timing: save_checkpoint=%.2fs", time.perf_counter() - phase_t0)
+            phase_t0 = time.perf_counter()
+            with tqdm(total=1, desc="save checkpoint") as pbar:
+                self._save_adapter.save(context, tree)
+                pbar.update(1)
+            logger.info("Convert phase timing: save_checkpoint=%.2fs", time.perf_counter() - phase_t0)
         logger.info("Convert finished in %.2fs", time.perf_counter() - pipeline_t0)
+
+    def _run_convert_with_streaming_save(self, context: ConvertContext, tree, routed: list[RoutedTask]) -> None:
+        phase_t0 = time.perf_counter()
+        sink = self._save_adapter.create_streaming_sink(context, tree)
+        accepted = 0
+        completed = False
+        try:
+            for result in self._executor.run(context, routed):
+                module = result.resolve_module()
+                sink.accept(result.module_path, module)
+                set_submodule_by_path(tree, result.module_path, nn.Module())
+                accepted += 1
+                del module
+            completed = True
+        finally:
+            if completed:
+                sink.finalize()
+            else:
+                abort = getattr(sink, "abort", None)
+                if callable(abort):
+                    abort()
+        logger.info(
+            "Convert phase timing: convert_ir_stream_save=%.2fs (converted_modules=%d)",
+            time.perf_counter() - phase_t0,
+            accepted,
+        )

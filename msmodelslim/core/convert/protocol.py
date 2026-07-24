@@ -282,3 +282,24 @@ class ISaveProcessorAdapter(ABC):
         tree: nn.Module,
     ) -> None:
         pass
+
+
+class IStreamingModuleSink(ABC):
+    """
+    Streaming save sink for convert results.
+
+    Convert produces one materialized module at a time and hands it to the sink.
+    The sink owns format-specific saver state and finalization; convert does not
+    need to know whether the target is AscendV1, HF/compressed_tensors, or another
+    format.
+    """
+
+    @abstractmethod
+    def accept(self, module_path: str, module: nn.Module) -> None:
+        """Write one converted or passthrough module immediately."""
+        pass
+
+    @abstractmethod
+    def finalize(self) -> None:
+        """Write remaining passthrough modules and close format writers."""
+        pass
