@@ -9,7 +9,7 @@ The automatic tuning feature is designed for users to precisely control the accu
 Before using the automatic tuning feature, install the following tools:
 
 1. **msModelSlim**: used to start and execute automatic tuning tasks. For details about the installation method, see [msModelSlim Installation Guide](../../getting_started/install_guide.md).
-2. **vLLM-Ascend**: used to launch the quantized model as a service. When evaluating the accuracy of the quantized model by using the automatic tuning feature, use `vLLM-Ascend` to start the quantized model as a service. You are advised to use the official image for installation. For details, see the [vLLM-Ascend Installation Guide](https://docs.vllm.ai/projects/vllm-ascend-cn/zh-cn/latest/installation.html).
+2. **vLLM-Ascend**: used to launch the quantized model as a service. When evaluating the accuracy of the quantized model by using the automatic tuning feature, use `vLLM-Ascend` to start the quantized model as a service. You are advised to use the official image for installation. For details, see the [vLLM-Ascend Installation Guide](https://docs.vllm.ai/projects/ascend/en/latest/installation.html).
 3. **AISBench**: used to test the quantized model. The automatic tuning feature uses [AISBench](https://github.com/AISBench/benchmark) to evaluate and test the accuracy of the quantized model. After completing the installation, you also need to prepare the corresponding dataset by referring to the [AISBench Dataset Preparation Guide](https://yh-ais-bench-benchmark.readthedocs.io/en/latest/base_tutorials/all_params/datasets.html).
 
 Ensure that the preceding tools are correctly installed and configured. Otherwise, the automatic tuning feature cannot perform model evaluation properly.
