@@ -219,5 +219,5 @@ class MiMoV2FlashAdapter(TransformersModel,
             config=self.config,
             trust_remote_code=True,
             device_map="cpu",
-            torch_dtype="auto"
+            torch_dtype="auto",
         )
