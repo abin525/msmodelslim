@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details.
 
 from torch import nn
 
-from msmodelslim.core.base.protocol import BatchProcessRequest, DataUnit, ProcessRequest
+from msmodelslim.core.base.protocol import BatchProcessRequest, ProcessRequest
 
 
 class TestProcessRequest:
@@ -53,13 +53,3 @@ class TestBatchProcessRequest:
         datas = [((1,), {})]
         req = BatchProcessRequest(name="block", module=module, datas=datas)
         assert req.datas is datas
-
-
-class TestDataUnit:
-    """Tests for DataUnit dataclass."""
-
-    def test_data_unit_stores_input_output_when_constructed(self):
-        """场景：正常构造。预期：input/output 可读。"""
-        unit = DataUnit(input=[1, 2], output=[3, 4])
-        assert unit.input == [1, 2]
-        assert unit.output == [3, 4]

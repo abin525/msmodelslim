@@ -26,12 +26,6 @@ from torch import nn
 
 
 @dataclass
-class DataUnit:
-    input: Any
-    output: Any
-
-
-@dataclass
 class ProcessRequest:
     """
     处理请求数据类，封装了处理器需要处理的事件信息。

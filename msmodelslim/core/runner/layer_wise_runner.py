@@ -24,7 +24,6 @@ from typing import List, Optional, Any
 import torch
 from torch import nn
 
-from msmodelslim.core.base.protocol import DataUnit
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.runner.generated_runner import GeneratedRunner, get_input_datas
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
@@ -43,12 +42,15 @@ class LayerWiseRunner(GeneratedRunner):
     2、Perceive the calibration results of all processors in front
     """
 
-    def __init__(self, adapter: PipelineInterface, offload_device: str = 'meta'):
+    def __init__(self, adapter: PipelineInterface, offload_device: str = "meta"):
         super().__init__(adapter)
         self.offload_device = offload_device
 
     def preprocess_processor(
-        self, processor_list: List[AutoProcessorConfig], model: nn.Module, device: DeviceType = DeviceType.NPU
+        self,
+        processor_list: List[AutoProcessorConfig],
+        model: nn.Module,
+        device: DeviceType = DeviceType.NPU,
     ):
         if device == DeviceType.NPU:
             # 从当前设备获取实际设备索引
@@ -76,9 +78,9 @@ class LayerWiseRunner(GeneratedRunner):
         _ = get_input_datas(self.adapter, calib_data, DeviceType.CPU)
 
         if model is None:
-            get_logger().info('Start to init model')
+            get_logger().info("Start to init model")
             model = self.adapter.init_model(device=DeviceType.CPU)
-            get_logger().info('Init model success')
+            get_logger().info("Init model success")
 
         if device == DeviceType.NPU and device_indices:
             torch.npu.set_device(f"npu:{device_indices[0]}")
@@ -86,9 +88,6 @@ class LayerWiseRunner(GeneratedRunner):
         processor_list = self.process_config_list.copy()
         self.preprocess_processor(processor_list, model, device=device)
 
-        data_recorder = DataUnit(None, None)
-        process_unit = self.build_process_unit(
-            processor_list, model=model, adapter=self.adapter, calib_data=calib_data, data_recorder=data_recorder
-        )
+        process_unit = self.build_process_unit(processor_list, model=model, adapter=self.adapter, calib_data=calib_data)
 
-        self.generated_schedule(process_unit, data_recorder, model, calib_data)
+        self.generated_schedule(process_unit, model, calib_data)

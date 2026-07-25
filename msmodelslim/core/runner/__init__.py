@@ -10,8 +10,7 @@ from msmodelslim.core.runner.generated_run import (
     generated_forward_from,
     pausable_generated_forward_func,
 )
-from msmodelslim.core.runner.run import Run
-from msmodelslim.core.runner.run_group import RunGroup
+from msmodelslim.core.runner.run import Run, RunGroup
 from msmodelslim.core.runner.run_protocol import (
     Cancel,
     Continue,

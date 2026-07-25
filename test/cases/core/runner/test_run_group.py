@@ -13,10 +13,13 @@ import torch
 from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
-from msmodelslim.core.runner.generated_run import ForwardInvocation, TargetPlan, generated_forward_from
+from msmodelslim.core.runner.generated_run import (
+    ForwardInvocation,
+    TargetPlan,
+    generated_forward_from,
+)
 from msmodelslim.core.runner.pausable_forward import pausable_forward
-from msmodelslim.core.runner.run import Run
-from msmodelslim.core.runner.run_group import RunGroup
+from msmodelslim.core.runner.run import Run, RunGroup
 from msmodelslim.core.runner.run_protocol import (
     Continue,
     LaneInput,
@@ -61,9 +64,19 @@ class TestRunGroup:
     @pytest.mark.parametrize(
         ("group_id", "runs", "timeout_s", "message"),
         [
-            ("", [Run("sample-0", _generator([]), default_stage="quant")], 1.0, "group_id"),
+            (
+                "",
+                [Run("sample-0", _generator([]), default_stage="quant")],
+                1.0,
+                "group_id",
+            ),
             ("samples", [], 1.0, "runs"),
-            ("samples", [Run("sample-0", _generator([]), default_stage="quant")], 0, "timeout"),
+            (
+                "samples",
+                [Run("sample-0", _generator([]), default_stage="quant")],
+                0,
+                "timeout",
+            ),
         ],
     )
     def test_init_raises_value_error_when_group_contract_is_invalid(
@@ -102,7 +115,9 @@ class TestRunGroup:
 
         group.close()
 
-    def test_next_target_raises_unexpected_error_when_current_barrier_is_not_resumed(self):
+    def test_next_target_raises_unexpected_error_when_current_barrier_is_not_resumed(
+        self,
+    ):
         group = _group([_TARGETS])
         group.start()
         group.next_target()
@@ -180,7 +195,12 @@ class TestRunGroup:
     def test_resume_dispatches_lane_outputs_when_replacement_mapping_is_complete(self):
         feedback = [[], []]
         runs = [
-            Run(f"sample-{index}", _generator(_TARGETS, feedback[index]), default_stage="quant") for index in range(2)
+            Run(
+                f"sample-{index}",
+                _generator(_TARGETS, feedback[index]),
+                default_stage="quant",
+            )
+            for index in range(2)
         ]
         group = RunGroup("samples", runs, timeout_s=1.0)
         group.start()
@@ -214,7 +234,9 @@ class TestRunGroup:
         assert event == RunCompleted(("sample-0", "sample-1"))
         group.close()
 
-    def test_next_target_raises_timeout_and_cleans_worker_when_pause_is_not_reached(self):
+    def test_next_target_raises_timeout_and_cleans_worker_when_pause_is_not_reached(
+        self,
+    ):
         class SlowModel(nn.Module):
             def __init__(self):
                 super().__init__()
@@ -316,7 +338,9 @@ class TestRunGroup:
 
         assert group.runs[0].is_closed
 
-    def test_inject_inputs_matches_gold_downstream_when_replay_reaches_saved_target(self):
+    def test_inject_inputs_matches_gold_downstream_when_replay_reaches_saved_target(
+        self,
+    ):
         gold = _bridge_group((0.0,))
         gold.start()
         gold.next_target()
@@ -385,3 +409,81 @@ def _bridge_group(values):
         )
         runs.append(Run(f"sample-{index}", bridge, default_stage="quant"))
     return RunGroup("samples", runs, timeout_s=1.0)
+
+
+class TestRunGroupHeterogeneous:
+    def test_next_target_cohorts_earliest_phase_when_pipelines_diverge(self):
+        # Omni-like: audio-only vs visual-only vs full, then shared layers.
+        group = RunGroup(
+            "omni-hetero",
+            [
+                Run(
+                    "sample-0",
+                    _generator(
+                        [
+                            ("process", "audio_tower", 0, "mm"),
+                            ("process", "model.layers.0", 0, "mm"),
+                        ]
+                    ),
+                    default_stage="process",
+                ),
+                Run(
+                    "sample-1",
+                    _generator(
+                        [
+                            ("process", "visual", 0, "mm"),
+                            ("process", "model.layers.0", 0, "mm"),
+                        ]
+                    ),
+                    default_stage="process",
+                ),
+                Run(
+                    "sample-2",
+                    _generator(
+                        [
+                            ("process", "audio_tower", 0, "mm"),
+                            ("process", "visual", 0, "mm"),
+                            ("process", "model.layers.0", 0, "mm"),
+                        ]
+                    ),
+                    default_stage="process",
+                ),
+            ],
+            phase_order=("audio_tower", "visual", "model.layers.*"),
+        )
+        group.start()
+
+        batch0 = group.next_target()
+        assert batch0.target.path == "audio_tower"
+        assert batch0.lane_ids == ("sample-0", "sample-2")
+        group.resume(Continue())
+
+        batch1 = group.next_target()
+        assert batch1.target.path == "visual"
+        assert batch1.lane_ids == ("sample-1", "sample-2")
+        group.resume(Continue())
+
+        batch2 = group.next_target()
+        assert batch2.target.path == "model.layers.0"
+        assert batch2.lane_ids == ("sample-0", "sample-1", "sample-2")
+        group.resume(Continue())
+
+        assert group.next_target() == RunCompleted(("sample-0", "sample-1", "sample-2"))
+        group.close()
+
+    def test_next_target_raises_when_path_outside_phase_order(self):
+        group = RunGroup(
+            "bad-phase",
+            [
+                Run(
+                    "sample-0",
+                    _generator([("process", "unknown", 0, "mm")]),
+                    default_stage="process",
+                )
+            ],
+            phase_order=("audio_tower", "visual"),
+        )
+        group.start()
+        with pytest.raises(UnexpectedError, match="matches no phase"):
+            group.next_target()
+        assert all(run.is_closed for run in group.runs)
