@@ -13,7 +13,7 @@ msModelSlim 提供了两种量化方式：**一键量化（V1）**和**传统量
 
 ### 2.1 镜像准备
 
-vllm-ascend提供用于部署的Docker镜像，可以从镜像仓库[ascend/vllm-ascend](https://quay.io/repository/ascend/vllm-ascend?tab=tags)拉取预构建镜像，具体参考[vllm-ascend快速入门](https://docs.vllm.ai/projects/ascend/en/latest/)。
+vllm-ascend 提供用于部署的 Docker 镜像，可以从镜像仓库[ascend/vllm-ascend](https://quay.io/repository/ascend/vllm-ascend?tab=tags)拉取预构建镜像，具体参考[vllm-ascend 快速入门](https://docs.vllm.ai/projects/ascend/en/latest/)。
 
 ### 2.2 镜像内安装 msModelSlim
 
@@ -47,7 +47,7 @@ msmodelslim quant [ARGS]
 
 #### 3.1.2 参数说明
 
-参数说明可以参考《[一键量化参数说明](../user_guide/feature_guide/quick_quantization_v1/usage.md#42-参数说明)》
+参数说明可以参考《[一键量化参数说明](../user_guide/usage_quick_quantization.md#32-参数说明)》
 
 **说明：**
 
@@ -138,7 +138,7 @@ python3 example/Qwen/quant_qwen.py \
 
 ### 4.1 一键量化输出目录
 
-```yaml
+```tex
 ├── config.json                          # 原始模型配置文件
 ├── generation_config.json               # 原始生成配置文件
 ├── quant_model_description.json         # 量化权重描述文件
@@ -151,7 +151,7 @@ python3 example/Qwen/quant_qwen.py \
 
 ### 4.2 传统量化输出目录
 
-```yaml
+```tex
 ├── config.json                          # 原始模型配置文件
 ├── generation_config.json               # 原始生成配置文件
 ├── quant_model_description.json         # 量化权重描述文件
@@ -177,7 +177,7 @@ python3 example/Qwen/quant_qwen.py \
 
 ### 5.1 在 vllm-ascend 中使用
 
-可参考 vllm-ascend 官方文档 [Qwen3-32B-W4A4 教程](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/Qwen3-32B-W4A4.html)运行Docker容器。
+可参考 vllm-ascend 官方文档 [Qwen3-32B-W4A4 教程](https://docs.vllm.ai/projects/ascend/zh-cn/v0.18.0/tutorials/models/Qwen3-32B-W4A4.html)运行 Docker 容器。
 
 #### 5.1.1 环境准备与模型目录结构
 
@@ -265,7 +265,7 @@ for output in outputs:
 
 ### 6.1 支持的模型和量化类型
 
-可通过《[大模型支持矩阵](../user_guide/model_support/foundation_model_support_matrix.md)》查看不同模型的支持情况：
+可通过《[大模型支持矩阵](../knowledge_base/model/README.md)》查看不同模型的支持情况：
 
 - 标记了`一键量化`的模型支持一键量化方式。
 - 所有在 [`example/`](../../../example/) 目录下有量化脚本的模型都支持传统量化方式。
@@ -274,12 +274,12 @@ for output in outputs:
 
 对于过大的模型（7B 及以上），如果遇到显存不足的问题，可以尝试：
 
-1. **使用逐层量化**：在一键量化中默认生效《[逐层量化](../user_guide/feature_guide/quick_quantization_v1/usage.md#51-逐层量化及分布式逐层量化)》，传统量化中不支持。
+1. **使用逐层量化**：在一键量化中默认生效《[逐层量化](../user_guide/usage_quick_quantization.md#41-逐层量化及分布式逐层量化)》，传统量化中不支持。
 2. **使用 CPU 量化**：设置 `--device cpu`（一键量化）或 `--device_type cpu`（传统量化），速度较慢但显存占用低。
 
 ### 6.3 支持的量化算法
 
-对于一键量化支持的多种算法，可以参考《[一键量化 V1 架构支持的算法](../user_guide/quantization_algorithms/README.md)》。
+对于一键量化支持的多种算法，可以参考《[一键量化 V1 架构支持的算法](../knowledge_base/quantization_algorithms/README.md)》。
 
 ### 6.4 常见问题
 
@@ -296,7 +296,7 @@ A: 可以尝试：
 
 1. 使用更高精度的量化类型（如从 w4a8 改为 w8a8）。
 2. 参考 [`msmodelslim/lab_practice`](../../../lab_practice/) 路径下模型对应的最佳实践配置。
-3. 检查离群值抑制算法、量化策略、校准数据集等是否合适，参考《[量化精度调优指南](../best_practices/quantization_precision_tuning_guide.md)》。
+3. 检查离群值抑制算法、量化策略、校准数据集等是否合适，参考《[量化精度调优指南](../user_guide/guide_quantization_precision_tuning.md)》。
 
 **Q: 如何验证量化效果？**
 
@@ -314,4 +314,4 @@ A: 量化方式选择建议：
 A: 两种方式生成的权重文件格式相同，都可以用于推理。主要区别在于：
 
 - 一键量化使用最佳实践配置，可能包含一些优化。
-- 传统量化支持生成MindIE推理框架独占格式，可用于老版本兼容；一键量化支持AscendV1格式（关于该格式的更多信息，请参考 [AscendV1Config](../../../msmodelslim/core/quant_service/modelslim_v1/save/ascendv1.py) 中的说明），可用于多框架（MindIE、vllm-ascend、SGLang）使用。
+- 传统量化支持生成 MindIE 推理框架独占格式，可用于老版本兼容；一键量化支持 AscendV1 格式（关于该格式的更多信息，请参考 [AscendV1Config](../../../msmodelslim/core/quant_service/modelslim_v1/save/ascendv1.py) 中的说明），可用于多框架（MindIE、vllm-ascend、SGLang）使用。

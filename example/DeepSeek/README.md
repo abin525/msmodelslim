@@ -127,8 +127,8 @@
 注：在量化脚本里面通过transformers库对模型进行加载时，调用`from_pretrained`函数时会指定`trust_remote_code=True`
 让修改后的modeling文件能够正确的被加载。(请确保加载的modeling文件的安全性)
 
-更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../docs/zh/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
-以及量化参数配置类 [Calibrator](../../docs/zh/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)
+更多参数配置要求，请参考量化过程中配置的参数 [QuantConfig](../../docs/zh/api_reference/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_QuantConfig.md)
+以及量化参数配置类 [Calibrator](../../docs/zh/api_reference/python_api_v0/foundation_model_compression_apis/foundation_model_quantization_apis/pytorch_Calibrator.md)
 
 ## 使用示例
 
@@ -185,7 +185,7 @@
 
 #### <span id="deepseek-v3-运行前必检">运行前必检</span>
 
-DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费时间，还请在运行脚本前，请根据以下必检项对相关内容进行更改。
+DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费时间，请在运行脚本前，请根据以下必检项对相关内容进行更改。
 
 - 1、（V3.2-Exp模型可跳过该项检查）昇腾不支持flash_attn库，运行时需要注释掉权重文件夹中modeling_deepseek.py中的部分代码
 - ![img.png](img.png)
@@ -363,7 +363,7 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
    --save_path ${save_path} \
    --model_type DeepSeek-V4-Pro \
    --quant_type w8a8 \
-   --device npu:0,1,2,3 \
+   --device npu:0,1,2,3,4,5,6,7 \
    --trust_remote_code True
   ```
 
@@ -375,7 +375,7 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
    --save_path ${save_path} \
    --model_type DeepSeek-V4-Pro \
    --quant_type w4a8 \
-   --device npu:0,1,2,3 \
+   --device npu:0,1,2,3,4,5,6,7 \
    --trust_remote_code True
   ```
 
@@ -383,7 +383,7 @@ DeepSeek-V3模型较大，且存在需要手动适配的点，为了避免浪费
 
 #### <span id="deepseek-r1-运行前必检">运行前必检</span>
 
-DeepSeek-R1模型较大，且存在需要手动适配的点，为了避免浪费时间，还请在运行脚本前，请根据以下必检项对相关内容进行更改。
+DeepSeek-R1模型较大，且存在需要手动适配的点，为了避免浪费时间，请在运行脚本前，请根据以下必检项对相关内容进行更改。
 
 - 1、昇腾不支持flash_attn库，运行时需要注释掉权重文件夹中modeling_deepseek.py中的部分代码
 - ![img.png](img.png)
