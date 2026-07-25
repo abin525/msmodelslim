@@ -140,18 +140,6 @@ def _load_mtp_weights_to_decoder(
     )
 
 
-def _resolve_unstack_device() -> Optional[str]:
-    """Prefer NPU for MoE weight copy; fall back to CPU when NPU is unavailable."""
-    try:
-        import torch_npu  # noqa: F401
-
-        if torch.npu.is_available():
-            return f"npu:{torch.npu.current_device()}"
-    except (ImportError, AttributeError):
-        pass
-    return None
-
-
 @logger_setter()
 class Hy3ModelAdapter(  # pylint: disable=too-many-ancestors
     DefaultModelAdapter,
@@ -174,21 +162,7 @@ class Hy3ModelAdapter(  # pylint: disable=too-many-ancestors
     def get_hidden_dim(self):
         return self.config.hidden_size
 
-    def _has_mtp(self) -> bool:
-        index_path = os.path.join(self.model_path, "model.safetensors.index.json")
-        if not os.path.isfile(index_path):
-            return False
-        weight_map = json_safe_load(index_path).get("weight_map", {})
-        for layer_idx in (self.config.num_hidden_layers - 1, self.config.num_hidden_layers):
-            if f"model.layers.{layer_idx}.enorm.weight" in weight_map:
-                return True
-        return False
-
     def _prepare_mtp_config(self) -> None:
-        # Cache before expanding num_hidden_layers so later checks stay valid.
-        self._mtp_enabled = self._has_mtp()
-        if not self._mtp_enabled:
-            return
         original_layers = self.config.num_hidden_layers
         self.config.num_hidden_layers += 1
         target_len = self.config.num_hidden_layers
@@ -206,33 +180,22 @@ class Hy3ModelAdapter(  # pylint: disable=too-many-ancestors
             original_layers,
         )
 
-    def _mtp_is_enabled(self) -> bool:
-        return bool(getattr(self, "_mtp_enabled", False))
-
-    def _ensure_layer_moe_unstacked(self, layer: nn.Module, layer_idx: int) -> None:
-        """Unstack one MoE layer on NPU (if available) right before layer-wise quant."""
+    def _convert_single_moe_layer(self, layer: nn.Module, layer_idx: int) -> None:
+        """Unstack one MoE layer right before layer-wise quant."""
         if isinstance(layer.mlp, UnstackedHy3MoE):
             return
         if not isinstance(layer.mlp, HYV3MoE):
             return
 
-        device = _resolve_unstack_device()
         t0 = time.time()
-        get_logger().info(
-            "MoE unstack layer %d on %s ...",
-            layer_idx,
-            device or "cpu",
-        )
-        mlp = layer.mlp.to(device) if device else layer.mlp
-        layer.mlp = convert_hy3_moe_to_unstacked(mlp, self.config)
+        layer.mlp = convert_hy3_moe_to_unstacked(layer.mlp, self.config)
         # Reload only once, immediately after convert (still nn.Linear). Re-running
         # after FakeQuantLinear deploy would cast bf16 ckpt into int8 -> all zeros.
         self._reload_unstacked_moe_from_checkpoint(layer, f"model.layers.{layer_idx}")
         get_logger().info(
-            "MoE unstack layer %d done in %.1fs on %s",
+            "MoE unstack layer %d done in %.1fs",
             layer_idx,
             time.time() - t0,
-            device or "cpu",
         )
 
     def _checkpoint_has_unstacked_moe(self, layer_name: str) -> bool:
@@ -306,40 +269,6 @@ class Hy3ModelAdapter(  # pylint: disable=too-many-ancestors
                     state_dict[name] = f.get_tensor(full_name)
         return state_dict
 
-    def load_model_with_mtp(self, device: DeviceType) -> nn.Module:
-        _ = device
-        with default_dtype(torch.bfloat16):
-            self._prepare_mtp_config()
-            origin_layers = self.config.num_hidden_layers
-            get_logger().info("Model with %s layers totally", origin_layers)
-
-            self.config.num_hidden_layers = 1
-            model = SafeGenerator.get_model_from_pretrained(
-                model_path=str(self.model_path),
-                config=self.config,
-                trust_remote_code=self.trust_remote_code,
-                device_map="cpu",
-                torch_dtype="auto",
-            )
-            self.config.num_hidden_layers = origin_layers
-
-            state_dict = self.get_state_dict(model)
-            model.load_state_dict(state_dict, strict=False)
-            _promote_expert_bias_to_parameters(model)
-
-            model.eval()
-            unstack_device = _resolve_unstack_device()
-            get_logger().info(
-                "Created Hy3 template with 1/%s loaded layers; "
-                "remaining layers load on-demand; MoE unstack on %s",
-                origin_layers,
-                unstack_device or "cpu",
-            )
-            return model
-
-    def load_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
-        return self.load_model_with_mtp(device)
-
     def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
         return self._get_tokenized_data(dataset, device)
 
@@ -356,53 +285,27 @@ class Hy3ModelAdapter(  # pylint: disable=too-many-ancestors
         )
 
     def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
-        return self.load_model_with_mtp(device)
+        torch.set_default_dtype(torch.bfloat16)
+        self._prepare_mtp_config()
+        origin_layers = self.config.num_hidden_layers
+        get_logger().info("Model with %s layers totally", origin_layers)
 
-    def load_decoder_if_not_exist(self, model: nn.Module, name: str, idx: int) -> nn.Module:
-        try:
-            decoder = model.get_submodule(name)
-        except AttributeError:
-            with patch.object(nn.Linear, "reset_parameters", lambda _self: None), default_dtype(torch.bfloat16):
-                get_logger().info("Creating decoder layer %s", idx)
-                module_list: nn.ModuleList = model.model.layers
-                template_module = module_list[0]
-                decoder = template_module.__class__(config=self.config, layer_idx=idx)
-
-                state_dict = self.get_state_dict(decoder, prefix=name)
-                decoder.load_state_dict(state_dict, strict=False)
-                decoder.eval()
-                module_list.append(decoder)
-                get_logger().info("Create decoder layer %s successfully", idx)
-
-        _promote_expert_bias_to_parameters(decoder)
-        self._ensure_layer_moe_unstacked(decoder, idx)
-        return decoder
-
-    def load_mtp_if_not_exist(self, mtp_decoder: nn.Module) -> None:
-        try:
-            mtp_decoder.get_submodule("enorm")
-            return
-        except AttributeError:
-            pass
-
-        layer_idx = self.config.num_hidden_layers - 1
-        get_logger().info("Creating MTP modules on layer %d", layer_idx)
-        _attach_mtp_modules_to_decoder(mtp_decoder, self.config, layer_idx)
-        _load_mtp_weights_to_decoder(
-            mtp_decoder,
-            layer_idx,
-            str(self.model_path),
-            self.get_weight_map(),
+        self.config.num_hidden_layers = 1
+        model = SafeGenerator.get_model_from_pretrained(
+            model_path=str(self.model_path),
+            config=self.config,
+            trust_remote_code=self.trust_remote_code,
+            device_map="cpu",
+            torch_dtype="auto",
         )
-        get_logger().info("Create MTP successfully")
+        self.config.num_hidden_layers = origin_layers
 
-    def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
-        for idx in range(self.config.num_hidden_layers):
-            name = f"model.layers.{idx}"
-            decoder = self.load_decoder_if_not_exist(model, name=name, idx=idx)
-            if idx == self.config.num_hidden_layers - 1 and self._mtp_is_enabled():
-                self.load_mtp_if_not_exist(decoder)
-            yield name, decoder
+        state_dict = self.get_state_dict(model)
+        model.load_state_dict(state_dict, strict=False)
+        _promote_expert_bias_to_parameters(model)
+
+        model.eval()
+        return model
 
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         return generated_decoder_layer_visit_func(
@@ -457,3 +360,49 @@ class Hy3ModelAdapter(  # pylint: disable=too-many-ancestors
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         return self._enable_kv_cache(model, need_kv_cache)
 
+
+    def load_decoder_if_not_exist(self, model: nn.Module, name: str, idx: int) -> nn.Module:
+        try:
+            decoder = model.get_submodule(name)
+        except AttributeError:
+            with patch.object(nn.Linear, "reset_parameters", lambda _self: None), default_dtype(torch.bfloat16):
+                get_logger().info("Creating decoder layer %s", idx)
+                module_list: nn.ModuleList = model.model.layers
+                template_module = module_list[0]
+                decoder = template_module.__class__(config=self.config, layer_idx=idx)
+
+                state_dict = self.get_state_dict(decoder, prefix=name)
+                decoder.load_state_dict(state_dict, strict=False)
+                decoder.eval()
+                module_list.append(decoder)
+                get_logger().info("Create decoder layer %s successfully", idx)
+
+        _promote_expert_bias_to_parameters(decoder)
+        self._convert_single_moe_layer(decoder, idx)
+        return decoder
+
+    def load_mtp_if_not_exist(self, mtp_decoder: nn.Module) -> None:
+        try:
+            mtp_decoder.get_submodule("enorm")
+            return
+        except AttributeError:
+            pass
+
+        layer_idx = self.config.num_hidden_layers - 1
+        get_logger().info("Creating MTP modules on layer %d", layer_idx)
+        _attach_mtp_modules_to_decoder(mtp_decoder, self.config, layer_idx)
+        _load_mtp_weights_to_decoder(
+            mtp_decoder,
+            layer_idx,
+            str(self.model_path),
+            self.get_weight_map(),
+        )
+        get_logger().info("Create MTP successfully")
+
+    def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
+        for idx in range(self.config.num_hidden_layers):
+            name = f"model.layers.{idx}"
+            decoder = self.load_decoder_if_not_exist(model, name=name, idx=idx)
+            if idx == self.config.num_hidden_layers - 1:
+                self.load_mtp_if_not_exist(decoder)
+            yield name, decoder
