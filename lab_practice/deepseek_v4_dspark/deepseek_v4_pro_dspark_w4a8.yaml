@@ -1,11 +1,11 @@
 apiversion: modelslim_v1
 metadata:
-  config_id: deepseek_v4_dspark_w4a8
+  config_id: deepseek_v4_pro_dspark_w4a8
   score: 0
   verified_model_types:
-    - DeepSeek-V4-Flash-DSpark
+    - DeepSeek-V4-Pro-DSpark
   verified_tags:
-    DeepSeek-V4-Flash-DSpark:
+    DeepSeek-V4-Pro-DSpark:
       - - vLLM-Ascend
         - Atlas_A3_Inference
   label:

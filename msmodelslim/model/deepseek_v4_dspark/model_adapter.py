@@ -18,10 +18,10 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 
-DeepSeek-V4-Flash-DSpark 模型适配器。
+DeepSeek-V4-Flash-DSpark / DeepSeek-V4-Pro-DSpark 模型适配器。
 
 在 DeepSeekV4ModelAdapter 基础上：
-  - 完整主模型（layers.*）量化流程与 Flash 一致
+  - 完整主模型（layers.*）量化流程与对应 Flash/Pro backbone 一致
   - DSpark draft（mtp.*）其余模块不做 QuaRot；mtp.0.main_proj 右旋以抵消 Q 域 main_hidden
   - 在 QuaRot 前缓存主模型 embed/head；mtp.0.embed / mtp.{N-1}.head 复制并落盘为旋转前原始权重
 """
@@ -62,7 +62,7 @@ _FLASH_MTP_ROTATE_RIGHT = ("head", "emb.tok_emb", "e_proj", "h_proj")
 
 @logger_setter("msmodelslim.model.deepseek_v4_dspark")
 class DeepSeekV4DSparkModelAdapter(DeepSeekV4ModelAdapter):  # pylint: disable=too-many-ancestors
-    """DeepSeek-V4-Flash-DSpark：主模型 + 三层 DSpark draft 量化。"""
+    """DeepSeek-V4-Flash/Pro-DSpark：主模型 + 多层 DSpark draft 量化。"""
 
     def get_model_pedigree(self) -> str:
         return "deepseek_v4_dspark"
