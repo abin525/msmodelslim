@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Annotated, List, Literal, Optional, Dict, Callable
+from typing import Annotated, Callable, Dict, List, Literal, Optional
 
 from torch import nn
 from pydantic import field_validator, AfterValidator
@@ -34,6 +34,10 @@ from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.ir.quarot import RotationType
 from .online_quarot_interface import OnlineQuaRotInterface, RotationConfig
+from .online_quarot_lossless import (
+    OnlineQuaRotLosslessCheckSession,
+    clone_rotation_infos,
+)
 from ..common.quarot_utils import create_rot, is_power_of_two, rotate_linear
 
 
@@ -141,6 +145,10 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
 
         # 存储旋转信息
         self.rotation_infos: Dict[str, qir.OnlineRotationInfo] = {}
+        self._lossless_rotation_infos: Dict[str, qir.OnlineRotationInfo] = {}
+        self._pending_lossless_rotation_targets = set()
+        self._applied_rotation_targets = set()
+        self._prepared_for_lossless_check = False
 
         # 初始化旋转策略映射
         self._rotation_strategies = self._get_rotation_strategies()
@@ -153,7 +161,28 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
 
     def pre_run(self) -> None:
         """预处理阶段：初始化旋转矩阵"""
+        if not self._prepared_for_lossless_check:
+            self._initialize_rotation_infos()
+        self._prepared_for_lossless_check = False
+        self._applied_rotation_targets.clear()
+
+    def prepare_lossless_check(self) -> None:
+        """Freeze an independent theoretical plan before execution."""
+        self._initialize_rotation_infos()
+        self._lossless_rotation_infos = clone_rotation_infos(self.rotation_infos)
+        self._pending_lossless_rotation_targets = set(self._lossless_rotation_infos)
+        self._applied_rotation_targets.clear()
+        self._prepared_for_lossless_check = True
+
+    def create_lossless_check_session(self, request: BatchProcessRequest):
+        return OnlineQuaRotLosslessCheckSession(self, request)
+
+    def get_pending_lossless_check_targets(self):
+        return tuple(sorted(self._pending_lossless_rotation_targets))
+
+    def _initialize_rotation_infos(self) -> None:
         get_logger().info("Initializing online rotation matrices")
+        self.rotation_infos.clear()
 
         # 为每个配置生成或验证旋转矩阵
         for module_name, rot_config in self.rotation_configs.items():
@@ -197,6 +226,22 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
 
         get_logger().info("Initialized %d rotation configurations", len(self.rotation_infos))
 
+    def _select_lossless_rotation_infos(
+        self,
+        request: BatchProcessRequest,
+    ) -> Dict[str, qir.OnlineRotationInfo]:
+        prefix = f"{request.name}." if request.name else ""
+        return {
+            name: info
+            for name, info in self._lossless_rotation_infos.items()
+            if name not in self._applied_rotation_targets
+            and (not request.name or name == request.name or name.startswith(prefix))
+        }
+
+    def _mark_rotation_applied(self, full_module_name: str) -> None:
+        self._applied_rotation_targets.add(full_module_name)
+        self._pending_lossless_rotation_targets.discard(full_module_name)
+
     def preprocess(self, request: BatchProcessRequest) -> None:
         """为每个层应用旋转"""
         prefix = request.name
@@ -214,10 +259,13 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         for relative_name, (full_module_name, rot_config) in filtered_configs.items():
             if not self._should_apply_rotation(full_module_name):
                 continue
+            if full_module_name in self._applied_rotation_targets:
+                continue
             # 获取旋转信息
             rotation_info = self.rotation_infos[full_module_name]
             # 根据旋转类型应用旋转（模块获取逻辑移到各个策略函数中）
             self._apply_rotation(relative_name, full_module_name, rotation_info, request)
+            self._mark_rotation_applied(full_module_name)
 
     def post_run(self) -> None:
         """后处理阶段：转换 HookIR 为 WrapperIR"""
@@ -311,21 +359,13 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
         except AttributeError:
             # 模块不存在，尝试在父模块中挂载 Identity
             parent_path, _, child_name = relative_name.rpartition(".")
-
-            if not parent_path:  # 如果没有父模块路径
-                get_logger().error("Cannot find parent module for %s", relative_name)
-                return
-
-            # 查找父模块
-            parent_module = None
-            for name, module in request.module.named_modules():
-                if name.endswith(parent_path):
-                    parent_module = module
-                    break
-
-            if not parent_module:
-                get_logger().error("Parent module %s not found", parent_path)
-                return
+            try:
+                parent_module = request.module if not parent_path else request.module.get_submodule(parent_path)
+            except AttributeError as error:
+                raise UnsupportedError(
+                    f"Parent module {parent_path} for online rotation target {full_module_name} does not exist",
+                    action="Please check the online rotation target path",
+                ) from error
 
             # 挂载 Identity 模块
             parent_module.register_module(child_name, nn.Identity())
@@ -363,7 +403,11 @@ class OnlineQuaRotProcessor(AutoSessionProcessor):
 
         # 应用旋转到线性层权重
         try:
-            rotate_linear(module, rotation_matrix, right_rotate=right_rotate)
+            rotate_linear(
+                module,
+                rotation_matrix.transpose(-1, -2),
+                right_rotate=right_rotate,
+            )
             get_logger().debug("Applied offline %s rotation to %s", rotation_side, full_module_name)
         except UnsupportedError as e:
             raise UnsupportedError(
