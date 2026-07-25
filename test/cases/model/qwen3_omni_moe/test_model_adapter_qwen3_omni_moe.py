@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
+# pylint: disable=attribute-defined-outside-init,redefined-outer-name,reimported
 
 """
 -------------------------------------------------------------------------
@@ -18,9 +19,9 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 import importlib.util
 import json
-import os
 import sys
 import tempfile
 import types
@@ -28,8 +29,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch, PropertyMock
 
+
 class _FakeLoader:
     pass
+
 
 def _add_fake_module(name, attrs=None):
     spec = importlib.util.spec_from_loader(name, _FakeLoader())
@@ -40,16 +43,19 @@ def _add_fake_module(name, attrs=None):
             setattr(mod, k, v)
     sys.modules[name] = mod
 
+
 _add_fake_module("librosa")
 _add_fake_module("qwen_vl_utils", {"process_vision_info": MagicMock()})
 _add_fake_module("qwen_omni_utils", {"process_mm_info": MagicMock()})
 
 # Mock transformers components when not available (e.g. older transformers without Qwen3-Omni-Moe)
-import transformers
+import transformers  # noqa: E402
+
 if not hasattr(transformers, "Qwen3OmniMoeProcessor"):
     transformers.Qwen3OmniMoeProcessor = MagicMock()
 if not hasattr(transformers, "Qwen3OmniMoeThinkerForConditionalGeneration"):
     transformers.Qwen3OmniMoeThinkerForConditionalGeneration = MagicMock()
+
 
 def _ensure_module_chain(module_name: str):
     """Ensure module exists in sys.modules and is attached to its parent module."""
@@ -61,6 +67,7 @@ def _ensure_module_chain(module_name: str):
     if parent_name and parent_name in sys.modules:
         setattr(sys.modules[parent_name], child_name, module)
     return module
+
 
 # Ensure qwen3 omni moe module chain exists without relying on transformers version details.
 if hasattr(transformers, "models") and "transformers.models" not in sys.modules:
@@ -87,18 +94,21 @@ if str(_test_dir) not in sys.path:
     sys.path.insert(0, str(_test_dir))
 try:
     from testing_utils.mock import mock_init_config
+
     mock_init_config()
 except ImportError:
     pass
 
-import torch
-from torch import nn
+import torch  # noqa: E402
+from torch import nn  # noqa: E402
 
-from msmodelslim.core.base.protocol import ProcessRequest
+from msmodelslim.core.base.protocol import ProcessRequest  # noqa: E402
+
 # Ensure model_adapter is loaded so patch target "....model_adapter.VLMBaseModelAdapter" resolves
 import msmodelslim.model.qwen3_omni_moe.model_adapter  # noqa: F401, E402
-from msmodelslim.core.const import DeviceType
-from msmodelslim.core.graph import AdapterConfig, MappingConfig
+from msmodelslim.core.const import DeviceType  # noqa: E402
+from msmodelslim.core.graph import AdapterConfig, MappingConfig  # noqa: E402
+from msmodelslim.model.qwen3_omni_moe.model_adapter import _OMNI_DUAL_VISUAL  # noqa: E402
 
 
 def _make_thinker_config(
@@ -173,6 +183,7 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
             from msmodelslim.model.qwen3_omni_moe.model_adapter import (
                 Qwen3OmniMoeThinkerModelAdapter,
             )
+
             adapter = Qwen3OmniMoeThinkerModelAdapter(
                 model_type=self.model_type,
                 model_path=str(self.model_path),
@@ -206,12 +217,15 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         mock_inputs = {"input_ids": torch.tensor([[1, 2, 3]])}
         mock_processor.return_value = mock_inputs
 
-        with patch(
-            "transformers.Qwen3OmniMoeProcessor.from_pretrained",
-            return_value=mock_processor,
-        ), patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.process_mm_info",
-            return_value=([], [], []),
+        with (
+            patch(
+                "transformers.Qwen3OmniMoeProcessor.from_pretrained",
+                return_value=mock_processor,
+            ),
+            patch(
+                "msmodelslim.model.qwen3_omni_moe.model_adapter.process_mm_info",
+                return_value=([], [], []),
+            ),
         ):
             adapter._collect_inputs_to_device = MagicMock(return_value={"input_ids": mock_inputs["input_ids"]})
             sample = MagicMock()
@@ -231,15 +245,19 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         mock_processor = MagicMock()
         mock_processor.apply_chat_template.return_value = "text"
         mock_processor.return_value = {"input_ids": torch.tensor([[1]])}
-        with patch(
-            "transformers.Qwen3OmniMoeProcessor.from_pretrained",
-            return_value=mock_processor,
-        ), patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.process_mm_info",
-            return_value=([], [], []),
-        ), patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.get_valid_read_path",
-            side_effect=lambda x: x,
+        with (
+            patch(
+                "transformers.Qwen3OmniMoeProcessor.from_pretrained",
+                return_value=mock_processor,
+            ),
+            patch(
+                "msmodelslim.model.qwen3_omni_moe.model_adapter.process_mm_info",
+                return_value=([], [], []),
+            ),
+            patch(
+                "msmodelslim.model.qwen3_omni_moe.model_adapter.get_valid_read_path",
+                side_effect=lambda x: x,
+            ),
         ):
             adapter._collect_inputs_to_device = MagicMock(return_value={})
             sample = MagicMock()
@@ -263,13 +281,16 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         from_pretrained_return.eval.return_value = mock_model
         mock_model.from_pretrained.return_value = from_pretrained_return
         mock_model.load_state_dict = MagicMock()
-        with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.get_valid_read_path",
-            return_value=str(self.model_path),
-        ), patch(
-            "transformers.Qwen3OmniMoeThinkerForConditionalGeneration",
-            return_value=mock_model,
-        ) as mock_cls:
+        with (
+            patch(
+                "msmodelslim.model.qwen3_omni_moe.model_adapter.get_valid_read_path",
+                return_value=str(self.model_path),
+            ),
+            patch(
+                "transformers.Qwen3OmniMoeThinkerForConditionalGeneration",
+                return_value=mock_model,
+            ) as mock_cls,
+        ):
             adapter._get_state_dict = MagicMock(return_value={})
             result = adapter.init_model(device=DeviceType.CPU)
         self.assertIsNotNone(result)
@@ -301,8 +322,8 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         self.assertEqual(reqs[0].name, "audio_tower")
         self.assertIs(reqs[0].module, mock_audio)
         self.assertEqual(reqs[1].name, "visual")
-        self.assertEqual(reqs[2].name, "visual")
-        self.assertEqual(reqs[3].name, "model.layers.0")
+        self.assertEqual(reqs[2].name, "model.layers.0")
+        self.assertEqual(sum(1 for req in reqs if req.name == "visual"), 1)
 
     def test_generate_model_forward_text_only(self):
         """generate_model_forward 仅文本：无 audio/visual yield，仅 decoder layers"""
@@ -348,7 +369,11 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
                 while True:
                     collected.append(req)
                     if req.name.startswith("model.layers"):
-                        out = (torch.randn(1, 4, 64),) if isinstance(req.module.return_value, tuple) else req.module.return_value
+                        out = (
+                            (torch.randn(1, 4, 64),)
+                            if isinstance(req.module.return_value, tuple)
+                            else req.module.return_value
+                        )
                         if isinstance(out, tuple):
                             req = gen.send(out[0])
                         else:
@@ -461,6 +486,78 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
                 except StopIteration:
                     pass
         mock_model.get_placeholder_mask.assert_called()
+
+    def test_generate_model_forward_with_image_and_video_yields_visual_once(self):
+        """image+video 应只 yield 一次 visual（dual forward），再进入 decoder。"""
+        adapter = self._create_adapter()
+        thinker_config = _make_thinker_config(num_text_layers=1)
+        adapter.config.thinker_config = thinker_config
+        sample = {
+            "input_ids": torch.randint(0, 10, (1, 4)),
+            "input_features": None,
+            "pixel_values": torch.randn(1, 3, 14, 14),
+            "pixel_values_videos": torch.randn(1, 3, 4, 14, 14),
+            "image_grid_thw": None,
+            "video_grid_thw": None,
+            "attention_mask": torch.ones(1, 4),
+            "feature_attention_mask": None,
+            "audio_feature_lengths": None,
+            "position_ids": None,
+            "use_audio_in_video": False,
+            "video_second_per_grid": None,
+        }
+        mock_emb = torch.randn(1, 4, 64)
+        mock_model = MagicMock()
+        mock_model.get_input_embeddings.return_value = MagicMock(return_value=mock_emb)
+        mock_model.get_placeholder_mask.return_value = (
+            torch.tensor([[[True], [True], [False], [False]]]),
+            torch.tensor([[[False], [False], [True], [True]]]),
+            torch.zeros(1, 4, 1).bool(),
+        )
+        mock_model.get_rope_index.return_value = (
+            torch.arange(4).unsqueeze(0).expand(3, 1, 4),
+            torch.zeros(1, 4),
+        )
+        mock_model.model.rotary_emb.return_value = (torch.randn(1, 4, 64),)
+        mock_layer = MagicMock(return_value=torch.randn(1, 4, 64))
+        adapter._load_decoder_if_not_exist = MagicMock(return_value=mock_layer)
+        image_emb = torch.randn(2, 64)
+        video_emb = torch.randn(2, 64)
+        dual = (
+            _OMNI_DUAL_VISUAL,
+            (image_emb, (torch.randn(2, 64),)),
+            (video_emb, (torch.randn(2, 64),)),
+        )
+        with patch(
+            "msmodelslim.model.qwen3_omni_moe.model_adapter.create_causal_mask",
+            return_value=torch.ones(1, 1, 4, 4),
+            create=True,
+        ):
+            gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
+            names = []
+            response = None
+            while True:
+                try:
+                    req = next(gen) if response is None else gen.send(response)
+                except StopIteration:
+                    break
+                names.append(req.name)
+                if req.name == "visual":
+                    self.assertFalse(req.args)
+                    self.assertEqual(req.kwargs, {})
+                    response = dual
+                else:
+                    response = torch.randn(1, 4, 64)
+        self.assertEqual(names.count("visual"), 1)
+        self.assertIn("model.layers.0", names)
+
+    def test_heterogeneous_schedule_interface_enabled(self):
+        adapter = self._create_adapter()
+        self.assertTrue(adapter.allow_heterogeneous_schedule())
+        self.assertEqual(
+            tuple(adapter.get_target_phase_order()),
+            ("audio_tower", "visual", "model.layers.*"),
+        )
 
     def test_generate_model_forward_with_video(self):
         """generate_model_forward 含 pixel_values_videos 时应 yield visual 并 merge video"""
@@ -592,8 +689,7 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         adapter = self._create_adapter(thinker_config=thinker_config)
         result = adapter.get_adapter_config_for_subgraph()
         expert_sources = [
-            c.mapping.source for c in result
-            if "experts" in c.mapping.source and c.subgraph_type == "up-down"
+            c.mapping.source for c in result if "experts" in c.mapping.source and c.subgraph_type == "up-down"
         ]
         self.assertGreater(len(expert_sources), 0)
 
@@ -641,17 +737,23 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         adapter._get_weight_map.cache_clear()
         mock_module = MagicMock()
         mock_module.named_parameters.return_value = [("input_layernorm.weight", torch.nn.Parameter(torch.zeros(64)))]
-        with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.get_valid_read_path",
-            return_value=str(self.model_path / "model.safetensors"),
-        ), patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.safe_open",
-        ) as mock_open:
+        with (
+            patch(
+                "msmodelslim.model.qwen3_omni_moe.model_adapter.get_valid_read_path",
+                return_value=str(self.model_path / "model.safetensors"),
+            ),
+            patch(
+                "msmodelslim.model.qwen3_omni_moe.model_adapter.safe_open",
+            ) as mock_open,
+        ):
             mock_f = MagicMock()
             mock_f.get_tensor.return_value = torch.zeros(64)
             mock_open.return_value.__enter__.return_value = mock_f
             mock_open.return_value.__exit__.return_value = None
-            with patch("msmodelslim.model.qwen3_omni_moe.model_adapter.tqdm", side_effect=lambda x, **kw: x):
+            with patch(
+                "msmodelslim.model.qwen3_omni_moe.model_adapter.tqdm",
+                side_effect=lambda x, **kw: x,
+            ):
                 result = adapter._get_state_dict(mock_module, prefix="thinker.model.layers.0")
         self.assertIn("input_layernorm.weight", result)
         self.assertEqual(result["input_layernorm.weight"].shape, (64,))
@@ -693,12 +795,15 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         real_decoder = _DummyDecoder()
         mock_state_dict = {name: torch.randn_like(param) for name, param in real_decoder.named_parameters()}
         real_decoder.load_state_dict = MagicMock(return_value=None)
-        with patch.object(
-            sys.modules["transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe"],
-            "Qwen3OmniMoeThinkerTextDecoderLayer",
-            return_value=real_decoder,
-            create=True,
-        ), patch.object(nn.Linear, "reset_parameters", lambda self: None):
+        with (
+            patch.object(
+                sys.modules["transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe"],
+                "Qwen3OmniMoeThinkerTextDecoderLayer",
+                return_value=real_decoder,
+                create=True,
+            ),
+            patch.object(nn.Linear, "reset_parameters", lambda self: None),
+        ):
             adapter._get_state_dict = MagicMock(return_value=mock_state_dict)
             result = adapter._load_decoder_if_not_exist(model=mock_model, name="model.layers.0", idx=0)
         self.assertIsInstance(result, nn.Module)
@@ -706,6 +811,7 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
 
     def test_load_decoder_if_not_exist_meta_device_continues_load(self):
         """_load_decoder_if_not_exist 当已存在但 weight 在 meta 上时重新加载"""
+
         class MetaWeight:
             @property
             def device(self):
@@ -737,12 +843,15 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         real_decoder = _DummyDecoder()
         mock_state_dict = {name: torch.randn_like(param) for name, param in real_decoder.named_parameters()}
         real_decoder.load_state_dict = MagicMock(return_value=None)
-        with patch.object(
-            sys.modules["transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe"],
-            "Qwen3OmniMoeThinkerTextDecoderLayer",
-            return_value=real_decoder,
-            create=True,
-        ), patch.object(nn.Linear, "reset_parameters", lambda self: None):
+        with (
+            patch.object(
+                sys.modules["transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe"],
+                "Qwen3OmniMoeThinkerTextDecoderLayer",
+                return_value=real_decoder,
+                create=True,
+            ),
+            patch.object(nn.Linear, "reset_parameters", lambda self: None),
+        ):
             adapter._get_state_dict = MagicMock(return_value=mock_state_dict)
             result = adapter._load_decoder_if_not_exist(model=mock_model, name="model.layers.0", idx=0)
         self.assertIsInstance(result, nn.Module)
@@ -753,6 +862,7 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         """init_model 在无法导入 Qwen3OmniMoeThinkerForConditionalGeneration 时抛出 ImportError"""
         adapter = self._create_adapter()
         import transformers
+
         with patch.object(
             transformers,
             "Qwen3OmniMoeThinkerForConditionalGeneration",
@@ -766,7 +876,10 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         """handle_dataset 空数据集应返回空列表"""
         adapter = self._create_adapter()
         # Patch handle_dataset to return [] for empty dataset (compatible with old model_adapter)
-        from msmodelslim.model.qwen3_omni_moe.model_adapter import Qwen3OmniMoeThinkerModelAdapter
+        from msmodelslim.model.qwen3_omni_moe.model_adapter import (
+            Qwen3OmniMoeThinkerModelAdapter,
+        )
+
         _orig_handle = Qwen3OmniMoeThinkerModelAdapter.handle_dataset
 
         def _patched_handle(self, dataset, device=DeviceType.NPU):
@@ -836,9 +949,7 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
         with self.assertRaises(ValueError) as ctx:
             next(gen)
-        self.assertTrue(
-            "audio_feature_lengths" in str(ctx.exception) or "feature_attention_mask" in str(ctx.exception)
-        )
+        self.assertTrue("audio_feature_lengths" in str(ctx.exception) or "feature_attention_mask" in str(ctx.exception))
 
     def test_position_embeddings_not_tuple_warning(self):
         """generate_model_forward 当 rotary_emb 返回非 tuple 时打 warning 仍继续"""

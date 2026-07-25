@@ -12,7 +12,7 @@ import pytest
 import torch
 from torch import nn
 
-from msmodelslim.core.base.protocol import DataUnit, ProcessRequest
+from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.runner.generated_run import (
     ForwardInvocation,
     TargetPlan,
@@ -24,7 +24,14 @@ from msmodelslim.core.runner.generated_runner import (
     advance_pipeline_generators,
     init_pipeline_generators,
 )
-from msmodelslim.utils.exception import InvalidDatasetError, SecurityError, UnexpectedError
+from msmodelslim.core.runner.optional_interface import (
+    HeterogeneousScheduleOptionalInterface,
+)
+from msmodelslim.utils.exception import (
+    InvalidDatasetError,
+    SecurityError,
+    UnexpectedError,
+)
 
 
 class _AddBlock(nn.Module):
@@ -123,39 +130,38 @@ class _Processor:
 
 
 def _unit(model, processor):
-    return GeneratedProcessUnit(model, processor, DataUnit(None, None))
+    return GeneratedProcessUnit(model, processor)
 
 
 class TestGeneratedProcessUnit:
-    def test_run_step_sets_recorder_output_when_processor_produces_output(self):
+    def test_run_step_invokes_processor_hooks_when_process_succeeds(self):
         processor = MagicMock()
-        recorder = DataUnit(None, None)
-        unit = GeneratedProcessUnit(nn.Linear(2, 2), processor, recorder)
-        request = MagicMock(outputs=None)
+        unit = GeneratedProcessUnit(nn.Linear(2, 2), processor)
+        request = MagicMock(name="block", outputs=None)
         processor.process.side_effect = lambda current: setattr(current, "outputs", ["output"])
 
         unit.run_step(request)
 
-        assert recorder.output == ["output"]
+        assert request.outputs == ["output"]
         processor.preprocess.assert_called_once_with(request)
         processor.postprocess.assert_called_once_with(request)
 
-    def test_run_step_preserves_recorder_output_when_processor_produces_no_output(self):
+    def test_run_step_leaves_outputs_none_when_processor_produces_no_output(self):
         processor = MagicMock()
-        recorder = DataUnit(None, ["existing"])
-        unit = GeneratedProcessUnit(nn.Linear(2, 2), processor, recorder)
+        unit = GeneratedProcessUnit(nn.Linear(2, 2), processor)
+        request = MagicMock(name="block", outputs=None)
 
-        unit.run_step(MagicMock(outputs=None))
+        unit.run_step(request)
 
-        assert recorder.output == ["existing"]
+        assert request.outputs is None
 
     def test_run_step_propagates_processor_error_when_process_fails(self):
         processor = MagicMock()
         processor.process.side_effect = RuntimeError("processor failed")
-        unit = GeneratedProcessUnit(nn.Linear(2, 2), processor, DataUnit(None, None))
+        unit = GeneratedProcessUnit(nn.Linear(2, 2), processor)
 
         with pytest.raises(RuntimeError, match="processor failed"):
-            unit.run_step(MagicMock(outputs=None))
+            unit.run_step(MagicMock(name="block", outputs=None))
 
 
 class TestGeneratedRunner:
@@ -168,11 +174,12 @@ class TestGeneratedRunner:
 
         assert runner.process_config_list == [second, first]
 
-    def test_build_process_unit_returns_one_unit_per_config_when_processors_are_valid(self):
+    def test_build_process_unit_returns_one_unit_per_config_when_processors_are_valid(
+        self,
+    ):
         adapter = Mock()
         runner = GeneratedRunner(adapter)
         model = nn.Linear(2, 2)
-        recorder = DataUnit(None, None)
         processors = [Mock(), Mock()]
         for processor in processors:
             processor.need_kv_cache.return_value = False
@@ -181,7 +188,7 @@ class TestGeneratedRunner:
             "msmodelslim.core.runner.generated_runner.AutoSessionProcessor.from_config",
             side_effect=processors,
         ):
-            units = runner.build_process_unit([Mock(), Mock()], model, adapter, recorder)
+            units = runner.build_process_unit([Mock(), Mock()], model, adapter)
 
         assert [unit.processor for unit in units] == processors
         adapter.enable_kv_cache.assert_called_once_with(model, False)
@@ -198,7 +205,6 @@ class TestGeneratedRunner:
         ):
             runner.generated_schedule(
                 [_unit(model, processor)],
-                DataUnit(None, None),
                 model,
                 calib_data=[0, 1],
             )
@@ -214,7 +220,9 @@ class TestGeneratedRunner:
             "post_run",
         ]
 
-    def test_generated_schedule_initializes_generators_after_pre_run_when_data_free(self):
+    def test_generated_schedule_initializes_generators_after_pre_run_when_data_free(
+        self,
+    ):
         order = []
         adapter = Mock()
         processor = Mock()
@@ -233,13 +241,14 @@ class TestGeneratedRunner:
         ):
             GeneratedRunner(adapter).generated_schedule(
                 [unit],
-                DataUnit(None, None),
                 Mock(),
             )
 
         assert order == ["pre_run", "init_generators", "post_run"]
 
-    def test_generated_schedule_preserves_empty_process_name_when_target_is_model_root(self):
+    def test_generated_schedule_preserves_empty_process_name_when_target_is_model_root(
+        self,
+    ):
         adapter = Mock()
         model = nn.Linear(2, 2)
 
@@ -251,7 +260,6 @@ class TestGeneratedRunner:
 
         GeneratedRunner(adapter).generated_schedule(
             [_unit(model, processor)],
-            DataUnit(None, None),
             model,
         )
 
@@ -274,12 +282,56 @@ class TestGeneratedRunner:
         ):
             runner.generated_schedule(
                 [_unit(model, processor)],
-                DataUnit(None, None),
                 model,
                 calib_data=[0, 1],
             )
 
         assert "post_run" not in processor.log
+
+    def test_generated_schedule_cohorts_omni_like_heterogeneous_modalities(self):
+        """Full multimodal vs audio-only vs visual-only in one schedule."""
+
+        class _OmniHeteroAdapter(HeterogeneousScheduleOptionalInterface):
+            def allow_heterogeneous_schedule(self):
+                return True
+
+            def get_target_phase_order(self):
+                return ("audio_tower", "visual", "model.layers.*")
+
+            def generate_model_forward(self, _model, data):
+                kind = data
+                if kind in ("audio", "full"):
+                    yield ProcessRequest(name="audio_tower", module=nn.Identity(), args=(), kwargs={})
+                if kind in ("visual", "full"):
+                    yield ProcessRequest(name="visual", module=nn.Identity(), args=(), kwargs={})
+                yield ProcessRequest(name="model.layers.0", module=nn.Identity(), args=(), kwargs={})
+
+            def generate_model_visit(self, model):
+                raise AssertionError("forward pipeline expected")
+
+            def enable_kv_cache(self, _model, _enabled):
+                return None
+
+        model = _ToyModel()
+        processor = _Processor(output=False)
+        runner = GeneratedRunner(_OmniHeteroAdapter())
+        with patch(
+            "msmodelslim.core.runner.generated_runner.get_input_datas",
+            return_value=["audio", "visual", "full"],
+        ):
+            runner.generated_schedule(
+                [_unit(model, processor)],
+                model,
+                calib_data=[0, 1, 2],
+            )
+
+        names = [entry[1] for entry in processor.log if entry[0] == "process"]
+        assert names == [
+            "audio_tower",
+            "visual",
+            "model.layers.0",
+        ]
+        assert "post_run" in processor.log
 
 
 class TestGeneratedRunnerFunctions:
@@ -334,7 +386,9 @@ class TestGeneratedRunnerFunctions:
         assert len(generators) == 2
         assert adapter.generate_model_forward.call_count == 2
 
-    def test_init_pipeline_generators_builds_single_visit_generator_when_data_free(self):
+    def test_init_pipeline_generators_builds_single_visit_generator_when_data_free(
+        self,
+    ):
         adapter = Mock()
         visit = self._generator("a")
         adapter.generate_model_visit.return_value = visit

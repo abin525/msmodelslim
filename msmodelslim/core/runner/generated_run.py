@@ -17,7 +17,12 @@ from msmodelslim.core.runner.pausable_forward import (
     PausableForward,
     PauseSpec,
 )
-from msmodelslim.core.runner.run_protocol import Cancel, Continue, Decision, ReplaceOutput
+from msmodelslim.core.runner.run_protocol import (
+    Cancel,
+    Continue,
+    Decision,
+    ReplaceOutput,
+)
 
 
 @dataclass(frozen=True)

@@ -55,7 +55,12 @@ class DPLayerWiseRunner(LayerWiseRunner):
     3. Running quantization on each device
     """
 
-    def __init__(self, adapter: PipelineInterface, offload_device: str = 'meta', backend: str = 'hccl'):
+    def __init__(
+        self,
+        adapter: PipelineInterface,
+        offload_device: str = "meta",
+        backend: str = "hccl",
+    ):
         """
         Initialize DPLayerWiseRunner.
 
@@ -68,7 +73,9 @@ class DPLayerWiseRunner(LayerWiseRunner):
         self.backend = backend
 
     @staticmethod
-    def convert_to_distributed_config_if_needed(processor_cfg: AutoProcessorConfig) -> AutoProcessorConfig:
+    def convert_to_distributed_config_if_needed(
+        processor_cfg: AutoProcessorConfig,
+    ) -> AutoProcessorConfig:
         """
         Convert AscendV1Config to DistributedAscendV1Config if needed for distributed saving.
 
@@ -78,8 +85,12 @@ class DPLayerWiseRunner(LayerWiseRunner):
         Returns:
             Converted processor configuration (or original if no conversion needed)
         """
-        from msmodelslim.core.quant_service.modelslim_v1.save.ascendv1 import AscendV1Config
-        from msmodelslim.core.quant_service.modelslim_v1.save.ascendv1_distributed import DistributedAscendV1Config
+        from msmodelslim.core.quant_service.modelslim_v1.save.ascendv1 import (
+            AscendV1Config,
+        )
+        from msmodelslim.core.quant_service.modelslim_v1.save.ascendv1_distributed import (
+            DistributedAscendV1Config,
+        )
 
         if isinstance(processor_cfg, AscendV1Config) and not isinstance(processor_cfg, DistributedAscendV1Config):
             # Convert to DistributedAscendV1Config
@@ -130,7 +141,11 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 # Setup distributed environment
                 # rank is used for process group communication, actual_device_idx is used for device selection
                 setup_distributed(
-                    rank, world_size, self.backend, device_index=actual_device_idx, master_port=master_port
+                    rank,
+                    world_size,
+                    self.backend,
+                    device_index=actual_device_idx,
+                    master_port=master_port,
                 )
 
                 if work_queue is not None:
@@ -154,9 +169,9 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 _ = get_input_datas(self.adapter, calib_data, DeviceType.CPU)
 
                 if model is None:
-                    get_logger().info('Start to init model in distributed environment')
+                    get_logger().info("Start to init model in distributed environment")
                     model = self.adapter.init_model(device=DeviceType.CPU)
-                    get_logger().info('Init model success in distributed environment')
+                    get_logger().info("Init model success in distributed environment")
 
                 # Check if all processors support distributed execution (only rank 0 performs check)
                 unsupported_processors = self._check_distributed_support(self.process_config_list, model)
@@ -175,18 +190,14 @@ class DPLayerWiseRunner(LayerWiseRunner):
                 processor_list = self.process_config_list.copy()
                 self.preprocess_processor(processor_list, model, device=device)
 
-                from msmodelslim.core.base.protocol import DataUnit
-
-                data_recorder = DataUnit(None, None)
                 process_unit = self.build_process_unit(
                     processor_list,
                     model=model,
                     adapter=self.adapter,
                     calib_data=calib_data,
-                    data_recorder=data_recorder,
                 )
 
-                self.generated_schedule(process_unit, data_recorder, model, calib_data)
+                self.generated_schedule(process_unit, model, calib_data)
 
         except Exception as e:
             get_logger().error("Error in rank %s: %s", rank, e)
@@ -217,7 +228,12 @@ class DPLayerWiseRunner(LayerWiseRunner):
         """
         if device_indices is None or len(device_indices) <= 1:
             get_logger().warning("Number of devices <= 1, falling back to single-device execution")
-            return super().run(model=model, calib_data=calib_data, device=device, device_indices=device_indices)
+            return super().run(
+                model=model,
+                calib_data=calib_data,
+                device=device,
+                device_indices=device_indices,
+            )
 
         world_size = len(device_indices)
 
@@ -229,21 +245,25 @@ class DPLayerWiseRunner(LayerWiseRunner):
 
         try:
             # Set multiprocessing start method
-            mp.set_start_method('spawn', force=True)
+            mp.set_start_method("spawn", force=True)
 
             # Ownership principle: if we set MASTER_PORT ourselves, clean it after spawn
             # to avoid contaminating subsequent mp.spawn calls in multi-stage quantization.
             # If MASTER_PORT was preset externally (e.g. via env), leave it intact.
             _port_set_by_us = False
-            if 'MASTER_PORT' not in os.environ:
+            if "MASTER_PORT" not in os.environ:
                 master_port = find_free_port()
-                os.environ['MASTER_PORT'] = str(master_port)
+                os.environ["MASTER_PORT"] = str(master_port)
                 _port_set_by_us = True
-                get_logger().info("Main process: Using port %s for distributed quantization", master_port)
-            else:
-                master_port = int(os.environ['MASTER_PORT'])
                 get_logger().info(
-                    "Main process: Using existing MASTER_PORT %s for distributed quantization", master_port
+                    "Main process: Using port %s for distributed quantization",
+                    master_port,
+                )
+            else:
+                master_port = int(os.environ["MASTER_PORT"])
+                get_logger().info(
+                    "Main process: Using existing MASTER_PORT %s for distributed quantization",
+                    master_port,
                 )
 
             shared_ctx = get_current_context()
@@ -253,19 +273,31 @@ class DPLayerWiseRunner(LayerWiseRunner):
             ctx = mp.get_context("spawn")
             work_queue = ctx.Queue()
             get_logger().info("Distributed task shared queue enabled (spawn ctx.Queue()).")
-            get_logger().debug("Parent created distributed task queue: type=%s", type(work_queue).__name__)
+            get_logger().debug(
+                "Parent created distributed task queue: type=%s",
+                type(work_queue).__name__,
+            )
 
             try:
                 # Start distributed execution
                 mp.spawn(
                     self.distributed_worker,
-                    args=(world_size, device_indices, model, calib_data, device, master_port, shared_ctx, work_queue),
+                    args=(
+                        world_size,
+                        device_indices,
+                        model,
+                        calib_data,
+                        device,
+                        master_port,
+                        shared_ctx,
+                        work_queue,
+                    ),
                     nprocs=world_size,
                     join=True,
                 )
             finally:
                 if _port_set_by_us:
-                    os.environ.pop('MASTER_PORT', None)
+                    os.environ.pop("MASTER_PORT", None)
             return None
         except Exception as e:
             get_logger().error("Failed to start distributed execution: %s", e)

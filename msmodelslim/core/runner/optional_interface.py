@@ -19,6 +19,7 @@ See the Mulan PSL v2 for more details.
 """
 
 from abc import ABC
+from typing import Sequence
 
 
 class LayerWiseOffloadOptionalInterface(ABC):
@@ -33,3 +34,28 @@ class LayerWiseOffloadOptionalInterface(ABC):
         Default implementation does nothing.
         """
         pass
+
+
+class HeterogeneousScheduleOptionalInterface(ABC):
+    """
+    Optional interface for cross-sample heterogeneous target scheduling.
+
+    Default GeneratedRunner behavior requires every calibration sample to reach
+    the same TargetId at each barrier. Adapters that opt in may allow samples to
+    pause on different next targets; RunGroup then cohorts lanes that share one
+    target and picks the next cohort using a coarse phase order.
+    """
+
+    def allow_heterogeneous_schedule(self) -> bool:
+        """Return True to enable same-target cohorting across divergent samples."""
+        return False
+
+    def get_target_phase_order(self) -> Sequence[str]:
+        """
+        Return coarse phase patterns (fnmatch against TargetId.path), earliest first.
+
+        Required when :meth:`allow_heterogeneous_schedule` is True. Example::
+
+            ("audio_tower", "visual", "model.layers.*")
+        """
+        raise NotImplementedError

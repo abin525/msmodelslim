@@ -9,8 +9,7 @@ Adapter Bridge、Run/RunGroup 共享调度；**不含** checkpoint resume（后�
 - `msmodelslim/core/runner/pausable_forward.py`
 - `msmodelslim/core/runner/generated_run.py`
 - `msmodelslim/core/runner/run_protocol.py`
-- `msmodelslim/core/runner/run.py`
-- `msmodelslim/core/runner/run_group.py`
+- `msmodelslim/core/runner/run.py`（`Run` + `RunGroup`）
 - `msmodelslim/core/runner/generated_runner.py`（RunGroup 共享调度，无 checkpoint）
 - 示例：`lab_practice/pausable_forward_vlm_minimal.py`
 - UT：`test/cases/core/runner/test_pausable_forward.py` 等
