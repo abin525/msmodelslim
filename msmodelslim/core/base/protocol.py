@@ -48,6 +48,12 @@ class ProcessRequest:
     module: nn.Module
     args: Tuple[Any]
     kwargs: Dict[str, Any]
+    run_id: str = ""
+    sample_id: str = ""
+    target_id: str = ""
+    occurrence: int = 0
+    stage: str = ""
+    branch: str = ""
 
 
 @dataclass
@@ -61,3 +67,7 @@ class BatchProcessRequest:
     module: nn.Module
     datas: Optional[List[Tuple[Tuple[Any], Dict[str, Any]]]] = None
     outputs: Optional[List[Any]] = None
+    target_id: str = ""
+    occurrence: int = 0
+    stage: str = ""
+    branch: str = ""

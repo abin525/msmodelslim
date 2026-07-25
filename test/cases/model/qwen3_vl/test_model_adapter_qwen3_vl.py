@@ -33,6 +33,7 @@ from unittest.mock import MagicMock, patch
 
 try:
     import torch
+    from torch import nn
 except ModuleNotFoundError as e:
     raise unittest.SkipTest("torch is not installed; skip qwen3_vl adapter unit tests") from e
 
@@ -66,14 +67,21 @@ def _setup_transformers_mocks():
         if qwen3_vl_pkg is None:
             qwen3_vl_pkg = types.ModuleType("transformers.models.qwen3_vl")
             sys.modules["transformers.models.qwen3_vl"] = qwen3_vl_pkg
+
+        class Qwen3VLTextDecoderLayer(nn.Module):
+            def forward(self, hidden_states, **kwargs):
+                return hidden_states
+
         modeling = types.ModuleType("transformers.models.qwen3_vl.modeling_qwen3_vl")
-        modeling.Qwen3VLTextDecoderLayer = MagicMock
+        modeling.Qwen3VLTextDecoderLayer = Qwen3VLTextDecoderLayer
         sys.modules["transformers.models.qwen3_vl.modeling_qwen3_vl"] = modeling
 
 
 _setup_transformers_mocks()
 
 try:
+    from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLTextDecoderLayer
+
     from msmodelslim.model.qwen3_vl.model_adapter import (
         Qwen3VLModelAdapter,
         _qwen3_vl_get_ln_fuse_map,
@@ -82,6 +90,7 @@ try:
 
     _QWEN3_VL_IMPORT_OK = True
 except Exception:
+    Qwen3VLTextDecoderLayer = None
     Qwen3VLModelAdapter = None
     _qwen3_vl_get_ln_fuse_map = None
     _qwen3_vl_get_rotate_map = None
@@ -389,22 +398,100 @@ class TestQwen3VLModelAdapterGenerateModelForward(unittest.TestCase):
         adapter = _make_adapter(self.model_type, self.model_path)
         adapter.config = DummyConfig(num_hidden_layers=num_hidden_layers)
 
-        mock_visual = MagicMock()
-        mock_layer0 = MagicMock()
-        mock_layer1 = MagicMock()
+        class DummyVisual(nn.Module):
+            def forward(self, pixel_values, image_grid_thw):
+                return torch.randn(1, 10, 128), [torch.randn(1, 128)]
+
+        class DummyLayer(Qwen3VLTextDecoderLayer):
+            def forward(self, hidden_states, **kwargs):
+                return hidden_states
+
+        class DummyLanguageModel(nn.Module):
+            def __init__(self, layers):
+                super().__init__()
+                self.layers = nn.ModuleList(layers)
+                self.norm = nn.Identity()
+
+            def forward(
+                self,
+                input_ids=None,
+                inputs_embeds=None,
+                attention_mask=None,
+                position_ids=None,
+                visual_pos_masks=None,
+                deepstack_visual_embeds=None,
+                use_cache=False,
+                **kwargs,
+            ):
+                hidden_states = inputs_embeds
+                for layer_idx, decoder_layer in enumerate(self.layers):
+                    hidden_states = decoder_layer(hidden_states, **kwargs)
+                    if deepstack_visual_embeds is not None and layer_idx < len(deepstack_visual_embeds):
+                        hidden_states = hidden_states + deepstack_visual_embeds[layer_idx].sum() * 0
+                return self.norm(hidden_states)
+
+        mock_visual = DummyVisual()
+        mock_layer0 = DummyLayer()
+        mock_layer1 = DummyLayer()
+        language_model = DummyLanguageModel([mock_layer0])
+        language_model.embed_tokens = MagicMock(return_value=torch.randn(1, 10, 128))
 
         model = MagicMock()
         model.model = MagicMock()
         model.model.visual = mock_visual
         model.config = SimpleNamespace(image_token_id=151655, text_config=DummyTextConfig())
-        model.model.language_model = MagicMock()
-        model.model.language_model.embed_tokens = MagicMock(return_value=torch.randn(1, 10, 128))
-        model.model.language_model.rotary_emb = MagicMock(return_value=torch.randn(1, 10, 128))
+        model.model.language_model = language_model
         model.model.get_rope_index = MagicMock(return_value=(torch.arange(10, dtype=torch.long).unsqueeze(0), None))
+
+        def mock_get_image_features(pixel_values, image_grid_thw):
+            image_embeds, deepstack = model.model.visual(pixel_values, image_grid_thw)
+            return SimpleNamespace(pooler_output=image_embeds, deepstack_features=deepstack)
+
+        model.model.get_image_features = mock_get_image_features
+
+        def mock_get_placeholder_mask(input_ids, inputs_embeds, image_features=None, video_features=None):
+            image_mask = (input_ids == model.config.image_token_id).unsqueeze(-1).expand_as(inputs_embeds)
+            return image_mask, None
+
+        model.model.get_placeholder_mask = MagicMock(side_effect=mock_get_placeholder_mask)
+
+        def mock_forward(
+                input_ids,
+                attention_mask=None,
+                pixel_values=None,
+                image_grid_thw=None,
+                use_cache=False,
+                **kwargs,
+        ):
+            image_outputs = model.model.get_image_features(pixel_values, image_grid_thw)
+            inputs_embeds = model.model.language_model.embed_tokens(input_ids)
+            image_embeds = image_outputs.pooler_output
+            if isinstance(image_embeds, (list, tuple)):
+                image_embeds = torch.cat(image_embeds, dim=0)
+            else:
+                image_embeds = torch.cat([image_embeds], dim=0)
+            image_embeds = image_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
+            image_mask, _ = model.model.get_placeholder_mask(
+                input_ids,
+                inputs_embeds=inputs_embeds,
+                image_features=image_embeds,
+            )
+            inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
+            return model.model.language_model(
+                inputs_embeds=inputs_embeds,
+                attention_mask=attention_mask,
+                visual_pos_masks=image_mask[..., 0],
+                deepstack_visual_embeds=image_outputs.deepstack_features,
+                use_cache=use_cache,
+            )
+
+        model.model.forward = mock_forward
 
         def mock_generate_decoder_layer(_m):
             yield "model.language_model.layers.0", mock_layer0
             if num_hidden_layers > 1:
+                if len(language_model.layers) < 2:
+                    language_model.layers.append(mock_layer1)
                 yield "model.language_model.layers.1", mock_layer1
 
         adapter.generate_decoder_layer = MagicMock(side_effect=mock_generate_decoder_layer)
