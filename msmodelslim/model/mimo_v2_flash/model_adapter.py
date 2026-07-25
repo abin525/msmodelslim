@@ -35,13 +35,10 @@ from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.model.common.layer_wise_forward import (
     generated_decoder_layer_visit_func,
-    transformers_generated_forward_func
+    transformers_generated_forward_func,
 )
 from msmodelslim.model.common.transformers import TransformersModel
-from msmodelslim.model.interface_hub import (
-    ModelInfoInterface,
-    ModelSlimPipelineInterfaceV1
-)
+from msmodelslim.model.interface_hub import ModelInfoInterface, ModelSlimPipelineInterfaceV1
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import get_valid_read_path, json_safe_load
@@ -58,10 +55,7 @@ def default_dtype(dtype: torch.dtype):
 
 
 @logger_setter()
-class MiMoV2FlashAdapter(TransformersModel,
-                         ModelInfoInterface,
-                         ModelSlimPipelineInterfaceV1):
-
+class MiMoV2FlashAdapter(TransformersModel, ModelInfoInterface, ModelSlimPipelineInterfaceV1):
     # ==================== ModelInfoInterface ====================
     def get_model_pedigree(self) -> str:
         # Must match the best-practice directory lab_practice/mimo_v2.
@@ -186,16 +180,18 @@ class MiMoV2FlashAdapter(TransformersModel,
                 pass
 
             get_logger().info(f"Loading MiMo-V2-Flash decoder layer {idx}: {name}")
-            
+
             # 获取层配置信息
             is_swa = hasattr(self.config, 'hybrid_layer_pattern') and self.config.hybrid_layer_pattern[idx] == 1
             is_moe = hasattr(self.config, 'moe_layer_freq') and self.config.moe_layer_freq[idx] == 1
-            
-            get_logger().info(f"  Layer {idx}: attention={'SWA' if is_swa else 'Full'}, mlp={'MoE' if is_moe else 'MLP'}")
-            
+
+            get_logger().info(
+                f"  Layer {idx}: attention={'SWA' if is_swa else 'Full'}, mlp={'MoE' if is_moe else 'MLP'}"
+            )
+
             module_list = self._get_decoder_module_list(model)
             template_module = module_list[0]
-            
+
             # MiMo-V2-Flash 的 decoder layer 需要 layer_idx 参数
             decoder = template_module.__class__(config=self.config, layer_idx=idx)
 
@@ -220,4 +216,5 @@ class MiMoV2FlashAdapter(TransformersModel,
             trust_remote_code=True,
             device_map="cpu",
             torch_dtype="auto",
+            local_files_only=True,
         )
