@@ -27,7 +27,7 @@ from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.model.deepseek_v3.model_adapter import DeepSeekV3ModelAdapter
-from msmodelslim.processor.container.lossless_check import (
+from msmodelslim.processor.lossless.processor import (
     LosslessCheckProcessor,
     LosslessCheckProcessorConfig,
 )
@@ -164,7 +164,7 @@ def _run(processor, adapter, model):
 
 @pytest.mark.parametrize("seed", [11, 17, 23])
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
-def test_deepseek_tiny_checks_existing_adapter_requests_and_reports_unexposed_head(dtype, seed):
+def test_deepseek_tiny_checks_existing_adapter_requests_and_reports_unexposed_global_targets(dtype, seed):
     torch.manual_seed(seed)
     model = _TinyDeepSeek().to(dtype=dtype)
     adapter = _build_tiny_deepseek_adapter(model)
@@ -176,7 +176,11 @@ def test_deepseek_tiny_checks_existing_adapter_requests_and_reports_unexposed_he
     assert processor.result["passed"] is None
     assert processor.result["skipped"]
     assert processor.result["skip_reason"] == "target_not_observed"
-    assert processor.result["skipped_targets"] == ["lm_head", "model.layers.1.eh_proj"]
+    assert processor.result["skipped_targets"] == [
+        "lm_head",
+        "model.embed_tokens",
+        "model.layers.1.eh_proj",
+    ]
     assert "model.layers.1.eh_proj" not in checked
     assert "model.layers.1.q_proj" in checked
     assert "lm_head" not in checked

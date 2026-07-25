@@ -29,11 +29,11 @@ from torch import nn
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
-from msmodelslim.processor.container.lossless_check import (
+from msmodelslim.processor.lossless.processor import (
     LosslessCheckProcessor,
     LosslessCheckProcessorConfig,
 )
-from msmodelslim.processor.container.lossless_protocol import LosslessCheckTarget
+from msmodelslim.processor.lossless.protocol import LosslessCheckTarget
 from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError
 
 
@@ -93,7 +93,13 @@ class _ScopeSession:
         if target_modules is None:
             target_modules = {"linear": request.module.linear}
         self.targets = tuple(
-            LosslessCheckTarget(f"{request.name}.{name}", module) for name, module in target_modules.items()
+            LosslessCheckTarget(
+                name=f"{request.name}.{name}",
+                path=f"{request.name}.{name}",
+                decoder=request.name,
+                structure_type=module.__class__.__name__,
+            )
+            for name, module in target_modules.items()
         )
 
     def restore_request_datas(self, datas):
@@ -174,7 +180,13 @@ def _processor(model, *, patterns=None, fault_target=""):
 def test_config_exposes_only_type_configs_and_patterns_with_full_scope_default():
     config = LosslessCheckProcessorConfig(configs=[_ScopeConfig()])
     assert config.patterns == ["*"]
-    assert set(config.model_dump()) == {"type", "configs", "patterns"}
+    assert set(config.model_dump()) == {
+        "type",
+        "configs",
+        "patterns",
+        "metrics",
+        "default_metric_policy",
+    }
 
 
 @pytest.mark.parametrize(
@@ -259,7 +271,7 @@ def test_fault_in_selected_target_fails_with_precise_structure():
     anomaly = processor.result["anomalies"][0]
     assert anomaly["structure"] == "block.first"
     assert anomaly["side"] == "output"
-    assert anomaly["reason"] == "value_mismatch"
+    assert anomaly["reason"] == "metric_threshold_exceeded"
 
 
 def test_dual_forward_replays_rng_uses_eval_no_grad_and_restores_mixed_training_state():
@@ -309,7 +321,7 @@ def test_failed_dual_forward_restores_rng_and_mixed_training_state():
     processor = _processor(model, fault_target="linear")
 
     processor.pre_run()
-    with pytest.raises(UnexpectedError, match="value_mismatch"):
+    with pytest.raises(UnexpectedError, match="metric_threshold_exceeded"):
         processor.process(_request(model))
 
     assert torch.equal(torch.get_rng_state(), original_rng_state)
@@ -378,7 +390,7 @@ def test_overlapping_patterns_are_deduplicated_and_case_sensitive():
 
 
 def test_unmatched_pattern_warns_once_per_run_after_all_requests(mocker):
-    logger = mocker.patch("msmodelslim.processor.container.lossless_check.get_logger").return_value
+    logger = mocker.patch("msmodelslim.processor.lossless.processor.get_logger").return_value
     model = _TwoLinearModule()
     processor = _processor(
         model,

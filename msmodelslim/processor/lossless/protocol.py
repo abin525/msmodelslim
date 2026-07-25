@@ -20,10 +20,11 @@ See the Mulan PSL v2 for more details.
 """
 
 from dataclasses import dataclass
-from typing import Any, Protocol, Sequence, Tuple, runtime_checkable
+from typing import Any, Sequence, Tuple
+
+from typing_extensions import Protocol, runtime_checkable
 
 import torch
-from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
 
@@ -33,9 +34,23 @@ class LosslessCheckTarget:
     """One structure whose runtime input and output must stay semantically equivalent."""
 
     name: str
-    module: nn.Module
+    path: str
+    decoder: str = ""
+    structure_type: str = "Linear"
     check_input: bool = True
     check_output: bool = True
+
+    def relative_path(self, request_name: str) -> str:
+        """Return the target path relative to the current request module."""
+
+        if not request_name:
+            return self.path
+        if self.path == request_name:
+            return ""
+        prefix = f"{request_name}."
+        if self.path.startswith(prefix):
+            return self.path[len(prefix) :]
+        return self.path
 
 
 @dataclass(frozen=True)
@@ -67,10 +82,10 @@ class LosslessCheckSession(Protocol):
         target: LosslessCheckTarget,
         reference: StructureIORecord,
         processed: StructureIORecord,
-    ) -> tuple[StructureIORecord, StructureIORecord]:
+    ) -> Tuple[StructureIORecord, StructureIORecord]:
         """Align both records to a common comparison space."""
 
-    def align_request_outputs(self, reference: Any, processed: Any) -> tuple[Any, Any]:
+    def align_request_outputs(self, reference: Any, processed: Any) -> Tuple[Any, Any]:
         """Align request outputs without changing the processed stream."""
 
     def close(self) -> None:
@@ -89,6 +104,14 @@ class LosslessCheckableProcessor(Protocol):
 
     def get_pending_lossless_check_targets(self) -> Sequence[str]:
         """Return theoretical targets that were never scheduled."""
+
+
+@runtime_checkable
+class LosslessMetricProvider(Protocol):
+    """Optional processor extension for recommending lossless-check metrics."""
+
+    def get_lossless_check_metrics(self) -> Sequence[Any]:
+        """Return metric configurations used when the user did not specify metrics."""
 
 
 def clone_tree(value: Any) -> Any:

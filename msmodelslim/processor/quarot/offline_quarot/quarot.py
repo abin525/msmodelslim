@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details.
 import operator
 from typing import List, Literal, Dict
 
+import torch
 from torch import nn
 from pydantic import field_validator
 
@@ -33,7 +34,7 @@ from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import get_logger
 from .laos_online import LAOSOnlineRotationProcessor
-from .quarot_interface import QuaRotInterface, RotSide, get_rotate_command
+from .quarot_interface import QuaRotInterface, RotSide, RotateCommand, get_rotate_command
 from ..common.quarot_utils import (
     fuse_ln_linear,
     rotate_linear,
@@ -92,12 +93,20 @@ class QuaRotProcessor(AutoSessionProcessor):
         self._pre_run_fused_map = {}
         self._pre_run_bake_names = []
         self._pre_run_pairs = []
+        self._lossless_pre_run_fused_map = {}
+        self._lossless_pre_run_bake_names = []
         self._lossless_fused_map = {}
         self._lossless_bake_names = []
         self._lossless_pre_run_commands = []
-        self._pending_lossless_pre_run_commands = []
         self._lossless_rotate_commands = []
         self._lossless_global_rotation = None
+        self._lossless_check_active = False
+        self._pending_lossless_pre_run_targets = set()
+        self._deferred_pre_run_fused_map = {}
+        self._deferred_pre_run_bake_names = []
+        self._deferred_pre_run_commands = []
+        self._deferred_pre_run_export_commands = []
+        self._lossless_export_hook_injected = False
         if not isinstance(adapter, QuaRotInterface):
             raise UnsupportedError(
                 f"{adapter.__class__.__name__} does not support QuaRot",
@@ -119,7 +128,21 @@ class QuaRotProcessor(AutoSessionProcessor):
                 action="Please set online to False in the nested QuaRot config",
             )
         self._prepare_plan()
-        self._pending_lossless_pre_run_commands = list(self._lossless_pre_run_commands)
+        self._lossless_check_active = True
+        self._pending_lossless_pre_run_targets = _collect_operation_targets(
+            self._lossless_pre_run_fused_map,
+            self._lossless_pre_run_bake_names,
+            self._lossless_pre_run_commands,
+        )
+        self._deferred_pre_run_fused_map = _copy_mapping(self._pre_run_fused_map)
+        self._deferred_pre_run_bake_names = list(self._pre_run_bake_names)
+        self._deferred_pre_run_commands = [
+            _clone_rotate_command(command) for command in get_rotate_command(self._pre_run_pairs)
+        ]
+        self._deferred_pre_run_export_commands = [
+            _clone_rotate_command(command) for command in self._deferred_pre_run_commands
+        ]
+        self._lossless_export_hook_injected = False
 
     def create_lossless_check_session(self, request: BatchProcessRequest):
         from .quarot_lossless import QuaRotLosslessCheckSession
@@ -129,7 +152,7 @@ class QuaRotProcessor(AutoSessionProcessor):
         return QuaRotLosslessCheckSession(self, request)
 
     def get_pending_lossless_check_targets(self):
-        pending = [command.target for command in self._pending_lossless_pre_run_commands]
+        pending = list(self._pending_lossless_pre_run_targets)
         pending.extend(command.target for command in self.rotate_commands)
         pending.extend(self.bake_names)
         for targets in self.fused_map.values():
@@ -142,12 +165,12 @@ class QuaRotProcessor(AutoSessionProcessor):
     def pre_run(self) -> None:
         self._prepare_plan()
         self._record_debug_info(self._pre_run_pairs, self.rotate_pairs)
+        if self._lossless_check_active:
+            return
         pre_run_commands = get_rotate_command(self._pre_run_pairs)
         self._fuse_norm(self._pre_run_fused_map)
         self._bake_mean(self._pre_run_bake_names)
         self._rotate(pre_run_commands)
-        _consume_matching_commands(self._pending_lossless_pre_run_commands, pre_run_commands)
-
         self._inject_global_rotation_export_hook(pre_run_commands)
 
         if self.config.online:
@@ -162,13 +185,17 @@ class QuaRotProcessor(AutoSessionProcessor):
         self.fused_map = _copy_mapping(fused_map)
         self.bake_names = list(bake_names)
         self.rotate_commands = get_rotate_command(self.rotate_pairs)
+        self._lossless_pre_run_fused_map = _copy_mapping(self._pre_run_fused_map)
+        self._lossless_pre_run_bake_names = list(self._pre_run_bake_names)
         self._lossless_fused_map = _copy_mapping(fused_map)
         self._lossless_bake_names = list(bake_names)
-        self._lossless_pre_run_commands = list(get_rotate_command(self._pre_run_pairs))
-        self._lossless_rotate_commands = list(self.rotate_commands)
+        self._lossless_pre_run_commands = [
+            _clone_rotate_command(command) for command in get_rotate_command(self._pre_run_pairs)
+        ]
+        self._lossless_rotate_commands = [_clone_rotate_command(command) for command in self.rotate_commands]
         for command in get_rotate_command(self._pre_run_pairs):
             if command.side == RotSide.RIGHT:
-                self._lossless_global_rotation = command.rot
+                self._lossless_global_rotation = _clone_rotation(command.rot)
                 break
         self._plan_ready = True
 
@@ -231,14 +258,30 @@ class QuaRotProcessor(AutoSessionProcessor):
             self.online_processor.preprocess(request)
 
     def post_run(self) -> None:
+        if self._lossless_check_active:
+            self._apply_deferred_pre_run()
         self._fuse_norm(self.fused_map)
         self.fused_map = {}
         self._bake_mean(self.bake_names)
         self.bake_names = []
         self._rotate(self.rotate_commands)
         self.rotate_commands = []
+        self._lossless_check_active = False
         if self.config.online:
             self.online_processor.post_run()
+
+    def _apply_deferred_pre_run(self) -> None:
+        if not self._lossless_check_active:
+            return
+        self._fuse_norm(self._deferred_pre_run_fused_map)
+        self._deferred_pre_run_fused_map = {}
+        self._bake_mean(self._deferred_pre_run_bake_names)
+        self._deferred_pre_run_bake_names = []
+        self._rotate(self._deferred_pre_run_commands)
+        self._deferred_pre_run_commands = []
+        if not self._lossless_export_hook_injected:
+            self._inject_global_rotation_export_hook(self._deferred_pre_run_export_commands)
+            self._lossless_export_hook_injected = True
 
     def _filter_fused_map(self, prefix: str) -> Dict[str, str]:
         res = {}
@@ -338,9 +381,30 @@ def _copy_mapping(mapping):
     return copied
 
 
-def _consume_matching_commands(pending, applied):
-    for command in applied:
-        for index, candidate in enumerate(pending):
-            if candidate.target == command.target and candidate.side == command.side:
-                pending.pop(index)
-                break
+def _clone_rotate_command(command):
+    return RotateCommand(
+        target=command.target,
+        rot=_clone_rotation(command.rot),
+        side=command.side,
+    )
+
+
+def _clone_rotation(rotation):
+    if isinstance(rotation, torch.Tensor):
+        return rotation.detach().clone()
+    if isinstance(rotation, list):
+        return [_clone_rotation(item) for item in rotation]
+    if isinstance(rotation, tuple):
+        return tuple(_clone_rotation(item) for item in rotation)
+    return rotation
+
+
+def _collect_operation_targets(fused_map, bake_names, commands):
+    targets = set(bake_names)
+    targets.update(command.target for command in commands)
+    for value in fused_map.values():
+        if isinstance(value, (list, tuple)):
+            targets.update(value)
+        else:
+            targets.add(value)
+    return targets

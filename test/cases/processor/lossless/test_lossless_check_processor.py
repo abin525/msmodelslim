@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 import gc
 import json
 import random
-from typing import Literal
+from typing import List, Literal
 
 import pytest
 import torch
@@ -36,12 +36,12 @@ from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
 from msmodelslim.processor.container.group import GroupProcessorConfig
-from msmodelslim.processor.container.lossless_check import (
+from msmodelslim.processor.lossless.processor import (
     LosslessCheckProcessor,
     LosslessCheckProcessorConfig,
     _StructureCapture,
 )
-from msmodelslim.processor.container.lossless_protocol import LosslessCheckTarget
+from msmodelslim.processor.lossless.protocol import LosslessCheckTarget
 from msmodelslim.utils.cache.memory import clear_cache
 from msmodelslim.utils.exception import SchemaValidateError, UnexpectedError
 
@@ -101,10 +101,12 @@ class _FakeConfig(AutoProcessorConfig):
         "infinite",
         "align",
         "prepare",
+        "replace",
     ] = "none"
     fault_target: str = "linear"
     needs_kv_cache: bool = False
     pending_target: str = ""
+    provided_metrics: List[dict] = []
 
 
 class _FakeSession:
@@ -115,7 +117,15 @@ class _FakeSession:
         if target_modules is None:
             target_modules = {"linear": request.module.linear}
         self.targets = (
-            tuple(LosslessCheckTarget(f"{request.name}.{name}", module) for name, module in target_modules.items())
+            tuple(
+                LosslessCheckTarget(
+                    name=f"{request.name}.{name}",
+                    path=f"{request.name}.{name}",
+                    decoder=request.name,
+                    structure_type=module.__class__.__name__,
+                )
+                for name, module in target_modules.items()
+            )
             if processor.config.target
             else ()
         )
@@ -136,6 +146,15 @@ class _FakeSession:
         elif self.processor.config.fault == "infinite":
             with torch.no_grad():
                 getattr(request.module, self.processor.config.fault_target).weight[0, 0] = torch.inf
+        elif self.processor.config.fault == "replace":
+            original = getattr(request.module, self.processor.config.fault_target)
+            replacement = nn.Linear(
+                original.in_features,
+                original.out_features,
+                bias=original.bias is not None,
+            )
+            replacement.load_state_dict(original.state_dict())
+            setattr(request.module, self.processor.config.fault_target, replacement)
 
     def align_structure_io(self, target, reference, processed):
         del target
@@ -173,6 +192,42 @@ class _FakeProcessor(AutoSessionProcessor):
 
     def need_kv_cache(self):
         return self.config.needs_kv_cache
+
+    def get_lossless_check_metrics(self):
+        return self.config.provided_metrics
+
+
+class _NoProtocolConfig(AutoProcessorConfig):
+    type: Literal["lossless_test_no_protocol"] = "lossless_test_no_protocol"
+
+
+@QABCRegistry.register(dispatch_key=_NoProtocolConfig, abc_class=AutoSessionProcessor)
+class _NoProtocolProcessor(AutoSessionProcessor):
+    def __init__(self, model, config, adapter=None):
+        super().__init__(model)
+        self.config = config
+        self.adapter = adapter
+        self.events = []
+
+    def pre_run(self):
+        self.events.append("pre_run")
+
+    def process(self, request):
+        self.events.append("process")
+        request.outputs = [request.module(*args, **kwargs) for args, kwargs in request.datas]
+
+    def post_run(self):
+        self.events.append("post_run")
+
+
+class _PartialProtocolConfig(AutoProcessorConfig):
+    type: Literal["lossless_test_partial_protocol"] = "lossless_test_partial_protocol"
+
+
+@QABCRegistry.register(dispatch_key=_PartialProtocolConfig, abc_class=AutoSessionProcessor)
+class _PartialProtocolProcessor(_NoProtocolProcessor):
+    def prepare_lossless_check(self):
+        raise AssertionError("An incomplete protocol must not be invoked")
 
 
 class _Adapter:
@@ -268,12 +323,23 @@ def _request(module, *, execute=True, name="block"):
     )
 
 
-def _processor(model, *configs, adapter=None, patterns=None):
+def _processor(
+    model,
+    *configs,
+    adapter=None,
+    patterns=None,
+    metrics=None,
+    default_metric_policy=None,
+):
     if adapter is None:
         adapter = _Adapter()
     config_kwargs = {"configs": list(configs)}
     if patterns is not None:
         config_kwargs["patterns"] = patterns
+    if metrics is not None:
+        config_kwargs["metrics"] = metrics
+    if default_metric_policy is not None:
+        config_kwargs["default_metric_policy"] = default_metric_policy
     return LosslessCheckProcessor(
         model,
         LosslessCheckProcessorConfig(**config_kwargs),
@@ -306,15 +372,45 @@ def test_removed_quarot_self_check_config_is_no_longer_registered():
 
 def test_rejects_child_without_lossless_protocol_and_kv_cache_child():
     model = _RepeatedLinearModule()
-    with pytest.raises(SchemaValidateError, match="does not implement"):
+    with pytest.raises(SchemaValidateError, match="does not allow nested 'group'"):
         _processor(model, GroupProcessorConfig(type="group", configs=[]))
+    processor = _processor(model, _FakeConfig(needs_kv_cache=True))
     with pytest.raises(SchemaValidateError, match="KV cache"):
-        _processor(model, _FakeConfig(needs_kv_cache=True))
+        processor.pre_run()
+
+
+@pytest.mark.parametrize(
+    ("config", "processor_type"),
+    [
+        (_NoProtocolConfig(), _NoProtocolProcessor),
+        (_PartialProtocolConfig(), _PartialProtocolProcessor),
+    ],
+)
+def test_child_without_complete_protocol_warns_and_runs_normally(
+    mocker,
+    config,
+    processor_type,
+):
+    logger = mocker.patch("msmodelslim.processor.lossless.processor.get_logger").return_value
+    model = _RepeatedLinearModule()
+    processor = _processor(model, config)
+    request = _request(model)
+
+    processor.pre_run()
+    processor.process(request)
+    processor.post_run()
+
+    assert isinstance(processor.processor, processor_type)
+    assert processor.processor.events == ["pre_run", "process", "post_run"]
+    assert processor.result["passed"] is None
+    assert processor.result["skipped"]
+    assert processor.result["skip_reason"] == "processor_capability_missing"
+    logger.warning.assert_called_once()
 
 
 @pytest.mark.parametrize("adapter", [_AdapterWithoutForward(), _AdapterWithDefaultForward()])
 def test_adapter_without_generate_model_forward_warns_skips_check_and_runs_child(mocker, adapter):
-    logger = mocker.patch("msmodelslim.processor.container.lossless_check.get_logger").return_value
+    logger = mocker.patch("msmodelslim.processor.lossless.processor.get_logger").return_value
     model = _RepeatedLinearModule()
     processor = _processor(model, _FakeConfig(), adapter=adapter)
     context = LocalDictContext(enable_debug=True)
@@ -336,24 +432,15 @@ def test_adapter_without_generate_model_forward_warns_skips_check_and_runs_child
     assert model.forward_count == 1
     logger.warning.assert_called_once_with(
         "Lossless check skipped: model adapter %s does not implement generate_model_forward; "
-        "nested processors will run without input/output comparison",
+        "the processor will run normally",
         adapter.__class__.__name__,
     )
 
 
-def test_multiple_processors_process_forward_and_align_reverse_order():
+def test_multiple_processors_are_rejected_by_single_processor_contract():
     model = _RepeatedLinearModule()
-    processor = _processor(model, _FakeConfig(label="first"), _FakeConfig(label="second"))
-    processor.pre_run()
-
-    processor.process(_request(model))
-    processor.post_run()
-
-    events = model.lossless_events
-    assert events.index("first.process") < events.index("second.process")
-    assert events.index("second.align_structure") < events.index("first.align_structure")
-    assert events.index("second.align_request") < events.index("first.align_request")
-    assert processor.result["passed"]
+    with pytest.raises(SchemaValidateError):
+        _processor(model, _FakeConfig(label="first"), _FakeConfig(label="second"))
 
 
 def test_no_target_runs_one_forward_without_installing_hooks():
@@ -369,6 +456,19 @@ def test_no_target_runs_one_forward_without_installing_hooks():
     assert model.forward_count == 1
     assert len(model.linear._forward_pre_hooks) == pre_hooks
     assert len(model.linear._forward_hooks) == forward_hooks
+
+
+def test_target_path_is_resolved_again_after_processor_replaces_module():
+    model = _RepeatedLinearModule()
+    processor = _processor(model, _FakeConfig(fault="replace"))
+    processor.pre_run()
+    original_id = id(model.linear)
+
+    processor.process(_request(model))
+    processor.post_run()
+
+    assert id(model.linear) != original_id
+    assert processor.result["passed"] is True
 
 
 def test_repeated_invocations_and_nested_io_are_compared_independently():
@@ -428,7 +528,7 @@ def test_nonfinite_processed_output_has_distinct_reason_and_is_logged_before_fai
     mocker,
     fault,
 ):
-    logger = mocker.patch("msmodelslim.processor.container.lossless_check.get_logger").return_value
+    logger = mocker.patch("msmodelslim.processor.lossless.processor.get_logger").return_value
     model = _RepeatedLinearModule()
     processor = _processor(model, _FakeConfig(fault=fault))
     processor.pre_run()
@@ -440,12 +540,14 @@ def test_nonfinite_processed_output_has_distinct_reason_and_is_logged_before_fai
     assert anomaly["structure"] == "block.linear"
     assert anomaly["side"] == "output"
     assert anomaly["reason"] == "non_finite_value"
-    logger.error.assert_called_once()
-    message_template, *message_args = logger.error.call_args.args
-    message = message_template % tuple(message_args)
-    assert "reason=non_finite_value" in message
-    assert "structure=block.linear" in message
-    assert "side=output" in message
+    messages = [call.args[0] % tuple(call.args[1:]) for call in logger.error.call_args_list]
+    assert len(messages) == 3
+    assert "reason=non_finite_value" in messages[0]
+    assert "structure=block.linear" in messages[1]
+    assert "side=output" in messages[1]
+    assert "details:" in messages[2]
+    assert "reference_finite" in messages[2]
+    assert "processed_finite" in messages[2]
 
 
 def test_tensor_and_non_tensor_leaf_mismatch_has_distinct_reason():
@@ -533,162 +635,6 @@ def test_mixed_floating_dtype_is_rejected_before_tolerance_comparison():
     assert anomaly["processed_dtype"] == "torch.float32"
 
 
-def test_value_mismatch_log_names_metric_threshold_and_side(mocker):
-    logger = mocker.patch("msmodelslim.processor.container.lossless_check.get_logger").return_value
-    processor = _processor(_RepeatedLinearModule(), _FakeConfig())
-
-    with pytest.raises(UnexpectedError, match="value_mismatch"):
-        processor._compare_tree(
-            torch.zeros(4, dtype=torch.float32),
-            torch.ones(4, dtype=torch.float32),
-            request_name="block",
-            structure_name="block.linear",
-            side="input",
-            invocation=0,
-        )
-
-    message_template, *message_args = logger.error.call_args.args
-    message = message_template % tuple(message_args)
-    assert "side=input" in message
-    assert "metric_name=max_abs_diff" in message
-    assert "metric_value=1.0" in message
-    assert "threshold=" in message
-    assert "max_relative_diff=" in message
-    assert "normalized_rmse=" in message
-
-
-def test_floating_comparison_reports_named_distribution_metrics():
-    processor = _processor(_RepeatedLinearModule(), _FakeConfig())
-    reference = torch.tensor([1.0, 2.0, 3.0])
-    processed = reference + torch.tensor([1e-7, -1e-7, 0.0])
-
-    processor._compare_tree(
-        reference,
-        processed,
-        request_name="block",
-        structure_name="block.linear",
-        side="output",
-        invocation=0,
-    )
-
-    check = processor.result["checks"][0]
-    assert check["mean_abs_diff"] > 0
-    assert check["rmse"] > 0
-    assert check["reference_rms"] > 0
-    assert check["processed_rms"] > 0
-    assert 0 < check["normalized_rmse"] < 1
-
-
-def test_distribution_tolerance_accepts_accumulated_rounding_without_hiding_the_metric():
-    processor = _processor(_RepeatedLinearModule(), _FakeConfig())
-    reference = torch.linspace(-1.0, 1.0, 4096)
-    reference[0] = 0.0
-    processed = reference + 5e-7
-    processed[0] = 2e-6
-
-    processor._compare_tree(
-        reference,
-        processed,
-        request_name="block",
-        structure_name="block.linear",
-        side="output",
-        invocation=0,
-    )
-
-    check = processor.result["checks"][0]
-    assert check["passed"]
-    assert not check["elementwise_allclose"]
-    assert check["distribution_passed"]
-    assert check["comparison_mode"] == "distribution"
-
-
-def test_distribution_tolerance_accepts_bfloat16_accumulated_rounding():
-    processor = _processor(_RepeatedLinearModule(), _FakeConfig())
-    reference = torch.zeros(4096, dtype=torch.bfloat16)
-    reference[1::2] = 1
-    processed = reference.clone()
-    processed[::2] = 0.05
-
-    processor._compare_tree(
-        reference,
-        processed,
-        request_name="block",
-        structure_name="block.linear",
-        side="output",
-        invocation=0,
-    )
-
-    check = processor.result["checks"][0]
-    assert check["passed"]
-    assert not check["elementwise_allclose"]
-    assert check["distribution_passed"]
-    assert 0.04 < check["normalized_rmse"] < 0.06
-
-
-def test_distribution_tolerance_accepts_float32_deep_chain_rounding():
-    processor = _processor(_RepeatedLinearModule(), _FakeConfig())
-    reference = torch.zeros(4096)
-    reference[1::2] = 1
-    processed = reference.clone()
-    processed[::2] = 7e-6
-
-    processor._compare_tree(
-        reference,
-        processed,
-        request_name="block",
-        structure_name="block.linear",
-        side="output",
-        invocation=0,
-    )
-
-    check = processor.result["checks"][0]
-    assert check["passed"]
-    assert not check["elementwise_allclose"]
-    assert check["distribution_passed"]
-    assert check["normalized_rmse"] < check["threshold"]["normalized_rmse"]
-
-
-def test_distribution_tolerance_rejects_one_localized_material_error():
-    processor = _processor(_RepeatedLinearModule(), _FakeConfig())
-    reference = torch.linspace(-1.0, 1.0, 4096)
-    reference[0] = 0.0
-    processed = reference.clone()
-    processed[0] = 0.1
-
-    with pytest.raises(UnexpectedError, match="value_mismatch"):
-        processor._compare_tree(
-            reference,
-            processed,
-            request_name="block",
-            structure_name="block.linear",
-            side="output",
-            invocation=0,
-        )
-
-    anomaly = processor.result["anomalies"][0]
-    assert not anomaly["distribution_passed"]
-    assert anomaly["comparison_mode"] == "failed"
-
-
-def test_empty_floating_tensor_is_a_valid_comparison():
-    processor = _processor(_RepeatedLinearModule(), _FakeConfig())
-
-    processor._compare_tree(
-        torch.empty(0, 3),
-        torch.empty(0, 3),
-        request_name="block",
-        structure_name="block.linear",
-        side="output",
-        invocation=0,
-    )
-
-    check = processor.result["checks"][0]
-    assert check["passed"]
-    assert check["metric_value"] == 0.0
-    assert check["max_relative_diff"] == 0.0
-    assert check["normalized_rmse"] == 0.0
-
-
 def test_context_success_summary_is_serializable_and_contains_no_runtime_objects():
     model = _RepeatedLinearModule()
     processor = _processor(model, _FakeConfig())
@@ -713,12 +659,12 @@ def test_context_failure_summary_is_written_before_raise_and_is_serializable():
 
     with ContextManager(context):
         processor.pre_run()
-        with pytest.raises(UnexpectedError, match="value_mismatch"):
+        with pytest.raises(UnexpectedError, match="metric_threshold_exceeded"):
             processor.process(_request(model))
 
     result = context["lossless_check"].state["result"]
     assert not result["passed"]
-    assert result["anomalies"][0]["reason"] == "value_mismatch"
+    assert result["anomalies"][0]["reason"] == "metric_threshold_exceeded"
     _assert_summary_has_no_runtime_objects(result)
     json.dumps(result)
 
@@ -734,7 +680,9 @@ def test_context_no_target_summary_is_serializable_and_reports_zero_checks():
         processor.post_run()
 
     result = context["lossless_check"].state["result"]
-    assert result["passed"]
+    assert result["passed"] is None
+    assert result["skipped"]
+    assert result["skip_reason"] == "target_not_observed"
     assert not result["checked_targets"]
     assert result["total_checks"] == 0
     _assert_summary_has_no_runtime_objects(result)
@@ -786,6 +734,7 @@ def test_target_observed_in_any_request_is_not_reported_as_skipped(execute_order
     processor.post_run()
 
     assert processor.result["passed"]
+    assert not processor.result["skipped"]
     assert processor.result["checked_targets"] == ["block.linear"]
     assert not processor.result["skipped_targets"]
 
@@ -806,7 +755,7 @@ def test_theoretical_target_missing_from_model_has_distinct_reason():
 
 
 def test_target_not_exposed_by_adapter_is_reported_as_skipped_not_passed(mocker):
-    logger = mocker.patch("msmodelslim.processor.container.lossless_check.get_logger").return_value
+    logger = mocker.patch("msmodelslim.processor.lossless.processor.get_logger").return_value
     model = _RepeatedLinearModule()
     processor = _processor(
         model,
@@ -839,7 +788,8 @@ def test_out_of_scope_theoretical_target_does_not_fail_coverage():
 
     processor.post_run()
 
-    assert processor.result["passed"]
+    assert processor.result["passed"] is None
+    assert processor.result["skipped"]
     assert not processor.result["missing_targets"]
 
 
@@ -855,7 +805,8 @@ def test_out_of_scope_unexecuted_actual_target_does_not_fail_coverage():
     processor.process(_request(model, execute=False))
     processor.post_run()
 
-    assert processor.result["passed"]
+    assert processor.result["passed"] is None
+    assert processor.result["skipped"]
     assert not processor.result["checked_targets"]
     assert model.forward_count == 1
 
@@ -871,7 +822,7 @@ def test_prepare_failure_is_propagated():
 def test_distributed_execution_is_rejected(monkeypatch):
     model = _RepeatedLinearModule()
     processor = _processor(model, _FakeConfig())
-    monkeypatch.setattr("msmodelslim.processor.container.lossless_check.dist.is_initialized", lambda: True)
+    monkeypatch.setattr("msmodelslim.processor.lossless.processor.dist.is_initialized", lambda: True)
 
     with pytest.raises(SchemaValidateError, match="distributed"):
         processor.pre_run()
@@ -939,7 +890,7 @@ def test_multimodal_generated_runner_reports_processed_input_mismatch_and_cleans
             anomaly = processor.result["anomalies"][0]
             assert anomaly["structure"] == "multimodal.block.linear"
             assert anomaly["side"] == "input"
-            assert anomaly["reason"] == "value_mismatch"
+            assert anomaly["reason"] == "metric_threshold_exceeded"
             assert processor.active_capture_count == 0
     finally:
         clear_cache(KEY_DATA_LOADER)

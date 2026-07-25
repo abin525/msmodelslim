@@ -30,12 +30,12 @@ from torch import nn
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoProcessorConfig, AutoSessionProcessor
-from msmodelslim.processor.container import lossless_check as lossless_check_module
-from msmodelslim.processor.container.lossless_check import LosslessCheckProcessor, LosslessCheckProcessorConfig
-from msmodelslim.processor.container.lossless_protocol import LosslessCheckTarget, StructureIORecord
+from msmodelslim.processor.lossless import processor as lossless_check_module
+from msmodelslim.processor.lossless.processor import LosslessCheckProcessor, LosslessCheckProcessorConfig
+from msmodelslim.processor.lossless.protocol import LosslessCheckTarget, StructureIORecord
 from msmodelslim.processor.quarot.offline_quarot.quarot import QuaRotProcessor, QuaRotProcessorConfig
 from msmodelslim.processor.quarot.offline_quarot.quarot_interface import QuaRotInterface
-from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 
 
 ROTATION = torch.tensor([[0.0, -1.0], [1.0, 0.0]])
@@ -103,7 +103,9 @@ class _TestRotateSession:
         self.targets = tuple(
             LosslessCheckTarget(
                 name=f"{request.name}.{name}" if request.name and name else request.name or name,
-                module=module,
+                path=f"{request.name}.{name}" if request.name and name else request.name or name,
+                decoder=request.name,
+                structure_type=module.__class__.__name__,
             )
             for name, module in request.module.named_modules()
             if isinstance(module, nn.Linear)
@@ -116,8 +118,9 @@ class _TestRotateSession:
         for target in self.targets:
             if target.name in self.processor.processed_targets:
                 continue
+            module = request.module.get_submodule(target.relative_path(request.name))
             with torch.no_grad():
-                target.module.weight.copy_(ROTATION.T @ target.module.weight @ ROTATION)
+                module.weight.copy_(ROTATION.T @ module.weight @ ROTATION)
             self.processor.processed_targets.add(target.name)
         request.outputs = None
 
@@ -174,7 +177,9 @@ class _TestOutputScaleSession:
         self.targets = tuple(
             LosslessCheckTarget(
                 name=f"{request.name}.{name}" if request.name and name else request.name or name,
-                module=module,
+                path=f"{request.name}.{name}" if request.name and name else request.name or name,
+                decoder=request.name,
+                structure_type=module.__class__.__name__,
             )
             for name, module in request.module.named_modules()
             if isinstance(module, nn.Linear)
@@ -187,10 +192,11 @@ class _TestOutputScaleSession:
         for target in self.targets:
             if target.name in self.processor.processed_targets:
                 continue
+            module = request.module.get_submodule(target.relative_path(request.name))
             with torch.no_grad():
-                target.module.weight.mul_(self.processor.config.scale)
-                if target.module.bias is not None:
-                    target.module.bias.mul_(self.processor.config.scale)
+                module.weight.mul_(self.processor.config.scale)
+                if module.bias is not None:
+                    module.bias.mul_(self.processor.config.scale)
             self.processor.processed_targets.add(target.name)
 
     def align_structure_io(self, target, reference, processed):
@@ -359,34 +365,26 @@ def test_g0_3_norm_bake_right_and_left_share_one_correct_comparison_space():
     assert torch.allclose(aligned_reference.output, aligned_processed.output, atol=1e-6, rtol=1e-6)
 
 
-def test_quarot_and_second_protocol_process_forward_and_align_reverse_order():
-    model = _TinyModel()
-    processor = LosslessCheckProcessor(
-        model,
+def test_two_protocol_processors_are_rejected_by_single_processor_contract():
+    with pytest.raises(SchemaValidateError):
         LosslessCheckProcessorConfig(
             configs=[
                 _TestRotateProcessorConfig(),
                 _TestOutputScaleProcessorConfig(scale=3.0),
             ]
-        ),
-        _ForwardCapableAdapter(),
-    )
-    processor.pre_run()
-    reference_hidden = torch.tensor([[0.75, -1.25]])
-    request = BatchProcessRequest(
-        name="layers.0",
-        module=model.layers[0],
-        datas=[((reference_hidden @ ROTATION,), {})],
-        outputs=None,
-    )
+        )
 
-    processor.process(request)
-    processor.post_run()
 
-    reference_model = _TinyModel()
-    expected = reference_model.layers[0](reference_hidden) @ ROTATION * 3.0
-    assert processor.result["passed"]
-    assert torch.allclose(request.outputs[0], expected)
+def test_quarot_theoretical_rotation_plan_is_frozen_independently():
+    model = _FuseBakeModel()
+    processor = QuaRotProcessor(model, QuaRotProcessorConfig(), _FuseBakeAdapter())
+    processor.prepare_lossless_check()
+    expected = processor._lossless_rotate_commands[0].rot.detach().clone()
+
+    processor.rotate_commands[0].rot.zero_()
+
+    assert torch.equal(processor._lossless_rotate_commands[0].rot, expected)
+    assert not torch.equal(processor.rotate_commands[0].rot, expected)
 
 
 def test_generic_container_has_no_model_specific_structure_or_forward_knowledge():

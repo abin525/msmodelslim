@@ -30,7 +30,7 @@ from msmodelslim.core.base.protocol import BatchProcessRequest, DataUnit
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.runner.generated_runner import KEY_DATA_LOADER, GeneratedRunner
 from msmodelslim.model.qwen3.model_adapter import Qwen3ModelAdapter
-from msmodelslim.processor.container.lossless_check import (
+from msmodelslim.processor.lossless.processor import (
     LosslessCheckProcessor,
     LosslessCheckProcessorConfig,
 )
@@ -161,7 +161,7 @@ def _build(model, adapter):
 
 def _run(processor, adapter, model, *, remove_command=None):
     processor.pre_run()
-    quarot = processor.processors[0]
+    quarot = processor.processor
     if remove_command is not None:
         quarot.rotate_commands = [command for command in quarot.rotate_commands if command.target != remove_command]
 
@@ -187,7 +187,7 @@ def _run(processor, adapter, model, *, remove_command=None):
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
-def test_qwen3_tiny_checks_existing_adapter_requests_and_reports_unexposed_head(dtype):
+def test_qwen3_tiny_checks_existing_adapter_requests_and_reports_unexposed_global_targets(dtype):
     torch.manual_seed(7)
     model = _TinyQwen3().to(dtype=dtype)
     adapter = _build_tiny_qwen3_adapter(model)
@@ -199,7 +199,10 @@ def test_qwen3_tiny_checks_existing_adapter_requests_and_reports_unexposed_head(
     assert processor.result["passed"] is None
     assert processor.result["skipped"]
     assert processor.result["skip_reason"] == "target_not_observed"
-    assert processor.result["skipped_targets"] == ["lm_head"]
+    assert processor.result["skipped_targets"] == [
+        "lm_head",
+        "model.embed_tokens",
+    ]
     assert "model.layers.0.self_attn.q_proj" in checked
     assert "model.layers.1.mlp.down_proj" in checked
     assert "lm_head" not in checked
@@ -223,7 +226,7 @@ def test_qwen3_tiny_deleted_real_right_command_fails_at_q_proj_output():
     anomaly = processor.result["anomalies"][0]
     assert anomaly["structure"] == "model.layers.0.self_attn.q_proj"
     assert anomaly["side"] == "output"
-    assert anomaly["reason"] == "value_mismatch"
+    assert anomaly["reason"] == "metric_threshold_exceeded"
 
 
 def test_lossless_check_rejects_online_quarot_before_processing_data():
@@ -274,7 +277,10 @@ def test_qwen3_two_samples_run_through_standard_dataset_and_generated_runner(
             if check["structure"] == "model.layers.0.self_attn.q_proj" and check["side"] == "input"
         ]
         assert processor.result["passed"] is None
-        assert processor.result["skipped_targets"] == ["lm_head"]
+        assert processor.result["skipped_targets"] == [
+            "lm_head",
+            "model.embed_tokens",
+        ]
         assert {check["invocation"] for check in q_proj_checks} == {0, 1}
         assert adapter.dataset_calls == [(((1, 3, 5, 7), (2, 4, 6, 8)), DeviceType.CPU)]
         assert adapter.kv_cache_calls == [False]

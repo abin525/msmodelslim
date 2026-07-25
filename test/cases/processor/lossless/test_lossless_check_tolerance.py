@@ -22,7 +22,7 @@ See the Mulan PSL v2 for more details.
 import pytest
 import torch
 
-from msmodelslim.processor.container.lossless_check import (
+from msmodelslim.processor.lossless.metrics.builtins import (
     _infer_tolerance,
     _max_relative_diff,
 )

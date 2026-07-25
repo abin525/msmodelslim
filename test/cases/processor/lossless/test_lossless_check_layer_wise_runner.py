@@ -30,7 +30,7 @@ from msmodelslim.core.const import DeviceType
 from msmodelslim.core.runner.generated_runner import KEY_DATA_LOADER
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
 from msmodelslim.model.deepseek_v3.model_adapter import DeepSeekV3ModelAdapter
-from msmodelslim.processor.container.lossless_check import (
+from msmodelslim.processor.lossless.processor import (
     LosslessCheckProcessor,
     LosslessCheckProcessorConfig,
 )
@@ -196,7 +196,7 @@ def _run_layer_wise(num_hidden_layers):
 
 
 @pytest.mark.parametrize("num_hidden_layers", [1, 2])
-def test_layer_wise_runner_checks_adapter_requests_reports_unexposed_head_and_offloads(
+def test_layer_wise_runner_reports_unexposed_global_targets_and_offloads(
     num_hidden_layers,
 ):
     model, _adapter, processor = _run_layer_wise(num_hidden_layers)
@@ -206,9 +206,13 @@ def test_layer_wise_runner_checks_adapter_requests_reports_unexposed_head_and_of
     assert processor.result["skipped"]
     assert processor.result["skip_reason"] == "target_not_observed"
     assert not processor.result["missing_targets"]
-    assert processor.result["skipped_targets"] == ["lm_head"]
+    assert processor.result["skipped_targets"] == [
+        "lm_head",
+        "model.embed_tokens",
+    ]
     assert "model.layers.0.q_proj" in checked
     assert f"model.layers.{num_hidden_layers - 1}.o_proj" in checked
     assert "lm_head" not in checked
+    assert "model.embed_tokens" not in checked
     assert len(model.model.layers) == num_hidden_layers
     assert all(next(layer.parameters()).device.type == "meta" for layer in model.model.layers)

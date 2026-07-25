@@ -27,4 +27,4 @@ __all__ = [
 ]
 
 from .group import GroupProcessor, GroupProcessorConfig
-from .lossless_check import LosslessCheckProcessor, LosslessCheckProcessorConfig
+from ..lossless import LosslessCheckProcessor, LosslessCheckProcessorConfig

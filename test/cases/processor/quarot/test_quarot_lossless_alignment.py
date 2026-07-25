@@ -26,9 +26,17 @@ import torch
 from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
-from msmodelslim.processor.container.lossless_protocol import StructureIORecord
-from msmodelslim.processor.quarot.offline_quarot.quarot_interface import RotSide, RotateCommand
-from msmodelslim.processor.quarot.offline_quarot.quarot_lossless import QuaRotLosslessCheckSession
+from msmodelslim.processor.lossless.protocol import StructureIORecord
+from msmodelslim.processor.quarot.offline_quarot.quarot_interface import (
+    RotSide,
+    RotateCommand,
+)
+from msmodelslim.processor.quarot.offline_quarot.quarot_lossless import (
+    QuaRotLosslessCheckSession,
+)
+from msmodelslim.processor.quarot.offline_quarot.quarot_lossless import (
+    _align_baked_tree,
+)
 
 
 R90 = torch.tensor([[0.0, -1.0], [1.0, 0.0]])
@@ -69,13 +77,18 @@ def _session(
     model = model or _Model()
     processor = SimpleNamespace(
         model=model,
+        _lossless_pre_run_commands=[],
         _lossless_rotate_commands=list(theoretical_commands),
         rotate_commands=list(theoretical_commands if execution_commands is None else execution_commands),
+        _lossless_pre_run_fused_map={},
         _lossless_fused_map=dict(fused_map or {}),
         fused_map=dict(fused_map or {}),
+        _lossless_pre_run_bake_names=[],
         _lossless_bake_names=list(bake_names),
         bake_names=list(bake_names),
         _lossless_global_rotation=global_rotation,
+        _pending_lossless_pre_run_targets=set(),
+        _apply_deferred_pre_run=lambda: None,
     )
     request = BatchProcessRequest("block", model.block, [((torch.zeros(1, 2),), {})], None)
     return QuaRotLosslessCheckSession(processor, request)
@@ -85,7 +98,13 @@ def _record(args, output):
     return StructureIORecord("block", "block.linear", 0, (args,), {}, output)
 
 
-def _align(session, reference_input, processed_input, reference_output=None, processed_output=None):
+def _align(
+    session,
+    reference_input,
+    processed_input,
+    reference_output=None,
+    processed_output=None,
+):
     target = next(target for target in session.targets if target.name == "block.linear")
     if reference_output is None:
         reference_output = torch.zeros_like(reference_input)
@@ -212,16 +231,57 @@ def test_bake_mean_aligns_both_outputs_to_zero_mean_common_space():
     assert torch.allclose(reference.output, processed.output)
 
 
-def test_global_embedding_rotation_restores_request_data_but_leaves_incompatible_logits():
+def test_global_embedding_rotation_restores_request_data_but_leaves_divisible_logits():
     session = _session(global_rotation=R90)
     reference_hidden = torch.tensor([[0.5, -2.0]])
     processed_hidden = reference_hidden @ R90
     restored = session.restore_request_datas([((processed_hidden,), {})])
-    logits = torch.randn(1, 7)
+    logits = torch.randn(1, 8)
     reference_logits, processed_logits = session.align_request_outputs(logits, logits.clone())
 
     assert torch.allclose(restored[0][0][0], reference_hidden)
     assert torch.equal(reference_logits, processed_logits)
+
+
+def test_global_embedding_rotation_restores_nested_multimodal_outputs():
+    session = _session(global_rotation=R90)
+    reference_main = torch.tensor([[0.5, -2.0]])
+    reference_deepstack = [
+        torch.tensor([[1.5, 0.25]]),
+        torch.tensor([[-0.75, 3.0]]),
+    ]
+    divisible_logits = torch.randn(1, 8)
+    processed = (
+        reference_main @ R90,
+        [hidden @ R90 for hidden in reference_deepstack],
+        divisible_logits.clone(),
+    )
+
+    _, aligned = session.align_request_outputs(
+        (reference_main, reference_deepstack, divisible_logits),
+        processed,
+    )
+
+    assert torch.allclose(aligned[0], reference_main)
+    assert torch.allclose(aligned[1][0], reference_deepstack[0])
+    assert torch.allclose(aligned[1][1], reference_deepstack[1])
+    assert torch.equal(aligned[2], divisible_logits)
+
+
+def test_global_embedding_rotation_recurses_through_mapping_and_ignores_scalar():
+    session = _session(global_rotation=R90)
+    reference_hidden = torch.tensor([[0.5, -2.0]])
+    scalar = torch.tensor(1.0)
+
+    restored = session.restore_request_datas(
+        {
+            "nested": {"hidden_states": [reference_hidden @ R90]},
+            "loss": scalar,
+        }
+    )
+
+    assert torch.allclose(restored["nested"]["hidden_states"][0], reference_hidden)
+    assert torch.equal(restored["loss"], scalar)
 
 
 def test_theoretical_command_still_exposes_missing_execution_as_mismatch():
@@ -232,3 +292,25 @@ def test_theoretical_command_still_exposes_missing_execution_as_mismatch():
     reference, processed = _align(session, reference_input, reference_input.clone())
 
     assert not torch.allclose(reference.args[0], processed.args[0])
+
+
+def test_rotation_dimension_mismatch_is_not_silently_ignored():
+    command = RotateCommand("block.linear", R90, RotSide.RIGHT)
+    session = _session(theoretical_commands=[command])
+    reference_input = torch.ones(1, 3)
+
+    with pytest.raises(ValueError, match="hidden dim"):
+        _align(session, reference_input, reference_input.clone())
+
+
+@pytest.mark.parametrize(
+    ("reference", "processed"),
+    [
+        ((torch.ones(1),), (torch.ones(1), torch.ones(1))),
+        ([torch.ones(1)], [torch.ones(1), torch.ones(1)]),
+        ({"left": torch.ones(1)}, {"right": torch.ones(1)}),
+    ],
+)
+def test_baked_tree_structure_mismatch_is_not_truncated(reference, processed):
+    with pytest.raises(ValueError, match="structure"):
+        _align_baked_tree(reference, processed)

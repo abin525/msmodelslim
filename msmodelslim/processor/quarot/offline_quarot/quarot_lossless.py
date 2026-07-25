@@ -20,13 +20,16 @@ See the Mulan PSL v2 for more details.
 """
 
 from dataclasses import replace
-from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import torch
 from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
-from msmodelslim.processor.container.lossless_protocol import LosslessCheckTarget, StructureIORecord
+from msmodelslim.processor.lossless.protocol import (
+    LosslessCheckTarget,
+    StructureIORecord,
+)
 from .lossless_alignment import align_baked_mean_output
 from .quarot_interface import RotSide, RotateCommand
 
@@ -40,15 +43,44 @@ class QuaRotLosslessCheckSession:
         self.scope_modules = _get_scope_modules(request)
         self.scope_names = tuple(self.scope_modules)
         self.targets = tuple(
-            LosslessCheckTarget(name=name, module=module)
+            LosslessCheckTarget(
+                name=name,
+                path=name,
+                decoder=request.name,
+                structure_type=module.__class__.__name__,
+            )
             for name, module in self.scope_modules.items()
             if isinstance(module, nn.Linear)
         )
-        self.theoretical_commands = _select_commands(processor._lossless_rotate_commands, self.scope_names)
+        self.theoretical_pre_run_commands = _select_commands(
+            processor._lossless_pre_run_commands,
+            self.scope_names,
+        )
+        self.theoretical_commands = self.theoretical_pre_run_commands + _select_commands(
+            processor._lossless_rotate_commands,
+            self.scope_names,
+        )
         self.execution_commands = _select_commands(processor.rotate_commands, self.scope_names)
-        self.theoretical_fused_map = _select_fused_map(processor._lossless_fused_map, self.scope_names)
+        self.theoretical_pre_run_fused_map = _select_fused_map(
+            processor._lossless_pre_run_fused_map,
+            self.scope_names,
+        )
+        self.theoretical_fused_map = _merge_fused_maps(
+            self.theoretical_pre_run_fused_map,
+            _select_fused_map(
+                processor._lossless_fused_map,
+                self.scope_names,
+            ),
+        )
         self.execution_fused_map = _select_fused_map(processor.fused_map, self.scope_names)
-        self.theoretical_bake_names = _select_names(processor._lossless_bake_names, self.scope_names)
+        self.theoretical_pre_run_bake_names = _select_names(
+            processor._lossless_pre_run_bake_names,
+            self.scope_names,
+        )
+        self.theoretical_bake_names = self.theoretical_pre_run_bake_names + _select_names(
+            processor._lossless_bake_names,
+            self.scope_names,
+        )
         self.execution_bake_names = _select_names(processor.bake_names, self.scope_names)
         self._norm_affines = _capture_norm_affines(processor.model, self.theoretical_fused_map)
         self._closed = False
@@ -57,11 +89,22 @@ class QuaRotLosslessCheckSession:
         rotation = self.processor._lossless_global_rotation
         if rotation is None:
             return datas
-        return _map_hidden_state(datas, lambda tensor: _inverse_rotation(tensor, rotation))
+        return _map_hidden_state(
+            datas,
+            lambda tensor: _inverse_rotation_if_compatible(tensor, rotation),
+        )
 
     def process(self, request: BatchProcessRequest) -> None:
         if self._closed:
             raise RuntimeError("QuaRot lossless-check session is already closed")
+        self.processor._apply_deferred_pre_run()
+        self.processor._pending_lossless_pre_run_targets.difference_update(
+            _operation_targets(
+                self.theoretical_pre_run_fused_map,
+                self.theoretical_pre_run_bake_names,
+                self.theoretical_pre_run_commands,
+            )
+        )
         self.processor._fuse_norm(self.execution_fused_map)
         self.processor._bake_mean(self.execution_bake_names)
         self.processor._rotate(self.execution_commands)
@@ -75,7 +118,7 @@ class QuaRotLosslessCheckSession:
         target: LosslessCheckTarget,
         reference: StructureIORecord,
         processed: StructureIORecord,
-    ) -> tuple[StructureIORecord, StructureIORecord]:
+    ) -> Tuple[StructureIORecord, StructureIORecord]:
         commands = [command for command in self.theoretical_commands if command.target == target.name]
         right_commands = [command for command in commands if command.side == RotSide.RIGHT]
         left_commands = [command for command in commands if command.side == RotSide.LEFT]
@@ -125,11 +168,14 @@ class QuaRotLosslessCheckSession:
             ),
         )
 
-    def align_request_outputs(self, reference: Any, processed: Any) -> tuple[Any, Any]:
+    def align_request_outputs(self, reference: Any, processed: Any) -> Tuple[Any, Any]:
         rotation = self.processor._lossless_global_rotation
         if rotation is None:
             return reference, processed
-        return reference, _map_hidden_state(processed, lambda tensor: _inverse_rotation(tensor, rotation))
+        return reference, _map_hidden_state(
+            processed,
+            lambda tensor: _inverse_rotation_if_exact_hidden_state(tensor, rotation),
+        )
 
     def close(self) -> None:
         self._norm_affines.clear()
@@ -167,8 +213,30 @@ def _select_names(names: Iterable[str], scope_names: Sequence[str]) -> List[str]
     return [name for name in names if name in scope]
 
 
+def _merge_fused_maps(*mappings: Mapping[Any, Any]) -> Dict[Any, Any]:
+    merged = {}
+    for mapping in mappings:
+        merged.update(mapping)
+    return merged
+
+
+def _operation_targets(
+    fused_map: Mapping[Any, Any],
+    bake_names: Iterable[str],
+    commands: Iterable[RotateCommand],
+):
+    targets = set(bake_names)
+    targets.update(command.target for command in commands)
+    for value in fused_map.values():
+        if isinstance(value, (list, tuple)):
+            targets.update(value)
+        else:
+            targets.add(value)
+    return targets
+
+
 def _capture_norm_affines(model: nn.Module, fused_map: Mapping[Any, Any]):
-    affines: Dict[str, List[Tuple[torch.Tensor, torch.Tensor | None]]] = {}
+    affines: Dict[str, List[Tuple[torch.Tensor, Optional[torch.Tensor]]]] = {}
     for source, targets in fused_map.items():
         source_names = list(source) if isinstance(source, (list, tuple)) else [source]
         norms = [model.get_submodule(name) for name in source_names]
@@ -183,7 +251,11 @@ def _capture_norm_affines(model: nn.Module, fused_map: Mapping[Any, Any]):
     return affines
 
 
-def _restore_norm_affine(tensor: torch.Tensor, gamma: torch.Tensor, beta: torch.Tensor | None):
+def _restore_norm_affine(
+    tensor: torch.Tensor,
+    gamma: torch.Tensor,
+    beta: Optional[torch.Tensor],
+):
     gamma = gamma.to(device=tensor.device, dtype=tensor.dtype)
     restored = tensor * gamma
     if beta is not None:
@@ -215,36 +287,45 @@ def _as_rotation_tensor(rotation: Any, tensor: torch.Tensor) -> torch.Tensor:
 
 
 def _map_hidden_state(value: Any, transform):
+    if isinstance(value, torch.Tensor):
+        if value.is_floating_point() and value.ndim > 0:
+            return transform(value)
+        return value
     if isinstance(value, list):
         return [_map_hidden_state(item, transform) for item in value]
     if isinstance(value, tuple):
-        if value and isinstance(value[0], torch.Tensor) and value[0].is_floating_point():
-            return (_safe_transform(value[0], transform),) + tuple(value[1:])
         return tuple(_map_hidden_state(item, transform) for item in value)
     if isinstance(value, dict):
-        mapped = dict(value)
-        if isinstance(mapped.get("hidden_states"), torch.Tensor):
-            mapped["hidden_states"] = _safe_transform(mapped["hidden_states"], transform)
-        return mapped
-    if isinstance(value, torch.Tensor) and value.is_floating_point():
-        return _safe_transform(value, transform)
+        return {key: _map_hidden_state(item, transform) for key, item in value.items()}
     return value
 
 
-def _safe_transform(tensor: torch.Tensor, transform):
-    try:
-        return transform(tensor)
-    except ValueError:
+def _inverse_rotation_if_compatible(tensor: torch.Tensor, rotation: Any) -> torch.Tensor:
+    matrix = _rotation_tensor(rotation, tensor)
+    processed_dim = matrix.shape[1]
+    compatible = tensor.shape[-1] == processed_dim or (
+        matrix.shape[0] == matrix.shape[1] and tensor.shape[-1] % processed_dim == 0
+    )
+    if not compatible:
         return tensor
+    return _inverse_rotation(tensor, rotation)
 
 
-def _map_last_dim(value: Any, transform, expected_dim: int | None = None):
+def _inverse_rotation_if_exact_hidden_state(tensor: torch.Tensor, rotation: Any) -> torch.Tensor:
+    matrix = _rotation_tensor(rotation, tensor)
+    if tensor.shape[-1] != matrix.shape[1]:
+        return tensor
+    return _inverse_rotation(tensor, rotation)
+
+
+def _map_last_dim(
+    value: Any,
+    transform,
+    expected_dim: Optional[int] = None,
+):
     if isinstance(value, torch.Tensor):
         if value.is_floating_point() and (expected_dim is None or value.shape[-1] == expected_dim):
-            try:
-                return transform(value)
-            except ValueError:
-                return value
+            return transform(value)
         return value
     if isinstance(value, tuple):
         return tuple(_map_last_dim(item, transform, expected_dim) for item in value)
@@ -259,14 +340,25 @@ def _align_baked_tree(reference: Any, processed: Any):
     if isinstance(reference, torch.Tensor) and isinstance(processed, torch.Tensor):
         return align_baked_mean_output(reference, processed)
     if isinstance(reference, tuple) and isinstance(processed, tuple):
+        if len(reference) != len(processed):
+            raise ValueError("Baked output tuple structure does not match")
         pairs = [_align_baked_tree(left, right) for left, right in zip(reference, processed)]
         return tuple(pair[0] for pair in pairs), tuple(pair[1] for pair in pairs)
     if isinstance(reference, list) and isinstance(processed, list):
+        if len(reference) != len(processed):
+            raise ValueError("Baked output list structure does not match")
         pairs = [_align_baked_tree(left, right) for left, right in zip(reference, processed)]
         return [pair[0] for pair in pairs], [pair[1] for pair in pairs]
     if isinstance(reference, dict) and isinstance(processed, dict):
+        if reference.keys() != processed.keys():
+            raise ValueError("Baked output mapping structure does not match")
         pairs = {key: _align_baked_tree(reference[key], processed[key]) for key in reference}
         return {key: pair[0] for key, pair in pairs.items()}, {key: pair[1] for key, pair in pairs.items()}
+    if isinstance(reference, (torch.Tensor, tuple, list, dict)) or isinstance(
+        processed,
+        (torch.Tensor, tuple, list, dict),
+    ):
+        raise ValueError("Baked output structure types do not match")
     return reference, processed
 
 

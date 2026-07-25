@@ -89,9 +89,8 @@ from .base import AutoProcessorConfig
 from .container import (
     GroupProcessorConfig,
     GroupProcessor,
-    LosslessCheckProcessorConfig,
-    LosslessCheckProcessor,
 )
+from .lossless import LosslessCheckProcessorConfig, LosslessCheckProcessor
 from .memory.load import LoadProcessorConfig, LoadProcessor
 from .quant.attention import DynamicCacheProcessorConfig, DynamicCacheQuantProcessor
 from .quant.autoround import AutoroundQuantProcessor

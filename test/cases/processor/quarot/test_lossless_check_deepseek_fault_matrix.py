@@ -28,7 +28,7 @@ from torch import nn
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.context import ContextManager, LocalDictContext
 from msmodelslim.model.deepseek_v3.model_adapter import DeepSeekV3ModelAdapter
-from msmodelslim.processor.container.lossless_check import (
+from msmodelslim.processor.lossless.processor import (
     LosslessCheckProcessor,
     LosslessCheckProcessorConfig,
 )
@@ -252,7 +252,7 @@ def _run_lockstep(
     append_missing_target=None,
 ):
     if remove_pre_run_target is not None:
-        quarot = processor.processors[0]
+        quarot = processor.processor
         quarot.prepare_lossless_check()
         removed = 0
         for pair in quarot._pre_run_pairs:
@@ -261,7 +261,7 @@ def _run_lockstep(
         assert removed == 1
     processor.pre_run()
     if remove_target is not None:
-        quarot = processor.processors[0]
+        quarot = processor.processor
         removed = [
             command
             for command in quarot.rotate_commands
@@ -274,7 +274,7 @@ def _run_lockstep(
             if not (command.target == remove_target and command.side == remove_side)
         ]
     if remove_fused_target is not None:
-        quarot = processor.processors[0]
+        quarot = processor.processor
         updated_map = {}
         removed = 0
         for source, targets in quarot.fused_map.items():
@@ -290,7 +290,7 @@ def _run_lockstep(
         assert removed == 1
         quarot.fused_map = updated_map
     if append_missing_target is not None:
-        quarot = processor.processors[0]
+        quarot = processor.processor
         quarot.rotate_commands.append(
             RotateCommand(
                 target=append_missing_target,
@@ -349,7 +349,11 @@ def test_production_deepseek_map_full_configuration_covers_dense_moe_mtp_and_bot
     assert processor.result["passed"] is None
     assert processor.result["skipped"]
     assert processor.result["skip_reason"] == "target_not_observed"
-    assert processor.result["skipped_targets"] == ["lm_head", "model.layers.2.eh_proj"]
+    assert processor.result["skipped_targets"] == [
+        "lm_head",
+        "model.embed_tokens",
+        "model.layers.2.eh_proj",
+    ]
     assert not processor.result["missing_targets"]
     assert "model.layers.0.mlp.gate_proj" in checked
     assert "model.layers.1.mlp.gate" in checked
@@ -369,133 +373,133 @@ def test_production_deepseek_map_full_configuration_covers_dense_moe_mtp_and_bot
             RotSide.RIGHT,
             "model.layers.0.self_attn.q_a_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.self_attn.q_a_proj",
             RotSide.LEFT,
             "model.layers.0.self_attn.q_a_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.self_attn.q_b_proj",
             RotSide.RIGHT,
             "model.layers.0.self_attn.q_b_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.self_attn.kv_a_proj_with_mqa",
             RotSide.RIGHT,
             "model.layers.0.self_attn.kv_a_proj_with_mqa",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.self_attn.kv_a_proj_with_mqa",
             RotSide.LEFT,
             "model.layers.0.self_attn.kv_a_proj_with_mqa",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.self_attn.kv_b_proj",
             RotSide.RIGHT,
             "model.layers.0.self_attn.kv_b_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.self_attn.kv_b_proj",
             RotSide.LEFT,
             "model.layers.0.self_attn.kv_b_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.self_attn.o_proj",
             RotSide.RIGHT,
             "model.layers.0.self_attn.o_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.self_attn.o_proj",
             RotSide.LEFT,
             "model.layers.0.self_attn.o_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.mlp.gate_proj",
             RotSide.RIGHT,
             "model.layers.0.mlp.gate_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.mlp.up_proj",
             RotSide.RIGHT,
             "model.layers.0.mlp.up_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.0.mlp.down_proj",
             RotSide.LEFT,
             "model.layers.0.mlp.down_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.1.mlp.gate",
             RotSide.RIGHT,
             "model.layers.1.mlp.gate",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.1.mlp.experts.0.gate_proj",
             RotSide.RIGHT,
             "model.layers.1.mlp.experts.0.gate_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.1.mlp.experts.0.down_proj",
             RotSide.LEFT,
             "model.layers.1.mlp.experts.0.down_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.1.mlp.experts.1.up_proj",
             RotSide.RIGHT,
             "model.layers.1.mlp.experts.1.up_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.1.mlp.shared_experts.up_proj",
             RotSide.RIGHT,
             "model.layers.1.mlp.shared_experts.up_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.1.mlp.shared_experts.down_proj",
             RotSide.LEFT,
             "model.layers.1.mlp.shared_experts.down_proj",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
         (
             "model.layers.2.shared_head.head",
             RotSide.RIGHT,
             "model.layers.2.shared_head.head",
             "output",
-            "value_mismatch",
+            "metric_threshold_exceeded",
         ),
     ],
 )
@@ -571,7 +575,7 @@ def test_deleted_norm_fusion_reports_exact_first_causal_structure(target, expect
     anomaly = processor.result["anomalies"][0]
     assert anomaly["structure"] == target
     assert anomaly["side"] == expected_side
-    assert anomaly["reason"] == "value_mismatch"
+    assert anomaly["reason"] == "metric_threshold_exceeded"
 
 
 @pytest.mark.parametrize("seed", [31, 37, 41])
@@ -619,7 +623,11 @@ def test_full_configuration_twenty_independent_rounds_release_runtime_state():
         assert result == processor.result
         assert result["passed"] is None
         assert result["skipped"]
-        assert result["skipped_targets"] == ["lm_head", "model.layers.2.eh_proj"]
+        assert result["skipped_targets"] == [
+            "lm_head",
+            "model.embed_tokens",
+            "model.layers.2.eh_proj",
+        ]
         assert result["anomalies"] == []
         assert result["missing_targets"] == []
         assert processor.active_capture_count == 0

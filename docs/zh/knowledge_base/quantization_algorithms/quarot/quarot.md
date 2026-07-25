@@ -180,87 +180,149 @@ spec:
 | down_proj_online_layers | 指定使用在线旋转的down层 | `array[int]` | 用于指定哪些层的down_proj使用在线旋转，类型为由层索引组成的列表        | `[]`       |
 | export_extra_info       | 是否导出全局旋转信息     | `bool`       | 为 True 时注入相应 HookIR；若使用 ascend_v1_saver，会在量化权重路径下生成 optional 目录保存额外 safetensors（含 QuaRot 全局旋转矩阵），并在 quant_model_description.json 中追加描述字段；为 False 则不导出 | `True`     |
 
-### 离线自检配置
+### 无损自检
 
-QuaRot离线自检通过通用`lossless_check`容器运行。容器使用项目标准数据集和
-模型Adapter已有的逐层请求，在同一请求内依次执行处理前前向、QuaRot处理、
-处理后前向、语义对齐和比较。比较完成后立即释放激活与Hook，不累积整网hidden states。
+QuaRot通过通用`lossless_check`容器完成处理前后自动自检。容器只包装一个子Processor，
+在同一Adapter请求内执行参考前向、子Processor处理、处理后前向、语义对齐和指标比较。
+比较完成后立即释放激活、Hook和Session，不累积整网hidden states。
 
 自检不是data-free流程。输入必须经过数据集加载、Adapter的`handle_dataset`和
-`generate_model_forward`，容器不会自行构造token、图像、音频或hidden states。
-模型整网forward、MTP预处理、输出头和其他特殊前向边界均由Adapter负责，
-自检容器不会修改模型Adapter，也不会合成额外的模型前向请求。Adapter未实现
-`generate_model_forward`时，自检会告警并跳过输入输出比较，嵌套处理器仍按原流程执行。
-因此，Adapter具备前向能力且自检实际启用时，容器固定按非data-free流程获取数据；
-只有自检因Adapter能力不足而关闭时，容器才沿用全部嵌套处理器原本的data-free属性。
+`generate_model_forward`。文本、多模态字段、MTP预处理和模型入参均由对应Adapter构造，
+容器不会猜测或生成token、图像、音频或hidden states。
 
-使用自检时，只配置一个`lossless_check`处理器，并将普通离线`quarot`作为其子配置。
-不要在同一流程中再单独配置第二个`quarot`，否则模型权重会被重复处理。
-QuaRot自检仅支持`online: False`。
+若子Processor未完整实现无损自检协议，或Adapter未实现`generate_model_forward`，
+容器会输出WARNING日志并跳过比较，但仍按原流程执行子Processor，不阻断正常处理。
+这类结果的`passed`为`null`，不能作为自检通过证据。
 
-YAML配置示例如下：
+#### 离线QuaRot自检
+
+离线QuaRot使用`quarot`子Processor，且必须配置`online: False`。不要在同一流程中再配置
+第二个`quarot`，否则模型权重会被重复处理。
 
 ```yaml
 spec:
-  dataset: test.json                    # 使用项目标准数据集入口；可先用1至2条代表性样本快速自检。
+  dataset: test.json
   process:
-    - type: "lossless_check"             # 通用无损自检容器。
-      patterns:                           # 可选，仅检查匹配的结构；默认检查全部结构。
+    - type: "lossless_check"
+      patterns:
         - "model.layers.0.self_attn.*_proj"
-      configs:                           # 按列表顺序处理，按逆序恢复到共同语义空间。
-        - type: "quarot"                # QuaRot作为子处理器运行。
-          online: False                  # 自检仅支持离线QuaRot。
-          block_size: -1                 # 与普通QuaRot处理器含义一致。
-          export_extra_info: True        # 控制是否导出全局旋转信息。
+      configs:
+        - type: "quarot"
+          online: False
+          block_size: -1
+          export_extra_info: True
 ```
 
-`dataset`沿用快速量化的标准数据集配置。上例中的`test.json`会从`lab_calib`目录解析；
-也可以填写符合当前模型Adapter要求的JSON/JSONL相对路径或绝对路径。建议先使用1至2条
-能正常触发目标结构的代表性样本完成快速自检；条件专家模型需要补充覆盖必验路由的样本。
-文本、多模态字段及模型入参均由对应Adapter的`handle_dataset`构造，Processor不会猜测或生成输入。
+#### 在线QuaRot自检
 
-字段说明如下：
+实现`OnlineQuaRotInterface`的模型可将`online_quarot`作为子Processor。容器按
+`RotationType.INPUT`、`OUTPUT`、`REPLACE`或`OFFLINE`恢复输入或输出的公共语义空间，
+同一套Session机制可用于Wan2.2等在线旋转场景。
 
-| 字段名 | 作用 | 类型 | 说明 | 默认值 |
-| --- | --- | --- | --- | --- |
-| type | 容器类型标识 | `string` | 外层固定为`lossless_check` | `"lossless_check"` |
-| configs | 子处理器列表 | `array[object]` | 至少包含一个支持无损自检协议的处理器；处理顺序与列表一致 | 无 |
-| patterns | 检查结构范围 | `array[string]` | 大小写敏感通配符匹配完整结构名；仅过滤检查范围 | `["*"]` |
-| configs[].type | 子处理器类型 | `string` | QuaRot自检固定为`quarot` | `"quarot"` |
-| configs[].online | 在线旋转开关 | `bool` | 自检仅支持`False` | `False` |
-| configs[].block_size | 旋转矩阵的对角块大小 | `int` | 与普通QuaRot处理器含义一致 | `-1` |
-| configs[].export_extra_info | 是否导出全局旋转信息 | `bool` | 与普通QuaRot处理器一致 | `True` |
+```yaml
+spec:
+  dataset: test.json
+  process:
+    - type: "lossless_check"
+      patterns:
+        - "blocks.0.*attn.*_rot"
+      configs:
+        - type: "online_quarot"
+          include:
+            - "blocks.0.*"
+          block_size: -1
+```
 
-容器会同时捕获Adapter已有请求范围内目标线性层的input和output，并按真实调用顺序逐次比较。
-同一结构被多次调用时，每次调用使用独立的`invocation`编号。QuaRot右旋会恢复
-处理后input的坐标，左旋会恢复处理后output的坐标；同一目标存在多条命令时
-按严格逆序恢复。Norm融合、bake mean和split旋转会进入相应的共同语义空间。
-MTP、输出头等特殊边界仅在Adapter已有逐层请求暴露对应结构时进入检查。
+`dataset`沿用快速量化的标准数据集配置。建议先使用1至2条能触发目标结构的代表性样本；
+条件专家模型和多模态模型应补充覆盖必验路由或模态的样本。样本未触发的理论结构会记录为
+未观察目标，不会被错误计为通过。
 
-`patterns`是自检容器唯一的结构范围配置。多个pattern取并集，同一结构只检查一次；
-未命中的pattern会在本轮结束时统一告警。范围外结构仍按原流程完成QuaRot处理，
-但不会进入input/output比较，也不会产生缺失或未执行错误。范围内理论结构不存在时报告
-`structure_not_found`；模型中存在但Adapter逐层请求未暴露，或在处理前后两次前向中均未执行的结构，
-写入`skipped_targets`并告警。若结构只在其中一次前向执行，则按调用次数不一致直接失败。部分范围下，
-只有当前请求的全部理论目标都被选中时才比较请求整体输出，避免范围外结构变化污染范围内结论。
+#### 容器配置
 
-容器会在内部保证两次前向具有可比性：比较期间临时使用评估态，处理后前向前回放
-Python、CPU及已初始化加速器的随机状态，并在退出时逐模块恢复原训练状态。内部前向使用
-`no_grad`；成功后随机状态等价于只执行一次正式处理后前向，异常时恢复到请求开始前状态。
-这些行为无需配置，也不会新增公开的eval、seed或deterministic参数。
+| 字段名 | 类型 | 说明 | 默认值 |
+| --- | --- | --- | --- |
+| type | `string` | 外层固定为`lossless_check` | `"lossless_check"` |
+| configs | `array[object]` | 恰好一个子Processor；禁止嵌套容器 | 无 |
+| patterns | `array[string]` | 大小写敏感通配符，匹配完整结构名；多个pattern取并集 | `["*"]` |
+| metrics | `array[object]` | 可选的已注册指标列表 | `[]` |
+| default_metric_policy | `string` | 通用指标策略 | `"required"` |
 
-误差阈值由容器根据处理前后Tensor的实际dtype和数值尺度自动推导，普通用户无需配置`atol`或`rtol`。空Tensor可正常比较；shape、dtype、device、非有限值和数值不一致会使用不同的`reason`。异常日志包含`processor`、`request`、`structure`、`side`、`invocation`、`path`、`metric_name`、`metric_value`、`threshold`、`max_relative_diff`和`normalized_rmse`，且在抛出异常前写入Context。
+每个`metrics`元素支持以下字段：
 
-理论计划中的结构若不存在于模型，结果为`structure_not_found`。若Adapter未实现整网forward，
-自检结果为`passed: null`、
-`skipped: true`和`skip_reason: adapter_capability_missing`。若部分理论结构未在Adapter请求中被观察到，
-已覆盖结构仍会生成检查明细，但整体结果为`passed: null`、
-`skip_reason: target_not_observed`，且通过`skipped_targets`明确列出未覆盖项，
-不会把不完整检查计为通过。条件专家模型应提供能覆盖必验路由的校准样本。
+| 字段名 | 类型 | 说明 | 默认值 |
+| --- | --- | --- | --- |
+| name | `string` | 已注册的指标名，例如`cosine_similarity` | 无 |
+| threshold | `float` | 指标阈值；是否必填由指标实现决定 | `null` |
+| gating | `bool` | 是否参与通过/失败判定 | `true` |
+| options | `object` | 指标自定义选项，只允许布尔、整数、浮点数和字符串值 | `{}` |
 
-运行结果写入Context的`lossless_check.state.result`。结果只保留可序列化的检查摘要，
-不保存Tensor、Module、Hook或Session。当前容器不支持分布式执行，也不支持需要
-KV Cache的子处理器。
+内置通用指标`numerical_equivalence`会根据Tensor dtype与数值尺度推导容差，同时记录
+逐元素接近性和分布误差。该指标不接受手工`threshold`或`options`覆盖。
+
+`default_metric_policy`语义如下：
+
+- `required`：通用指标作为关键指标，失败时立即终止；这是默认行为。
+- `auxiliary`：通用指标仅记录结果，由自定义关键指标决定是否通过。
+- `disabled`：不执行通用指标，必须至少配置一个`gating: true`的自定义指标。
+
+未显式配置`metrics`时，子Processor可通过`LosslessMetricProvider`推荐指标；否则使用
+用户配置。无论来源如何，最终必须至少存在一个关键指标。
+
+以下示例使用余弦相似度作为关键指标，并保留通用指标作为辅助信息：
+
+```yaml
+spec:
+  dataset: test.json
+  process:
+    - type: "lossless_check"
+      default_metric_policy: "auxiliary"
+      metrics:
+        - name: "cosine_similarity"
+          threshold: 0.9999
+          gating: true
+      configs:
+        - type: "quarot"
+          online: False
+          block_size: -1
+```
+
+#### 检查范围与判定
+
+容器在Adapter已有请求范围内捕获目标结构的input和output，并按真实调用顺序逐次比较。
+同一结构被多次调用时，每次调用使用独立的`invocation`编号。离线QuaRot右旋恢复处理后
+input坐标，左旋恢复处理后output坐标；同一目标存在多条旋转命令时按严格逆序恢复。
+Norm融合、bake mean、split旋转和全局旋转也会对齐到共同语义空间。
+
+`patterns`只限制比较范围，不改变子Processor的处理范围。未命中的pattern会统一告警；
+范围内理论结构不存在时报告`structure_not_found`。模型中存在但Adapter请求未暴露，
+或两次前向均未执行的结构写入`skipped_targets`。结构只在一次前向执行时，
+以`invocation_count_mismatch`立即失败。
+
+容器保证两次前向可比：比较期间临时使用评估态，处理后前向前回放Python、CPU及
+已初始化加速器的随机状态，退出时逐模块恢复训练状态。内部前向使用`no_grad`；
+成功后随机状态等价于只执行一次正式处理后前向，异常时恢复到请求开始前状态。
+
+常规关键指标通过时输出INFO日志。检测到首个异常后先写入结果，再输出ERROR日志并抛出异常，
+不继续执行后续结构。日志与结果会标明`processor`、`decoder`、`structure`、
+`structure_type`、`side`、`invocation`、`path`、`reason`、`metric_name`、
+`metric_value`和`threshold`。指标失败时使用四条连续ERROR记录，依次给出结论、失败位置、
+`failed_metrics`和`key_metrics`。其中`failed_metrics`逐项标明未达标子指标的实测值、
+期望比较关系和阈值，`key_metrics`保留本次判定的其他关键观测值。常见`reason`包括：
+
+- `metric_threshold_exceeded`：关键指标超过阈值。
+- `structure_not_found`：理论目标无法在模型中解析。
+- `invocation_count_mismatch`或`invocation_order_mismatch`：处理前后调用轨迹不一致。
+- `shape_mismatch`、`dtype_mismatch`或`device_mismatch`：Tensor基础属性变化。
+- `non_finite_value`：出现NaN或Inf。
+- `alignment_error`：子Processor无法恢复到共同语义空间。
+- `protocol_contract_invalid`：Session未完整实现约定接口。
+
+运行结果写入Context的`lossless_check.state.result`。结果只保存可序列化摘要，
+不保存Tensor、Module、Hook或Session。完整通过时`passed: true`；能力不足或目标未完整覆盖时
+`passed: null`并给出`skip_reason`；指标或结构异常时`passed: false`并记录首个异常。
+
+自检实际启用时，不支持分布式执行，也不支持需要KV Cache的子Processor。若因能力不足跳过自检，
+容器只代理子Processor原有行为。
 
 ## 模型适配
 
