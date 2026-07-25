@@ -505,9 +505,20 @@ class Qwen25OmniThinkerModelAdapter(  # pylint: disable=too-many-ancestors
 
         original_forward = model.visual.forward
 
-        def dual_forward(*_args, **_kwargs):
-            image_out = original_forward(pixel_values, grid_thw=image_grid_thw)
-            video_out = original_forward(pixel_values_videos, grid_thw=video_grid_thw)
+        def dual_forward(*args, **kwargs):
+            # Other cohort lanes may call the shared visual with real args; honor them.
+            if args:
+                return original_forward(*args, **kwargs)
+            # Closure tensors may still be on CPU under layer-wise loading.
+            device = next(model.visual.parameters()).device
+            image_out = original_forward(
+                pixel_values.to(device=device),
+                grid_thw=None if image_grid_thw is None else image_grid_thw.to(device=device),
+            )
+            video_out = original_forward(
+                pixel_values_videos.to(device=device),
+                grid_thw=None if video_grid_thw is None else video_grid_thw.to(device=device),
+            )
             return (_OMNI_DUAL_VISUAL, image_out, video_out)
 
         model.visual.forward = dual_forward
@@ -516,7 +527,8 @@ class Qwen25OmniThinkerModelAdapter(  # pylint: disable=too-many-ancestors
                 name="visual",
                 module=model.visual,
                 args=(),
-                kwargs={},
+                # Non-empty kwargs so BaseProcessor._run_forward_if_need invokes the module.
+                kwargs={"_omni_dual_visual": True},
             )
         finally:
             model.visual.forward = original_forward
