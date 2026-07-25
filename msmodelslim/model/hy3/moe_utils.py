@@ -72,11 +72,11 @@ class UnstackedHy3MoE(nn.Module):
         self.router.gate = original_moe.gate
         self.shared_mlp = original_moe.shared_experts
 
+        # Always materialize as fp32 (HF keeps e_score_correction_bias in fp32).
+        # Creating layers under default_dtype(bf16) would otherwise leave this as bf16,
+        # and load_state_dict would truncate ckpt fp32 into bf16.
         bias = original_moe.e_score_correction_bias
-        if isinstance(bias, nn.Parameter):
-            self.expert_bias = bias
-        else:
-            self.expert_bias = nn.Parameter(bias.detach().clone(), requires_grad=False)
+        self.expert_bias = nn.Parameter(bias.detach().to(torch.float32), requires_grad=False)
 
         num_experts = config.num_experts
         hidden_dim = config.hidden_size
