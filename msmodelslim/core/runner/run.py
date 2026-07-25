@@ -32,6 +32,7 @@ from msmodelslim.core.runner.run_protocol import (
     TargetReached,
 )
 from msmodelslim.utils.exception import UnexpectedError
+from msmodelslim.utils.logging import get_logger
 
 
 class _LaneState(str, Enum):
@@ -450,6 +451,12 @@ class RunGroup:
         for event in ready:
             if event.target != selected:
                 self._parked[event.lane_id] = event
+        get_logger().info(
+            "Heterogeneous cohort path=%s lanes=%s parked=%s",
+            selected.path,
+            tuple(event.lane_id for event in cohort),
+            tuple(sorted(self._parked)),
+        )
         self._validate_targets(cohort)
         batch = TargetBatch(
             target=selected,
