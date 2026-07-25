@@ -48,7 +48,7 @@ from msmodelslim.utils.logging import get_logger
 logger = get_logger()
 
 _GROUP_TIMING_LOG_THRESHOLD = 50
-# Manager.Queue：0 表示不限制深度，避免 worker put 阻塞导致死锁
+# mp.Queue：0 表示不限制深度，避免 worker put 阻塞导致死锁
 _RESULT_QUEUE_MAXSIZE = 0
 _QUEUE_GET_TIMEOUT_S = 0.2
 
@@ -152,6 +152,34 @@ def _split_oversized_groups(
     return out
 
 
+def _split_groups_to_fill_workers(
+    groups: list[list[RoutedTask]],
+    process_workers: int,
+) -> list[list[RoutedTask]]:
+    """When groups are fewer than processes, split large groups to expose process parallelism."""
+    if process_workers <= 1 or len(groups) >= process_workers:
+        return groups
+    total_tasks = sum(len(group) for group in groups)
+    if total_tasks <= len(groups):
+        return groups
+
+    target_group_count = min(process_workers, total_tasks)
+    out: list[list[RoutedTask]] = []
+    remaining_slots = target_group_count
+    remaining_groups = len(groups)
+    for group in groups:
+        slots = 1
+        extra_slots = remaining_slots - remaining_groups
+        if len(group) > 1 and extra_slots > 0:
+            slots = min(len(group), 1 + extra_slots)
+        chunk_size = max(1, (len(group) + slots - 1) // slots)
+        for i in range(0, len(group), chunk_size):
+            out.append(group[i : i + chunk_size])
+        remaining_slots -= slots
+        remaining_groups -= 1
+    return out
+
+
 def _short_group_label(group: list[RoutedTask], dep_map: DependencyMap) -> str:
     if not group:
         return ""
@@ -233,11 +261,22 @@ class ConvertExecutor(IConvertExecutor):
         )
         # 拆分 MoE 超大组，避免收尾阶段大组单进程串行拖尾、多核空闲。
         groups = _split_oversized_groups(groups, parallel.max_group_size)
+        backend = parallel.worker_backend
+        process_workers = max(1, parallel.max_workers)
+        original_group_count = len(groups)
+        if backend == "process" and parallel.max_group_size is None:
+            groups = _split_groups_to_fill_workers(groups, process_workers)
+        if len(groups) != original_group_count:
+            logger.info(
+                "Convert schedule split groups: %d -> %d (process_workers=%d, max_group_size=%s)",
+                original_group_count,
+                len(groups),
+                process_workers,
+                parallel.max_group_size,
+            )
         schedule_s = time.perf_counter() - schedule_t0
         run_stats = _ConvertRunTiming(schedule_s=schedule_s)
 
-        backend = parallel.worker_backend
-        process_workers = max(1, parallel.max_workers)
         if backend == "process":
             worker_threads = max(1, parallel.worker_threads or parallel.max_workers)
         else:
@@ -326,8 +365,8 @@ class ConvertExecutor(IConvertExecutor):
         submitted = completed = 0
         total_tasks = sum(len(g) for g in groups)
 
-        with mp_ctx.Manager() as manager:
-            result_queue = manager.Queue(maxsize=_RESULT_QUEUE_MAXSIZE)
+        result_queue = mp_ctx.Queue(maxsize=_RESULT_QUEUE_MAXSIZE)
+        try:
             with ProcessPoolExecutor(
                 max_workers=process_workers,
                 mp_context=mp_ctx,
@@ -414,12 +453,15 @@ class ConvertExecutor(IConvertExecutor):
                     if drained == 0:
                         break
 
-        if pbar.n < total_tasks:
-            logger.warning(
-                "ConvertExecutor process: expected %d task results, got %d from queue",
-                total_tasks,
-                pbar.n,
-            )
+            if pbar.n < total_tasks:
+                logger.warning(
+                    "ConvertExecutor process: expected %d task results, got %d from queue",
+                    total_tasks,
+                    pbar.n,
+                )
+        finally:
+            result_queue.close()
+            result_queue.join_thread()
 
     def _run_group_inprocess(
         self,

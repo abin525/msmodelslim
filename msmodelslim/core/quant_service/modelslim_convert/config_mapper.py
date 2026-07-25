@@ -80,6 +80,7 @@ class ParallelSpecConfig(BaseModel):
 
     # workers=1：单进程组内线程（可配 NPU）；workers>1：组间多进程 + 组内线程（CPU，突破 GIL）
     workers: int = 1
+    worker_threads: Optional[int] = None
     # 单组最大任务数；超过则拆成多个子组分散到不同进程，缓解 MoE 大组拖尾
     max_group_size: Optional[int] = None
     # 仅 workers=1 且 worker_device 指向 NPU 时生效
@@ -274,7 +275,7 @@ def spec_to_convert_config(
         max_workers=spec.parallel.workers,
         task_granularity=_DEFAULT_TASK_GRANULARITY,
         worker_backend="process" if spec.parallel.workers > 1 else "thread",
-        worker_threads=_DEFAULT_WORKER_THREADS,
+        worker_threads=spec.parallel.worker_threads or _DEFAULT_WORKER_THREADS,
         max_group_size=spec.parallel.max_group_size,
         shard_cache_size=_DEFAULT_SHARD_CACHE_SIZE,
         worker_device=spec.parallel.worker_device,
