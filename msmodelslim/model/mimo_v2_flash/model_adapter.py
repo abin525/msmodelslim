@@ -55,7 +55,7 @@ def default_dtype(dtype: torch.dtype):
 
 
 @logger_setter()
-class MiMoV2FlashAdapter(TransformersModel, ModelInfoInterface, ModelSlimPipelineInterfaceV1):
+class MiMoV2FlashAdapter(TransformersModel, ModelInfoInterface, ModelSlimPipelineInterfaceV1):  # pylint: disable=too-many-ancestors
     # ==================== ModelInfoInterface ====================
     def get_model_pedigree(self) -> str:
         # Must match the best-practice directory lab_practice/mimo_v2.
@@ -179,14 +179,21 @@ class MiMoV2FlashAdapter(TransformersModel, ModelInfoInterface, ModelSlimPipelin
             except (AttributeError, RuntimeError):
                 pass
 
-            get_logger().info(f"Loading MiMo-V2-Flash decoder layer {idx}: {name}")
+            get_logger().info(
+                "Loading MiMo-V2-Flash decoder layer %s: %s",
+                idx,
+                name,
+            )
 
             # 获取层配置信息
             is_swa = hasattr(self.config, 'hybrid_layer_pattern') and self.config.hybrid_layer_pattern[idx] == 1
             is_moe = hasattr(self.config, 'moe_layer_freq') and self.config.moe_layer_freq[idx] == 1
 
             get_logger().info(
-                f"  Layer {idx}: attention={'SWA' if is_swa else 'Full'}, mlp={'MoE' if is_moe else 'MLP'}"
+                "  Layer %s: attention=%s, mlp=%s",
+                idx,
+                "SWA" if is_swa else "Full",
+                "MoE" if is_moe else "MLP",
             )
 
             module_list = self._get_decoder_module_list(model)
@@ -210,10 +217,10 @@ class MiMoV2FlashAdapter(TransformersModel, ModelInfoInterface, ModelSlimPipelin
         """
         创建 MiMo-V2-Flash 模型实例
         """
-        return AutoModelForCausalLM.from_pretrained(
-            pretrained_model_path=str(self.model_path),
+        return AutoModelForCausalLM.from_pretrained(  # nosec B615
+            pretrained_model_name_or_path=str(self.model_path),
             config=self.config,
-            trust_remote_code=True,
+            trust_remote_code=False,
             device_map="cpu",
             torch_dtype="auto",
             local_files_only=True,
