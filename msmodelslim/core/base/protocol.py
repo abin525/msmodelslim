@@ -35,29 +35,41 @@ class DataUnit:
 class ProcessRequest:
     """
     处理请求数据类，封装了处理器需要处理的事件信息。
-    
+
     该类包含了处理事件、目标模块以及相关的数据，用于向处理器传递处理请求。
-    
+
     属性:
         name: 目标模块的名称
         module: 目标模块，指定需要处理的PyTorch模块
         args: 处理数据列表，包含与处理事件相关的数据
         kwargs: 处理数据列表，包含与处理事件相关的数据
     """
+
     name: str
     module: nn.Module
     args: Tuple[Any]
     kwargs: Dict[str, Any]
+    run_id: str = ""
+    sample_id: str = ""
+    target_id: str = ""
+    occurrence: int = 0
+    stage: str = ""
+    branch: str = ""
 
 
 @dataclass
 class BatchProcessRequest:
     """
     批量处理请求数据类，封装了处理器需要处理的事件信息。
-    
+
     该类包含了处理事件、目标模块以及相关的数据，用于向处理器传递处理请求。
     """
+
     name: str
     module: nn.Module
     datas: Optional[List[Tuple[Tuple[Any], Dict[str, Any]]]] = None
     outputs: Optional[List[Any]] = None
+    target_id: str = ""
+    occurrence: int = 0
+    stage: str = ""
+    branch: str = ""
