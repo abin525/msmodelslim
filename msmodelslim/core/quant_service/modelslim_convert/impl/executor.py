@@ -152,6 +152,24 @@ def _split_oversized_groups(
     return out
 
 
+def _split_groups_for_worker_utilization(
+    groups: list[list[RoutedTask]],
+    process_workers: int,
+) -> list[list[RoutedTask]]:
+    if process_workers <= 1 or len(groups) >= process_workers:
+        return groups
+
+    out = list(groups)
+    while len(out) < process_workers:
+        split_idx = max(range(len(out)), key=lambda idx: len(out[idx]))
+        group = out[split_idx]
+        if len(group) <= 1:
+            break
+        mid = (len(group) + 1) // 2
+        out[split_idx : split_idx + 1] = [group[:mid], group[mid:]]
+    return out
+
+
 def _short_group_label(group: list[RoutedTask], dep_map: DependencyMap) -> str:
     if not group:
         return ""
@@ -224,6 +242,8 @@ class ConvertExecutor(IConvertExecutor):
         parallel = context.config.parallel
         dep_map = context.preprocess_result.dependency_map if context.preprocess_result is not None else DependencyMap()
         catalog = context.catalog
+        backend = parallel.worker_backend
+        process_workers = max(1, parallel.max_workers)
 
         schedule_t0 = time.perf_counter()
         groups = (
@@ -232,12 +252,21 @@ class ConvertExecutor(IConvertExecutor):
             else _schedule_groups(routed_tasks, dep_map)
         )
         # 拆分 MoE 超大组，避免收尾阶段大组单进程串行拖尾、多核空闲。
+        scheduled_group_count = len(groups)
         groups = _split_oversized_groups(groups, parallel.max_group_size)
+        if parallel.max_group_size is None and backend == "process":
+            groups = _split_groups_for_worker_utilization(groups, process_workers)
+        if len(groups) != scheduled_group_count:
+            logger.info(
+                "Convert schedule split dependency groups: %d -> %d (max_group_size=%s, workers=%d)",
+                scheduled_group_count,
+                len(groups),
+                parallel.max_group_size,
+                process_workers,
+            )
         schedule_s = time.perf_counter() - schedule_t0
         run_stats = _ConvertRunTiming(schedule_s=schedule_s)
 
-        backend = parallel.worker_backend
-        process_workers = max(1, parallel.max_workers)
         if backend == "process":
             worker_threads = max(1, parallel.worker_threads or parallel.max_workers)
         else:
@@ -326,8 +355,8 @@ class ConvertExecutor(IConvertExecutor):
         submitted = completed = 0
         total_tasks = sum(len(g) for g in groups)
 
-        with mp_ctx.Manager() as manager:
-            result_queue = manager.Queue(maxsize=_RESULT_QUEUE_MAXSIZE)
+        result_queue = mp_ctx.Queue(maxsize=_RESULT_QUEUE_MAXSIZE)
+        try:
             with ProcessPoolExecutor(
                 max_workers=process_workers,
                 mp_context=mp_ctx,
@@ -413,6 +442,9 @@ class ConvertExecutor(IConvertExecutor):
                         drained += 1
                     if drained == 0:
                         break
+        finally:
+            result_queue.close()
+            result_queue.join_thread()
 
         if pbar.n < total_tasks:
             logger.warning(
