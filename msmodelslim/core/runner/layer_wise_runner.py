@@ -43,8 +43,8 @@ class LayerWiseRunner(GeneratedRunner):
     2、Perceive the calibration results of all processors in front
     """
 
-    def __init__(self, adapter: PipelineInterface, offload_device: str = 'meta'):
-        super().__init__(adapter)
+    def __init__(self, adapter: PipelineInterface, offload_device: str = "meta", propagate: bool = True):
+        super().__init__(adapter, propagate=propagate)
         self.offload_device = offload_device
 
     def preprocess_processor(

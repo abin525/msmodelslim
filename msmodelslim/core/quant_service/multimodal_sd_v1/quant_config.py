@@ -32,7 +32,12 @@ from torch import nn
 
 from msmodelslim.core.const import RunnerType
 from msmodelslim.core.quant_service.interface import BaseQuantConfig
-from msmodelslim.core.quant_service.modelslim_v1.quant_config import ModelslimV1QuantConfig, PriorStageConfig
+from msmodelslim.core.quant_service.modelslim_v1.quant_config import (
+    ModelslimV1QuantConfig,
+    PriorStageConfig,
+    RunnerConfig,
+    RunnerConfigField,
+)
 from msmodelslim.core.quant_service.modelslim_v1.save.saver import AutoSaverConfigList
 from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.exception_decorator import exception_handler
@@ -96,7 +101,7 @@ class MultimodalSDConfig(BaseModel):
 
 
 class MultimodalSDServiceConfig(BaseModel):
-    runner: RunnerType = RunnerType.LAYER_WISE
+    runner: RunnerConfigField = Field(default_factory=lambda: RunnerConfig(type=RunnerType.LAYER_WISE))
     prior: List[PriorStageConfig] = Field(default_factory=list, description="前置阶段列表，每阶段含 process 与 dataset")
     process: AutoProcessorConfigList = Field(default_factory=list)
     save: AutoSaverConfigList = Field(default_factory=list)

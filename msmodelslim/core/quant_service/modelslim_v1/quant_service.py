@@ -37,7 +37,11 @@ from msmodelslim.model import IModel
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.seed import seed_all
-from .quant_config import ModelslimV1QuantConfig
+from .quant_config import (
+    ModelslimV1QuantConfig,
+    resolve_runner_propagate,
+    resolve_runner_type,
+)
 from msmodelslim.format.base import QuantFormatConfig
 from .save import AscendV1Config, MindIEFormatConfig
 from ..interface import BaseQuantConfig, QuantServiceConfig, IQuantService
@@ -103,19 +107,20 @@ class ModelslimV1QuantService(IQuantService):
         Returns:
             Literal['model_wise', 'layer_wise']: 确定的pipeline类型
         """
-        if quant_config.spec.runner == RunnerType.MODEL_WISE:
+        runner_type = resolve_runner_type(quant_config.spec.runner)
+        if runner_type == RunnerType.MODEL_WISE:
             get_logger().info("Model-wise runner detected, using model-wise pipeline.")
             return RunnerType.MODEL_WISE
 
-        if quant_config.spec.runner == RunnerType.LAYER_WISE:
+        if runner_type == RunnerType.LAYER_WISE:
             get_logger().info("Layer-wise runner detected, using layer-wise pipeline.")
             return RunnerType.LAYER_WISE
 
-        if quant_config.spec.runner == RunnerType.DP_LAYER_WISE:
+        if runner_type == RunnerType.DP_LAYER_WISE:
             get_logger().info("Distributed layer-wise runner detected, using distributed layer-wise pipeline.")
             return RunnerType.DP_LAYER_WISE
 
-        if quant_config.spec.runner == RunnerType.AUTO and device_indices is not None and len(device_indices) > 1:
+        if runner_type == RunnerType.AUTO and device_indices is not None and len(device_indices) > 1:
             get_logger().info("multi device configuration detected, using distributed layer-wise pipeline.")
             return RunnerType.DP_LAYER_WISE
 
@@ -182,17 +187,18 @@ class ModelslimV1QuantService(IQuantService):
             get_logger().info("prepare Persistence to %s success", save_path)
 
         runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices)
+        propagate = resolve_runner_propagate(quant_config.spec.runner)
         ctx = self.context_factory.create(is_distributed=(runner_type == RunnerType.DP_LAYER_WISE))
 
         def _create_runner():
             if runner_type == RunnerType.MODEL_WISE:
-                return PPRunner(adapter=model_adapter)
+                return PPRunner(adapter=model_adapter, propagate=propagate)
             if runner_type == RunnerType.LAYER_WISE:
-                return LayerWiseRunner(adapter=model_adapter)
+                return LayerWiseRunner(adapter=model_adapter, propagate=propagate)
             if runner_type == RunnerType.DP_LAYER_WISE:
                 from msmodelslim.core.runner.dp_layer_wise_runner import DPLayerWiseRunner
 
-                return DPLayerWiseRunner(adapter=model_adapter)
+                return DPLayerWiseRunner(adapter=model_adapter, propagate=propagate)
             raise UnsupportedError(
                 "Invalid runner type", action="Please use RunnerType.MODEL_WISE or RunnerType.LAYER_WISE"
             )

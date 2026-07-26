@@ -181,10 +181,11 @@ class GeneratedProcessUnit:
 class GeneratedRunner(BaseRunner):
     """Own processor scheduling above a strict same-stage sample RunGroup."""
 
-    def __init__(self, adapter: PipelineInterface):
+    def __init__(self, adapter: PipelineInterface, propagate: bool = True):
         super().__init__()
         self.process_config_list: List[AutoProcessorConfig] = []
         self.adapter = adapter
+        self.propagate = propagate
 
     def preprocess_processor(
         self,
@@ -262,10 +263,8 @@ class GeneratedRunner(BaseRunner):
     ):
         """Run existing processors over strict same-target sample barriers."""
         get_logger().info("Scheduler %d unit: %s", len(process_units), process_units)
-        use_forward_pipeline = any(
-            not unit.processor.is_data_free()
-            for unit in process_units
-        )
+        get_logger().info("Runner propagate=%s", self.propagate)
+        use_forward_pipeline = any(not unit.processor.is_data_free() for unit in process_units)
         get_logger().info(
             "Pipeline generator mode: %s",
             "forward (calibration)" if use_forward_pipeline else "visit (data-free)",
@@ -318,8 +317,8 @@ class GeneratedRunner(BaseRunner):
         ]
         return RunGroup("generated-samples", runs)
 
-    @staticmethod
     def _run_target(
+        self,
         target_batch: TargetBatch,
         process_units: List[GeneratedProcessUnit],
         data_recorder: DataUnit,
@@ -344,9 +343,7 @@ class GeneratedRunner(BaseRunner):
         for unit in process_units:
             unit.run_step(batch_request)
         outputs = batch_request.outputs
-        data_recorder.input = outputs
-        data_recorder.output = None
-        if outputs is None:
+        if (not self.propagate) or outputs is None:
             return Continue()
         if len(outputs) != len(target_batch.events):
             raise UnexpectedError(

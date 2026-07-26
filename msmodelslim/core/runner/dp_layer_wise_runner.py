@@ -55,7 +55,13 @@ class DPLayerWiseRunner(LayerWiseRunner):
     3. Running quantization on each device
     """
 
-    def __init__(self, adapter: PipelineInterface, offload_device: str = 'meta', backend: str = 'hccl'):
+    def __init__(
+        self,
+        adapter: PipelineInterface,
+        offload_device: str = "meta",
+        backend: str = "hccl",
+        propagate: bool = True,
+    ):
         """
         Initialize DPLayerWiseRunner.
 
@@ -63,8 +69,9 @@ class DPLayerWiseRunner(LayerWiseRunner):
             adapter: PipelineInterface instance
             offload_device: Device to offload model layers to (default: 'meta')
             backend: Distributed backend ('hccl' for NPU, 'nccl' for CUDA)
+            propagate: Whether processor outputs ReplaceOutput into Run/RunGroup
         """
-        super().__init__(adapter, offload_device=offload_device)
+        super().__init__(adapter, offload_device=offload_device, propagate=propagate)
         self.backend = backend
 
     @staticmethod
