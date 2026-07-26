@@ -28,9 +28,13 @@ from pathlib import Path
 from typing import Optional, List, Literal
 
 
-from msmodelslim.core.const import DeviceType
+from msmodelslim.core.const import DeviceType, RunnerType
 from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInfra
 from msmodelslim.core.quant_service import KeyInfoPersistenceInfra
+from msmodelslim.core.quant_service.modelslim_v1.quant_config import (
+    resolve_runner_propagate,
+    resolve_runner_type,
+)
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
 from msmodelslim.model import IModel
 from msmodelslim.utils.cache import load_cached_data_for_models, to_device
@@ -173,10 +177,13 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                 final_process_cfg += quant_config.spec.save
                 get_logger().warning(f"prepare Persistence to {expert_save_path} success")
 
-            if quant_config.spec.runner != "layer_wise":
+            if resolve_runner_type(quant_config.spec.runner) != RunnerType.LAYER_WISE:
                 get_logger().warning("runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
 
-            runner = LayerWiseRunner(adapter=model_adapter)
+            runner = LayerWiseRunner(
+                adapter=model_adapter,
+                propagate=resolve_runner_propagate(quant_config.spec.runner),
+            )
             ctx = self.context_factory.create()
             with ContextManager(ctx=ctx):
                 for process_cfg in final_process_cfg:
@@ -236,10 +243,13 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                 final_process_cfg += quant_config.spec.save
                 get_logger().warning(f"prepare Persistence to {expert_save_path} success")
 
-            if quant_config.spec.runner != "layer_wise":
+            if resolve_runner_type(quant_config.spec.runner) != RunnerType.LAYER_WISE:
                 get_logger().warning("runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
 
-            runner = LayerWiseRunner(adapter=expert_adapter)
+            runner = LayerWiseRunner(
+                adapter=expert_adapter,
+                propagate=resolve_runner_propagate(quant_config.spec.runner),
+            )
             ctx = self.context_factory.create()
             with ContextManager(ctx=ctx):
                 for process_cfg in final_process_cfg:

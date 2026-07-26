@@ -38,7 +38,7 @@ class TestQuantizationConfig:
         config = QuantizationConfig(apiversion="modelslim_v1", metadata=metadata, spec=spec)
         assert config.apiversion == "modelslim_v1"
         assert config.metadata.config_id == "test"
-        assert config.spec.runner == "auto"
+        assert config.spec.runner.type.value == "auto"
         assert config.spec.dataset == "mix_calib.jsonl"
 
     def test_QuantizationConfig_uses_default_metadata_when_metadata_omitted(self):

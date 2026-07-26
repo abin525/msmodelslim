@@ -17,6 +17,19 @@ Adapter Bridge、Run/RunGroup 共享调度；**不含** checkpoint resume（后�
 checkpoint 扩展见分支 `feat/generated-runner-schedule` 中的
 `run_checkpoint_phase1_adr.md`（本特性不依赖该文档合入）。
 
+误差传播开关（`spec.runner.propagate`）与调度等价性验证见
+`docs/superpowers/specs/2026-07-25-runner-propagate-design.md`。
+
+```yaml
+spec:
+  runner:
+    type: layer_wise
+    propagate: true   # 默认；false 时不 ReplaceOutput，关闭误差传播回写
+```
+
+# 旧写法仍合法：`runner: layer_wise`（隐含 propagate: true）
+
+
 ## 1. 问题与决策
 
 旧的 layer-wise 路径要求 Adapter 手写 generator，逐层拆 `outputs[0]` 再喂下一层，
