@@ -27,6 +27,13 @@ from msmodelslim.core.runner.generated_runner import (
 from msmodelslim.core.runner.optional_interface import (
     HeterogeneousScheduleOptionalInterface,
 )
+from msmodelslim.core.runner.run_protocol import (
+    Continue,
+    ReplaceOutput,
+    TargetBatch,
+    TargetId,
+    TargetReached,
+)
 from msmodelslim.utils.exception import (
     InvalidDatasetError,
     SecurityError,
@@ -131,6 +138,32 @@ class _Processor:
 
 def _unit(model, processor):
     return GeneratedProcessUnit(model, processor)
+
+
+class TestGeneratedRunnerPropagate:
+    def _target_batch(self, module):
+        target = TargetId(stage="process", path="block", occurrence=0)
+        event = TargetReached(
+            lane_id="sample-0",
+            target=target,
+            module=module,
+            args=(torch.tensor(1.0),),
+            kwargs={},
+        )
+        return TargetBatch(target=target, module=module, events=(event,))
+
+    def test_run_target_replaces_when_propagate_true_and_outputs_set(self):
+        module = nn.Identity()
+        runner = GeneratedRunner(adapter=Mock(), propagate=True)
+        decision = runner._run_target(self._target_batch(module), [_unit(module, _Processor(output=True))])
+        assert isinstance(decision, ReplaceOutput)
+        assert "sample-0" in decision.value
+
+    def test_run_target_continues_when_propagate_false_even_if_outputs_set(self):
+        module = nn.Identity()
+        runner = GeneratedRunner(adapter=Mock(), propagate=False)
+        decision = runner._run_target(self._target_batch(module), [_unit(module, _Processor(output=True))])
+        assert isinstance(decision, Continue)
 
 
 class TestGeneratedProcessUnit:

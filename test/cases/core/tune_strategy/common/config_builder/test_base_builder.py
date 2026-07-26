@@ -39,7 +39,7 @@ class TestQuantizationConfigBuilder:
         assert isinstance(config, QuantizationConfig)
         assert config.apiversion == QuantizationConfigBuilder.DEFAULT_APIVERSION
         assert config.metadata.config_id == "unknown"
-        assert config.spec.runner == "auto"
+        assert config.spec.runner.type.value == "auto"
         assert config.spec.dataset == QuantizationConfigBuilder.DEFAULT_DATASET
         assert config.spec.process == []
         assert len(config.spec.save) == 1

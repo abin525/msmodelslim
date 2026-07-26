@@ -26,6 +26,7 @@ from msmodelslim.core.quant_service.interface import BaseQuantConfig
 from msmodelslim.core.quant_service.modelslim_v1.quant_config import (
     ModelslimV1QuantConfig,
     ModelslimV1ServiceConfig,
+    RunnerConfig,
     load_specific_config,
 )
 
@@ -42,8 +43,24 @@ class TestModelslimV1QuantConfig:
         cfg = ModelslimV1QuantConfig.from_base(base)
         assert isinstance(cfg, ModelslimV1QuantConfig)
         assert isinstance(cfg.spec, ModelslimV1ServiceConfig)
-        assert cfg.spec.runner == RunnerType.LAYER_WISE
+        assert cfg.spec.runner.type == RunnerType.LAYER_WISE
+        assert cfg.spec.runner.propagate is True
         assert cfg.spec.dataset == "custom.jsonl"
+
+    def test_runner_string_coerces_to_config_with_propagate_true(self):
+        cfg = ModelslimV1ServiceConfig.model_validate({"runner": "layer_wise", "dataset": "x.jsonl"})
+        assert cfg.runner.type == RunnerType.LAYER_WISE
+        assert cfg.runner.propagate is True
+
+    def test_runner_object_propagate_false(self):
+        cfg = ModelslimV1ServiceConfig.model_validate(
+            {
+                "runner": {"type": "layer_wise", "propagate": False},
+                "dataset": "x.jsonl",
+            }
+        )
+        assert isinstance(cfg.runner, RunnerConfig)
+        assert cfg.runner.propagate is False
 
     def test_load_specific_config_returns_same_instance_when_already_typed(self):
         """场景：spec 已是 ModelslimV1ServiceConfig。预期：原样返回。"""

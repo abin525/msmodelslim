@@ -27,6 +27,10 @@ import torch
 from msmodelslim.core.const import RunnerType, DeviceType
 from msmodelslim.core.quant_service import DatasetLoaderInfra
 from msmodelslim.core.quant_service import KeyInfoPersistenceInfra
+from msmodelslim.core.quant_service.modelslim_v1.quant_config import (
+    resolve_runner_propagate,
+    resolve_runner_type,
+)
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.core.runner.optional_interface import LayerWiseOffloadOptionalInterface
@@ -100,11 +104,12 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         Returns:
             Runner type (MODEL_WISE or LAYER_WISE)
         """
-        if quant_config.spec.runner == RunnerType.MODEL_WISE:
+        runner_type = resolve_runner_type(quant_config.spec.runner)
+        if runner_type == RunnerType.MODEL_WISE:
             get_logger().info("Model-wise runner detected, using model-wise pipeline.")
             return RunnerType.MODEL_WISE
 
-        if quant_config.spec.runner == RunnerType.LAYER_WISE:
+        if runner_type == RunnerType.LAYER_WISE:
             get_logger().info("Layer-wise runner detected, using layer-wise pipeline.")
             return RunnerType.LAYER_WISE
 
@@ -207,7 +212,7 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
 
         get_logger().info(f"==========QUANTIZATION: Run Quantization==========")
 
-        if quant_config.spec.runner != "layer_wise":
+        if resolve_runner_type(quant_config.spec.runner) != RunnerType.LAYER_WISE:
             get_logger().warning(
                 f"runner for multimodal_vlm_modelslim_v1 is not layer_wise, will be converted to layer_wise.")
 
@@ -223,7 +228,12 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
                         "Supported: ['cpu', 'meta']."
                     )
 
-        runner = LayerWiseRunner(adapter=model_adapter, offload_device=offload_device)
+        propagate = resolve_runner_propagate(quant_config.spec.runner)
+        runner = LayerWiseRunner(
+            adapter=model_adapter,
+            offload_device=offload_device,
+            propagate=propagate,
+        )
         ctx = self.context_factory.create()
         get_logger().info(f"Created runner LayerWiseRunner successfully")
         with ContextManager(ctx=ctx):
