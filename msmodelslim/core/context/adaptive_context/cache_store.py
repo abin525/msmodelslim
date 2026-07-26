@@ -198,130 +198,103 @@ class DebugTieredStore(TieredCacheStore):
             super().__setitem__(key, value)
 
 
-class DistributedTieredCacheStore(IValidatedState):
-    """分布式客户端混合调度器：本地 device + 远程 memory/disk。
+class LocalTieredCacheStore(TieredCacheStore):
+    """分布式场景下每个 rank 本地使用的三级缓存容器。
 
-    device 层在每个 rank 进程本地构建并绑定各自 NPU 卡（零 IPC 命中）；
-    memory/disk 经 :class:`PeercredProxy` 远程访问 server 侧共享后端。
-    详见设计文档 3.6.6 多卡分布式架构。
+    数据读写全部在本地 tiers 完成（零 IPC）。可选注入 ``global_lock`` +
+    ``global_memory_used`` / ``global_disk_used``（:class:`multiprocessing.Value`）：
+    写入/删除/提升涉及 memory/disk 层时，按需持全局锁更新两个全局计数器，
+    供其他 rank 选层时感知全局水位做跃迁决策。
 
-    Args:
-        local_device: 本 rank 的 :class:`DeviceStorage`（绑本卡 NPU）。
-        remote_store: 指向 server 侧 ``PeercredTieredCacheStore`` 的
-            :class:`PeercredProxy`（server 的 device 容量为 0，仅管 memory/disk）。
-        promote_on_read: 读时是否从远程提升回本地 device（state=True, debug=False）。
-        write_low_first: 写入是否优先低级层（debug=True → 直接写远程 disk）。
-        store_id: 键空间隔离标识；留空则自动生成。
+    同步策略（详见设计文档 3.6.6 及第 9 章"设计约束"）：
+
+    - 非分布式场景：三个全局对象传 ``None``，:meth:`_update_global` 直接跳过，零开销。
+    - device 层（本地 NPU）不入全局账，跳过全局锁。
+    - 锁顺序统一为 ``self._lock → global_lock``（按需），所有更新计数路径一致，无死锁。
+    - ``global_lock`` 临界区仅 ``value += size`` 一行，持锁纳秒级。
+    - ``select_tier`` 不持全局锁，读 ``mp.Value.value`` 为 64 位原子读不撕裂，仅可能
+      读到稍过期水位（软超容可接受，容量为软上限）。
     """
 
     def __init__(
         self,
-        local_device: StorageTier,
-        remote_store: IValidatedState,
+        tiers: Dict[str, StorageTier],
+        monitor: CapacityMonitor,
         promote_on_read: bool = True,
         write_low_first: bool = False,
         store_id: Optional[str] = None,
+        global_lock: Any = None,
+        global_memory_used: Any = None,
+        global_disk_used: Any = None,
     ) -> None:
-        self._local_device = local_device
-        self._remote = remote_store
-        self._promote_on_read = promote_on_read
-        self._write_low_first = write_low_first
-        self._store_id = store_id or uuid.uuid4().hex
-        # _index[key] = (location, size, is_tensor)  location: "local" | "remote"
-        self._index: Dict[str, tuple] = {}
-        self._lock = threading.RLock()
+        super().__init__(
+            tiers=tiers,
+            monitor=monitor,
+            promote_on_read=promote_on_read,
+            write_low_first=write_low_first,
+            store_id=store_id,
+        )
+        self._global_lock = global_lock                 # mp.Lock()，非分布式传 None
+        self._global_memory_used = global_memory_used   # mp.Value('q', 0, lock=False)
+        self._global_disk_used = global_disk_used       # mp.Value('q', 0, lock=False)
 
-    def _internal_key(self, key: str) -> str:
-        return "%s::%s" % (self._store_id, key)
+    def _update_global(self, tier: str, size: int, sign: int) -> None:
+        """按需更新全局计数器。
+
+        非分布式（``global_lock is None``）或 device 层直接跳过；
+        其余在已持有的 ``self._lock`` 内按需取 ``global_lock`` 更新对应计数器。
+        """
+        if self._global_lock is None or tier == DEVICE_TIER:
+            return
+        with self._global_lock:
+            if tier == MEMORY_TIER:
+                self._global_memory_used.value += sign * size
+            elif tier == DISK_TIER:
+                self._global_disk_used.value += sign * size
 
     def __setitem__(self, key, value) -> None:
         _validate_namespace_value(value, allow_npu_tensor=True)
-        size = CapacityMonitor.sizeof(value)
-        is_tensor = CapacityMonitor.is_tensor(value)
+        size = self._monitor.sizeof(value)
+        is_tensor = self._monitor.is_tensor(value)
         with self._lock:
+            tier = self._monitor.select_tier_with_policy(
+                value, size, self._write_low_first)
             self._evict_existing(key)
-            # debug 场景（write_low_first=True）直接写远程低层，不经本地 device
-            if not self._write_low_first and is_tensor \
-                    and self._local_device.remaining() >= size:
-                self._local_device.put(self._internal_key(key), value)
-                self._index[key] = ("local", size, True)
-            else:
-                # tensor 放不下本地 device，或非 tensor → 下放到 server memory/disk
-                self._remote[key] = value
-                self._index[key] = ("remote", size, is_tensor)
-
-    def __getitem__(self, key):
-        with self._lock:
-            if key not in self._index:
-                raise KeyError(key)
-            location, size, is_tensor = self._index[key]
-            if location == "local":
-                return self._local_device.get(self._internal_key(key))
-            value = self._remote[key]
-            if self._promote_on_read and is_tensor:
-                self._try_promote(key, value, size)
-            return value
+            self._tiers[tier].put(self._internal_key(key), value)
+            self._monitor.acquire(tier, size)
+            self._index[key] = (tier, size, is_tensor)
+            self._update_global(tier, size, +1)
 
     def __delitem__(self, key) -> None:
         with self._lock:
             if key not in self._index:
                 raise KeyError(key)
-            location, _, _ = self._index.pop(key)
-            if location == "local":
-                self._local_device.delete(self._internal_key(key))
-            else:
-                del self._remote[key]
-
-    def __iter__(self):
-        with self._lock:
-            return iter(list(self._index))
-
-    def __len__(self) -> int:
-        with self._lock:
-            return len(self._index)
-
-    def __contains__(self, key) -> bool:
-        with self._lock:
-            return key in self._index
+            tier_name, size, _ = self._index.pop(key)
+            self._tiers[tier_name].delete(self._internal_key(key))
+            self._monitor.release(tier_name, size)
+            self._update_global(tier_name, size, -1)
 
     def _evict_existing(self, key: str) -> None:
         if key not in self._index:
             return
-        location, _, _ = self._index.pop(key)
-        ik = self._internal_key(key)
-        if location == "local":
-            if self._local_device.contains(ik):
-                self._local_device.delete(ik)
-        else:
-            try:
-                del self._remote[key]
-            except KeyError:
-                pass
+        tier_name, size, _ = self._index.pop(key)
+        if self._tiers[tier_name].contains(self._internal_key(key)):
+            self._tiers[tier_name].delete(self._internal_key(key))
+        self._monitor.release(tier_name, size)
+        self._update_global(tier_name, size, -1)
 
-    def _try_promote(self, key: str, value: Any, size: int) -> None:
-        """从远程 memory/disk 提升回本地 device。"""
-        if self._local_device.remaining() >= size:
-            ik = self._internal_key(key)
-            self._local_device.put(ik, value)
-            try:
-                del self._remote[key]
-            except KeyError:
-                pass
-            self._index[key] = ("local", size, True)
-
-    def keys(self):
-        with self._lock:
-            return list(self._index.keys())
-
-    def items(self):
-        for key in list(self._index):
-            yield key, self[key]
-
-    def values(self):
-        for key in list(self._index):
-            yield self[key]
-
-    def __repr__(self) -> str:
-        return "%s(store_id=%s, keys=%d)" % (
-            self.__class__.__name__, self._store_id, len(self._index)
-        )
+    def _try_promote(self, key: str, value: Any, cur_tier: str, size: int, is_tensor: bool) -> None:
+        target = self._monitor.best_available_tier(is_tensor, size)
+        if not target or target == cur_tier:
+            return
+        # device 仅允许张量；非张量不能提升到 device
+        if target == DEVICE_TIER and not is_tensor:
+            return
+        old_internal = self._internal_key(key)
+        self._tiers[cur_tier].delete(old_internal)
+        self._monitor.release(cur_tier, size)
+        self._update_global(cur_tier, size, -1)
+        self._tiers[target].put(old_internal, value)
+        self._monitor.acquire(target, size)
+        self._update_global(target, size, +1)
+        self._index[key] = (target, size, is_tensor)

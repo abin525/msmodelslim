@@ -46,9 +46,9 @@ from msmodelslim.core.context.shared_dict_context.peercred_manager import (
 from msmodelslim.utils.logging import get_logger
 
 from .cache_store import TieredCacheStore, DebugTieredStore
-from .capacity_monitor import CapacityMonitor, DEVICE_TIER, MEMORY_TIER, DISK_TIER
+from .capacity_monitor import CapacityMonitor
 from .config_loader import AdaptiveConfig
-from .storage_tier import DeviceStorage, MemoryStorage, DiskStorage, StorageTier
+from .storage_tier import StorageTier
 
 logger = get_logger("msmodelslim.core.context.adaptive_context")
 
@@ -167,40 +167,35 @@ _container_registry[TIERED_CACHE_TYPE] = PeercredTieredCacheStore
 
 
 class AdaptivePeercredServer(PeercredServer):
-    """自适应上下文服务端：在 server 侧构建共享的 memory/disk 后端与容量监测。
+    """自适应上下文服务端：维持跨进程 dict 能力 + 统计变量容器。
 
-    device 层容量设为 0（数据不落 server device，由各 rank 本地 device 承载）；
-    ``tiered_cache`` 容器创建时注入 server 侧共享的 tiers/monitor，保证
-    memory/disk 全局容量协调。详见设计文档 3.6.6。
+    server 端不持有三级后端（device/memory/disk 均在各 rank 本地）；
+    仅提供：
+    - 存量 ``PeercredSharedDict`` 能力（跨进程数据交换）；
+    - ``shared_stats`` 容器：各 rank 写入/删除后同步本 rank 用量，供全局水位协调。
+    详见设计文档 3.6.6 及第 9 章"设计约束"。
     """
 
     def __init__(self, address, allowed_uids, config: AdaptiveConfig, save_path: Optional[str]):
         super().__init__(address, allowed_uids)
         self._adaptive_config = config
         self._save_path = save_path
-        # server 侧 device 容量设 0：数据不落 server device，仅 memory/disk 共享
-        self._tiers = {
-            DEVICE_TIER: DeviceStorage(capacity_limit=0, device="npu:0"),
-            MEMORY_TIER: MemoryStorage(capacity_limit=config.memory_capacity_limit),
-            DISK_TIER: DiskStorage(
-                capacity_limit=config.disk_capacity_limit,
-                root_dir=config.resolve_disk_dir(save_path),
-            ),
-        }
-        self._monitor = CapacityMonitor(self._tiers)
 
     def _handle_create_dict(self, conn, request: Dict):
+        """重写：支持 ``tiered_cache`` 自定义容器类型。
+
+        ``tiered_cache`` 映射为存量 ``PeercredSharedDict``（普通共享 dict），
+        用于跨进程数据交换（memory/disk 在本地，此容器仅做显式共享）。
+
+        统计变量不再走 server dict：改用共享内存
+        （``multiprocessing.Lock`` + ``multiprocessing.Value``，主进程创建后 pickle 下发），
+        由 :class:`LocalTieredCacheStore._update_global` 按需同步，零 socket IPC。
+        """
         obj_type = request.get("obj_type", "dict")
         if obj_type == TIERED_CACHE_TYPE:
             obj_id = request.get("obj_id")
-            kwargs = request.get("kwargs", {}) or {}
-            store = PeercredTieredCacheStore(
-                tiers=self._tiers,
-                monitor=self._monitor,
-                **kwargs,
-            )
             with self._lock:
-                self.registry[(obj_type, obj_id)] = store
+                self.registry[(obj_type, obj_id)] = {}
             conn.send(None)
             return
         super()._handle_create_dict(conn, request)
@@ -215,8 +210,9 @@ def _run_adaptive_server_process(address, allowed_uids, config, save_path):
 class AdaptiveManager(PeercredManager):
     """自适应上下文管理器，复用 PeercredManager 的进程管理/抽象命名空间 socket。
 
-    server 进程自建三级后端与容量监测；client 通过 :meth:`tiered_cache` 获取
-    ``PeercredProxy`` 远程访问 ``tiered_cache`` 容器。
+    server 进程仅维持 dict 能力 + 统计变量容器（不持有三级后端）；
+    client 通过 :meth:`shared_stats` 获取统计变量 proxy 做全局水位协调，
+    通过 :meth:`tiered_cache` 获取跨进程共享 dict 容器。
     """
 
     def __init__(self, config: AdaptiveConfig, save_path: Optional[str] = None,
@@ -227,7 +223,8 @@ class AdaptiveManager(PeercredManager):
 
     def start(self):
         if self._is_client:
-            return super().start()
+            # client 模式：不启动 server，直接返回（server 已在主进程启动）
+            return
         from multiprocessing import Process
         self._process = Process(
             target=_run_adaptive_server_process,
@@ -265,7 +262,7 @@ class AdaptiveManager(PeercredManager):
         write_low_first: bool = False,
         enable_debug: bool = False,
     ) -> PeercredProxy:
-        """创建远程 ``tiered_cache`` 容器，返回 :class:`PeercredProxy`。"""
+        """创建远程 ``tiered_cache`` 共享 dict 容器，返回 :class:`PeercredProxy`。"""
         return self._create_object(
             TIERED_CACHE_TYPE,
             promote_on_read=promote_on_read,

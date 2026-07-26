@@ -1,7 +1,21 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-"""AdaptiveSharedContext (分布式) 集成测试。"""
+"""AdaptiveSharedContext (分布式) 集成测试。
+
+.. note::
+
+    本文件涉及 fork server 子进程，与 NPU 运行时存在 fork 冲突（NPU 初始化后
+    fork 会报 "Cannot re-initialize NPU in forked subprocess"）。为保证多卡
+    测试用例真实有效，**必须单独运行**，不可与其他 NPU 测试同会话执行：
+
+    .. code-block:: bash
+
+        pytest test/cases/core/context/adaptive_context/test_manager.py -v
+
+    真实多卡端到端验证需 NPU 环境 + ``msmodelslim quant --device npu:0,1,2,3``。
+    详见设计文档第 9 章"设计约束"。
+"""
 
 import sys
 
@@ -34,6 +48,7 @@ def _cfg(tmp_disk_dir, **kw):
         disk_capacity_limit=20 * 1024 * 1024,
         disk_cache_dir=tmp_disk_dir,
         state_promote_on_read=True,
+        npu_device="cpu",  # 测试用 CPU device，避免 NPU 初始化导致 fork 冲突
     )
     base.update(kw)
     return AdaptiveConfig(**base)

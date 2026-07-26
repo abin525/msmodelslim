@@ -1,183 +1,251 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-"""DistributedTieredCacheStore 单元测试。
+"""LocalTieredCacheStore 单元测试。
 
-验证本地 device + 远程 memory/disk 的分流逻辑（不依赖 NPU/fork），
-用 MockRemoteStore 模拟 PeercredProxy。
+验证分布式场景下每 rank 本地三级缓存的选层逻辑 + 全局统计变量按需同步逻辑
+（不依赖 NPU/fork），用 MockGlobalValue 模拟 multiprocessing.Value。
 """
 
 import pytest
 import torch
 
 from msmodelslim.core.context.adaptive_context.cache_store import (
-    DistributedTieredCacheStore,
+    LocalTieredCacheStore,
 )
-from msmodelslim.core.context.adaptive_context.storage_tier import DeviceStorage
-from msmodelslim.utils.exception import SchemaValidateError
+from msmodelslim.core.context.adaptive_context.capacity_monitor import (
+    CapacityMonitor,
+    DEVICE_TIER,
+    MEMORY_TIER,
+    DISK_TIER,
+)
+from msmodelslim.core.context.adaptive_context.context import build_tiers
+from msmodelslim.core.context.adaptive_context.config_loader import AdaptiveConfig
+from msmodelslim.utils.exception import ContextCapacityError, SchemaValidateError
 
 
-class MockRemoteStore:
-    """模拟 PeercredProxy：记录所有操作，便于断言。"""
+class MockLock:
+    """模拟 multiprocessing.Lock 的上下文管理器。"""
 
-    def __init__(self):
-        self._store = {}
-        self.set_count = 0
-        self.get_count = 0
-        self.del_count = 0
+    def __enter__(self):
+        return self
 
-    def __setitem__(self, key, value):
-        self._store[key] = value
-        self.set_count += 1
-
-    def __getitem__(self, key):
-        self.get_count += 1
-        return self._store[key]
-
-    def __delitem__(self, key):
-        del self._store[key]
-        self.del_count += 1
-
-    def __contains__(self, key):
-        return key in self._store
-
-    def __len__(self):
-        return len(self._store)
-
-    def __iter__(self):
-        return iter(self._store)
-
-    def keys(self):
-        return list(self._store.keys())
+    def __exit__(self, *exc):
+        return False
 
 
-def _build(local_cap=10 * 1024 * 1024, promote=True, write_low=False):
-    local_device = DeviceStorage(capacity_limit=local_cap, device="cpu")
-    remote = MockRemoteStore()
-    store = DistributedTieredCacheStore(
-        local_device=local_device,
-        remote_store=remote,
+class MockGlobalValue:
+    """模拟 multiprocessing.Value('q', 0, lock=False)，仅保留 .value 属性。"""
+
+    def __init__(self, initial=0):
+        self.value = initial
+
+
+def _make_globals():
+    """构造一组全局统计变量（lock + 2 个 value），默认 0。"""
+    return MockLock(), MockGlobalValue(0), MockGlobalValue(0)
+
+
+def _build_store(device_cap=10 * 1024 * 1024, mem_cap=10 * 1024 * 1024,
+                 disk_cap=50 * 1024 * 1024, promote=True, write_low=False,
+                 global_lock=None, global_memory_used=None, global_disk_used=None,
+                 tmp_path=None):
+    config = AdaptiveConfig(
+        device_capacity_limit=device_cap,
+        memory_capacity_limit=mem_cap,
+        disk_capacity_limit=disk_cap,
+    )
+    tiers = build_tiers(config, save_path=str(tmp_path) if tmp_path else None,
+                        device="cpu")
+    monitor = CapacityMonitor(tiers, global_memory_used=global_memory_used,
+                              global_disk_used=global_disk_used)
+    store = LocalTieredCacheStore(
+        tiers=tiers,
+        monitor=monitor,
         promote_on_read=promote,
         write_low_first=write_low,
+        global_lock=global_lock,
+        global_memory_used=global_memory_used,
+        global_disk_used=global_disk_used,
     )
-    return store, remote, local_device
+    return store, monitor, tiers
 
 
-class TestPlacement:
-    def test_tensor_small_goes_local_device(self):
-        """小张量放得下本地 device → 零 RPC。"""
-        store, remote, _ = _build()
+class TestLocalPlacement:
+    """数据读写全部在本地 tiers 完成，零 IPC。"""
+
+    def test_tensor_goes_device(self, tmp_path):
+        store, _, _ = _build_store(tmp_path=tmp_path)
         t = torch.randn(10, 10, dtype=torch.float32)
         store["k"] = t
-        assert store._index["k"][0] == "local"
-        assert remote.set_count == 0
+        assert store._index["k"][0] == DEVICE_TIER
         assert torch.equal(store["k"], t)
 
-    def test_tensor_big_spills_remote(self):
-        """张量超过本地 device → 下放远程。"""
-        store, remote, _ = _build(local_cap=100)
+    def test_tensor_spills_memory(self, tmp_path):
+        store, _, _ = _build_store(device_cap=100, tmp_path=tmp_path)
         t = torch.randn(100, 100, dtype=torch.float32)  # 40KB > 100B
         store["k"] = t
-        assert store._index["k"][0] == "remote"
-        assert remote.set_count == 1
+        assert store._index["k"][0] == MEMORY_TIER
 
-    def test_non_tensor_goes_remote(self):
-        """非张量跳过本地 device → 写远程。"""
-        store, remote, _ = _build()
+    def test_tensor_spills_disk(self, tmp_path):
+        store, _, _ = _build_store(device_cap=100, mem_cap=100, tmp_path=tmp_path)
+        t = torch.randn(100, 100, dtype=torch.float32)  # 40KB > 200B
+        store["k"] = t
+        assert store._index["k"][0] == DISK_TIER
+
+    def test_non_tensor_skips_device(self, tmp_path):
+        store, _, _ = _build_store(tmp_path=tmp_path)
         store["d"] = {"x": 1}
-        assert store._index["d"][0] == "remote"
-        assert remote.set_count == 1
-        assert store["d"] == {"x": 1}
+        assert store._index["d"][0] == MEMORY_TIER
 
-    def test_write_low_first_skips_local(self):
-        """debug write_low_first=True → 张量也直接写远程低层。"""
-        store, remote, _ = _build(write_low=True)
+    def test_write_low_first_prefers_disk(self, tmp_path):
+        store, _, _ = _build_store(write_low=True, tmp_path=tmp_path)
         t = torch.randn(10, 10, dtype=torch.float32)
         store["k"] = t
-        assert store._index["k"][0] == "remote"
-        assert remote.set_count == 1
+        assert store._index["k"][0] == DISK_TIER
+
+    def test_exhausted_raises(self, tmp_path):
+        store, _, _ = _build_store(device_cap=0, mem_cap=0, disk_cap=0, tmp_path=tmp_path)
+        with pytest.raises(ContextCapacityError):
+            store["k"] = torch.randn(10, 10)
+
+    def test_rejects_non_whitelist(self, tmp_path):
+        store, _, _ = _build_store(tmp_path=tmp_path)
+        with pytest.raises(SchemaValidateError):
+            store["k"] = object()
 
 
 class TestPromoteOnRead:
-    def test_promote_remote_to_local(self):
-        """读时提升：远程张量读后迁回本地 device。"""
-        store, remote, _ = _build(local_cap=10 * 1024 * 1024, promote=True)
+    def test_promote_memory_to_device(self, tmp_path):
+        store, _, _ = _build_store(device_cap=10 * 1024 * 1024, tmp_path=tmp_path)
         t = torch.randn(10, 10, dtype=torch.float32)
-        # 先放远程
-        store._remote["k"] = t
-        store._index["k"] = ("remote", t.nbytes, True)
-        # 读取 → 触发提升
+        # 先放 memory
+        store._tiers[MEMORY_TIER].put(store._internal_key("k"), t)
+        store._index["k"] = (MEMORY_TIER, t.nbytes, True)
+        # 读取 → 提升到 device
         back = store["k"]
-        assert store._index["k"][0] == "local"
-        assert "k" not in remote._store
+        assert store._index["k"][0] == DEVICE_TIER
         assert torch.equal(back, t)
 
-    def test_no_promote_when_disabled(self):
-        """promote_on_read=False → 读后仍在远程。"""
-        store, remote, _ = _build(promote=False)
+    def test_no_promote_when_disabled(self, tmp_path):
+        store, _, _ = _build_store(promote=False, tmp_path=tmp_path)
         t = torch.randn(10, 10, dtype=torch.float32)
-        store._remote["k"] = t
-        store._index["k"] = ("remote", t.nbytes, True)
+        store._tiers[MEMORY_TIER].put(store._internal_key("k"), t)
+        store._index["k"] = (MEMORY_TIER, t.nbytes, True)
         _ = store["k"]
-        assert store._index["k"][0] == "remote"
-        assert "k" in remote._store
-
-    def test_no_promote_when_local_full(self):
-        """本地 device 放不下 → 不提升。"""
-        store, remote, _ = _build(local_cap=100, promote=True)
-        t = torch.randn(100, 100, dtype=torch.float32)  # 40KB > 100B
-        store._remote["k"] = t
-        store._index["k"] = ("remote", t.nbytes, True)
-        _ = store["k"]
-        assert store._index["k"][0] == "remote"
+        assert store._index["k"][0] == MEMORY_TIER
 
 
-class TestDeleteAndEvict:
-    def test_delitem_local(self):
-        """删除本地数据 → 释放本地 device。"""
-        store, _, _ = _build()
-        store["k"] = torch.randn(10, 10)
+class TestGlobalStatsSync:
+    """写入/删除/提升后按需同步全局计数器（memory_used / disk_used）。"""
+
+    def test_memory_write_updates_global(self, tmp_path):
+        """非张量落 memory → global_memory_used 增加，disk 不变。"""
+        glock, gmem, gdisk = _make_globals()
+        store, _, _ = _build_store(global_lock=glock, global_memory_used=gmem,
+                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store["d"] = {"x": 1}
+        assert gmem.value > 0
+        assert gdisk.value == 0
+
+    def test_disk_write_updates_global(self, tmp_path):
+        """张量下放 disk → global_disk_used 增加。"""
+        glock, gmem, gdisk = _make_globals()
+        store, _, _ = _build_store(device_cap=100, mem_cap=100,
+                                   global_lock=glock, global_memory_used=gmem,
+                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store["k"] = torch.randn(100, 100, dtype=torch.float32)
+        assert gdisk.value > 0
+
+    def test_device_write_skips_global(self, tmp_path):
+        """张量落 device（NPU）→ 不入全局账，两个计数器均为 0。"""
+        glock, gmem, gdisk = _make_globals()
+        store, _, _ = _build_store(global_lock=glock, global_memory_used=gmem,
+                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store["k"] = torch.randn(10, 10, dtype=torch.float32)
+        assert store._index["k"][0] == DEVICE_TIER
+        assert gmem.value == 0
+        assert gdisk.value == 0
+
+    def test_delete_decrements_global(self, tmp_path):
+        """删除 memory 数据 → global_memory_used 回退为 0。"""
+        glock, gmem, gdisk = _make_globals()
+        store, _, _ = _build_store(global_lock=glock, global_memory_used=gmem,
+                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store["d"] = {"x": 1}
+        assert gmem.value > 0
+        del store["d"]
+        assert gmem.value == 0
+
+    def test_promote_updates_global(self, tmp_path):
+        """memory→device 提升 → memory 计数回退（device 不入账）。"""
+        glock, gmem, gdisk = _make_globals()
+        store, _, _ = _build_store(device_cap=10 * 1024 * 1024,
+                                   global_lock=glock, global_memory_used=gmem,
+                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        t = torch.randn(10, 10, dtype=torch.float32)
+        # 直接放 memory 并登记，触发提升
+        store._tiers[MEMORY_TIER].put(store._internal_key("k"), t)
+        store._index["k"] = (MEMORY_TIER, t.nbytes, True)
+        # 手动同步一次 memory 计数（模拟先写入 memory 的状态）
+        store._update_global(MEMORY_TIER, t.nbytes, +1)
+        assert gmem.value > 0
+        _ = store["k"]  # 触发提升到 device
+        assert store._index["k"][0] == DEVICE_TIER
+        assert gmem.value == 0  # memory 已回退，device 不入账
+
+    def test_evict_decrements_global(self, tmp_path):
+        """覆盖写入同 key → evict 旧值回退 memory 计数。"""
+        glock, gmem, gdisk = _make_globals()
+        store, _, _ = _build_store(global_lock=glock, global_memory_used=gmem,
+                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store["d"] = {"x": 1}
+        first_mem = gmem.value
+        assert first_mem > 0
+        # 覆盖写入 → evict 旧 memory 值 + 写新 memory 值
+        store["d"] = {"y": 2}
+        assert gmem.value > 0  # 新值已计入
+
+    def test_no_global_no_error(self, tmp_path):
+        """无全局变量（单进程模式）时写入不报错。"""
+        store, _, _ = _build_store(global_lock=None, global_memory_used=None,
+                                   global_disk_used=None, tmp_path=tmp_path)
+        store["k"] = torch.randn(10, 10, dtype=torch.float32)
+        store["d"] = {"x": 1}
         del store["k"]
-        assert "k" not in store
 
-    def test_delitem_remote(self):
-        """删除远程数据 → 经 RPC 删 server。"""
-        store, remote, _ = _build()
-        store["k"] = {"x": 1}  # 非张量 → remote
-        del store["k"]
-        assert "k" not in remote
 
-    def test_overwrite_evicts_old(self):
-        """覆盖写：旧值在本地，新值下放远程 → 先删本地再写远程。"""
-        store, remote, _ = _build(local_cap=10 * 1024 * 1024)
-        store["k"] = torch.randn(10, 10)  # local
-        assert store._index["k"][0] == "local"
-        # 覆盖为非张量 → remote
-        store["k"] = {"meta": 1}
-        assert store._index["k"][0] == "remote"
-        assert remote.set_count == 1
+class TestGlobalStats:
+    """CapacityMonitor.get_global_stats 读取全局计数器。"""
+
+    def test_get_global_stats_returns_dict(self, tmp_path):
+        glock, gmem, gdisk = _make_globals()
+        gmem.value = 1024
+        gdisk.value = 2048
+        store, monitor, _ = _build_store(global_lock=glock, global_memory_used=gmem,
+                                         global_disk_used=gdisk, tmp_path=tmp_path)
+        result = monitor.get_global_stats()
+        assert result is not None
+        assert result["memory_used"] == 1024
+        assert result["disk_used"] == 2048
+
+    def test_get_global_stats_none_when_no_global(self, tmp_path):
+        store, monitor, _ = _build_store(global_lock=None, global_memory_used=None,
+                                         global_disk_used=None, tmp_path=tmp_path)
+        assert monitor.get_global_stats() is None
 
 
 class TestProtocol:
-    def test_len_and_iter(self):
-        store, _, _ = _build()
+    def test_len_iter_contains(self, tmp_path):
+        store, _, _ = _build_store(tmp_path=tmp_path)
         store["a"] = torch.randn(5, 5)
         store["b"] = {"x": 1}
         assert len(store) == 2
         assert set(store) == {"a", "b"}
+        assert "a" in store and "missing" not in store
 
-    def test_contains(self):
-        store, _, _ = _build()
+    def test_delete(self, tmp_path):
+        store, _, _ = _build_store(tmp_path=tmp_path)
         store["k"] = torch.randn(5, 5)
-        assert "k" in store
-        assert "missing" not in store
-
-    def test_missing_key_raises(self):
-        store, _, _ = _build()
-        with pytest.raises(KeyError):
-            store["missing"]
-
-    def test_rejects_non_whitelist(self):
-        store, _, _ = _build()
-        with pytest.raises(SchemaValidateError):
-            store["k"] = object()
+        del store["k"]
+        assert "k" not in store

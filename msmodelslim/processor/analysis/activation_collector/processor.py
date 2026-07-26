@@ -101,6 +101,11 @@ class ActivationCollectorProcessor(AutoSessionProcessor):
         self._collected_layers: List[str] = []
         self._logger = get_logger()
 
+    @property
+    def support_distributed(self) -> bool:
+        """激活值采集支持分布式：每 rank 采集自己分到的层，写入本地上下文。"""
+        return True
+
     def pre_run(self) -> None:
         ctx = get_current_context()
         if ctx is None:

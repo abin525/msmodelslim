@@ -38,7 +38,7 @@ adaptive_context.capacity_monitor
 
 import pickle
 import threading
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import torch
 
@@ -57,12 +57,19 @@ class CapacityMonitor:
 
     Args:
         tiers: ``{"device": StorageTier, "memory": StorageTier, "disk": StorageTier}``。
+        global_memory_used: 可选的全局 memory 用量计数器
+           （:class:`multiprocessing.Value`，分布式场景注入）；用于感知全局水位。
+        global_disk_used: 可选的全局 disk 用量计数器（同上）。
     """
 
-    def __init__(self, tiers: Dict[str, Any]):
+    def __init__(self, tiers: Dict[str, Any], global_memory_used: Any = None,
+                 global_disk_used: Any = None):
         self._tiers = tiers
         self._lock = threading.Lock()
         self._warned = {DEVICE_TIER: False, MEMORY_TIER: False}
+        # mp.Value('q', 0, lock=False)，非分布式传 None
+        self._global_memory_used = global_memory_used
+        self._global_disk_used = global_disk_used
 
     @staticmethod
     def is_tensor(value: Any) -> bool:
@@ -176,3 +183,21 @@ class CapacityMonitor:
         if self._remaining(DISK_TIER) >= size:
             return DISK_TIER
         return ""
+
+    def get_global_stats(self) -> Optional[Dict[str, int]]:
+        """读取全局计数器，返回 ``{"memory_used": int, "disk_used": int}``。
+
+        分布式场景下，选层时可调用本方法感知全局水位，决定是否提前下放。
+        直接读 :class:`multiprocessing.Value.value`（64 位原子读，无锁、无 socket IPC）。
+        无全局变量时返回 ``None``（单进程模式）。
+        """
+        if self._global_memory_used is None:
+            return None
+        try:
+            return {
+                "memory_used": self._global_memory_used.value,
+                "disk_used": self._global_disk_used.value,
+            }
+        except Exception:  # pylint: disable=broad-except
+            logger.debug("get_global_stats failed (non-fatal)", exc_info=True)
+            return None

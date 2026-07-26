@@ -84,12 +84,15 @@ class AdaptiveConfig:
         return os.path.join(base, ".adaptive_context_cache")
 
     def resolve_npu_device(self) -> str:
-        """返回 NPU 设备号。留空则默认 ``npu:0``。"""
+        """返回 NPU 设备号。留空则默认 ``npu:0``。
+
+        传入 ``cpu`` 时透传（用于测试环境，避免 NPU 初始化导致 fork 冲突）。
+        """
         if self.npu_device:
             dev = self.npu_device.strip()
-            if not dev.startswith("npu"):
-                dev = "npu:" + dev
-            return dev
+            if dev.startswith("npu") or dev.startswith("cpu"):
+                return dev
+            return "npu:" + dev
         return "npu:0"
 
 
