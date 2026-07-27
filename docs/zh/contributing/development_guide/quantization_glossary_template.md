@@ -62,7 +62,7 @@
 <!-- 概述要求：
 1. 用一段话完成定义，建议 80~200 字。
 2. 必须回答三个问题：是什么 / 解决什么问题 / 核心特征。
-3. 行文中提及的、本身已存在或将来会存在的术语百科词条，必须以超链接形式呈现：[词条名](./term_xxx.md)。
+3. 行文中提及的、本身已存在或将来会存在的术语百科词条，必须以超链接形式呈现：'[词条名](./term_xxx.md)'。
 4. 不要展开算法细节、不要复述完整公式。
 5. 概述中提到的其他术语至少有 1 处以超链接形式出现（用于知识图谱构建）。 -->
 
@@ -126,7 +126,7 @@
      - 本章节仅提供**简化流程概览**（节点数 ≤ 5），帮助读者形成整体认知。
      - 深度算法步骤、代码级解析应通过超链接引用到对应的算法说明文档。
      - 可在流程图上方的引用块中放置超链接引导，格式如下：
-       > 详细算法步骤与代码级解析，请参阅 [《XX 在 msModelSlim 中的完整实现》](../../quantization_algorithms/xxx.md)。
+       > 详细算法步骤与代码级解析，请参阅 '《[XX 在 msModelSlim 中的完整实现](../../quantization_algorithms/xxx.md)》'。
 
      图片须放在对应词条同级的 figures/ 目录下，引用时使用相对路径。
      无流程示意可省略整个章节。
@@ -162,7 +162,7 @@
      - 详细的代码架构解析、模块调用链路、配置参数全面说明等，应单独编写算法说明文档，并通过超链接引用。
      - 建议在本章节首部以引用块形式放置超链接引导，指向独立的算法说明文档。
      - 超链接引导示例：
-       > 关于该算法在 msModelSlim 中的完整实现细节与代码架构解析，请参阅 [《XX 在 msModelSlim 中的完整实现》](../../quantization_algorithms/xxx.md)。 -->
+       > 关于该算法在 msModelSlim 中的完整实现细节与代码架构解析，请参阅 '《[XX 在 msModelSlim 中的完整实现](../../quantization_algorithms/xxx.md)》'。 -->
 
 ### 1. 实现位置
 
@@ -193,7 +193,7 @@
      非配置类术语（如基础概念）应省略本小节。
      注意：百科词条中配置示例应保持简洁，YAML 中不需要逐行注释说明参数含义。
      可在配置示例上方以引用块形式添加超链接引导，指向独立算法说明文档中的详细参数说明，格式如下：
-     > 以下为最小可用的 YAML 配置片段。各字段的详细含义与取值范围，请参阅 [《XX 在 msModelSlim 中的完整实现》](../../quantization_algorithms/xxx.md)。 -->
+     > 以下为最小可用的 YAML 配置片段。各字段的详细含义与取值范围，请参阅 '《[XX 在 msModelSlim 中的完整实现](../../quantization_algorithms/xxx.md)》'。 -->
 
 ---
 
@@ -226,8 +226,8 @@
 4. 若无关联流程，保留本节并写"暂无关联流程"。
 
      示例：
-     - [《一键量化 V1》](../../feature_guide/quick_quantization_v1/usage.md)：默认集成本算法作为离群值抑制前置步骤。
-     - [《敏感层分析使用指南》](../../feature_guide/sensitive_layer_analysis/usage.md)：分析结果可用于回退使用本算法的层。 -->
+     - '《[一键量化 V1](../../feature_guide/quick_quantization_v1/usage.md)》'：默认集成本算法作为离群值抑制前置步骤。
+     - '《[敏感层分析使用指南](../../feature_guide/sensitive_layer_analysis/usage.md)》'：分析结果可用于回退使用本算法的层。 -->
 
 ---
 
@@ -238,7 +238,7 @@
 {{ related_terms }}
 
 <!-- 关联词条列表要求（重点校验项 AR-2.1）：
-1. 必须使用超链接形式指向其他术语百科词条：[词条名](./term_xxx.md)。
+1. 必须使用超链接形式指向其他术语百科词条：'[词条名](./term_xxx.md)'。
 2. 禁止出现纯文本词条名（必须可点击）。
 3. 至少给出 3 条关联词条。
 4. 每个关联词条后须用括号或冒号简短说明关系类型，关系类型包括但不限于：
@@ -264,7 +264,7 @@
 
      示例：
    1. Xiao G et al. SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models. arXiv:2211.10438, 2022. https://arxiv.org/abs/2211.10438
-   2. [《SmoothQuant 在 msModelSlim 中的完整实现》](../../user_guide/quantization_algorithms/outlier_suppression_algorithms/smooth_quant.md) -->
+   2. '《[SmoothQuant 在 msModelSlim 中的完整实现](../../user_guide/quantization_algorithms/outlier_suppression_algorithms/smooth_quant.md)》' -->
 
 <!-- 章节必要性一览（内部校验用，不写入词条文件）
      必填：一级标题、顶部信息框、概述、核心思想、数学描述、关键性质、适用场景与限制、关联流程、关联词条、参考资料
