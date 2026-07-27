@@ -116,7 +116,7 @@ cd ~ && curl -fLO --retry 3 https://inst.obs.cn-north-4.myhuaweicloud.com/env/ct
 ```bash
 pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ \
     transformers==5.2.0 \
-    https://ascend-package.obs.cn-north-4.myhuaweicloud.com/mindstudio_version/26.1.0/B091/x86_64/msmodelslim-26.1.0-py3-none-any.whl
+    https://gitcode.com/Ascend/msmodelslim/releases/download/tag_MindStudio_26.1.0.B100_002/msmodelslim-26.1.0-py3-none-any.whl
 ```
 
 若因企业内网限制导致安装失败，请参考 [第 3.3 节](#33-离线安装-python-依赖)。
