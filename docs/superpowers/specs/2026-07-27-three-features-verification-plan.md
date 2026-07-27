@@ -40,8 +40,9 @@
 - [x] 回退 Omni Adapter 与对应 UT 至 `e401d879` 前向实现
 - [x] 删除 `omni-native-forward` 设计与计划文档
 - [x] 删除 `omni_qwen3_smoke_w8a8.yaml`（依赖 5.x + 四模态，超出范围）
+- [x] 阶段性验证：P1-VLM 双跑 MATCH、P3-Omni-min SUCCESS、P3-VL SUCCESS（见 `docs/superpowers/reports/2026-07-27-three-features-partial-verification.md`）
 - [ ] 按 §2.1 拆分分支并提 MR（后续执行）
-- [ ] 执行 §4 各 case 后填写 §5 报告
+- [ ] 补跑 P1-LLM / P1-SD、P2-VL baseline 对照后完善完整验证报告
 
 ## 3. 环境约定（E2E）
 
