@@ -1,16 +1,25 @@
 # 可控 Forward（PausableForward）与 Adapter Bridge
 
-状态：独立特性分支 `feat/pausable-forward`（源码 + 本文）。覆盖可控 forward、
-Adapter Bridge、Run/RunGroup 共享调度；**不含** checkpoint resume（后者仍在
-`feat/generated-runner-schedule`）。
+状态：特性 2 独立分支 `feat/pausable-forward`（源码 + 本文）。覆盖可控 forward、
+Adapter Bridge；**依赖** 特性 1（Pipeline Generator / GeneratedRunner，见
+`docs/superpowers/specs/2026-07-27-pipeline-generator-design.md`）。**不含**
+checkpoint resume（后者仍在 `feat/generated-runner-schedule`）；**不含** 异构
+校准（特性 3，见 `docs/superpowers/specs/2026-07-27-hetero-calibration-design.md`）。
+
+特性边界与验证口径见
+`docs/superpowers/specs/2026-07-27-pausable-forward-feature-design.md`；
+三分支总计划见
+`docs/superpowers/specs/2026-07-27-three-features-verification-plan.md`。
+
+**Omni 模型**：不在特性 2 做 Adapter Bridge 迁移（MoE 权重键 / transformers 5.x
+兼容未就绪）；Omni 保留手写 forward，仅在特性 3 做纯模态 hetero 最小验证。
 
 相关实现：
 
 - `msmodelslim/core/runner/pausable_forward.py`
 - `msmodelslim/core/runner/generated_run.py`
 - `msmodelslim/core/runner/run_protocol.py`
-- `msmodelslim/core/runner/run.py`
-- `msmodelslim/core/runner/run_group.py`
+- `msmodelslim/core/runner/run.py`（`Run` + `RunGroup`）
 - `msmodelslim/core/runner/generated_runner.py`（RunGroup 共享调度，无 checkpoint）
 - 示例：`lab_practice/pausable_forward_vlm_minimal.py`
 - UT：`test/cases/core/runner/test_pausable_forward.py` 等
