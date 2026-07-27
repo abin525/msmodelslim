@@ -125,7 +125,6 @@ pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ \
 >
 > transformers 版本取决于所量化的模型。本例中使用的 Qwen3.6-27B 模型需在 transformers==5.2.0 环境下运行。
 
-
 若因企业内网限制导致安装失败，请参考 [第 3.3 节](#33-离线安装-python-依赖)。
 
 #### 2.1.7 容器内：检查环境安装正确性
