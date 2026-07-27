@@ -37,6 +37,8 @@ class BuildManager:
         python build.py local                       本地构建（跳过依赖拉取, Release 编译）
         python build.py test                        单元测试（拉取依赖 + Debug 编译 + 执行测试）
         python build.py test local                  单元测试（跳过依赖拉取, Debug 编译 + 执行测试）
+        python build.py -e FULL_UT=true             全量 UT（拉取全量依赖 + 安装 + 执行全部测试用例）
+        python build.py local -e FULL_UT=true       全量 UT（跳过依赖拉取, 执行全部测试用例）
         python build.py --version/-v <version>      指定构建版本号（用于 run/exe/dmg 包）
         python build.py --extra/-e KEY=VALUE        指定额外构建选项，可多次使用
 
@@ -44,6 +46,7 @@ class BuildManager:
         - 参数: command    : 构建动作: 为空时为全构建, local 为跳过依赖下载, test 为运行单元测试。
         - 参数: --version  : 构建版本号，不传时默认 1.0.0。
         - 参数: --extra    : 额外构建选项，格式为 KEY=VALUE，可多次指定。
+                             预设选项: FULL_UT=true 全量单元测试。
     """
 
     def __init__(self):
@@ -95,6 +98,13 @@ class BuildManager:
             cwd=self.project_root,
         )
 
+    def _prepare_all_dependencies(self):
+        """安装全量依赖（来源 requirements_all.txt，包含运行时 + 测试 + 子系统测试依赖）。"""
+        self._execute_command(
+            ["pip", "install", "-r", str(self.project_root / "requirements_all.txt")],
+            cwd=self.project_root,
+        )
+
     def _check_torch_npu_conflict(self):
         """检测环境是否安装了 torch_npu，存在则告警。
 
@@ -130,17 +140,30 @@ class BuildManager:
             self._check_torch_npu_conflict()
             self._execute_command(["bash", "run_ut.sh", "--modelslim_v1"], cwd=self.project_root / "test")
         else:
-            # -------------------- 产品构建 --------------------
-            logging.info("--version: %s", self.args.version)
+            # -------------------- 产品构建 / 全量 UT --------------------
+            extra_opts = {}
             for opt in self.args.extra:
                 key, _, val = opt.partition('=')
-                logging.info("--extra: %s = %s", key, val)
+                extra_opts[key.upper()] = val
+            is_full_ut = extra_opts.get('FULL_UT', '').lower() == 'true'
 
-            build_env = os.environ.copy()
-            build_env["BUILD_VERSION"] = self.args.version
-            build_env["WHL_VERSION"] = self.args.version
-            self._execute_command(["python3", "setup.py", "bdist_wheel"], cwd=self.project_root, env=build_env)
-            self._archive_artifacts()
+            if is_full_ut:
+                # 全量单元测试：运行全部测试用例
+                if not is_local:
+                    self._prepare_all_dependencies()
+                self._check_torch_npu_conflict()
+                self._execute_command(["bash", "run_ut.sh"], cwd=self.project_root / "test")
+            else:
+                # -------------------- 产品构建 --------------------
+                logging.info("--version: %s", self.args.version)
+                for k, v in extra_opts.items():
+                    logging.info("--extra: %s = %s", k, v)
+
+                build_env = os.environ.copy()
+                build_env["BUILD_VERSION"] = self.args.version
+                build_env["WHL_VERSION"] = self.args.version
+                self._execute_command(["python3", "setup.py", "bdist_wheel"], cwd=self.project_root, env=build_env)
+                self._archive_artifacts()
 
 
 if __name__ == "__main__":
