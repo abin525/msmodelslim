@@ -331,13 +331,6 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
             tuple(adapter.get_target_phase_order()),
             ("audio_tower", "visual", "model.layers.*"),
         )
-        self.assertTrue(adapter.should_propagate_output("visual"))
-        adapted = adapter.adapt_propagated_outputs(
-            "visual",
-            [(torch.zeros(2, 4), [torch.zeros(2, 4)])],
-        )
-        self.assertEqual(adapted[0][1], [])
-        self.assertEqual(tuple(adapted[0][0].shape), (2, 4))
 
     def test_generate_decoder_layer(self):
         """generate_decoder_layer 应按 num_hidden_layers  yield 并调用 _load_decoder_if_not_exist"""

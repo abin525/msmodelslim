@@ -45,7 +45,6 @@ from msmodelslim.core.quant_service.multimodal_sd_v1.pipeline_interface import (
 from msmodelslim.core.runner.optional_interface import (
     HeterogeneousScheduleOptionalInterface,
     LayerWiseOffloadOptionalInterface,
-    OutputPropagateOptionalInterface,
 )
 from msmodelslim.core.runner.pipeline_interface import (
     PipelineInterface as ModelSlimPipelineInterfaceV1,
@@ -109,7 +108,6 @@ __all__ = [
     "ModelSlimPipelineInterfaceV1",  # For ModelSlim V1 quant service, describing the pipeline of model inference.
     "LayerWiseOffloadOptionalInterface",  # Optional interface for layer-wise runner offload customization.
     "HeterogeneousScheduleOptionalInterface",  # Optional: heterogeneous sample target cohorting + phase order.
-    "OutputPropagateOptionalInterface",  # Optional: per-target Continue vs ReplaceOutput after processors.
     "StandingHighWithExperienceInterface",  # For standing_high_with_experience anti_outlier capability probe.
     # FA3 activation quantization interface
     "FA3QuantAdapterInterface",  # For FA3 activation quantization, inject placeholders.

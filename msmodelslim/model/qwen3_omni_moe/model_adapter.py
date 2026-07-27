@@ -55,7 +55,6 @@ from msmodelslim.model.interface_hub import (
     FlexSmoothQuantInterface,
     ModelSlimPipelineInterfaceV1,
     AscendV1SaveInterface,
-    OutputPropagateOptionalInterface,
 )
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
 from msmodelslim.utils.exception import InvalidDatasetError
@@ -78,7 +77,6 @@ class Qwen3OmniMoeThinkerModelAdapter(  # pylint: disable=too-many-ancestors
     FlexSmoothQuantInterface,
     AscendV1SaveInterface,
     HeterogeneousScheduleOptionalInterface,
-    OutputPropagateOptionalInterface,
 ):
     """
     Adapter for Qwen3-Omni-Moe model.
@@ -95,27 +93,6 @@ class Qwen3OmniMoeThinkerModelAdapter(  # pylint: disable=too-many-ancestors
 
     def get_target_phase_order(self):
         return ("audio_tower", "visual", "model.layers.*")
-
-    def should_propagate_output(self, name: str) -> bool:
-        # Towers must ReplaceOutput: native tower forward on the PausableForward
-        # worker thread hangs on NPU for this MoE stack.
-        _ = name
-        return True
-
-    def adapt_propagated_outputs(self, name: str, outputs):
-        # ``visual`` returns ``(merged_tokens, deepstack_list)``. When a sample
-        # has both image and video, transformers joins deepstacks with
-        # ``expand_as`` masks and breaks (``[N,H]`` vs ``[N*H,H]``). Keep merged
-        # tokens for embedding scatter; drop deepstack for calibration smoke.
-        if name != "visual" and not name.endswith(".visual"):
-            return outputs
-        adapted = []
-        for output in outputs:
-            if isinstance(output, tuple) and output:
-                adapted.append((output[0], []))
-            else:
-                adapted.append(output)
-        return adapted
 
     def get_model_pedigree(self) -> str:
         """Return model pedigree for best practice matching"""
@@ -337,8 +314,8 @@ class Qwen3OmniMoeThinkerModelAdapter(  # pylint: disable=too-many-ancestors
             if torch.is_tensor(value) and value.is_floating_point() and value.dtype != dtype:
                 forward_kwargs[key] = value.to(dtype)
 
-        # Pause at towers + text decoder layers. Towers use Continue (see
-        # should_propagate_output) so native deepstack / scatter stay correct.
+        # Pause at towers + text decoder layers; propagation is controlled by
+        # YAML ``spec.runner.propagate`` only (see GeneratedRunner).
         return generated_forward_from(
             ForwardInvocation(
                 module=model,

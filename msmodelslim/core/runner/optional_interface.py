@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details.
 """
 
 from abc import ABC
-from typing import Any, Sequence
+from typing import Sequence
 
 
 class LayerWiseOffloadOptionalInterface(ABC):
@@ -59,25 +59,3 @@ class HeterogeneousScheduleOptionalInterface(ABC):
             ("audio_tower", "visual", "model.layers.*")
         """
         raise NotImplementedError
-
-
-class OutputPropagateOptionalInterface(ABC):
-    """
-    Optional per-target control of processor output propagation into ReplaceOutput.
-
-    Default GeneratedRunner behavior replaces the paused block's native output with
-    processor-forward results (``propagate=True``). Adapters may:
-
-    - return False from :meth:`should_propagate_output` to Continue instead; or
-    - reshape/filter values via :meth:`adapt_propagated_outputs` before replace.
-    """
-
-    def should_propagate_output(self, name: str) -> bool:
-        """Return False to Continue (keep native worker forward) for ``name``."""
-        _ = name
-        return True
-
-    def adapt_propagated_outputs(self, name: str, outputs: Sequence[Any]) -> Sequence[Any]:
-        """Optionally rewrite processor outputs before ReplaceOutput."""
-        _ = name
-        return outputs
