@@ -30,17 +30,13 @@ from safetensors import safe_open
 from torch import nn
 from tqdm import tqdm
 from transformers import AutoProcessor
+from transformers.masking_utils import create_causal_mask
 from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLTextDecoderLayer
 
 from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.graph import AdapterConfig, MappingConfig
-from msmodelslim.core.runner.generated_run import (
-    ForwardInvocation,
-    TargetPlan,
-    generated_forward_from,
-)
 from msmodelslim.model.common.layer_wise_forward import (
     generated_decoder_layer_visit_func,
 )
@@ -276,75 +272,121 @@ class Qwen3VLModelAdapter(
         yield from generated_decoder_layer_visit_func(model, transformer_blocks=self.generate_decoder_layer(model))
 
     def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
-        """Reuse ``Qwen3VLModel.forward(**batch)``, pausing at the vision encoder and each decoder layer.
-
-        The whole native forward runs in one shot, so the decoder ``ModuleList``
-        must have a stable size. We build the full-size list up front with cheap
-        ``meta`` placeholders (:meth:`_ensure_full_placeholder_layers`), then
-        materialise each layer's weights *in place* right before it is processed
-        via ``on_pause``. Because ``send()`` short-circuits a layer's forward,
-        the worker never executes layer weights -- placeholders keep memory low
-        while the native inter-layer logic (rotary, deepstack fusion, masks) is
-        reused verbatim; the layer-wise runner offloads each layer after saving.
         """
-        sample = inputs[0] if isinstance(inputs, list) else inputs
+        Generate model forward pipeline for calibration.
 
-        self._ensure_full_placeholder_layers(model)
+        This is more complex as we need to:
+            1. Run vision encoder to get image features
+            2. Merge image features into text embeddings
+            3. Run each text decoder layer with proper inputs
 
-        invocation = ForwardInvocation(
-            module=model.model,
-            forward_kwargs={
-                "input_ids": sample["input_ids"],
-                "attention_mask": sample["attention_mask"],
-                "pixel_values": sample["pixel_values"],
-                "image_grid_thw": sample["image_grid_thw"],
-                "use_cache": False,
-            },
-            on_pause=lambda capture: self._materialize_layer_on_pause(model, capture),
-        )
-        target_plan = TargetPlan(
-            stage="process",
-            pause_at=["visual", Qwen3VLTextDecoderLayer],
-            name_prefix="model",
-            branch="multimodal",
-        )
-        return generated_forward_from(invocation, target_plan)
+        Args:
+            model: The model
+            inputs: Preprocessed data from handle_dataset
 
-    def _ensure_full_placeholder_layers(self, model: nn.Module) -> None:
-        """Pad ``language_model.layers`` to the full depth with ``meta`` placeholders.
-
-        Appending happens before the forward starts, so the ``ModuleList`` size
-        stays fixed while the native forward iterates it. Placeholders carry no
-        real storage; :meth:`_materialize_layer_on_pause` fills them in place.
+        Yields:
+            ProcessRequest with forward results
         """
-        module_list: nn.ModuleList = model.model.language_model.layers
-        num_layers = self.config.text_config.num_hidden_layers
-        if len(module_list) >= num_layers:
-            return
+        # For multimodal models, forward is more complex
+        # We need to handle the vision-language fusion
 
-        with patch.object(nn.Linear, "reset_parameters", lambda _self: None):
-            for idx in range(len(module_list), num_layers):
-                layer = Qwen3VLTextDecoderLayer(self.config.text_config, layer_idx=idx)
-                layer.eval()
-                layer.to("meta")
-                module_list.append(layer)
-        get_logger().info("Prepared %d placeholder decoder layers (meta)", num_layers - 1)
+        # 1. Extract first sample for calibration
+        if isinstance(inputs, list):
+            sample = inputs[0]
+        else:
+            sample = inputs
 
-    def _materialize_layer_on_pause(self, model: nn.Module, capture: Any) -> None:
-        """Load a paused decoder layer's weights in place (no-op for other blocks)."""
-        module = capture.module
-        if not isinstance(module, Qwen3VLTextDecoderLayer):
-            return
-        param = next(module.parameters(), None)
-        if param is not None and param.device.type != "meta":
-            return  # already materialised (e.g. the first layer loaded at init)
+        # 2. Vision encoder forward
+        pixel_values = sample["pixel_values"]
+        image_grid_thw = sample["image_grid_thw"]
 
-        model_dtype = self.get_global_model_torch_dtype()
-        state_dict = self._get_state_dict(module, prefix=capture.block_name)
-        state_dict = {k: v.to(model_dtype) for k, v in state_dict.items()}
-        module.load_state_dict(state_dict, assign=True)
-        module.eval()
-        get_logger().info("Materialized %s weights in place", capture.block_name)
+        # Yield vision encoder result
+        image_embeds, deepstack_image_embeds = yield ProcessRequest(
+            name="model.visual",
+            module=model.model.visual,
+            args=(pixel_values, image_grid_thw),
+            kwargs={},
+        )
+
+        # 3. Prepare inputs for text decoder
+        input_ids = sample["input_ids"]
+        attention_mask = sample["attention_mask"]
+
+        # Get input embeddings
+        inputs_embeds = model.model.language_model.embed_tokens(input_ids)
+
+        # CRITICAL: Merge visual features into text embeddings
+        # This mimics Qwen3VLModel.forward (lines 1320-1358)
+        if isinstance(image_embeds, (list, tuple)):
+            image_embeds_cat = torch.cat(image_embeds, dim=0).to(inputs_embeds.device, inputs_embeds.dtype)
+        else:
+            image_embeds_cat = image_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
+
+        # Get image token mask for fusion
+        image_mask = (input_ids == model.config.image_token_id).unsqueeze(-1).expand_as(inputs_embeds)
+        inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds_cat)
+
+        # Prepare deepstack visual injection
+        # visual_pos_masks: 1D mask indicating which positions have visual tokens
+        # deepstack_visual_embeds: list of visual features for each deepstack layer
+        visual_pos_masks = image_mask[..., 0]  # Shape: (batch, seq_len)
+        # deepstack_image_embeds is already a list of tensors, one per layer
+
+        # Get cache_position for attention mask creation
+        cache_position = torch.arange(0, inputs_embeds.shape[1], device=inputs_embeds.device)
+
+        # Get position ids
+        position_ids, rope_deltas = model.model.get_rope_index(
+            input_ids=input_ids,
+            image_grid_thw=image_grid_thw,
+            attention_mask=attention_mask,
+        )
+
+        # Expand position_ids if needed (3D format for mROPE)
+        if position_ids.ndim == 2:
+            position_ids = position_ids[None, ...].expand(3, position_ids.shape[0], -1)
+
+        # Extract text position ids
+        text_position_ids = position_ids[0]
+
+        # CRITICAL: Convert 2D attention_mask to 4D causal mask
+        # This is what Qwen3VLTextModel.forward does internally
+        attention_mask = create_causal_mask(
+            config=model.config.text_config,
+            input_embeds=inputs_embeds,
+            attention_mask=attention_mask,
+            cache_position=cache_position,
+            past_key_values=None,
+            position_ids=text_position_ids,
+        )
+
+        # Create position embeddings (shared across layers)
+        position_embeddings = model.model.language_model.rotary_emb(inputs_embeds, position_ids)
+
+        # 4. Process each decoder layer
+        hidden_states = inputs_embeds
+        for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
+            hidden_states = yield ProcessRequest(
+                name=name,
+                module=layer,
+                args=(hidden_states,),
+                kwargs={
+                    "attention_mask": attention_mask,
+                    "position_ids": text_position_ids,
+                    "cache_position": cache_position,
+                    "position_embeddings": position_embeddings,
+                    "past_key_values": None,
+                    "use_cache": False,
+                },
+            )
+
+            # CRITICAL: Inject deepstack visual features after specific layers
+            # This mimics Qwen3VLTextModel.forward (lines 996-1001)
+            if deepstack_image_embeds is not None and layer_idx < len(deepstack_image_embeds):
+                # _deepstack_process: hidden_states[visual_pos_masks, :] += visual_embeds
+                visual_embeds = deepstack_image_embeds[layer_idx].to(hidden_states.device, hidden_states.dtype)
+                hidden_states = hidden_states.clone()
+                hidden_states[visual_pos_masks, :] = hidden_states[visual_pos_masks, :] + visual_embeds
 
     def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
         """

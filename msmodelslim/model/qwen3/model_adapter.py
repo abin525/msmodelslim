@@ -26,17 +26,12 @@ from torch import nn
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.graph.adapter_types import AdapterConfig, MappingConfig
-from msmodelslim.core.runner.generated_run import (
-    ForwardInvocation,
-    TargetPlan,
-    generated_forward_from,
-)
 from msmodelslim.processor.anti_outlier.awq.interface import AWQInterface
 from msmodelslim.processor.kv_smooth import KVSmoothFusedType, KVSmoothFusedUnit
 from msmodelslim.processor.quarot import QuaRotInterface, LAOSOnlineRotationInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import logger_setter, get_logger
-from ..common.layer_wise_forward import generated_decoder_layer_visit_func
+from ..common.layer_wise_forward import generated_decoder_layer_visit_func, transformers_generated_forward_func
 from ..default.model_adapter import DefaultModelAdapter
 from ..interface_hub import (
     ModelInfoInterface,
@@ -122,22 +117,7 @@ class Qwen3ModelAdapter(  # pylint: disable=too-many-ancestors
         model: nn.Module,
         inputs: Any,
     ) -> Generator[ProcessRequest, Any, None]:
-        return generated_forward_from(
-            ForwardInvocation.from_inputs(model, inputs),
-            TargetPlan(
-                stage="process",
-                pause_at="class:*DecoderLayer",
-                branch="text",
-            ),
-        )
-
-    def checkpoint_target_plan_identity(self) -> Dict[str, object]:
-        return {
-            "stage": "process",
-            "pause_at": "class:*DecoderLayer",
-            "branch": "text",
-            "target_id": "stage/path/occurrence/branch",
-        }
+        yield from transformers_generated_forward_func(model, inputs)
 
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         return self._enable_kv_cache(model, need_kv_cache)
