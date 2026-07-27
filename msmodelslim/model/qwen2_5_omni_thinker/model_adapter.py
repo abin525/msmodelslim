@@ -37,11 +37,6 @@ from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.graph import AdapterConfig, MappingConfig
-from msmodelslim.core.runner import (
-    ForwardInvocation,
-    TargetPlan,
-    generated_forward_from,
-)
 from msmodelslim.model.common.layer_wise_forward import (
     generated_decoder_layer_visit_func,
 )
@@ -53,7 +48,7 @@ from msmodelslim.model.interface_hub import (
     AscendV1SaveInterface,
 )
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
-from msmodelslim.utils.exception import InvalidDatasetError
+from msmodelslim.utils.exception import InvalidDatasetError, UnexpectedError
 from msmodelslim.utils.logging import logger_setter, get_logger
 from msmodelslim.utils.security import (
     get_valid_read_path,
@@ -62,6 +57,8 @@ from msmodelslim.utils.security import (
     MAX_READ_FILE_SIZE_32G,
 )
 
+
+_OMNI_DUAL_VISUAL = object()
 
 
 @logger_setter()
@@ -277,160 +274,303 @@ class Qwen25OmniThinkerModelAdapter(  # pylint: disable=too-many-ancestors
         get_logger().info("Processing text decoder layers...")
         yield from generated_decoder_layer_visit_func(model, transformer_blocks=self.generate_decoder_layer(model))
 
-
     def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
-        """Reuse native ``Thinker.forward`` via PausableForward (Adapter Bridge).
-
-        Mask / RoPE / multimodal fusion stay inside transformers; we only pause at
-        ``audio_tower``, ``visual``, and each text decoder layer.
-
-        Init loads a 1-layer skeleton, so the decoder ``ModuleList`` is padded with
-        ``meta`` placeholders before the native forward starts; each layer is
-        materialised in place on pause (same pattern as Qwen3-VL).
         """
-        from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import (
-            Qwen2_5OmniDecoderLayer,
+        Generate model forward pipeline for calibration.
+
+        This mimics Qwen2_5OmniThinkerForConditionalGeneration.forward() logic:
+            1. Extract text embeddings
+            2. Run audio encoder to get audio features
+            3. Run vision encoder to get image/video features
+            4. Merge multimodal features into text embeddings (masked_scatter)
+            5. Compute 3D RoPE position encoding
+            6. Run each text decoder layer with proper inputs
+            7. Apply final layer norm and lm_head
+
+        Args:
+            model: The Qwen2.5-Omni thinker model
+            inputs: Preprocessed data from handle_dataset
+
+        Yields:
+            ProcessRequest with forward results
+        """
+        from transformers.masking_utils import (
+            create_causal_mask,
+            create_sliding_window_causal_mask,
         )
 
-        sample = inputs[0] if isinstance(inputs, list) else inputs
-        self._ensure_full_placeholder_layers(model)
-        # Native Thinker.forward still runs ``model.norm`` + ``lm_head`` after the last
-        # paused layer. Calibration does not need those outputs; short-circuit them so
-        # the worker can finish without aligning unpaused modules to NPU/CPU.
-        self._short_circuit_native_forward_tail(model)
+        # 1. Initialize sample
+        sample = inputs
 
-        forward_kwargs = {
-            key: sample[key]
-            for key in (
-                "input_ids",
-                "input_features",
-                "pixel_values",
-                "pixel_values_videos",
-                "image_grid_thw",
-                "video_grid_thw",
-                "attention_mask",
-                "feature_attention_mask",
-                "audio_feature_lengths",
-                "position_ids",
-                "past_key_values",
-                "inputs_embeds",
-                "rope_deltas",
-                "labels",
-                "use_audio_in_video",
-                "cache_position",
-                "video_second_per_grid",
+        # 2. Extract all inputs (following thinker.forward signature)
+        input_ids = sample.get("input_ids")
+        input_features = sample.get("input_features")
+        pixel_values = sample.get("pixel_values")
+        pixel_values_videos = sample.get("pixel_values_videos")
+        image_grid_thw = sample.get("image_grid_thw")
+        video_grid_thw = sample.get("video_grid_thw")
+        attention_mask = sample.get("attention_mask")
+        feature_attention_mask = sample.get("feature_attention_mask")
+        audio_feature_lengths = sample.get("audio_feature_lengths")
+        position_ids = sample.get("position_ids")
+        use_audio_in_video = sample.get("use_audio_in_video", False)
+        video_second_per_grid = sample.get("video_second_per_grid")
+
+        # 3. Get text embeddings
+        inputs_embeds = model.get_input_embeddings()(input_ids)
+
+        # 4. Process Audio Features
+        if input_features is not None:
+            # Preprocess input_features following get_audio_features logic
+            if feature_attention_mask is not None:
+                audio_feature_lengths = torch.sum(feature_attention_mask, dim=1)
+                # Permute and filter: (batch, mel_bins, seq_len) -> (mel_bins, total_valid_len)
+                input_features = input_features.permute(0, 2, 1)[feature_attention_mask.bool()].permute(1, 0)
+            # else: audio_feature_lengths uses value from sample (or None)
+
+            # Calculate lengths after CNN (following get_audio_features logic)
+            # audio_feature_lengths should be set by now (either from mask or from sample)
+            feature_lens_for_calc = (
+                audio_feature_lengths
+                if audio_feature_lengths is not None
+                else (feature_attention_mask.sum(-1) if feature_attention_mask is not None else None)
             )
-            if key in sample and sample[key] is not None
-        }
-        forward_kwargs["use_cache"] = False
-
-        return generated_forward_from(
-            ForwardInvocation(
-                module=model,
-                forward_kwargs=forward_kwargs,
-                on_pause=lambda capture: self._materialize_layer_on_pause(model, capture),
-            ),
-            TargetPlan(
-                stage="process",
-                pause_at=["audio_tower", "visual", Qwen2_5OmniDecoderLayer],
-                branch="multimodal",
-            ),
-        )
-
-    def _ensure_full_placeholder_layers(self, model: nn.Module) -> None:
-        """Pad ``model.layers`` to full depth with ``meta`` placeholders."""
-        from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import (
-            Qwen2_5OmniDecoderLayer,
-        )
-
-        module_list: nn.ModuleList = model.model.layers
-        num_layers = self.config.thinker_config.text_config.num_hidden_layers
-        if len(module_list) >= num_layers:
-            return
-
-        with patch.object(nn.Linear, "reset_parameters", lambda _self: None):
-            for idx in range(len(module_list), num_layers):
-                layer = Qwen2_5OmniDecoderLayer(
-                    config=model.config.text_config,
-                    layer_idx=idx,
+            if feature_lens_for_calc is None:
+                raise ValueError(
+                    "Either audio_feature_lengths or feature_attention_mask must be provided for audio processing"
                 )
-                layer.eval()
-                layer.to("meta")
-                module_list.append(layer)
-        get_logger().info("Prepared %d placeholder decoder layers (meta)", num_layers)
 
-    def _materialize_layer_on_pause(self, model: nn.Module, capture: Any) -> None:
-        """Load a paused decoder layer's weights in place (no-op for other blocks)."""
-        from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import (
-            Qwen2_5OmniDecoderLayer,
-        )
+            audio_feat_lengths, audio_output_lengths = model.audio_tower._get_feat_extract_output_lengths(
+                feature_lens_for_calc
+            )
+            feature_lens = (
+                audio_feature_lengths if audio_feature_lengths is not None else feature_attention_mask.sum(-1)
+            )
 
-        module = capture.module
-        if not isinstance(module, Qwen2_5OmniDecoderLayer):
-            return
-        param = next(module.parameters(), None)
-        if param is not None and param.device.type != "meta":
-            return
+            # Run audio encoder
+            audio_features = yield ProcessRequest(
+                name="audio_tower",
+                module=model.audio_tower,
+                args=(),
+                kwargs={
+                    "input_features": input_features,
+                    "feature_lens": feature_lens,
+                    "aftercnn_lens": audio_feat_lengths,
+                },
+            )
+            # Extract last_hidden_state from audio encoder output
+            if isinstance(audio_features, dict):
+                audio_features = audio_features.get("last_hidden_state", audio_features)
+            elif hasattr(audio_features, "last_hidden_state"):
+                audio_features = audio_features.last_hidden_state
 
-        # Keep checkpoint dtypes (same as _load_decoder_if_not_exist). Casting to
-        # model_dtype here made layers 1+ diverge from the hand-written baseline.
-        weight_prefix = f"thinker.{capture.block_name}"
-        state_dict = self._get_state_dict(module, prefix=weight_prefix)
-        module.load_state_dict(state_dict, assign=True)
-        self._rematerialize_meta_buffers(module)
-        module.eval()
-        get_logger().info("Materialized %s weights in place", capture.block_name)
+            # Convert to proper device/dtype
+            audio_features = audio_features.to(inputs_embeds.device, inputs_embeds.dtype)
+
+            # Get placeholder mask and merge
+            _, _, audio_mask = model.get_placeholder_mask(input_ids, inputs_embeds=inputs_embeds)
+            inputs_embeds = inputs_embeds.masked_scatter(audio_mask, audio_features)
+
+        # 5-6. Process Image / Video Features in one visual yield
+        if pixel_values is not None or pixel_values_videos is not None:
+            visual_result = yield from self._yield_visual_once(
+                model,
+                pixel_values=pixel_values,
+                pixel_values_videos=pixel_values_videos,
+                image_grid_thw=image_grid_thw,
+                video_grid_thw=video_grid_thw,
+            )
+            inputs_embeds = self._merge_visual_into_embeds(
+                model,
+                input_ids=input_ids,
+                inputs_embeds=inputs_embeds,
+                visual_result=visual_result,
+                has_image=pixel_values is not None,
+                has_video=pixel_values_videos is not None,
+            )
+
+        # 7. Update audio_feature_lengths from mask if needed
+        # Note: audio_feature_lengths is already calculated in step 4 if input_features is not None
+        # Only calculate here if input_features is None (no audio processing in step 4)
+        if input_features is None:
+            if feature_attention_mask is not None:
+                audio_feature_lengths = torch.sum(feature_attention_mask, dim=1)
+            # else: audio_feature_lengths remains as from sample (or None)
+
+        # 8. Compute 3D RoPE position IDs
+        if attention_mask is not None and position_ids is None:
+            # Compute position_ids using get_rope_index
+            delta0 = (1 - attention_mask).sum(dim=-1).unsqueeze(1)
+            position_ids, rope_deltas = model.get_rope_index(
+                input_ids,
+                image_grid_thw,
+                video_grid_thw,
+                attention_mask,
+                use_audio_in_video,
+                audio_feature_lengths,
+                video_second_per_grid,
+            )
+            rope_deltas = rope_deltas - delta0
+            model.rope_deltas = rope_deltas
+
+        # Expand position_ids to 3D if needed (for mROPE)
+        if position_ids.ndim == 2:
+            position_ids = position_ids[None, ...].expand(3, position_ids.shape[0], -1)
+
+        # Extract text position ids (for causal mask creation)
+        if position_ids.ndim == 3 and position_ids.shape[0] == 4:
+            text_position_ids = position_ids[0]
+            position_ids = position_ids[1:]
+        else:
+            text_position_ids = None
+
+        # 9. Create cache_position
+        cache_position = torch.arange(0, inputs_embeds.shape[1], device=inputs_embeds.device)
+
+        # 10. Create 4D causal attention mask
+        # This follows Qwen2_5OmniThinkerTextModel.forward logic
+        if not isinstance(attention_mask, dict):
+            mask_kwargs = {
+                "config": model.model.config,
+                "input_embeds": inputs_embeds,
+                "attention_mask": attention_mask,
+                "cache_position": cache_position,
+                "past_key_values": None,
+                "position_ids": text_position_ids,
+            }
+            causal_mask_mapping = {
+                "full_attention": create_causal_mask(**mask_kwargs),
+            }
+            # Add sliding window mask if needed
+            if model.model.has_sliding_layers:
+                causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(**mask_kwargs)
+        else:
+            causal_mask_mapping = attention_mask
+
+        # 11. Create position embeddings (shared across all layers)
+        position_embeddings = model.model.rotary_emb(inputs_embeds, position_ids)
+
+        # 12. Process each decoder layer
+        hidden_states = inputs_embeds
+        for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
+            # Yield layer result
+            hidden_states = yield ProcessRequest(
+                name=name,
+                module=layer,
+                args=(hidden_states,),
+                kwargs={
+                    "attention_mask": causal_mask_mapping[layer.attention_type],
+                    "position_ids": text_position_ids,
+                    "position_embeddings": position_embeddings,
+                    "past_key_values": None,
+                    "output_attentions": False,
+                    "use_cache": False,
+                    "cache_position": cache_position,
+                },
+            )
+            # Extract hidden states from layer output
+            if isinstance(hidden_states, tuple):
+                hidden_states = hidden_states[0]
+
+    def _yield_visual_once(
+        self,
+        model: nn.Module,
+        *,
+        pixel_values,
+        pixel_values_videos,
+        image_grid_thw,
+        video_grid_thw,
+    ) -> Generator[ProcessRequest, Any, Any]:
+        """Yield ``visual`` exactly once; run image and/or video inside that hit."""
+        has_image = pixel_values is not None
+        has_video = pixel_values_videos is not None
+        if has_image and not has_video:
+            return (
+                yield ProcessRequest(
+                    name="visual",
+                    module=model.visual,
+                    args=(pixel_values,),
+                    kwargs={"grid_thw": image_grid_thw},
+                )
+            )
+        if has_video and not has_image:
+            return (
+                yield ProcessRequest(
+                    name="visual",
+                    module=model.visual,
+                    args=(pixel_values_videos,),
+                    kwargs={"grid_thw": video_grid_thw},
+                )
+            )
+
+        original_forward = model.visual.forward
+
+        def dual_forward(*args, **kwargs):
+            # Other cohort lanes may call the shared visual with real args; honor them.
+            if args:
+                return original_forward(*args, **kwargs)
+            # Closure tensors may still be on CPU under layer-wise loading.
+            device = next(model.visual.parameters()).device
+            image_out = original_forward(
+                pixel_values.to(device=device),
+                grid_thw=None if image_grid_thw is None else image_grid_thw.to(device=device),
+            )
+            video_out = original_forward(
+                pixel_values_videos.to(device=device),
+                grid_thw=None if video_grid_thw is None else video_grid_thw.to(device=device),
+            )
+            return (_OMNI_DUAL_VISUAL, image_out, video_out)
+
+        model.visual.forward = dual_forward
+        try:
+            result = yield ProcessRequest(
+                name="visual",
+                module=model.visual,
+                args=(),
+                # Non-empty kwargs so BaseProcessor._run_forward_if_need invokes the module.
+                kwargs={"_omni_dual_visual": True},
+            )
+        finally:
+            model.visual.forward = original_forward
+        return result
 
     @staticmethod
-    def _rematerialize_meta_buffers(module: nn.Module) -> None:
-        """Rebuild persistent=False buffers left on meta after ``load_state_dict(assign=True)``.
+    def _unpack_visual_pair(visual_result, *, has_image: bool, has_video: bool):
+        if has_image and has_video:
+            if isinstance(visual_result, tuple) and len(visual_result) == 3 and visual_result[0] is _OMNI_DUAL_VISUAL:
+                return visual_result[1], visual_result[2]
+            raise UnexpectedError(
+                "expected dual visual output (image+video) from a single visual yield",
+                action="Ensure processors return the module forward output for visual",
+            )
+        if has_image:
+            return visual_result, None
+        return None, visual_result
 
-        Omni decoder layers keep ``rotary_emb.inv_freq`` as a non-persistent buffer, so it
-        is absent from safetensors and stays on ``meta`` after placeholder materialization.
-        ``LoadProcessor`` then fails on ``module.to(npu)``.
-        """
-        for child in module.modules():
-            buf = child._buffers.get("inv_freq") if hasattr(child, "_buffers") else None
-            if buf is None or buf.device.type != "meta":
-                continue
-            if hasattr(child, "rope_init_fn") and hasattr(child, "config"):
-                inv_freq, attention_scaling = child.rope_init_fn(child.config, device="cpu")
-                child.attention_scaling = attention_scaling
-                child.register_buffer("inv_freq", inv_freq, persistent=False)
-                if hasattr(child, "original_inv_freq"):
-                    child.original_inv_freq = inv_freq
-            else:
-                child._buffers["inv_freq"] = torch.empty_like(buf, device="cpu")
-
-    @staticmethod
-    def _short_circuit_native_forward_tail(model: nn.Module) -> None:
-        """No-op ``norm`` / fake ``lm_head`` so native forward can finish after layers.
-
-        Layer-wise calibration has already processed every paused block; the Thinker
-        still executes post-layer ``norm`` and ``lm_head`` which are not LoadProcessor'd
-        and easily end up on the wrong device relative to ReplaceOutput activations.
-        """
-        if hasattr(model, "model") and hasattr(model.model, "norm"):
-            def _identity_norm(hidden_states, *args, **kwargs):
-                return hidden_states
-
-            model.model.norm.forward = _identity_norm
-            get_logger().info("Short-circuited model.norm for native forward tail")
-
-        if hasattr(model, "lm_head"):
-            vocab_size = None
-            text_config = getattr(getattr(model, "config", None), "text_config", None)
-            if text_config is not None:
-                vocab_size = getattr(text_config, "vocab_size", None)
-            if vocab_size is None:
-                vocab_size = getattr(getattr(model, "config", None), "vocab_size", None)
-
-            def _zero_logits(hidden_states, *args, **kwargs):
-                width = vocab_size if vocab_size is not None else hidden_states.shape[-1]
-                return hidden_states.new_zeros(*hidden_states.shape[:-1], width)
-
-            model.lm_head.forward = _zero_logits
-            get_logger().info("Short-circuited lm_head for native forward tail")
+    def _merge_visual_into_embeds(
+        self,
+        model: nn.Module,
+        *,
+        input_ids,
+        inputs_embeds,
+        visual_result,
+        has_image: bool,
+        has_video: bool,
+    ):
+        image_embeds, video_embeds = self._unpack_visual_pair(visual_result, has_image=has_image, has_video=has_video)
+        if image_embeds is not None:
+            image_embeds = image_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
+            image_mask, _, _ = model.get_placeholder_mask(
+                input_ids, inputs_embeds=inputs_embeds, image_features=image_embeds
+            )
+            inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
+        if video_embeds is not None:
+            video_embeds = video_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
+            _, video_mask, _ = model.get_placeholder_mask(
+                input_ids, inputs_embeds=inputs_embeds, video_features=video_embeds
+            )
+            inputs_embeds = inputs_embeds.masked_scatter(video_mask, video_embeds)
+        return inputs_embeds
 
     def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
         """

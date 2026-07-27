@@ -11,11 +11,13 @@ Qwen3-Omni 是阿里云 Qwen 团队推出的多模态 Omni 模型，支持语音
 
 - 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide/install_guide.md)。
 - 注意：由于高版本 transformers 的特殊性，PyTorch 及 TorchNPU 需按安装指南配置为兼容版本。
-- 针对 Qwen3-Omni，transformers 版本需为 **4.57.3**：
+- 针对 Qwen3-Omni，transformers 版本需为 **4.57.3**（与 `config/config.ini` 中 `[ModelAdapterDependencies]` 一致，即 msModelSlim 推荐版本）：
 
   ```bash
   pip install transformers==4.57.3
   ```
+
+- **注意**：校准时请勿在 **同一条样本** 中同时包含 image 与 video（4.57.3 已知 joint 路径问题）；异构或多条样本场景下可使用纯图、纯视频、纯文本分条 calib。
 
 - 需安装 `qwen_omni_utils`（用于多模态数据预处理）：
 
