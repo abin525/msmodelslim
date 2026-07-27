@@ -121,9 +121,9 @@ pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ \
 
 > [!NOTE]说明
 >
-> **关于transformers的版本选择说明**
+> **关于 transformers 的版本选择说明**
 >
-> transforemrs 版本由量化模型所决定，在本例中使用的Qwen3.6-27B模型，在transformers==5.2.0下方可正常工作。
+> transformers 版本取决于所量化的模型。本例中使用的 Qwen3.6-27B 模型需在 transformers==5.2.0 环境下运行。
 
 
 若因企业内网限制导致安装失败，请参考 [第 3.3 节](#33-离线安装-python-依赖)。
