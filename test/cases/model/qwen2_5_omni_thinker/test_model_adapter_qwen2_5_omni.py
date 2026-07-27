@@ -9,6 +9,8 @@ Unit tests for Qwen25OmniThinkerModelAdapter.
 import json
 from pathlib import Path
 from types import SimpleNamespace
+import sys
+import types
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -19,7 +21,6 @@ from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.infra.dataset_loader import VlmCalibSample
 from msmodelslim.model.qwen2_5_omni_thinker.model_adapter import (
     Qwen25OmniThinkerModelAdapter,
-    _OMNI_DUAL_VISUAL,
 )
 from msmodelslim.utils.exception import InvalidDatasetError
 
@@ -116,17 +117,9 @@ def _run_forward_generator_to_end(gen):
         if req.name == "audio_tower":
             response = torch.zeros(1, 0, 8)
         elif req.name == "visual":
-            # Dual image+video uses empty args/kwargs and a patched forward.
-            if not req.args and not req.kwargs:
-                response = (
-                    _OMNI_DUAL_VISUAL,
-                    torch.zeros(1, 0, 8),
-                    torch.zeros(1, 0, 8),
-                )
-            else:
-                response = torch.zeros(1, 0, 8)
+            response = torch.zeros(1, 0, 8)
         else:
-            response = (req.args[0],)
+            response = (req.args[0],) if req.args else None
     return requests
 
 
@@ -276,118 +269,57 @@ class TestQwen2_5OmniThinkerModelAdapter:
         assert names.count("visual") == 1
         assert "model.layers.0" in names
 
-    def test_generate_model_forward_return_audio_request_when_with_audio_inputs(self, adapter):
-        adapter.config.thinker_config.text_config.num_hidden_layers = 1
-        model = _build_mock_model(hidden_layers=1)
+    def test_generate_model_forward_builds_native_bridge(self, adapter):
+        model = nn.Linear(1, 1)
         inputs = {
             "input_ids": torch.tensor([[1, 2, 3]]),
-            "input_features": torch.randn(1, 8, 10),
-            "feature_attention_mask": torch.ones(1, 10, dtype=torch.long),
             "attention_mask": torch.ones(1, 3, dtype=torch.long),
-            "position_ids": torch.zeros(1, 3, dtype=torch.long),
-        }
-        gen = adapter.generate_model_forward(model, inputs)
-        req = next(gen)
-        assert isinstance(req, ProcessRequest)
-        assert req.name == "audio_tower"
-
-    def test_generate_model_forward_return_decoder_request_when_without_multimodal_inputs(self, adapter):
-        adapter.config.thinker_config.text_config.num_hidden_layers = 1
-        model = _build_mock_model(hidden_layers=1)
-        inputs = {
-            "input_ids": torch.tensor([[1, 2, 3]]),
-            "attention_mask": {"full_attention": torch.ones(1, 1, 3, 3)},
-            "position_ids": torch.zeros(1, 3, dtype=torch.long),
-        }
-        gen = adapter.generate_model_forward(model, inputs)
-        req = next(gen)
-        assert req.name == "model.layers.0"
-
-    def test_generate_model_forward_raise_value_error_when_missing_audio_lengths(self, adapter):
-        adapter.config.thinker_config.text_config.num_hidden_layers = 1
-        model = _build_mock_model(hidden_layers=1)
-        inputs = {
-            "input_ids": torch.tensor([[1, 2, 3]]),
             "input_features": torch.randn(1, 8, 10),
-            "attention_mask": torch.ones(1, 3, dtype=torch.long),
-            "position_ids": torch.zeros(1, 3, dtype=torch.long),
-        }
-        gen = adapter.generate_model_forward(model, inputs)
-        with pytest.raises(ValueError, match="Either audio_feature_lengths or feature_attention_mask"):
-            next(gen)
-
-    def test_generate_model_forward_return_all_requests_when_with_all_modalities(self, adapter):
-        adapter.config.thinker_config.text_config.num_hidden_layers = 1
-        model = _build_mock_model(hidden_layers=1)
-        inputs = {
-            "input_ids": torch.tensor([[1, 2, 3]]),
-            "input_features": torch.randn(1, 8, 10),
-            "feature_attention_mask": torch.ones(1, 10, dtype=torch.long),
             "pixel_values": torch.randn(1, 3, 2, 2),
-            "image_grid_thw": torch.tensor([[1, 1, 1]]),
             "pixel_values_videos": torch.randn(1, 2, 3, 2, 2),
-            "video_grid_thw": torch.tensor([[2, 1, 1]]),
-            "attention_mask": torch.ones(1, 3, dtype=torch.long),
-            "position_ids": torch.zeros(1, 3, dtype=torch.long),
         }
-        with patch(
-            "msmodelslim.model.qwen2_5_omni_thinker.model_adapter.create_causal_mask",
-            return_value=torch.ones(1, 1, 3, 3),
-            create=True,
-        ):
-            requests = _run_forward_generator_to_end(adapter.generate_model_forward(model, inputs))
-        names = [r.name for r in requests]
-        assert "audio_tower" in names
-        assert names.count("visual") == 1
-        assert "model.layers.0" in names
-
-    def test_generate_model_forward_use_sliding_mask_when_layer_is_sliding_attention(self, adapter):
-        adapter.config.thinker_config.text_config.num_hidden_layers = 1
-        model = _build_mock_model(hidden_layers=1, has_sliding_layers=True)
-        model.model.layers[0].attention_type = "sliding_attention"
-        inputs = {
-            "input_ids": torch.tensor([[1, 2, 3]]),
-            "attention_mask": torch.ones(1, 3, dtype=torch.long),
-            "position_ids": torch.zeros(1, 3, dtype=torch.long),
-        }
+        sentinel = object()
+        fake_layer = type("Qwen2_5OmniDecoderLayer", (), {})
+        fake_mod = types.ModuleType("transformers.models.qwen2_5_omni.modeling_qwen2_5_omni")
+        fake_mod.Qwen2_5OmniDecoderLayer = fake_layer
         with (
+            patch.dict(sys.modules, {"transformers.models.qwen2_5_omni.modeling_qwen2_5_omni": fake_mod}),
+            patch.object(adapter, "_ensure_full_placeholder_layers"),
             patch(
-                "msmodelslim.model.qwen2_5_omni_thinker.model_adapter.create_causal_mask",
-                return_value=torch.ones(1, 1, 3, 3),
-                create=True,
-            ),
+                "msmodelslim.model.qwen2_5_omni_thinker.model_adapter.generated_forward_from",
+                return_value=sentinel,
+            ) as mock_gff,
+        ):
+            result = adapter.generate_model_forward(model, inputs)
+        assert result is sentinel
+        invocation, plan = mock_gff.call_args[0]
+        assert invocation.module is model
+        assert invocation.forward_kwargs["use_cache"] is False
+        assert invocation.forward_kwargs["input_ids"] is inputs["input_ids"]
+        assert callable(invocation.on_pause)
+        assert plan.pause_at[0] == "audio_tower"
+        assert plan.pause_at[1] == "visual"
+        assert plan.pause_at[2] is fake_layer
+
+    def test_generate_model_forward_accepts_list_inputs(self, adapter):
+        model = nn.Linear(1, 1)
+        sample = {"input_ids": torch.tensor([[1]]), "attention_mask": torch.ones(1, 1)}
+        sentinel = object()
+        fake_layer = type("Qwen2_5OmniDecoderLayer", (), {})
+        fake_mod = types.ModuleType("transformers.models.qwen2_5_omni.modeling_qwen2_5_omni")
+        fake_mod.Qwen2_5OmniDecoderLayer = fake_layer
+        with (
+            patch.dict(sys.modules, {"transformers.models.qwen2_5_omni.modeling_qwen2_5_omni": fake_mod}),
+            patch.object(adapter, "_ensure_full_placeholder_layers"),
             patch(
-                "msmodelslim.model.qwen2_5_omni_thinker.model_adapter.create_sliding_window_causal_mask",
-                return_value=torch.ones(1, 1, 3, 3),
-                create=True,
-            ),
+                "msmodelslim.model.qwen2_5_omni_thinker.model_adapter.generated_forward_from",
+                return_value=sentinel,
+            ) as mock_gff,
         ):
-            requests = _run_forward_generator_to_end(adapter.generate_model_forward(model, inputs))
-        assert any(r.name == "model.layers.0" for r in requests)
-
-    def test_generate_model_forward_set_rope_deltas_when_position_ids_none(self, adapter):
-        adapter.config.thinker_config.text_config.num_hidden_layers = 1
-        model = _build_mock_model(hidden_layers=1)
-        inputs = {
-            "input_ids": torch.tensor([[1, 2, 3]]),
-            "attention_mask": torch.ones(1, 3, dtype=torch.long),
-            "position_ids": None,
-        }
-        with patch(
-            "msmodelslim.model.qwen2_5_omni_thinker.model_adapter.create_causal_mask",
-            return_value=torch.ones(1, 1, 3, 3),
-            create=True,
-        ):
-            _run_forward_generator_to_end(adapter.generate_model_forward(model, inputs))
-        assert hasattr(model, "rope_deltas")
-
-    def test_generate_decoder_layer_return_named_layers_when_called(self, adapter):
-        adapter.config.thinker_config.text_config.num_hidden_layers = 2
-        model = _build_mock_model(hidden_layers=2)
-        layers = list(adapter.generate_decoder_layer(model))
-        assert len(layers) == 2
-        assert layers[0][0] == "model.layers.0"
-        assert layers[1][0] == "model.layers.1"
+            result = adapter.generate_model_forward(model, [sample])
+        assert result is sentinel
+        assert mock_gff.call_args[0][0].forward_kwargs["input_ids"] is sample["input_ids"]
+        assert callable(mock_gff.call_args[0][0].on_pause)
 
     def test_enable_kv_cache_set_use_cache_when_switch_true_and_false(self, adapter):
         model = _build_mock_model(hidden_layers=1)

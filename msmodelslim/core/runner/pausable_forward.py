@@ -593,11 +593,14 @@ def _align_output(reference: Optional[torch.Tensor], value: Any) -> Any:
         dtype = reference.dtype if t.is_floating_point() and reference.is_floating_point() else t.dtype
         return t.to(device=reference.device, dtype=dtype)
 
-    if isinstance(value, torch.Tensor):
-        return align(value)
-    if isinstance(value, (tuple, list)):
-        return type(value)(align(x) if isinstance(x, torch.Tensor) else x for x in value)
-    return value
+    def align_tree(node: Any) -> Any:
+        if isinstance(node, torch.Tensor):
+            return align(node)
+        if isinstance(node, (tuple, list)):
+            return type(node)(align_tree(x) for x in node)
+        return node
+
+    return align_tree(value)
 
 
 def _set_skip(module: nn.Module, value: Any) -> None:

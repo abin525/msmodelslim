@@ -33,6 +33,7 @@ from msmodelslim.core.runner.base import BaseRunner
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
 from msmodelslim.core.runner.optional_interface import (
     HeterogeneousScheduleOptionalInterface,
+    OutputPropagateOptionalInterface,
 )
 from msmodelslim.core.runner.pausable_forward import pausable_forward_identity
 from msmodelslim.core.runner.run import Run, RunGroup
@@ -332,14 +333,52 @@ class GeneratedRunner(BaseRunner):
         for unit in process_units:
             unit.run_step(batch_request)
         outputs = batch_request.outputs
-        if (not self.propagate) or outputs is None:
+        propagate = self.propagate
+        if (
+            propagate
+            and isinstance(self.adapter, OutputPropagateOptionalInterface)
+            and not self.adapter.should_propagate_output(batch_request.name)
+        ):
+            # Layer-wise offload may have moved the module to CPU; Continue runs
+            # the native block on the worker and needs the residual-stream device.
+            self._reload_module_for_continue(batch_request)
             return Continue()
+        if (not propagate) or outputs is None:
+            return Continue()
+        if isinstance(self.adapter, OutputPropagateOptionalInterface):
+            outputs = list(self.adapter.adapt_propagated_outputs(batch_request.name, outputs))
+            batch_request.outputs = outputs
         if len(outputs) != len(target_batch.events):
             raise UnexpectedError(
                 f"target={target_batch.target} processor output count "
                 f"expected={len(target_batch.events)} actual={len(outputs)}"
             )
         return ReplaceOutput({event.lane_id: output for event, output in zip(target_batch.events, outputs)})
+
+    @staticmethod
+    def _reload_module_for_continue(batch_request: BatchProcessRequest) -> None:
+        """Move a just-offloaded module back onto the paused block's input device."""
+        module = batch_request.module
+        if module is None:
+            return
+        ref = None
+        for args, kwargs in batch_request.datas or []:
+            for value in (*args, *kwargs.values()):
+                if isinstance(value, torch.Tensor):
+                    ref = value
+                    break
+                if isinstance(value, (tuple, list)):
+                    for item in value:
+                        if isinstance(item, torch.Tensor):
+                            ref = item
+                            break
+                if ref is not None:
+                    break
+            if ref is not None:
+                break
+        if ref is None:
+            return
+        module.to(ref.device)
 
 
 def enable_kv_cache(

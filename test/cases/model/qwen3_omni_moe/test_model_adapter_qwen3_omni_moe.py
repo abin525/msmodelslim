@@ -108,7 +108,6 @@ from msmodelslim.core.base.protocol import ProcessRequest  # noqa: E402
 import msmodelslim.model.qwen3_omni_moe.model_adapter  # noqa: F401, E402
 from msmodelslim.core.const import DeviceType  # noqa: E402
 from msmodelslim.core.graph import AdapterConfig, MappingConfig  # noqa: E402
-from msmodelslim.model.qwen3_omni_moe.model_adapter import _OMNI_DUAL_VISUAL  # noqa: E402
 
 
 def _make_thinker_config(
@@ -325,232 +324,6 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
         self.assertEqual(reqs[2].name, "model.layers.0")
         self.assertEqual(sum(1 for req in reqs if req.name == "visual"), 1)
 
-    def test_generate_model_forward_text_only(self):
-        """generate_model_forward 仅文本：无 audio/visual yield，仅 decoder layers"""
-        adapter = self._create_adapter()
-        thinker_config = _make_thinker_config(num_text_layers=1)
-        adapter.config.thinker_config = thinker_config
-        sample = {
-            "input_ids": torch.randint(0, 100, (1, 4)),
-            "input_features": None,
-            "pixel_values": None,
-            "pixel_values_videos": None,
-            "image_grid_thw": None,
-            "video_grid_thw": None,
-            "attention_mask": torch.ones(1, 4),
-            "feature_attention_mask": None,
-            "audio_feature_lengths": None,
-            "position_ids": None,
-            "use_audio_in_video": False,
-            "video_second_per_grid": None,
-        }
-        mock_emb = torch.randn(1, 4, 64)
-        mock_model = MagicMock()
-        mock_model.get_input_embeddings.return_value = MagicMock(return_value=mock_emb)
-        mock_model.get_placeholder_mask.return_value = (None, None, None)
-        mock_model.get_rope_index.return_value = (
-            torch.arange(4).unsqueeze(0).expand(3, 1, 4),
-            torch.zeros(1, 4),
-        )
-        mock_model.model.rotary_emb.return_value = (torch.randn(1, 4, 64),)
-        mock_model.config.dtype = torch.float32
-        mock_layer = MagicMock()
-        mock_layer.return_value = (torch.randn(1, 4, 64),)
-        adapter._load_decoder_if_not_exist = MagicMock(return_value=mock_layer)
-        with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.create_causal_mask",
-            return_value=torch.ones(1, 1, 4, 4),
-            create=True,
-        ):
-            gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
-            collected = []
-            try:
-                req = next(gen)
-                while True:
-                    collected.append(req)
-                    if req.name.startswith("model.layers"):
-                        out = (
-                            (torch.randn(1, 4, 64),)
-                            if isinstance(req.module.return_value, tuple)
-                            else req.module.return_value
-                        )
-                        if isinstance(out, tuple):
-                            req = gen.send(out[0])
-                        else:
-                            req = gen.send(out)
-                    else:
-                        req = next(gen)
-            except StopIteration:
-                pass
-        self.assertGreater(len(collected), 0)
-        self.assertTrue(any(r.name.startswith("model.layers") for r in collected))
-
-    def test_generate_model_forward_with_audio(self):
-        """generate_model_forward 含 input_features 时应先 yield audio_tower"""
-        adapter = self._create_adapter()
-        thinker_config = _make_thinker_config(num_text_layers=0)
-        adapter.config.thinker_config = thinker_config
-        sample = {
-            "input_ids": torch.randint(0, 10, (1, 2)),
-            "input_features": torch.randn(1, 80, 10),
-            "pixel_values": None,
-            "pixel_values_videos": None,
-            "image_grid_thw": None,
-            "video_grid_thw": None,
-            "attention_mask": torch.ones(1, 2),
-            "feature_attention_mask": torch.ones(1, 10),
-            "audio_feature_lengths": None,
-            "position_ids": None,
-            "use_audio_in_video": False,
-            "video_second_per_grid": None,
-        }
-        mock_emb = torch.randn(1, 2, 64)
-        mock_model = MagicMock()
-        mock_model.get_input_embeddings.return_value = MagicMock(return_value=mock_emb)
-        mock_model.get_placeholder_mask.return_value = (
-            torch.zeros(1, 2, 64).bool(),
-            torch.zeros(1, 2, 64).bool(),
-            torch.zeros(1, 2, 64).bool(),
-        )
-        mock_model.get_rope_index.return_value = (
-            torch.arange(2).unsqueeze(0).expand(3, 1, 2),
-            torch.zeros(1, 2),
-        )
-        mock_model.model.rotary_emb.return_value = (torch.randn(1, 2, 64),)
-        mock_model.config.dtype = torch.float32
-        audio_out = MagicMock()
-        audio_out.last_hidden_state = torch.randn(1, 5, 64)
-        with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.create_causal_mask",
-            return_value=torch.ones(1, 1, 2, 2),
-            create=True,
-        ):
-            gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
-            req = next(gen)
-            self.assertEqual(req.name, "audio_tower")
-            try:
-                gen.send(audio_out)
-            except StopIteration:
-                pass
-        mock_model.get_placeholder_mask.assert_called()
-
-    def test_generate_model_forward_with_image(self):
-        """generate_model_forward 含 pixel_values 时应 yield visual 并 merge image"""
-        adapter = self._create_adapter()
-        thinker_config = _make_thinker_config(num_text_layers=0)
-        adapter.config.thinker_config = thinker_config
-        sample = {
-            "input_ids": torch.randint(0, 10, (1, 3)),
-            "input_features": None,
-            "pixel_values": torch.randn(1, 3, 14, 14),
-            "pixel_values_videos": None,
-            "image_grid_thw": None,
-            "video_grid_thw": None,
-            "attention_mask": torch.ones(1, 3),
-            "feature_attention_mask": None,
-            "audio_feature_lengths": None,
-            "position_ids": None,
-            "use_audio_in_video": False,
-            "video_second_per_grid": None,
-        }
-        mock_emb = torch.randn(1, 3, 64)
-        mock_model = MagicMock()
-        mock_model.get_input_embeddings.return_value = MagicMock(return_value=mock_emb)
-        image_emb = torch.randn(2, 64)
-        image_multiscale = (torch.randn(2, 64),)
-        mock_model.get_placeholder_mask.return_value = (
-            torch.tensor([[[True], [True], [False]]]),
-            torch.zeros(1, 3, 1).bool(),
-            torch.zeros(1, 3, 1).bool(),
-        )
-        mock_model.get_rope_index.return_value = (
-            torch.arange(3).unsqueeze(0).expand(3, 1, 3),
-            torch.zeros(1, 3),
-        )
-        mock_model.model.rotary_emb.return_value = (torch.randn(1, 3, 64),)
-        with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.create_causal_mask",
-            return_value=torch.ones(1, 1, 3, 3),
-            create=True,
-        ):
-            gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
-            req = next(gen)
-            if req.name == "visual":
-                try:
-                    gen.send((image_emb, image_multiscale))
-                except StopIteration:
-                    pass
-            else:
-                try:
-                    next(gen)
-                except StopIteration:
-                    pass
-        mock_model.get_placeholder_mask.assert_called()
-
-    def test_generate_model_forward_with_image_and_video_yields_visual_once(self):
-        """image+video 应只 yield 一次 visual（dual forward），再进入 decoder。"""
-        adapter = self._create_adapter()
-        thinker_config = _make_thinker_config(num_text_layers=1)
-        adapter.config.thinker_config = thinker_config
-        sample = {
-            "input_ids": torch.randint(0, 10, (1, 4)),
-            "input_features": None,
-            "pixel_values": torch.randn(1, 3, 14, 14),
-            "pixel_values_videos": torch.randn(1, 3, 4, 14, 14),
-            "image_grid_thw": None,
-            "video_grid_thw": None,
-            "attention_mask": torch.ones(1, 4),
-            "feature_attention_mask": None,
-            "audio_feature_lengths": None,
-            "position_ids": None,
-            "use_audio_in_video": False,
-            "video_second_per_grid": None,
-        }
-        mock_emb = torch.randn(1, 4, 64)
-        mock_model = MagicMock()
-        mock_model.get_input_embeddings.return_value = MagicMock(return_value=mock_emb)
-        mock_model.get_placeholder_mask.return_value = (
-            torch.tensor([[[True], [True], [False], [False]]]),
-            torch.tensor([[[False], [False], [True], [True]]]),
-            torch.zeros(1, 4, 1).bool(),
-        )
-        mock_model.get_rope_index.return_value = (
-            torch.arange(4).unsqueeze(0).expand(3, 1, 4),
-            torch.zeros(1, 4),
-        )
-        mock_model.model.rotary_emb.return_value = (torch.randn(1, 4, 64),)
-        mock_layer = MagicMock(return_value=torch.randn(1, 4, 64))
-        adapter._load_decoder_if_not_exist = MagicMock(return_value=mock_layer)
-        image_emb = torch.randn(2, 64)
-        video_emb = torch.randn(2, 64)
-        dual = (
-            _OMNI_DUAL_VISUAL,
-            (image_emb, (torch.randn(2, 64),)),
-            (video_emb, (torch.randn(2, 64),)),
-        )
-        with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.create_causal_mask",
-            return_value=torch.ones(1, 1, 4, 4),
-            create=True,
-        ):
-            gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
-            names = []
-            response = None
-            while True:
-                try:
-                    req = next(gen) if response is None else gen.send(response)
-                except StopIteration:
-                    break
-                names.append(req.name)
-                if req.name == "visual":
-                    self.assertFalse(req.args)
-                    self.assertEqual(req.kwargs, {})
-                    response = dual
-                else:
-                    response = torch.randn(1, 4, 64)
-        self.assertEqual(names.count("visual"), 1)
-        self.assertIn("model.layers.0", names)
-
     def test_heterogeneous_schedule_interface_enabled(self):
         adapter = self._create_adapter()
         self.assertTrue(adapter.allow_heterogeneous_schedule())
@@ -558,89 +331,13 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
             tuple(adapter.get_target_phase_order()),
             ("audio_tower", "visual", "model.layers.*"),
         )
-
-    def test_generate_model_forward_with_video(self):
-        """generate_model_forward 含 pixel_values_videos 时应 yield visual 并 merge video"""
-        adapter = self._create_adapter()
-        thinker_config = _make_thinker_config(num_text_layers=0)
-        adapter.config.thinker_config = thinker_config
-        sample = {
-            "input_ids": torch.randint(0, 10, (1, 4)),
-            "input_features": None,
-            "pixel_values": None,
-            "pixel_values_videos": torch.randn(1, 3, 4, 14, 14),
-            "image_grid_thw": None,
-            "video_grid_thw": None,
-            "attention_mask": torch.ones(1, 4),
-            "feature_attention_mask": None,
-            "audio_feature_lengths": None,
-            "position_ids": None,
-            "use_audio_in_video": False,
-            "video_second_per_grid": None,
-        }
-        mock_emb = torch.randn(1, 4, 64)
-        mock_model = MagicMock()
-        mock_model.get_input_embeddings.return_value = MagicMock(return_value=mock_emb)
-        mock_model.get_placeholder_mask.return_value = (
-            torch.zeros(1, 4, 1).bool(),
-            torch.tensor([[[False], [True], [True], [False]]]),
-            torch.zeros(1, 4, 1).bool(),
+        self.assertTrue(adapter.should_propagate_output("visual"))
+        adapted = adapter.adapt_propagated_outputs(
+            "visual",
+            [(torch.zeros(2, 4), [torch.zeros(2, 4)])],
         )
-        mock_model.get_rope_index.return_value = (
-            torch.arange(4).unsqueeze(0).expand(3, 1, 4),
-            torch.zeros(1, 4),
-        )
-        mock_model.model.rotary_emb.return_value = (torch.randn(1, 4, 64),)
-        with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.create_causal_mask",
-            return_value=torch.ones(1, 1, 4, 4),
-            create=True,
-        ):
-            gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
-            req = next(gen)
-            if req.name == "visual":
-                video_emb = torch.randn(2, 64)
-                video_multiscale = (torch.randn(2, 64),)
-                try:
-                    gen.send((video_emb, video_multiscale))
-                except StopIteration:
-                    pass
-        mock_model.get_placeholder_mask.assert_called()
-
-    def test_generate_model_forward_position_ids_4d(self):
-        """generate_model_forward position_ids 4D 时正确取 text_position_ids"""
-        adapter = self._create_adapter()
-        thinker_config = _make_thinker_config(num_text_layers=0)
-        adapter.config.thinker_config = thinker_config
-        pos_4d = torch.arange(12).reshape(4, 1, 3)
-        sample = {
-            "input_ids": torch.randint(0, 10, (1, 3)),
-            "input_features": None,
-            "pixel_values": None,
-            "pixel_values_videos": None,
-            "image_grid_thw": None,
-            "video_grid_thw": None,
-            "attention_mask": torch.ones(1, 3),
-            "feature_attention_mask": None,
-            "audio_feature_lengths": None,
-            "position_ids": pos_4d,
-            "use_audio_in_video": False,
-            "video_second_per_grid": None,
-        }
-        mock_emb = torch.randn(1, 3, 64)
-        mock_model = MagicMock()
-        mock_model.get_input_embeddings.return_value = MagicMock(return_value=mock_emb)
-        mock_model.get_placeholder_mask.return_value = (None, None, None)
-        mock_model.get_rope_index.return_value = (pos_4d, torch.zeros(1, 3))
-        mock_model.model.rotary_emb.return_value = (torch.randn(1, 3, 64),)
-        with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.create_causal_mask",
-            return_value=torch.ones(1, 1, 3, 3),
-            create=True,
-        ):
-            gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
-            list(gen)
-        mock_model.model.rotary_emb.assert_called_once()
+        self.assertEqual(adapted[0][1], [])
+        self.assertEqual(tuple(adapted[0][0].shape), (2, 4))
 
     def test_generate_decoder_layer(self):
         """generate_decoder_layer 应按 num_hidden_layers  yield 并调用 _load_decoder_if_not_exist"""
@@ -757,6 +454,72 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
                 result = adapter._get_state_dict(mock_module, prefix="thinker.model.layers.0")
         self.assertIn("input_layernorm.weight", result)
         self.assertEqual(result["input_layernorm.weight"].shape, (64,))
+
+
+    def test_generate_model_forward_builds_native_bridge(self):
+        """generate_model_forward 应组装原生 ForwardInvocation + TargetPlan。"""
+        adapter = self._create_adapter()
+        model = torch.nn.Linear(1, 1)
+        sample = {
+            "input_ids": torch.randint(0, 100, (1, 4)),
+            "attention_mask": torch.ones(1, 4),
+            "input_features": torch.randn(1, 8, 10),
+            "pixel_values": torch.randn(1, 3, 2, 2),
+            "pixel_values_videos": torch.randn(1, 2, 3, 2, 2),
+        }
+        sentinel = object()
+        fake_layer = type("Qwen3OmniMoeThinkerTextDecoderLayer", (), {})
+        fake_mod = types.ModuleType(
+            "transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe"
+        )
+        fake_mod.Qwen3OmniMoeThinkerTextDecoderLayer = fake_layer
+        with (
+            patch.dict(
+                sys.modules,
+                {"transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe": fake_mod},
+            ),
+            patch.object(adapter, "_ensure_full_placeholder_layers"),
+            patch(
+                "msmodelslim.model.qwen3_omni_moe.model_adapter.generated_forward_from",
+                return_value=sentinel,
+            ) as mock_gff,
+        ):
+            result = adapter.generate_model_forward(model=model, inputs=sample)
+        self.assertIs(result, sentinel)
+        invocation, plan = mock_gff.call_args[0]
+        self.assertIs(invocation.module, model)
+        self.assertFalse(invocation.forward_kwargs["use_cache"])
+        self.assertTrue(callable(invocation.on_pause))
+        self.assertEqual(len(plan.pause_at), 3)
+        self.assertEqual(plan.pause_at[0], "audio_tower")
+        self.assertEqual(plan.pause_at[1], "visual")
+        self.assertIs(plan.pause_at[2], fake_layer)
+
+    def test_generate_model_forward_inputs_list(self):
+        adapter = self._create_adapter()
+        model = torch.nn.Linear(1, 1)
+        sample = {"input_ids": torch.randint(0, 100, (1, 2)), "attention_mask": torch.ones(1, 2)}
+        sentinel = object()
+        fake_layer = type("Qwen3OmniMoeThinkerTextDecoderLayer", (), {})
+        fake_mod = types.ModuleType(
+            "transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe"
+        )
+        fake_mod.Qwen3OmniMoeThinkerTextDecoderLayer = fake_layer
+        with (
+            patch.dict(
+                sys.modules,
+                {"transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe": fake_mod},
+            ),
+            patch.object(adapter, "_ensure_full_placeholder_layers"),
+            patch(
+                "msmodelslim.model.qwen3_omni_moe.model_adapter.generated_forward_from",
+                return_value=sentinel,
+            ) as mock_gff,
+        ):
+            result = adapter.generate_model_forward(model=model, inputs=[sample])
+        self.assertIs(result, sentinel)
+        self.assertIs(mock_gff.call_args[0][0].forward_kwargs["input_ids"], sample["input_ids"])
+        self.assertTrue(callable(mock_gff.call_args[0][0].on_pause))
 
     def test_load_decoder_if_not_exist_already_loaded(self):
         """_load_decoder_if_not_exist 当层已加载且 materialize 时直接返回"""
@@ -891,102 +654,3 @@ class TestQwen3OmniMoeThinkerModelAdapter(unittest.TestCase):
             result = adapter.handle_dataset(dataset=[], device=DeviceType.CPU)
         self.assertEqual(result, [])
 
-    def test_generate_model_forward_inputs_not_list(self):
-        """generate_model_forward 当 inputs 非 list 时当作单样本"""
-        adapter = self._create_adapter()
-        thinker_config = _make_thinker_config(num_text_layers=0)
-        adapter.config.thinker_config = thinker_config
-        sample = {
-            "input_ids": torch.randint(0, 10, (1, 2)),
-            "input_features": None,
-            "pixel_values": None,
-            "pixel_values_videos": None,
-            "image_grid_thw": None,
-            "video_grid_thw": None,
-            "attention_mask": torch.ones(1, 2),
-            "feature_attention_mask": None,
-            "audio_feature_lengths": None,
-            "position_ids": torch.arange(2).unsqueeze(0).expand(3, 1, 2),
-            "use_audio_in_video": False,
-            "video_second_per_grid": None,
-        }
-        mock_emb = torch.randn(1, 2, 64)
-        mock_model = MagicMock()
-        mock_model.get_input_embeddings.return_value = MagicMock(return_value=mock_emb)
-        mock_model.get_placeholder_mask.return_value = (None, None, None)
-        mock_model.model.rotary_emb.return_value = (torch.randn(1, 2, 64),)
-        with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.create_causal_mask",
-            return_value=torch.ones(1, 1, 2, 2),
-            create=True,
-        ):
-            gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
-            list(gen)
-        mock_model.get_input_embeddings.return_value.assert_called_once()
-
-    def test_generate_model_forward_audio_feature_lengths_none_raises(self):
-        """generate_model_forward 仅有 input_features 但无 feature_attention_mask/audio_feature_lengths 时抛 ValueError"""
-        adapter = self._create_adapter()
-        thinker_config = _make_thinker_config(num_text_layers=0)
-        adapter.config.thinker_config = thinker_config
-        sample = {
-            "input_ids": torch.randint(0, 10, (1, 2)),
-            "input_features": torch.randn(1, 80, 5),
-            "pixel_values": None,
-            "pixel_values_videos": None,
-            "image_grid_thw": None,
-            "video_grid_thw": None,
-            "attention_mask": None,
-            "feature_attention_mask": None,
-            "audio_feature_lengths": None,
-            "position_ids": None,
-            "use_audio_in_video": False,
-            "video_second_per_grid": None,
-        }
-        mock_emb = torch.randn(1, 2, 64)
-        mock_model = MagicMock()
-        mock_model.get_input_embeddings.return_value = MagicMock(return_value=mock_emb)
-        gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
-        with self.assertRaises(ValueError) as ctx:
-            next(gen)
-        self.assertTrue("audio_feature_lengths" in str(ctx.exception) or "feature_attention_mask" in str(ctx.exception))
-
-    def test_position_embeddings_not_tuple_warning(self):
-        """generate_model_forward 当 rotary_emb 返回非 tuple 时打 warning 仍继续"""
-        adapter = self._create_adapter()
-        thinker_config = _make_thinker_config(num_text_layers=1)
-        adapter.config.thinker_config = thinker_config
-        sample = {
-            "input_ids": torch.randint(0, 10, (1, 2)),
-            "input_features": None,
-            "pixel_values": None,
-            "pixel_values_videos": None,
-            "image_grid_thw": None,
-            "video_grid_thw": None,
-            "attention_mask": torch.ones(1, 2),
-            "feature_attention_mask": None,
-            "audio_feature_lengths": None,
-            "position_ids": torch.arange(2).unsqueeze(0).expand(3, 1, 2),
-            "use_audio_in_video": False,
-            "video_second_per_grid": None,
-        }
-        mock_emb = torch.randn(1, 2, 64)
-        mock_model = MagicMock()
-        mock_model.get_input_embeddings.return_value = MagicMock(return_value=mock_emb)
-        mock_model.get_placeholder_mask.return_value = (None, None, None)
-        mock_model.model.rotary_emb.return_value = torch.randn(1, 2, 64)
-        mock_layer = MagicMock()
-        mock_layer.return_value = torch.randn(1, 2, 64)
-        adapter._load_decoder_if_not_exist = MagicMock(return_value=mock_layer)
-        with patch(
-            "msmodelslim.model.qwen3_omni_moe.model_adapter.create_causal_mask",
-            return_value=torch.ones(1, 1, 2, 2),
-            create=True,
-        ):
-            gen = adapter.generate_model_forward(model=mock_model, inputs=sample)
-            list(gen)
-        mock_model.model.rotary_emb.assert_called_once()
-
-
-if __name__ == "__main__":
-    unittest.main()
