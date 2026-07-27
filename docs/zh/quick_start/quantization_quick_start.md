@@ -369,7 +369,7 @@ curl -s http://localhost:5678/v1/completions \
 ~/ctr_in.py -d
 ```
 
-🎉 至此，快速入门体验已全部完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程，如需了解更多功能，请阅读 《[使用指南](../user_guide/msmodelslim_user_guide.md)》 等进阶文档。
+🎉 至此，快速入门体验已全部完成。您已掌握 msModelSlim 一键量化与 vllm-ascend 推理部署的完整流程，如需了解更多功能，请阅读 《[使用指南](../user_guide/README.md)》 等进阶文档。
 
 <br>
 
