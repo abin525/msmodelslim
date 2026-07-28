@@ -95,23 +95,35 @@ class DistHelper:
     @staticmethod
     def gather_variable_shapes(local_tensor: torch.Tensor):
         """
-        支持不同 shape 张量的 all_gather 实现
+        支持不同 shape 张量的 all_gather 实现。
+
+        Explicit ``device=`` on factories: Ascend HCCL requires NPU tensors;
+        relying solely on ``torch.device`` context is fragile across torch_npu builds.
         """
-        with torch.device(local_tensor.device):
-            # 同步张量形状
-            local_shape = torch.tensor(local_tensor.shape, dtype=torch.long)
-            shape_list = [torch.zeros_like(local_shape) for _ in range(dist.get_world_size())]
-            dist.all_gather(shape_list, local_shape)
+        device = local_tensor.device
+        world_size = dist.get_world_size()
+        local_tensor = local_tensor.contiguous()
 
-            # 初始化存储
-            tensor_list = [
-                torch.zeros(*s.tolist(), dtype=local_tensor.dtype)
-                for s in shape_list
-            ]
+        # 同步张量形状
+        local_shape = torch.tensor(
+            local_tensor.shape, dtype=torch.long, device=device
+        )
+        shape_list = [torch.zeros_like(local_shape) for _ in range(world_size)]
+        dist.all_gather(shape_list, local_shape)
 
-            # 收集数据
-            dist.all_gather(tensor_list, local_tensor)
-            return tensor_list
+        # 初始化存储（与 local 同 device / dtype）
+        tensor_list = [
+            torch.zeros(
+                *s.tolist(),
+                dtype=local_tensor.dtype,
+                device=device,
+            )
+            for s in shape_list
+        ]
+
+        # 收集数据
+        dist.all_gather(tensor_list, local_tensor)
+        return tensor_list
 
     def get_rank(self):
         """

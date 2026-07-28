@@ -33,6 +33,13 @@ from msmodelslim.utils.logging import get_logger
 
 _EP_PATCHED_MODULES = set()
 
+# New HF release renamed modeling_kimi.py -> modeling_kimi_linear.py; keep both.
+_KIMI_TEXT_MODELING_FILES = ("modeling_kimi_linear.py", "modeling_kimi.py")
+_KIMI_SPARSE_MOE_CLASS_PATHS = (
+    "modeling_kimi_linear.KimiSparseMoeBlock",
+    "modeling_kimi.KimiSparseMoeBlock",
+)
+
 
 def resolve_expert_ep_range(num_experts: int) -> Tuple[int, int, int, int]:
     """Return ``(ep_size, ep_rank, start, end)`` for contiguous expert sharding.
@@ -89,7 +96,10 @@ def moe_infer_local_experts(
 
 
 def _is_real_kimi_modeling_module(mod: Any) -> bool:
-    """True only for real ``modeling_kimi`` modules (never ``torch.ops`` proxies)."""
+    """True for real Kimi text modeling modules (never ``torch.ops`` proxies).
+
+    Matches both legacy ``modeling_kimi`` and current ``modeling_kimi_linear``.
+    """
     if mod is None:
         return False
     name = getattr(mod, "__name__", "") or ""
@@ -119,6 +129,93 @@ def _is_ep_already_patched(block_cls: type) -> bool:
         return False
 
 
+def _load_modeling_from_weight_dir(model_path: str, modeling_file: Path) -> Optional[Any]:
+    """Import a modeling_*.py from the weight directory without going through HF cache."""
+    import importlib.util
+
+    # Unique fake module name per file so old/new can coexist in one process.
+    stem = modeling_file.stem
+    mod_name = f"msmodelslim_kimi_k3_{stem}_ep"
+    spec = importlib.util.spec_from_file_location(mod_name, modeling_file)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        get_logger().warning(
+            "Failed to exec %s for EP patch (%s): %s", modeling_file.name, model_path, exc
+        )
+        return None
+    return mod
+
+
+def _class_paths_for_model_path(model_path: str) -> Tuple[str, ...]:
+    """Prefer the modeling file that actually exists in the weight dir."""
+    root = Path(model_path)
+    paths = []
+    if (root / "modeling_kimi_linear.py").is_file():
+        paths.append("modeling_kimi_linear.KimiSparseMoeBlock")
+    if (root / "modeling_kimi.py").is_file():
+        paths.append("modeling_kimi.KimiSparseMoeBlock")
+    return tuple(paths) if paths else _KIMI_SPARSE_MOE_CLASS_PATHS
+
+
+def _modeling_files_for_model_path(model_path: str) -> Tuple[str, ...]:
+    root = Path(model_path)
+    files = [name for name in _KIMI_TEXT_MODELING_FILES if (root / name).is_file()]
+    return tuple(files) if files else _KIMI_TEXT_MODELING_FILES
+
+
+def _preload_modeling_from_model_path(model_path: str, seen: set) -> Iterable[Any]:
+    """Preload text modeling via HF dynamic import, then direct file fallback."""
+    from transformers.dynamic_module_utils import get_class_from_dynamic_module
+
+    class_paths = _class_paths_for_model_path(model_path)
+    modeling_files = _modeling_files_for_model_path(model_path)
+
+    last_exc: Optional[BaseException] = None
+    for class_path in class_paths:
+        try:
+            cls = get_class_from_dynamic_module(class_path, model_path)
+            mod = inspect.getmodule(cls)
+            if mod is None or not _is_real_kimi_modeling_module(mod):
+                continue
+            # Already discovered via sys.modules — nothing more to yield.
+            if id(mod) in seen:
+                return
+            seen.add(id(mod))
+            yield mod
+            return
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            last_exc = exc
+
+    # Fallback: load modeling_*.py directly from the weight directory.
+    for filename in modeling_files:
+        modeling_file = Path(model_path) / filename
+        if not modeling_file.is_file():
+            continue
+        mod = _load_modeling_from_weight_dir(model_path, modeling_file)
+        if mod is None or not _is_real_kimi_modeling_module(mod):
+            continue
+        if id(mod) in seen:
+            return
+        seen.add(id(mod))
+        yield mod
+        return
+
+    # Avoid noisy warnings when sys.modules already provided a patchable module.
+    if seen:
+        return
+
+    get_logger().warning(
+        "Failed to preload Kimi text modeling for EP patch (%s): tried %s; last_error=%s",
+        model_path,
+        list(class_paths) + list(modeling_files),
+        last_exc,
+    )
+
+
 def _iter_modeling_kimi_modules(model_path: Optional[str] = None) -> Iterable[Any]:
     seen = set()
     for _name, mod in list(sys.modules.items()):
@@ -132,36 +229,7 @@ def _iter_modeling_kimi_modules(model_path: Optional[str] = None) -> Iterable[An
     if model_path is None:
         return
 
-    try:
-        from transformers.dynamic_module_utils import get_class_from_dynamic_module
-
-        cls = get_class_from_dynamic_module(
-            "modeling_kimi.KimiSparseMoeBlock",
-            model_path,
-        )
-        mod = inspect.getmodule(cls)
-        if mod is not None and id(mod) not in seen and _is_real_kimi_modeling_module(mod):
-            seen.add(id(mod))
-            yield mod
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        # Fallback: load modeling_kimi.py directly from the weight directory.
-        modeling_file = Path(model_path) / "modeling_kimi.py"
-        if not modeling_file.is_file():
-            get_logger().warning(
-                "Failed to preload modeling_kimi for EP patch (%s): %s", model_path, exc
-            )
-            return
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location(
-            "msmodelslim_kimi_k3_modeling_kimi_ep", modeling_file
-        )
-        if spec is None or spec.loader is None:
-            return
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        if id(mod) not in seen and _is_real_kimi_modeling_module(mod):
-            yield mod
+    yield from _preload_modeling_from_model_path(model_path, seen)
 
 
 def _patch_kimi_sparse_moe_block(modeling: Any) -> bool:
@@ -304,7 +372,9 @@ def _patch_kimi_sparse_moe_block(modeling: Any) -> bool:
 
 
 def apply_kimi_k3_ep_patches(model_path: Optional[str] = None) -> int:
-    """Patch all loaded / preloadable ``modeling_kimi.KimiSparseMoeBlock`` classes.
+    """Patch loaded / preloadable ``KimiSparseMoeBlock`` (old or new modeling file).
+
+    Supports both ``modeling_kimi`` (legacy) and ``modeling_kimi_linear`` (current).
 
     Returns:
         Number of modeling modules newly patched.

@@ -27,6 +27,7 @@ from typing import List, Any, Generator, Tuple, Dict
 from unittest.mock import patch
 
 import torch
+import torch.distributed as dist
 from safetensors import safe_open
 from torch import nn
 from tqdm import tqdm
@@ -44,6 +45,8 @@ from msmodelslim.model.interface_hub import (
     LayerWiseOffloadOptionalInterface,
     AscendV1SaveInterface,
     IterSmoothInterface,
+    FlexSmoothQuantInterface,
+    QuaRotInterface,
 )
 from msmodelslim.utils.exception import UnsupportedError
 from msmodelslim.utils.logging import logger_setter, get_logger
@@ -83,12 +86,22 @@ class KimiK3ModelAdapter(
     LayerWiseOffloadOptionalInterface,
     AscendV1SaveInterface,
     IterSmoothInterface,
+    FlexSmoothQuantInterface,
+    QuaRotInterface,
 ):
-    """Kimi-K3 VLM MoE adapter.
+    """Kimi-K3 VLM MoE adapter with EP monkey-patch + offline QuaRot.
 
-    Supports layer-wise loading, mxfp4 (compressed-tensors) -> BF16 conversion,
-    linear_quant, and IterSmooth subgraph mappings (MLA / KDA / MoE).
+    EP uses ``ep_patches`` on weight-dir ``KimiSparseMoeBlock`` (from_config).
+    QuaRot maps (incl. ``rot_latent`` + ``_get_expert_range``) come from the
+    verified msmodelslim rotation path; mm_projector gets Identity ``rot_proj``.
     """
+
+    # Per-matrix switches for get_rotate_map (disable to skip that RotatePair).
+    # Note: rot_uv dropped — mla_use_output_gate breaks offline V/o_proj Hadamard cancel.
+    enable_rot = True
+    enable_rot_b_proj = True
+    enable_rot_kv_b_proj = True
+    enable_rot_latent = True
 
     def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
         self._processor = None
@@ -102,6 +115,7 @@ class KimiK3ModelAdapter(
         return self.model_type
 
     def get_layer_wise_offload_device(self):
+        # Prefer meta so layer-wise runner can drop finished layers from host memory.
         return "meta"
 
     def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
@@ -226,7 +240,6 @@ class KimiK3ModelAdapter(
             apply_kimi_k3_ep_patches(model_path=str(self.model_path))
 
             self.config.text_config.num_hidden_layers = origin_layers
-            # self.config.text_config.num_hidden_layers = 5
             self.config.text_config._attn_implementation = "eager"
             self.config.vision_config._attn_implementation = "eager"
 
@@ -250,6 +263,8 @@ class KimiK3ModelAdapter(
             # NPU-safe KDA + EP (do not edit weight-dir modeling_*.py).
             apply_kimi_k3_runtime_patches(model)
             apply_kimi_k3_ep_patches(model_path=str(self.model_path))
+            # QuaRot: Identity rot_proj so VLM path shares residual rotation with embed.
+            self._patch_mm_projector_rot_proj(model)
 
             model.eval()
 
@@ -345,6 +360,9 @@ class KimiK3ModelAdapter(
             )
 
         for name, layer in self.generate_decoder_layer(model):
+            if dist.is_initialized():
+                dist.barrier()
+
             layer_mask = linear_attn_mask if getattr(layer, "is_linear_attn", False) else causal_mask
             kwargs = {
                 "attention_mask": layer_mask,
@@ -376,6 +394,258 @@ class KimiK3ModelAdapter(
             model.language_model.config.use_cache = need_kv_cache
         get_logger().info("KV cache %s", "enabled" if need_kv_cache else "disabled")
 
+    def _patch_mm_projector_rot_proj(self, model: nn.Module) -> None:
+        """Append Identity Linear rot_proj after mm_projector so QuaRot can left_rot it."""
+        mm = getattr(model, "mm_projector", None)
+        if mm is None or hasattr(mm, "rot_proj"):
+            return
+
+        hidden = self.config.text_config.hidden_size
+        rot_proj = nn.Linear(hidden, hidden, bias=False)
+        with torch.no_grad():
+            rot_proj.weight.copy_(
+                torch.eye(hidden, dtype=rot_proj.weight.dtype, device=rot_proj.weight.device)
+            )
+        mm.add_module("rot_proj", rot_proj)
+
+        orig_forward = mm.forward
+
+        def forward_with_rot(self, x, *args, **kwargs):
+            # Must accept `self`: assigned via __get__ as a bound method.
+            out = orig_forward(x, *args, **kwargs)
+            if isinstance(out, (list, tuple)):
+                return type(out)(self.rot_proj(t) for t in out)
+            return self.rot_proj(out)
+
+        mm.forward = forward_with_rot.__get__(mm, type(mm))
+        get_logger().info("Patched mm_projector.rot_proj (Linear %d->%d, eye init)", hidden, hidden)
+
+    def _text_cfg(self):
+        return self.config.text_config
+
+    def _num_layers(self) -> int:
+        return self._text_cfg().num_hidden_layers
+
+    def _is_kda(self, layer_idx: int) -> bool:
+        return self._is_kda_layer(layer_idx)
+
+    def _is_dense_mlp(self, layer_idx: int) -> bool:
+        return layer_idx < getattr(self._text_cfg(), "first_k_dense_replace", 1)
+
+    def _use_attn_residuals(self) -> bool:
+        return getattr(self._text_cfg(), "attn_res_block_size", None) is not None
+
+    def _kda_use_full_rank_gate(self) -> bool:
+        lac = getattr(self._text_cfg(), "linear_attn_config", None) or {}
+        return bool(lac.get("use_full_rank_gate", False))
+
+    def _latent_moe_use_norm(self) -> bool:
+        cfg = self._text_cfg()
+        return (
+            getattr(cfg, "routed_expert_hidden_size", None) is not None
+            and bool(getattr(cfg, "latent_moe_use_norm", False))
+        )
+
+    def get_ln_fuse_map(self):
+        """Norm -> Linear fuse map for offline QuaRot (step 1)."""
+        cfg = self._text_cfg()
+        ln_linear_map = {}
+        num_layers = self._num_layers()
+        use_attn_res = self._use_attn_residuals()
+        use_full_rank_gate = self._kda_use_full_rank_gate()
+        mla_use_output_gate = getattr(cfg, "mla_use_output_gate", False)
+        latent_moe_use_norm = getattr(cfg, "latent_moe_use_norm", False)
+
+        for layer_idx in range(num_layers):
+            prefix = f"language_model.model.layers.{layer_idx}"
+
+            if self._is_kda(layer_idx):
+                targets = [
+                    f"{prefix}.self_attn.q_proj",
+                    f"{prefix}.self_attn.k_proj",
+                    f"{prefix}.self_attn.v_proj",
+                    f"{prefix}.self_attn.f_a_proj",
+                    f"{prefix}.self_attn.b_proj",
+                ]
+                if use_full_rank_gate:
+                    targets.append(f"{prefix}.self_attn.g_proj")
+                else:
+                    targets.append(f"{prefix}.self_attn.g_a_proj")
+            else:
+                targets = [
+                    f"{prefix}.self_attn.q_a_proj",
+                    f"{prefix}.self_attn.kv_a_proj_with_mqa",
+                ]
+                if mla_use_output_gate:
+                    targets.append(f"{prefix}.self_attn.g_proj")
+            ln_linear_map[f"{prefix}.input_layernorm"] = targets
+
+            if not self._is_kda(layer_idx):
+                ln_linear_map[f"{prefix}.self_attn.q_a_layernorm"] = [f"{prefix}.self_attn.q_b_proj"]
+                ln_linear_map[f"{prefix}.self_attn.kv_a_layernorm"] = [f"{prefix}.self_attn.kv_b_proj"]
+
+            if self._is_dense_mlp(layer_idx):
+                ln_linear_map[f"{prefix}.post_attention_layernorm"] = [
+                    f"{prefix}.mlp.gate_proj",
+                    f"{prefix}.mlp.up_proj",
+                ]
+            else:
+                moe = f"{prefix}.block_sparse_moe"
+                post_targets = [
+                    f"{moe}.gate",
+                    f"{moe}.shared_experts.gate_proj",
+                    f"{moe}.shared_experts.up_proj",
+                    f"{moe}.routed_expert_down_proj",
+                ]
+                ln_linear_map[f"{prefix}.post_attention_layernorm"] = post_targets
+                if latent_moe_use_norm:
+                    ln_linear_map[f"{moe}.routed_expert_norm"] = [f"{moe}.routed_expert_up_proj"]
+
+            if use_attn_res:
+                ln_linear_map[f"{prefix}.self_attention_res_norm"] = [f"{prefix}.self_attention_res_proj"]
+                ln_linear_map[f"{prefix}.mlp_res_norm"] = [f"{prefix}.mlp_res_proj"]
+
+        pre_run_fused_ln = {
+            "language_model.model.norm": ["language_model.lm_head"],
+        }
+        if use_attn_res:
+            pre_run_fused_ln["language_model.model.output_attn_res_norm"] = [
+                "language_model.model.output_attn_res_proj"
+            ]
+
+        return pre_run_fused_ln, ln_linear_map
+
+    def get_bake_names(self):
+        return [], []
+
+    def get_rotate_map(self, block_size):
+        """Weight rotate map; ``rot_latent`` only maps local EP experts via ``_get_expert_range``."""
+        cfg = self._text_cfg()
+        num_layers = self._num_layers()
+        hidden_size = cfg.hidden_size
+        use_attn_res = self._use_attn_residuals()
+        use_full_rank_gate = self._kda_use_full_rank_gate()
+        mla_use_output_gate = getattr(cfg, "mla_use_output_gate", False)
+        q_lora_rank = cfg.q_lora_rank
+        kv_lora_rank = cfg.kv_lora_rank
+        qk_rope_head_dim = cfg.qk_rope_head_dim
+        h_lat = getattr(cfg, "routed_expert_hidden_size", None)
+
+        rot_pairs = {}
+        pre_run_pairs = []
+
+        if self.enable_rot:
+            rot = QuaRotInterface.get_rotate_command(
+                size=hidden_size,
+                mode=QuaRotInterface.QuaRotMode.HADAMARD,
+                block_size=block_size,
+            )
+            pre_left, pre_right = {}, {}
+            pre_right["language_model.model.embed_tokens"] = rot
+            pre_left["mm_projector.rot_proj"] = rot
+            pre_right["language_model.lm_head"] = rot
+            if use_attn_res:
+                pre_right["language_model.model.output_attn_res_proj"] = rot
+            pre_run_pairs.append(QuaRotInterface.RotatePair(left_rot=pre_left, right_rot=pre_right))
+
+            left_rot, right_rot = {}, {}
+            for layer_idx in range(num_layers):
+                prefix = f"language_model.model.layers.{layer_idx}"
+                attn = f"{prefix}.self_attn"
+
+                if self._is_kda(layer_idx):
+                    right_rot[f"{attn}.q_proj"] = rot
+                    right_rot[f"{attn}.k_proj"] = rot
+                    right_rot[f"{attn}.v_proj"] = rot
+                    right_rot[f"{attn}.f_a_proj"] = rot
+                    right_rot[f"{attn}.b_proj"] = rot
+                    if use_full_rank_gate:
+                        right_rot[f"{attn}.g_proj"] = rot
+                    else:
+                        right_rot[f"{attn}.g_a_proj"] = rot
+                else:
+                    right_rot[f"{attn}.q_a_proj"] = rot
+                    right_rot[f"{attn}.kv_a_proj_with_mqa"] = rot
+                    if mla_use_output_gate:
+                        right_rot[f"{attn}.g_proj"] = rot
+                left_rot[f"{attn}.o_proj"] = rot
+
+                if self._is_dense_mlp(layer_idx):
+                    right_rot[f"{prefix}.mlp.gate_proj"] = rot
+                    right_rot[f"{prefix}.mlp.up_proj"] = rot
+                    left_rot[f"{prefix}.mlp.down_proj"] = rot
+                else:
+                    moe = f"{prefix}.block_sparse_moe"
+                    right_rot[f"{moe}.gate"] = rot
+                    right_rot[f"{moe}.shared_experts.gate_proj"] = rot
+                    right_rot[f"{moe}.shared_experts.up_proj"] = rot
+                    left_rot[f"{moe}.shared_experts.down_proj"] = rot
+                    right_rot[f"{moe}.routed_expert_down_proj"] = rot
+                    left_rot[f"{moe}.routed_expert_up_proj"] = rot
+
+                if use_attn_res:
+                    right_rot[f"{prefix}.self_attention_res_proj"] = rot
+                    right_rot[f"{prefix}.mlp_res_proj"] = rot
+
+            rot_pairs["rot"] = QuaRotInterface.RotatePair(left_rot=left_rot, right_rot=right_rot)
+
+        if self.enable_rot_b_proj:
+            rot_b_proj = QuaRotInterface.get_rotate_command(
+                size=q_lora_rank,
+                mode=QuaRotInterface.QuaRotMode.BLOCK_HADAMARD_SHIFTED,
+                block_size=block_size,
+            )
+            left_b, right_b = {}, {}
+            for layer_idx in range(num_layers):
+                if self._is_kda(layer_idx):
+                    continue
+                attn = f"language_model.model.layers.{layer_idx}.self_attn"
+                left_b[f"{attn}.q_a_proj"] = rot_b_proj
+                right_b[f"{attn}.q_b_proj"] = rot_b_proj
+            rot_pairs["rot_b_proj"] = QuaRotInterface.RotatePair(left_rot=left_b, right_rot=right_b)
+
+        if self.enable_rot_kv_b_proj:
+            rot_kv = QuaRotInterface.get_rotate_command(
+                size=kv_lora_rank,
+                mode=QuaRotInterface.QuaRotMode.HADAMARD,
+                block_size=block_size,
+            )
+            left_kv, right_kv = {}, {}
+            for layer_idx in range(num_layers):
+                if self._is_kda(layer_idx):
+                    continue
+                attn = f"language_model.model.layers.{layer_idx}.self_attn"
+                left_kv[f"{attn}.kv_a_proj_with_mqa"] = [
+                    rot_kv,
+                    torch.eye(qk_rope_head_dim, dtype=rot_kv.dtype, device=rot_kv.device),
+                ]
+                right_kv[f"{attn}.kv_b_proj"] = rot_kv
+            rot_pairs["rot_kv_b_proj"] = QuaRotInterface.RotatePair(left_rot=left_kv, right_rot=right_kv)
+
+        # EP coupling: only rotate experts present on this rank (None slots elsewhere).
+        if self.enable_rot_latent and h_lat is not None:
+            rot_latent = QuaRotInterface.get_rotate_command(
+                size=h_lat,
+                mode=QuaRotInterface.QuaRotMode.HADAMARD,
+                block_size=block_size,
+            )
+            left_lat, right_lat = {}, {}
+            for layer_idx in range(num_layers):
+                if self._is_dense_mlp(layer_idx):
+                    continue
+                moe = f"language_model.model.layers.{layer_idx}.block_sparse_moe"
+                left_lat[f"{moe}.routed_expert_down_proj"] = rot_latent
+                right_lat[f"{moe}.routed_expert_up_proj"] = rot_latent
+                expert_start, expert_end = _get_expert_range(cfg)
+                for expert_idx in range(expert_start, expert_end):
+                    expert = f"{moe}.experts.{expert_idx}"
+                    right_lat[f"{expert}.w1"] = rot_latent
+                    right_lat[f"{expert}.w3"] = rot_latent
+                    left_lat[f"{expert}.w2"] = rot_latent
+            rot_pairs["rot_latent"] = QuaRotInterface.RotatePair(left_rot=left_lat, right_rot=right_lat)
+
+        return pre_run_pairs, list(rot_pairs.values())
+
     def _is_kda_layer(self, layer_idx: int) -> bool:
         text_cfg = self.config.text_config
         if hasattr(text_cfg, "is_kda_layer"):
@@ -388,12 +658,19 @@ class KimiK3ModelAdapter(
         """IterSmooth mappings for MLA (full-attn) layers."""
         prefix = f"language_model.model.layers.{layer_idx}"
         text_cfg = self.config.text_config
+        attn = f"{prefix}.self_attn"
+        input_ln_targets = [
+            f"{attn}.q_a_proj",
+            f"{attn}.kv_a_proj_with_mqa",
+        ]
+        if getattr(text_cfg, "mla_use_output_gate", False):
+            input_ln_targets.append(f"{attn}.g_proj")
         return [
             AdapterConfig(
                 subgraph_type="ov",
                 mapping=MappingConfig(
-                    source=f"{prefix}.self_attn.kv_b_proj",
-                    targets=[f"{prefix}.self_attn.o_proj"],
+                    source=f"{attn}.kv_b_proj",
+                    targets=[f"{attn}.o_proj"],
                 ),
                 extra_config={"group_method": "max"},
                 fusion=FusionConfig(
@@ -410,54 +687,74 @@ class KimiK3ModelAdapter(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
                     source=f"{prefix}.input_layernorm",
-                    targets=[
-                        f"{prefix}.self_attn.q_a_proj",
-                        f"{prefix}.self_attn.kv_a_proj_with_mqa",
-                    ],
+                    targets=input_ln_targets,
                 ),
             ),
             AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
-                    source=f"{prefix}.self_attn.q_a_layernorm",
-                    targets=[f"{prefix}.self_attn.q_b_proj"],
+                    source=f"{attn}.q_a_layernorm",
+                    targets=[f"{attn}.q_b_proj"],
                 ),
             ),
+            # kv_a_layernorm→kv_b is in get_ln_fuse_map for QuaRot; IterSmooth keeps
+            # ov(kv_b→o) instead (DeepSeek / Kimi-K2 convention) to avoid dual scales on kv_b.
         ]
 
     def _kda_subgraph_configs(self, layer_idx: int) -> List[AdapterConfig]:
         """IterSmooth mappings for KDA (linear-attn) layers."""
         prefix = f"language_model.model.layers.{layer_idx}"
-        return [
+        attn = f"{prefix}.self_attn"
+        input_ln_targets = [
+            f"{attn}.q_proj",
+            f"{attn}.k_proj",
+            f"{attn}.v_proj",
+            f"{attn}.f_a_proj",
+            f"{attn}.b_proj",
+        ]
+        if self._kda_use_full_rank_gate():
+            input_ln_targets.append(f"{attn}.g_proj")
+        else:
+            input_ln_targets.append(f"{attn}.g_a_proj")
+        configs: List[AdapterConfig] = [
             AdapterConfig(
                 subgraph_type="norm-linear",
                 mapping=MappingConfig(
                     source=f"{prefix}.input_layernorm",
-                    targets=[
-                        f"{prefix}.self_attn.q_proj",
-                        f"{prefix}.self_attn.k_proj",
-                        f"{prefix}.self_attn.v_proj",
-                        f"{prefix}.self_attn.f_a_proj",
-                        f"{prefix}.self_attn.b_proj",
-                    ],
+                    targets=input_ln_targets,
                 ),
             ),
             AdapterConfig(
                 subgraph_type="linear-linear",
                 mapping=MappingConfig(
-                    source=f"{prefix}.self_attn.f_a_proj",
-                    targets=[f"{prefix}.self_attn.f_b_proj"],
+                    source=f"{attn}.f_a_proj",
+                    targets=[f"{attn}.f_b_proj"],
                 ),
             ),
         ]
+        # Low-rank output gate: g_a→g_b mirrors f_a→f_b.
+        if not self._kda_use_full_rank_gate():
+            configs.append(
+                AdapterConfig(
+                    subgraph_type="linear-linear",
+                    mapping=MappingConfig(
+                        source=f"{attn}.g_a_proj",
+                        targets=[f"{attn}.g_b_proj"],
+                    ),
+                )
+            )
+        return configs
 
     def _ffn_subgraph_configs(self, layer_idx: int) -> List[AdapterConfig]:
-        """IterSmooth up-down mappings for dense MLP / MoE experts."""
+        """IterSmooth FFN/MoE mappings (up-down + latent MoE norm-linear).
+
+        ``post_attention_layernorm`` consumers stay in ``get_ln_fuse_map`` only
+        (QuaRot); DeepSeek / Kimi-K2 / MiniMax IterSmooth does not smooth that Norm.
+        """
         prefix = f"language_model.model.layers.{layer_idx}"
-        text_cfg = self.config.text_config
         configs: List[AdapterConfig] = []
 
-        if layer_idx < getattr(text_cfg, "first_k_dense_replace", 0):
+        if self._is_dense_mlp(layer_idx):
             configs.append(
                 AdapterConfig(
                     subgraph_type="up-down",
@@ -469,50 +766,56 @@ class KimiK3ModelAdapter(
             )
             return configs
 
+        moe = f"{prefix}.block_sparse_moe"
         # Shared experts (KimiMLP naming)
         configs.append(
             AdapterConfig(
                 subgraph_type="up-down",
                 mapping=MappingConfig(
-                    source=f"{prefix}.block_sparse_moe.shared_experts.up_proj",
-                    targets=[f"{prefix}.block_sparse_moe.shared_experts.down_proj"],
+                    source=f"{moe}.shared_experts.up_proj",
+                    targets=[f"{moe}.shared_experts.down_proj"],
                 ),
             )
         )
 
         # Latent MoE: norm before routed_expert_up_proj
-        if (
-            getattr(text_cfg, "routed_expert_hidden_size", None) is not None
-            and getattr(text_cfg, "latent_moe_use_norm", False)
-        ):
+        if self._latent_moe_use_norm():
             configs.append(
                 AdapterConfig(
                     subgraph_type="norm-linear",
                     mapping=MappingConfig(
-                        source=f"{prefix}.block_sparse_moe.routed_expert_norm",
-                        targets=[f"{prefix}.block_sparse_moe.routed_expert_up_proj"],
+                        source=f"{moe}.routed_expert_norm",
+                        targets=[f"{moe}.routed_expert_up_proj"],
                     ),
                 )
             )
 
         # Routed experts: w3 (up) -> w2 (down); EP ranks only map local experts.
-        expert_start, expert_end = _get_expert_range(text_cfg)
+        expert_start, expert_end = _get_expert_range(self._text_cfg())
         for expert in range(expert_start, expert_end):
             configs.append(
                 AdapterConfig(
                     subgraph_type="up-down",
                     mapping=MappingConfig(
-                        source=f"{prefix}.block_sparse_moe.experts.{expert}.w3",
-                        targets=[f"{prefix}.block_sparse_moe.experts.{expert}.w2"],
+                        source=f"{moe}.experts.{expert}.w3",
+                        targets=[f"{moe}.experts.{expert}.w2"],
                     ),
                 )
             )
         return configs
 
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
-        """Subgraph mappings for IterSmooth (also usable by FlexSmooth)."""
+        """Subgraph mappings for IterSmooth (also usable by FlexSmooth).
+
+        Norm-linear targets for a shared Norm must list every Linear that consumes
+        that Norm output (same completeness rule as ``get_ln_fuse_map``), otherwise
+        absorbing scales into the Norm breaks unlisted branches.
+
+        AttnRes norms and ``post_attention_layernorm`` are QuaRot-only
+        (``get_ln_fuse_map``); they are intentionally omitted here.
+        """
         adapter_config: List[AdapterConfig] = []
-        num_layers = int(self.config.text_config.num_hidden_layers)
+        num_layers = self._num_layers()
         for layer_idx in range(num_layers):
             if self._is_kda_layer(layer_idx):
                 adapter_config.extend(self._kda_subgraph_configs(layer_idx))
@@ -602,8 +905,9 @@ class KimiK3ModelAdapter(
         """Load weights while tolerating known ckpt/code shape skew.
 
         Released Kimi-K3 checkpoints store ``self_attn.A_log`` as ``[head_dim]`` (128),
-        while ``modeling_kimi.KimiDeltaAttention`` / FLA expect ``[num_heads]`` (96).
-        ``strict=False`` does not ignore size mismatches, so we adapt or skip.
+        while ``KimiDeltaAttention`` (modeling_kimi / modeling_kimi_linear) / FLA
+        expect ``[num_heads]`` (96). ``strict=False`` does not ignore size mismatches,
+        so we adapt or skip.
         """
         model_sd = module.state_dict()
         adapted: Dict[str, torch.Tensor] = {}

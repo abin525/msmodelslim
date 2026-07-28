@@ -33,6 +33,47 @@ from .hadamard import random_hadamard_matrix
 GLOBAL_DTYPE = torch.float32
 
 
+def _npu_device() -> Optional[torch.device]:
+    if hasattr(torch, "npu") and torch.npu.is_available():
+        return torch.device(f"npu:{torch.npu.current_device()}")
+    return None
+
+
+def _pin_rot_on_npu(rot: Any) -> Any:
+    """Keep rotation matrix resident on NPU whenever NPU is available.
+
+    Never moves an NPU ``R`` back to CPU. List/tuple (block) rotations are pinned
+    element-wise. Returns a tensor/list that lives on NPU (or unchanged on CPU-only).
+    """
+    npu = _npu_device()
+    if npu is None:
+        return rot
+    if isinstance(rot, (list, tuple)):
+        pinned = [_pin_rot_on_npu(r) for r in rot]
+        return type(rot)(pinned)
+    if not isinstance(rot, torch.Tensor):
+        return rot
+    if rot.device.type == "npu" and rot.device.index == npu.index and rot.dtype == GLOBAL_DTYPE:
+        return rot
+    return rot.to(device=npu, dtype=GLOBAL_DTYPE)
+
+
+def _prepare_rot_matrix(rot: Any, dim_size: int) -> torch.Tensor:
+    rot = _pin_rot_on_npu(rot)
+    if isinstance(rot, (list, tuple)):
+        rot = torch.block_diag(*rot)
+    if dim_size != rot.shape[0]:
+        block_num = dim_size // rot.shape[0]
+        if dim_size % rot.shape[0] != 0:
+            raise UnsupportedError(
+                "rotate matrix dim must be a divisor of weight dim!",
+                action="Please check the linear/weight dim and rotate matrix dim!",
+            )
+        rot = torch.block_diag(*([rot] * block_num))
+    # block_diag must not silently demote R to CPU
+    return _pin_rot_on_npu(rot)
+
+
 def random_hadamard_matrix_block(in_channel, stride, eye_step, dtype=torch.float32, device=torch.device("cpu")):
     """生成对角线上放置Hadamard矩阵的in_channel维矩阵"""
     # 生成stride维的Hadamard矩阵
@@ -109,56 +150,48 @@ def create_rot(mode: QuaRotMode,
             raise UnsupportedError("rot_step must be 1, 2, or 3!",
                                    action="Please check the rot_step!")
 
-    return rot
+    # Always park R on NPU after build (seeded construction stays on CPU until here).
+    return _pin_rot_on_npu(rot)
 
 
 def rotate_linear(linear: torch.nn.Linear, 
                   rot: Any, 
                   right_rotate: bool = True) -> None:
-    if isinstance(rot, list) or isinstance(rot, tuple):
-        rot = torch.block_diag(*rot)
+    """Rotate Linear (or Embedding-like) weights; ``R`` stays on NPU when available."""
     dtype = linear.weight.data.dtype
-    device = linear.weight.device
+    home_device = linear.weight.device
+    dim_size = linear.weight.data.shape[1] if right_rotate else linear.weight.data.shape[0]
+    # Canonical R on NPU; GEMM uses R.device — never pull R to CPU.
+    rot = _prepare_rot_matrix(rot, dim_size)
+    compute_device = rot.device
 
-    weight_data = linear.weight.data.to(device=device, dtype=GLOBAL_DTYPE)
-    dim_size = weight_data.shape[1] if right_rotate else weight_data.shape[0]
-    # support diag block rotate automatically
-    if dim_size != rot.shape[0]:
-        block_num = dim_size // rot.shape[0]
-        if dim_size % rot.shape[0] != 0:
-            raise UnsupportedError("rotate matrix dim must be a divisor of weight dim!",
-                                   action="Please check the linear weight dim and rotate matrix dim!")
-        rot = torch.block_diag(* [rot] * block_num)
+    weight_data = linear.weight.data.to(device=compute_device, dtype=GLOBAL_DTYPE)
     if right_rotate:
-        linear.weight.data = torch.matmul(weight_data, rot.to(weight_data)).to(dtype=dtype)
+        out = torch.matmul(weight_data, rot)
     else:
-        linear.weight.data = torch.matmul(rot.T.to(weight_data), weight_data).to(dtype=dtype)
+        out = torch.matmul(rot.T, weight_data)
         if linear.bias is not None:
-            bias_data = linear.bias.data.to(device=device, dtype=GLOBAL_DTYPE)
-            linear.bias.data = torch.matmul(rot.T.to(weight_data), bias_data).to(dtype=dtype)
+            bias_data = linear.bias.data.to(device=compute_device, dtype=GLOBAL_DTYPE)
+            linear.bias.data = torch.matmul(rot.T, bias_data).to(device=home_device, dtype=dtype)
+    linear.weight.data = out.to(device=home_device, dtype=dtype)
 
 
 def rotate_weight(weight: torch.Tensor,
                   rot: Any,
                   right_rotate: bool = True) -> None:
-    if isinstance(rot, list) or isinstance(rot, tuple):
-        rot = torch.block_diag(*rot)
+    """Rotate a naked weight tensor; ``R`` stays on NPU when available."""
     dtype = weight.data.dtype
-    device = weight.device
+    home_device = weight.device
+    dim_size = weight.data.shape[1] if right_rotate else weight.data.shape[0]
+    rot = _prepare_rot_matrix(rot, dim_size)
+    compute_device = rot.device
 
-    weight_data = weight.data.to(device=device, dtype=GLOBAL_DTYPE)
-    dim_size = weight_data.shape[1] if right_rotate else weight_data.shape[0]
-    # support diag block rotate automatically
-    if dim_size != rot.shape[0]:
-        block_num = dim_size // rot.shape[0]
-        if dim_size % rot.shape[0] != 0:
-            raise UnsupportedError("rotate matrix dim must be a divisor of weight dim!",
-                                   action="Please check the weight dim and rotate matrix dim!")
-        rot = torch.block_diag(* [rot] * block_num)
+    weight_data = weight.data.to(device=compute_device, dtype=GLOBAL_DTYPE)
     if right_rotate:
-        weight.data = torch.matmul(weight_data, rot.to(weight_data)).to(dtype=dtype)
+        out = torch.matmul(weight_data, rot)
     else:
-        weight.data = torch.matmul(rot.T.to(weight_data), weight_data).to(dtype=dtype)
+        out = torch.matmul(rot.T, weight_data)
+    weight.data = out.to(device=home_device, dtype=dtype)
 
 
 def fuse_ln_linear(layernorms: List[torch.nn.Module], linear_layers: List[torch.nn.Linear]) -> None:
