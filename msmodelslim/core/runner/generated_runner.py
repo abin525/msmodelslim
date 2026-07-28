@@ -31,7 +31,7 @@ from msmodelslim.core.base.protocol import BatchProcessRequest, DataUnit, Proces
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.runner.base import BaseRunner
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
-from msmodelslim.core.runner.pausable_forward import pausable_forward_identity
+from msmodelslim.core.runner.run_protocol import run_forward_identity
 from msmodelslim.core.runner.run import Run
 from msmodelslim.core.runner.run_group import RunGroup
 from msmodelslim.core.runner.run_protocol import (
@@ -78,7 +78,7 @@ def init_pipeline_generators(
         device = next(model.parameters()).device
         generators = []
         for index, data in enumerate(dataloader):
-            with pausable_forward_identity(run_id, f"sample-{index}"):
+            with run_forward_identity(run_id, f"sample-{index}"):
                 generator = pipeline_interface.generate_model_forward(
                     model,
                     to_device(data, device),

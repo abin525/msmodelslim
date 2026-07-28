@@ -11,7 +11,6 @@ import torch
 from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
-from msmodelslim.core.runner.pausable_forward import CONTINUE_FORWARD
 from msmodelslim.core.runner.run import Run
 from msmodelslim.core.runner.run_protocol import (
     Cancel,
@@ -59,7 +58,7 @@ class TestRun:
         assert event.target.branch == "text"
         run.close()
 
-    def test_resume_sends_continue_sentinel_when_decision_is_continue(self):
+    def test_resume_sends_none_when_decision_is_continue(self):
         feedback = []
         run = Run("sample-0", _feedback_generator(feedback), default_stage="quant")
         run.start()
@@ -68,7 +67,7 @@ class TestRun:
         run.resume(Continue())
         run.next_event()
 
-        assert feedback == [CONTINUE_FORWARD]
+        assert feedback == [None]
         run.close()
 
     def test_resume_sends_none_output_when_replacement_value_is_none(self):

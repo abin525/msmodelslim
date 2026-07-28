@@ -19,13 +19,12 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 from collections.abc import Generator, Iterable
-from typing import Tuple, Dict, Optional, Any, Sequence, Union
+from typing import Tuple, Dict, Optional, Any
 
 import torch.nn
 from torch import nn, distributed as dist
 
 from msmodelslim.core.base.protocol import ProcessRequest
-from msmodelslim.core.runner.pausable_forward import PauseSpec, pausable_forward
 from msmodelslim.utils.exception import InvalidModelError
 
 
@@ -111,39 +110,3 @@ def transformers_generated_forward_func(model: torch.nn.Module,
         outputs = yield ProcessRequest(name, block, args, kwargs)
         hidden_states = outputs[0] if isinstance(outputs, tuple) else outputs
         current_inputs = ((hidden_states,), current_inputs[1])
-
-
-def pausable_generated_forward_func(
-        model: torch.nn.Module,
-        inputs: Any,
-        pause_at: Union[PauseSpec, Sequence[PauseSpec]] = "class:*DecoderLayer",
-        name_prefix: str = "",
-) -> Generator[ProcessRequest, Any, None]:
-    """Drop-in, pausable alternative to :func:`transformers_generated_forward_func`.
-
-    Instead of running the forward only up to the first decoder layer and then
-    manually chaining ``outputs[0]`` into the next layer, this reuses the model's
-    **native** forward end to end (rotary, masks, inter-layer logic included) and
-    pauses at every block matched by ``pause_at`` (by default any class whose
-    name ends with ``DecoderLayer``, via the ``"class:*DecoderLayer"`` glob).
-    See :data:`~msmodelslim.core.runner.pausable_forward.PauseSpec` for the
-    spec syntax (types, ``"class:<glob>"``, or qualified-path globs).
-
-    Residency contract: all matched blocks must be present before the forward
-    starts (see :mod:`msmodelslim.core.runner.pausable_forward`). This is the
-    right choice for models that fit in memory; keep the classic layer-wise path
-    for models that must load one block at a time.
-    """
-    if isinstance(inputs, dict):
-        forward_kwargs, forward_args = inputs, ()
-    elif isinstance(inputs, (list, tuple)):
-        forward_kwargs, forward_args = None, tuple(inputs)
-    else:
-        forward_kwargs, forward_args = None, (inputs,)
-    return pausable_forward(
-        model,
-        forward_kwargs,
-        pause_at=pause_at,
-        forward_args=forward_args,
-        name_prefix=name_prefix,
-    )

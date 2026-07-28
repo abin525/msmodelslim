@@ -13,11 +13,6 @@ import torch
 from torch import nn
 
 from msmodelslim.core.base.protocol import DataUnit, ProcessRequest
-from msmodelslim.core.runner.generated_run import (
-    ForwardInvocation,
-    TargetPlan,
-    generated_forward_from,
-)
 from msmodelslim.core.runner.generated_runner import (
     GeneratedProcessUnit,
     GeneratedRunner,
@@ -63,19 +58,27 @@ class _ToyModel(nn.Module):
 
 
 class _LegacyAdapter:
+    """Hand-written generator adapter (Feature 1: no PausableForward)."""
+
     def __init__(self, drift=False):
         self.drift = drift
 
     def generate_model_forward(self, model, data):
-        from msmodelslim.core.runner.pausable_forward import pausable_forward
-
-        return pausable_forward(
-            model,
-            pause_at=_AddBlock,
-            forward_args=(data,),
-            wait_timeout_s=1.0,
-            join_timeout_s=1.0,
-        )
+        hidden = data
+        for name, module in (("first", model.first), ("second", model.second)):
+            if self.drift and name == "second" and hidden.item() >= 3:
+                break
+            out = yield ProcessRequest(
+                name=name,
+                module=module,
+                args=(hidden,),
+                kwargs={},
+                stage="quant",
+                branch="text",
+            )
+            if out is None:
+                out = module(hidden)
+            hidden = out
 
     def generate_model_visit(self, model):
         for name, module in model.named_modules():
@@ -84,20 +87,6 @@ class _LegacyAdapter:
 
     def enable_kv_cache(self, _model, _enabled):
         return None
-
-
-class _InvocationAdapter(_LegacyAdapter):
-    def generate_model_forward(self, model, data):
-        return generated_forward_from(
-            ForwardInvocation.from_inputs(model, data),
-            TargetPlan(
-                stage="quant",
-                pause_at=_AddBlock,
-                branch="text",
-                wait_timeout_s=1.0,
-                join_timeout_s=1.0,
-            ),
-        )
 
 
 class _Processor:
@@ -226,11 +215,10 @@ class TestGeneratedRunner:
         assert [unit.processor for unit in units] == processors
         adapter.enable_kv_cache.assert_called_once_with(model, False)
 
-    @pytest.mark.parametrize("adapter_type", [_LegacyAdapter, _InvocationAdapter])
-    def test_generated_schedule_runs_multisample_pipeline_when_adapter_is_compatible(self, adapter_type):
+    def test_generated_schedule_runs_multisample_pipeline_when_adapter_is_compatible(self):
         model = _ToyModel()
         processor = _Processor()
-        runner = GeneratedRunner(adapter_type())
+        runner = GeneratedRunner(_LegacyAdapter())
 
         with patch(
             "msmodelslim.core.runner.generated_runner.get_input_datas",

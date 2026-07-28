@@ -1,15 +1,13 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-"""Public generated-forward lane and barrier primitives."""
+"""Public Run / RunGroup scheduling primitives (Feature 1).
 
-from msmodelslim.core.runner.generated_run import (
-    ForwardInvocation,
-    GeneratedForwardBridge,
-    TargetPlan,
-    generated_forward_from,
-    pausable_generated_forward_func,
-)
+Adapter Bridge (ForwardInvocation / TargetPlan / generated_forward_from) lives in
+``generated_run`` and belongs to Feature 2 (Pausable Forward); it is intentionally
+not re-exported here so Feature 1 does not depend on PausableForward.
+"""
+
 from msmodelslim.core.runner.run import Run
 from msmodelslim.core.runner.run_group import RunGroup
 from msmodelslim.core.runner.run_protocol import (
@@ -23,13 +21,12 @@ from msmodelslim.core.runner.run_protocol import (
     TargetId,
     TargetInputs,
     TargetReached,
+    run_forward_identity,
 )
 
 __all__ = [
     "Cancel",
     "Continue",
-    "ForwardInvocation",
-    "GeneratedForwardBridge",
     "LaneInput",
     "ReplaceOutput",
     "Run",
@@ -39,8 +36,6 @@ __all__ = [
     "TargetBatch",
     "TargetId",
     "TargetInputs",
-    "TargetPlan",
     "TargetReached",
-    "generated_forward_from",
-    "pausable_generated_forward_func",
+    "run_forward_identity",
 ]

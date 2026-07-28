@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Dict, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, Mapping, Optional, Tuple, Union
 
 from torch import nn
 
@@ -190,3 +192,29 @@ class TargetBatch:
             event.lane_id: event.lane_input
             for event in self.events
         })
+
+
+# ---------------------------------------------------------------------------
+# Runner-owned sample identity (Feature 1; not part of PausableForward).
+# ---------------------------------------------------------------------------
+_RUN_IDENTITY: ContextVar[Optional[Tuple[str, str]]] = ContextVar(
+    "msmodelslim_run_identity", default=None
+)
+
+
+@contextmanager
+def run_forward_identity(run_id: str, sample_id: str) -> Iterator[None]:
+    """Bind runner-owned identity while constructing/advancing a sample generator."""
+    token = _RUN_IDENTITY.set((run_id, sample_id))
+    try:
+        yield
+    finally:
+        _RUN_IDENTITY.reset(token)
+
+
+def get_run_forward_identity() -> Tuple[str, str]:
+    value = _RUN_IDENTITY.get()
+    if value is None:
+        return ("", "")
+    return value
+

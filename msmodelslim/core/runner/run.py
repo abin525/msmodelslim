@@ -10,10 +10,6 @@ from enum import Enum
 from typing import Any, Generator, Optional
 
 from msmodelslim.core.base.protocol import ProcessRequest
-from msmodelslim.core.runner.pausable_forward import (
-    CONTINUE_FORWARD,
-    pausable_forward_identity,
-)
 from msmodelslim.core.runner.run_protocol import (
     Cancel,
     Continue,
@@ -25,6 +21,7 @@ from msmodelslim.core.runner.run_protocol import (
     RunFailed,
     TargetId,
     TargetReached,
+    run_forward_identity,
 )
 from msmodelslim.utils.exception import UnexpectedError
 
@@ -110,7 +107,7 @@ class Run:
                 UnexpectedError(f"lane_id={self.lane_id} is terminal state={self._state.value}")
             )
         try:
-            with pausable_forward_identity(self.run_id, self.lane_id):
+            with run_forward_identity(self.run_id, self.lane_id):
                 if self._pending_decision is None:
                     request = next(self.generator)
                 else:
@@ -120,7 +117,9 @@ class Run:
                     if callable(send_decision):
                         request = send_decision(decision)
                     elif isinstance(decision, Continue):
-                        request = self.generator.send(CONTINUE_FORWARD)
+                        # Legacy generators: send(None) means continue.
+                        # Bridge generators expose send_decision and take the branch above.
+                        request = self.generator.send(None)
                     elif isinstance(decision, ReplaceOutput):
                         request = self.generator.send(decision.value)
                     else:
