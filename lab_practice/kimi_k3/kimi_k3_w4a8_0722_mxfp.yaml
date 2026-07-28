@@ -1,0 +1,77 @@
+apiversion: multimodal_vlm_modelslim_v1
+metadata:
+  config_id: kimi_k3_w4a8_0722_mxfp
+  score: 90
+  verified_model_types:
+    - Kimi-K3
+  label:
+    w_bit: 4
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+# W4A8 / W8A8 MXFP（无 IterSmooth）
+# 量化对象与 kimi_k3_w4a8_0722.yaml 对齐：
+#   experts w1/w2/w3                          → W4A8_MXFP (weight mxfp4, act mxfp8)
+#   attn q/k/v / q_a/q_b/kv_a + layer0 mlp
+#   + routed_expert_*_proj + shared_experts   → W8A8_MXFP (weight/act mxfp8)
+
+default_w8a8_mxfp: &default_w8a8_mxfp
+  act:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+
+default_w4a8_mxfp: &default_w4a8_mxfp
+  act:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_block"
+    dtype: "mxfp4"
+    symmetric: True
+    method: "minmax"
+
+spec:
+  # auto: 单卡 layer_wise；多卡 --device npu:0,1,... 自动走 dp_layer_wise
+  runner: auto
+  process:
+    - type: "group"
+      configs:
+        - type: "linear_quant"
+          qconfig: *default_w4a8_mxfp
+          include:
+            - "language_model.model.layers.*.block_sparse_moe.experts.*.w3"
+            - "language_model.model.layers.*.block_sparse_moe.experts.*.w2"
+            - "language_model.model.layers.*.block_sparse_moe.experts.*.w1"
+
+        - type: "linear_quant"
+          qconfig: *default_w8a8_mxfp
+          include:
+            - "language_model.model.layers.*.self_attn.q_proj"
+            - "language_model.model.layers.*.self_attn.k_proj"
+            - "language_model.model.layers.*.self_attn.v_proj"
+            - "language_model.model.layers.*.self_attn.q_a_proj"
+            - "language_model.model.layers.*.self_attn.q_b_proj"
+            - "language_model.model.layers.*.self_attn.kv_a_proj_with_mqa"
+            - "language_model.model.layers.0.mlp.gate_proj"
+            - "language_model.model.layers.0.mlp.up_proj"
+            - "language_model.model.layers.0.mlp.down_proj"
+            - "language_model.model.layers.*.block_sparse_moe.routed_expert_up_proj"
+            - "language_model.model.layers.*.block_sparse_moe.routed_expert_down_proj"
+            - "language_model.model.layers.*.block_sparse_moe.shared_experts.up_proj"
+            - "language_model.model.layers.*.block_sparse_moe.shared_experts.down_proj"
+            - "language_model.model.layers.*.block_sparse_moe.shared_experts.gate_proj"
+
+  dataset: calibImages
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
