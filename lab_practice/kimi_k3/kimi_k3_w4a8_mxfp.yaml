@@ -1,0 +1,53 @@
+apiversion: multimodal_vlm_modelslim_v1
+metadata:
+  config_id: kimi_k3_w4a8
+  score: 90
+  verified_model_types:
+    - Kimi-K3
+  label:
+    w_bit: 4
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+default_w8a8_mxfp: &default_w8a8_mxfp
+  act:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+
+default_w4a8_mxfp: &default_w4a8_mxfp
+  act:
+    scope: "per_block"
+    dtype: "mxfp8"
+    symmetric: True
+    method: "minmax"
+  weight:
+    scope: "per_block"
+    dtype: "mxfp4"
+    symmetric: True
+    method: "minmax"
+
+spec:
+  runner: auto
+  process:
+    - type: "group"
+      configs:
+        # MXFP4_CT / BF16 → W4A8_DYNAMIC（routed experts）
+        - type: "linear_quant"
+          qconfig: *default_w4a8_mxfp
+          include:
+            - "language_model.model.layers.*.block_sparse_moe.experts.*.w3"
+            - "language_model.model.layers.*.block_sparse_moe.experts.*.w2"
+            - "language_model.model.layers.*.block_sparse_moe.experts.*.w1"
+
+  dataset: calibImages
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4
