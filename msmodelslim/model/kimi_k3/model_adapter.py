@@ -1,0 +1,674 @@
+# -*- coding: UTF-8 -*-
+
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+
+import os
+from collections import defaultdict
+from contextlib import contextmanager
+from functools import lru_cache
+from pathlib import Path
+from typing import List, Any, Generator, Tuple, Dict
+from unittest.mock import patch
+
+import torch
+from safetensors import safe_open
+from torch import nn
+from tqdm import tqdm
+from transformers import AutoModelForCausalLM, AutoProcessor, AutoTokenizer
+from transformers.masking_utils import create_causal_mask
+
+from msmodelslim.core.const import DeviceType
+from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
+from msmodelslim.core.base.protocol import ProcessRequest
+from msmodelslim.core.graph import AdapterConfig, MappingConfig, FusionConfig
+from msmodelslim.model.common.layer_wise_forward import generated_decoder_layer_visit_func
+from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
+from msmodelslim.model.interface_hub import (
+    ModelSlimPipelineInterfaceV1,
+    LayerWiseOffloadOptionalInterface,
+    AscendV1SaveInterface,
+    IterSmoothInterface,
+)
+from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.utils.logging import logger_setter, get_logger
+from msmodelslim.utils.security import (
+    get_valid_read_path,
+    json_safe_load,
+    MAX_READ_FILE_SIZE_32G,
+    safe_copy_file,
+)
+
+from .convert_mxfp4_to_bf16 import (
+    auto_convert_module_mxfp4_to_bf16,
+    replace_compressed_linear_with_bf16,
+)
+from .runtime_patches import apply_kimi_k3_runtime_patches
+
+
+@contextmanager
+def default_dtype(dtype):
+    """自定义默认 dtype 上下文管理器"""
+    original_dtype = torch.get_default_dtype()
+    torch.set_default_dtype(dtype)
+    try:
+        yield
+    finally:
+        torch.set_default_dtype(original_dtype)
+
+
+@logger_setter()
+class KimiK3ModelAdapter(
+    VLMBaseModelAdapter,
+    ModelInfoInterface,
+    ModelSlimPipelineInterfaceV1,
+    LayerWiseOffloadOptionalInterface,
+    AscendV1SaveInterface,
+    IterSmoothInterface,
+):
+    """Kimi-K3 VLM MoE adapter.
+
+    Supports layer-wise loading, mxfp4 (compressed-tensors) -> BF16 conversion,
+    linear_quant, and IterSmooth subgraph mappings (MLA / KDA / MoE).
+    """
+
+    def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
+        self._processor = None
+        self._tokenizer = None
+        super().__init__(model_type, model_path, trust_remote_code)
+
+    def get_model_pedigree(self) -> str:
+        return "kimi_k3"
+
+    def get_model_type(self) -> str:
+        return self.model_type
+
+    def get_layer_wise_offload_device(self):
+        return "meta"
+
+    def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
+        """Handle multimodal Kimi-K3 calibration dataset (image + text)."""
+        try:
+            self._processor = AutoProcessor.from_pretrained(  # nosec B615
+                self.model_path,
+                trust_remote_code=self.trust_remote_code,
+                local_files_only=True,
+            )
+        except Exception as e:
+            get_logger().warning(
+                "AutoProcessor load failed from %s, try tokenizer fallback: %s",
+                self.model_path,
+                str(e),
+            )
+            try:
+                self._tokenizer = AutoTokenizer.from_pretrained(  # nosec B615
+                    self.model_path,
+                    trust_remote_code=self.trust_remote_code,
+                    local_files_only=True,
+                )
+            except Exception as e_tokenizer:
+                raise UnsupportedError(
+                    f"Failed to load processor/tokenizer from model_path={self.model_path}.",
+                    action=(
+                        "Ensure model directory contains processor/tokenizer files "
+                        f"(preprocessor_config.json, tiktoken.model). "
+                        f"processor_error={e}; tokenizer_error={e_tokenizer}"
+                    ),
+                ) from e_tokenizer
+
+            raise UnsupportedError(
+                "Kimi-K3 multimodal calibration requires AutoProcessor, but only tokenizer is available.",
+                action=(
+                    "Provide processor assets in model_path "
+                    "(preprocessor_config.json and corresponding remote code)."
+                ),
+            ) from e
+
+        for item in dataset:
+            if item.image is None or item.text is None:
+                raise UnsupportedError(
+                    "Kimi-K3 adapter requires both image and text for calibration.",
+                    action="Use multimodal (image+text) data only.",
+                )
+
+        processed_data = []
+        for item in tqdm(dataset, desc="Processing Kimi-K3 calibration dataset"):
+            messages = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": get_valid_read_path(item.image)},
+                        {"type": "text", "text": item.text},
+                    ],
+                }
+            ]
+            inputs = self._processor(messages=messages, return_tensors="pt")
+            processed_item = self._collect_inputs_to_device(
+                inputs,
+                device,
+                keys=["input_ids", "pixel_values", "grid_thws", "attention_mask"],
+                defaults={},
+            )
+            processed_data.append(processed_item)
+
+        get_logger().info("Kimi-K3 dataset preprocessing finished, samples=%d", len(processed_data))
+        return processed_data
+
+    def _strip_quantization_config(self) -> None:
+        """Drop compressed-tensors metadata so HF builds plain Linear modules.
+
+        Weights are loaded manually via ``_get_state_dict`` / mxfp4 dequant.
+        Keeping quantization_config would force ``from_pretrained`` to scan the
+        full ~500k-key index (O(n^2) unexpected-key filtering) and run
+        ``compress_model`` / ``cast_to_fp4``.
+        """
+        for cfg in (self.config, getattr(self.config, "text_config", None)):
+            if cfg is None or not hasattr(cfg, "quantization_config"):
+                continue
+            try:
+                delattr(cfg, "quantization_config")
+            except AttributeError:
+                cfg.quantization_config = None
+
+    def init_model(self, device: DeviceType = DeviceType.NPU) -> nn.Module:
+        """Load vision + 1 decoder layer; remaining layers load on demand."""
+        with default_dtype(torch.bfloat16):
+            origin_layers = self.config.text_config.num_hidden_layers
+            get_logger().info(
+                "Model with %d text layers + %d vision layers",
+                origin_layers,
+                self.config.vision_config.vt_num_hidden_layers,
+            )
+            self.config.text_config.num_hidden_layers = 1
+            self.config.use_cache = False
+            self._strip_quantization_config()
+
+            self.model_path = get_valid_read_path(str(self.model_path), is_dir=True, check_user_stat=True)
+
+            get_logger().info(
+                "Building vision encoder and first text decoder layer from config "
+                "(skip HF weight index remap)..."
+            )
+            self.config._attn_implementation = "eager"
+            self.config.text_config._attn_implementation = "eager"
+            self.config.vision_config._attn_implementation = "eager"
+
+            # from_config + manual shard load avoids transformers matching the
+            # full 93-layer mxfp4 index against a 1-layer skeleton.
+            with patch.object(nn.Linear, "reset_parameters", lambda _self: None):
+                model = AutoModelForCausalLM.from_config(
+                    self.config,
+                    trust_remote_code=self.trust_remote_code,
+                    attn_implementation="eager",
+                )
+
+            # self.config.text_config.num_hidden_layers = origin_layers
+            self.config.text_config.num_hidden_layers = 5
+            self.config.text_config._attn_implementation = "eager"
+            self.config.vision_config._attn_implementation = "eager"
+
+            get_logger().info("Loading weights for vision encoder, first decoder layer, and lm_head...")
+            state_dict = self._get_state_dict(model)
+            self._load_state_dict_compatible(model, state_dict)
+            # mxfp4-pack-quantized -> bf16 before linear_quant
+            auto_convert_module_mxfp4_to_bf16("", model, str(self.model_path))
+
+            model.vision_tower = replace_compressed_linear_with_bf16(
+                model.vision_tower, "vision_tower", str(self.model_path)
+            )
+            if model.mm_projector is not None:
+                model.mm_projector = replace_compressed_linear_with_bf16(
+                    model.mm_projector, "mm_projector", str(self.model_path)
+                )
+            model.language_model.lm_head = replace_compressed_linear_with_bf16(
+                model.language_model.lm_head, "language_model.lm_head", str(self.model_path)
+            )
+
+            # NPU-safe KDA (do not edit weight-dir modeling_*.py).
+            apply_kimi_k3_runtime_patches(model)
+
+            model.eval()
+
+            if hasattr(model.config.text_config, "num_attention_heads"):
+                model.config.num_attention_heads = model.config.text_config.num_attention_heads
+            if hasattr(model.config.text_config, "num_key_value_heads"):
+                model.config.num_key_value_heads = model.config.text_config.num_key_value_heads
+
+            get_logger().info(
+                "Model initialized with %d layers (1 loaded, others on-demand)", origin_layers
+            )
+            return model
+
+    def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
+        get_logger().info("Processing vision encoder...")
+        yield ProcessRequest(name="vision_tower", module=model.vision_tower, args=(), kwargs={})
+
+        get_logger().info("Processing mm_projector...")
+        yield ProcessRequest(name="mm_projector", module=model.mm_projector, args=(), kwargs={})
+
+        get_logger().info("Processing text decoder layers...")
+        yield from generated_decoder_layer_visit_func(
+            model, transformer_blocks=self.generate_decoder_layer(model)
+        )
+
+    def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
+        """Layer-wise forward matching KimiK3ForConditionalGeneration + KimiLinearModel."""
+        sample = inputs[0] if isinstance(inputs, list) else inputs
+
+        input_ids = sample["input_ids"]
+        attention_mask = sample.get("attention_mask", None)
+        pixel_values = sample.get("pixel_values", None)
+        grid_thws = sample.get("grid_thws", None)
+
+        language_model = model.language_model
+        backbone = language_model.model
+        inputs_embeds = backbone.embed_tokens(input_ids)
+
+        if pixel_values is not None:
+            pixel_values = pixel_values.to(model.vision_tower.patch_embed.proj.weight.dtype)
+
+        if pixel_values is None or len(pixel_values) == 0 or input_ids.shape[1] == 1:
+            position_ids = (
+                torch.arange(input_ids.shape[1], device=input_ids.device).unsqueeze(0).expand_as(input_ids)
+            )
+            if attention_mask is None:
+                attention_mask = torch.ones_like(input_ids)
+        else:
+            image_features = yield ProcessRequest(
+                name="vision_tower",
+                module=model.vision_tower,
+                args=(pixel_values,),
+                kwargs={"grid_thws": grid_thws} if grid_thws is not None else {},
+            )
+            if model.mm_projector is not None:
+                image_features = yield ProcessRequest(
+                    name="mm_projector",
+                    module=model.mm_projector,
+                    args=(image_features,),
+                    kwargs={},
+                )
+            inputs_embeds = inputs_embeds.to(image_features[0].dtype)
+            inputs_embeds, attention_mask, _, position_ids = model._merge_input_ids_with_image_features(
+                image_features=image_features,
+                inputs_embeds=inputs_embeds,
+                input_ids=input_ids,
+                attention_mask=attention_mask if attention_mask is not None else torch.ones_like(input_ids),
+                labels=None,
+            )
+
+        cache_position = torch.arange(inputs_embeds.shape[1], device=inputs_embeds.device)
+        if position_ids is None:
+            position_ids = cache_position.unsqueeze(0)
+
+        causal_mask = create_causal_mask(
+            config=backbone.config,
+            input_embeds=inputs_embeds,
+            attention_mask=attention_mask,
+            cache_position=cache_position,
+            past_key_values=None,
+            position_ids=position_ids,
+        )
+        linear_attn_mask = backbone._update_linear_attn_mask(attention_mask, cache_position)
+
+        use_attn_residuals = getattr(backbone, "use_attn_residuals", False)
+        hidden_states = inputs_embeds
+        block_residual = None
+        if use_attn_residuals:
+            block_residual = hidden_states.new_zeros(
+                hidden_states.shape[0] * hidden_states.shape[1],
+                0,
+                hidden_states.shape[2],
+            )
+
+        for name, layer in self.generate_decoder_layer(model):
+            layer_mask = linear_attn_mask if getattr(layer, "is_linear_attn", False) else causal_mask
+            kwargs = {
+                "attention_mask": layer_mask,
+                "position_ids": position_ids,
+                "past_key_values": None,
+                "output_attentions": False,
+                "use_cache": False,
+                "cache_position": cache_position,
+            }
+            if use_attn_residuals:
+                kwargs["block_residual"] = block_residual
+
+            layer_out = yield ProcessRequest(name=name, module=layer, args=(hidden_states,), kwargs=kwargs)
+            if use_attn_residuals:
+                hidden_states, block_residual = layer_out
+            else:
+                hidden_states = layer_out[0] if isinstance(layer_out, tuple) else layer_out
+
+    def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
+        num_layers = self.config.text_config.num_hidden_layers
+        for layer_idx in range(num_layers):
+            name = f"language_model.model.layers.{layer_idx}"
+            layer = self._load_decoder_if_not_exist(model, name, layer_idx)
+            yield name, layer
+
+    def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
+        model.config.use_cache = need_kv_cache
+        if hasattr(model, "language_model") and hasattr(model.language_model, "config"):
+            model.language_model.config.use_cache = need_kv_cache
+        get_logger().info("KV cache %s", "enabled" if need_kv_cache else "disabled")
+
+    def _is_kda_layer(self, layer_idx: int) -> bool:
+        text_cfg = self.config.text_config
+        if hasattr(text_cfg, "is_kda_layer"):
+            return bool(text_cfg.is_kda_layer(layer_idx))
+        lac = getattr(text_cfg, "linear_attn_config", None) or {}
+        kda_layers = lac.get("kda_layers") or []
+        return (layer_idx + 1) in kda_layers
+
+    def _mla_subgraph_configs(self, layer_idx: int) -> List[AdapterConfig]:
+        """IterSmooth mappings for MLA (full-attn) layers."""
+        prefix = f"language_model.model.layers.{layer_idx}"
+        text_cfg = self.config.text_config
+        return [
+            AdapterConfig(
+                subgraph_type="ov",
+                mapping=MappingConfig(
+                    source=f"{prefix}.self_attn.kv_b_proj",
+                    targets=[f"{prefix}.self_attn.o_proj"],
+                ),
+                extra_config={"group_method": "max"},
+                fusion=FusionConfig(
+                    fusion_type="kv",
+                    num_attention_heads=text_cfg.num_attention_heads,
+                    num_key_value_heads=text_cfg.num_key_value_heads,
+                    custom_config={
+                        "qk_nope_head_dim": text_cfg.qk_nope_head_dim,
+                        "v_head_dim": text_cfg.v_head_dim,
+                    },
+                ),
+            ),
+            AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=f"{prefix}.input_layernorm",
+                    targets=[
+                        f"{prefix}.self_attn.q_a_proj",
+                        f"{prefix}.self_attn.kv_a_proj_with_mqa",
+                    ],
+                ),
+            ),
+            AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=f"{prefix}.self_attn.q_a_layernorm",
+                    targets=[f"{prefix}.self_attn.q_b_proj"],
+                ),
+            ),
+        ]
+
+    def _kda_subgraph_configs(self, layer_idx: int) -> List[AdapterConfig]:
+        """IterSmooth mappings for KDA (linear-attn) layers."""
+        prefix = f"language_model.model.layers.{layer_idx}"
+        return [
+            AdapterConfig(
+                subgraph_type="norm-linear",
+                mapping=MappingConfig(
+                    source=f"{prefix}.input_layernorm",
+                    targets=[
+                        f"{prefix}.self_attn.q_proj",
+                        f"{prefix}.self_attn.k_proj",
+                        f"{prefix}.self_attn.v_proj",
+                        f"{prefix}.self_attn.f_a_proj",
+                        f"{prefix}.self_attn.b_proj",
+                    ],
+                ),
+            ),
+            AdapterConfig(
+                subgraph_type="linear-linear",
+                mapping=MappingConfig(
+                    source=f"{prefix}.self_attn.f_a_proj",
+                    targets=[f"{prefix}.self_attn.f_b_proj"],
+                ),
+            ),
+        ]
+
+    def _ffn_subgraph_configs(self, layer_idx: int) -> List[AdapterConfig]:
+        """IterSmooth up-down mappings for dense MLP / MoE experts."""
+        prefix = f"language_model.model.layers.{layer_idx}"
+        text_cfg = self.config.text_config
+        configs: List[AdapterConfig] = []
+
+        if layer_idx < getattr(text_cfg, "first_k_dense_replace", 0):
+            configs.append(
+                AdapterConfig(
+                    subgraph_type="up-down",
+                    mapping=MappingConfig(
+                        source=f"{prefix}.mlp.up_proj",
+                        targets=[f"{prefix}.mlp.down_proj"],
+                    ),
+                )
+            )
+            return configs
+
+        # Shared experts (KimiMLP naming)
+        configs.append(
+            AdapterConfig(
+                subgraph_type="up-down",
+                mapping=MappingConfig(
+                    source=f"{prefix}.block_sparse_moe.shared_experts.up_proj",
+                    targets=[f"{prefix}.block_sparse_moe.shared_experts.down_proj"],
+                ),
+            )
+        )
+
+        # Latent MoE: norm before routed_expert_up_proj
+        if (
+            getattr(text_cfg, "routed_expert_hidden_size", None) is not None
+            and getattr(text_cfg, "latent_moe_use_norm", False)
+        ):
+            configs.append(
+                AdapterConfig(
+                    subgraph_type="norm-linear",
+                    mapping=MappingConfig(
+                        source=f"{prefix}.block_sparse_moe.routed_expert_norm",
+                        targets=[f"{prefix}.block_sparse_moe.routed_expert_up_proj"],
+                    ),
+                )
+            )
+
+        # Routed experts: w3 (up) -> w2 (down)
+        expert_num = int(getattr(text_cfg, "num_experts", 0) or 0)
+        for expert in range(expert_num):
+            configs.append(
+                AdapterConfig(
+                    subgraph_type="up-down",
+                    mapping=MappingConfig(
+                        source=f"{prefix}.block_sparse_moe.experts.{expert}.w3",
+                        targets=[f"{prefix}.block_sparse_moe.experts.{expert}.w2"],
+                    ),
+                )
+            )
+        return configs
+
+    def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
+        """Subgraph mappings for IterSmooth (also usable by FlexSmooth)."""
+        adapter_config: List[AdapterConfig] = []
+        num_layers = int(self.config.text_config.num_hidden_layers)
+        for layer_idx in range(num_layers):
+            if self._is_kda_layer(layer_idx):
+                adapter_config.extend(self._kda_subgraph_configs(layer_idx))
+            else:
+                adapter_config.extend(self._mla_subgraph_configs(layer_idx))
+            adapter_config.extend(self._ffn_subgraph_configs(layer_idx))
+        get_logger().info(
+            "Built %d IterSmooth subgraph configs for %d layers",
+            len(adapter_config),
+            num_layers,
+        )
+        return adapter_config
+
+    def ascendv1_save_module_preprocess(
+        self, prefix: str, module: nn.Module, model: nn.Module
+    ) -> Tuple[str, nn.Module]:
+        """Pad ``A_log`` back to float-ckpt layout ``[head_dim]`` before write.
+
+        Runtime uses ``[num_heads]`` (FLA); released float weights store ``[head_dim]``
+        with a zero tail. Quantized / converted dumps must match the float shape.
+        """
+        a_log = getattr(module, "A_log", None)
+        if not isinstance(a_log, nn.Parameter) or a_log.ndim != 1:
+            return prefix, module
+
+        head_dim = getattr(module, "head_dim", None)
+        if head_dim is None:
+            text_cfg = getattr(self.config, "text_config", self.config)
+            lac = getattr(text_cfg, "linear_attn_config", None)
+            if isinstance(lac, dict):
+                head_dim = lac.get("head_dim")
+        if head_dim is None:
+            return prefix, module
+
+        target = int(head_dim)
+        if a_log.numel() >= target:
+            return prefix, module
+
+        padded = a_log.detach().new_zeros(target)
+        padded[: a_log.numel()] = a_log.detach()
+        module.A_log = nn.Parameter(padded, requires_grad=False)
+        get_logger().info(
+            "Padded %s.A_log from %s to %s to match float checkpoint layout.",
+            prefix,
+            tuple(a_log.shape),
+            (target,),
+        )
+        return prefix, module
+
+    def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
+        tiktoken_file = os.path.join(self.model_path, "tiktoken.model")
+        if os.path.isfile(tiktoken_file):
+            dest_file = os.path.join(save_directory, "tiktoken.model")
+            safe_copy_file(src_path=tiktoken_file, dest_path=dest_file)
+            os.chmod(dest_file, int("600", 8))
+
+    @lru_cache(maxsize=1)
+    def _get_weight_map(self) -> Dict[str, str]:
+        index_path = os.path.join(self.model_path, "model.safetensors.index.json")
+        index_data = json_safe_load(index_path)
+        return index_data["weight_map"]
+
+    def _get_state_dict(self, module: nn.Module, prefix: str = "") -> Dict[str, torch.Tensor]:
+        weight_map = self._get_weight_map()
+        param_names = [name for name, _ in module.named_parameters()]
+
+        file_groups = defaultdict(list)
+        for param_name in param_names:
+            full_name = f"{prefix}.{param_name}" if prefix else param_name
+            if full_name in weight_map:
+                file_groups[weight_map[full_name]].append(param_name)
+
+        state_dict = {}
+        for file_name, names in tqdm(file_groups.items(), desc=f"Loading {prefix}", leave=False):
+            file_path = get_valid_read_path(
+                os.path.join(self.model_path, file_name),
+                extensions="safetensors",
+                size_max=MAX_READ_FILE_SIZE_32G,
+            )
+            with safe_open(file_path, framework="pt", device="cpu") as f:
+                for param_name in names:
+                    full_name = f"{prefix}.{param_name}" if prefix else param_name
+                    state_dict[param_name] = f.get_tensor(full_name)
+        return state_dict
+
+    def _load_state_dict_compatible(self, module: nn.Module, state_dict: Dict[str, torch.Tensor]) -> None:
+        """Load weights while tolerating known ckpt/code shape skew.
+
+        Released Kimi-K3 checkpoints store ``self_attn.A_log`` as ``[head_dim]`` (128),
+        while ``modeling_kimi.KimiDeltaAttention`` / FLA expect ``[num_heads]`` (96).
+        ``strict=False`` does not ignore size mismatches, so we adapt or skip.
+        """
+        model_sd = module.state_dict()
+        adapted: Dict[str, torch.Tensor] = {}
+        for name, tensor in state_dict.items():
+            if name not in model_sd:
+                adapted[name] = tensor
+                continue
+            target = model_sd[name]
+            if tuple(tensor.shape) == tuple(target.shape):
+                adapted[name] = tensor
+                continue
+
+            # A_log: ckpt [head_dim] vs model [num_heads] — keep FLA-compatible prefix.
+            if name.endswith("A_log") and tensor.ndim == 1 and target.ndim == 1:
+                if tensor.numel() >= target.numel():
+                    adapted[name] = tensor[: target.numel()].contiguous()
+                    get_logger().warning(
+                        "Adapted %s from ckpt %s to model %s (slice prefix for FLA num_heads).",
+                        name,
+                        tuple(tensor.shape),
+                        tuple(target.shape),
+                    )
+                    continue
+
+            get_logger().warning(
+                "Skip mismatched weight %s: ckpt %s vs model %s",
+                name,
+                tuple(tensor.shape),
+                tuple(target.shape),
+            )
+
+        incompatible = module.load_state_dict(adapted, strict=False)
+        if incompatible.missing_keys:
+            get_logger().debug("Missing keys after compatible load: %d", len(incompatible.missing_keys))
+        if incompatible.unexpected_keys:
+            get_logger().debug("Unexpected keys after compatible load: %d", len(incompatible.unexpected_keys))
+
+    def _load_decoder_if_not_exist(self, model: nn.Module, name: str, idx: int) -> nn.Module:
+        try:
+            decoder = model.get_submodule(name)
+            try:
+                _ = decoder.input_layernorm.weight.device
+                get_logger().debug("Layer %d already loaded", idx)
+                return decoder
+            except RuntimeError:
+                pass
+        except AttributeError:
+            pass
+
+        get_logger().info("Loading decoder layer %d...", idx)
+        with patch.object(nn.Linear, "reset_parameters", lambda _self: None), default_dtype(torch.bfloat16):
+            module_list: nn.ModuleList = model.language_model.model.layers
+            layer_cls = None
+            if len(module_list) > 0 and module_list[0] is not None:
+                layer_cls = module_list[0].__class__
+            if layer_cls is None:
+                raise UnsupportedError(
+                    "Failed to infer decoder layer class from loaded model.",
+                    action=(
+                        "Ensure model_path contains complete remote model code and "
+                        "the first decoder layer can be initialized via from_pretrained."
+                    ),
+                )
+
+            decoder = layer_cls(self.config.text_config, layer_idx=idx)
+            state_dict = self._get_state_dict(decoder, prefix=name)
+            self._load_state_dict_compatible(decoder, state_dict)
+            auto_convert_module_mxfp4_to_bf16(name, decoder, str(self.model_path))
+            decoder.eval()
+
+            if len(module_list) <= idx:
+                module_list.append(decoder)
+            else:
+                module_list[idx] = decoder
+
+            get_logger().info("Decoder layer %d loaded successfully", idx)
+        return decoder
