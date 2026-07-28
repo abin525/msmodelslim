@@ -27,13 +27,15 @@ from torch import distributed as dist
 from torch import nn
 from torch.utils.data import DataLoader, DistributedSampler
 
-from msmodelslim.core.base.protocol import BatchProcessRequest, DataUnit, ProcessRequest
+from msmodelslim.core.base.protocol import BatchProcessRequest, ProcessRequest
 from msmodelslim.core.const import DeviceType
 from msmodelslim.core.runner.base import BaseRunner
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
+from msmodelslim.core.runner.optional_interface import (
+    HeterogeneousScheduleOptionalInterface,
+)
 from msmodelslim.core.runner.run_protocol import run_forward_identity
-from msmodelslim.core.runner.run import Run
-from msmodelslim.core.runner.run_group import RunGroup
+from msmodelslim.core.runner.run import Run, RunGroup
 from msmodelslim.core.runner.run_protocol import (
     Continue,
     ReplaceOutput,
@@ -45,6 +47,7 @@ from msmodelslim.processor.base import AutoSessionProcessor
 from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.cache.memory import load_cached
 from msmodelslim.utils.exception import (
+    ConfigError,
     InvalidDatasetError,
     SecurityError,
     ToDoError,
@@ -71,9 +74,7 @@ def init_pipeline_generators(
     """Create one compatible generator per sample, preserving existing adapters."""
     if use_forward_pipeline:
         if calib_data is None:
-            raise InvalidDatasetError(
-                "Calib data is needed because pipeline contains non-data-free processors"
-            )
+            raise InvalidDatasetError("Calib data is needed because pipeline contains non-data-free processors")
         dataloader = get_input_datas(pipeline_interface, calib_data)
         device = next(model.parameters()).device
         generators = []
@@ -105,15 +106,8 @@ def advance_pipeline_generators(
     if exhausted_indices:
         if len(exhausted_indices) == len(generators):
             return None
-        active_indices = [
-            index for index in range(len(generators))
-            if index not in exhausted_indices
-        ]
-        processor_context = (
-            f"; shared processors={processor_names}"
-            if processor_names
-            else ""
-        )
+        active_indices = [index for index in range(len(generators)) if index not in exhausted_indices]
+        processor_context = f"; shared processors={processor_names}" if processor_names else ""
         raise UnexpectedError(
             "Pipeline generators ended out of sync: "
             f"generator(s) {exhausted_indices} exhausted before generator(s) "
@@ -132,11 +126,9 @@ class GeneratedProcessUnit:
         self,
         model: nn.Module,
         processor: AutoSessionProcessor,
-        data_recorder: Optional[DataUnit],
     ):
         self.model = model
         self.processor = processor
-        self.data_recorder = data_recorder
 
     def __repr__(self):
         return self.processor.__repr__()
@@ -156,8 +148,6 @@ class GeneratedProcessUnit:
         self.processor.preprocess(batch_request)
         self.processor.process(batch_request)
         self.processor.postprocess(batch_request)
-        if batch_request.outputs is not None:
-            self.data_recorder.output = batch_request.outputs
         if hasattr(torch, "npu"):
             gc.collect()
             torch.npu.empty_cache()
@@ -210,20 +200,17 @@ class GeneratedRunner(BaseRunner):
         config_list: List[AutoProcessorConfig],
         model: nn.Module,
         adapter: PipelineInterface,
-        data_recorder: DataUnit,
         calib_data: Optional[List[Any]] = None,
     ) -> List[GeneratedProcessUnit]:
         _ = calib_data
         processors = [
-            AutoSessionProcessor.from_config(model, processor_config, adapter)
-            for processor_config in config_list
+            AutoSessionProcessor.from_config(model, processor_config, adapter) for processor_config in config_list
         ]
         enable_kv_cache(model, adapter, processors)
         return [
             GeneratedProcessUnit(
                 model=model,
                 processor=processor,
-                data_recorder=data_recorder,
             )
             for processor in processors
         ]
@@ -243,21 +230,18 @@ class GeneratedRunner(BaseRunner):
             get_logger().info("Init model success")
         processor_list = self.process_config_list.copy()
         self.preprocess_processor(processor_list, model, device)
-        data_recorder = DataUnit(None, None)
         process_units = self.build_process_unit(
             processor_list,
             model=model,
             adapter=self.adapter,
             calib_data=calib_data,
-            data_recorder=data_recorder,
         )
-        self.generated_schedule(process_units, data_recorder, model, calib_data)
+        self.generated_schedule(process_units, model, calib_data)
 
     @torch.no_grad()
     def generated_schedule(
         self,
         process_units: List[GeneratedProcessUnit],
-        data_recorder: DataUnit,
         model: nn.Module,
         calib_data: Optional[List[Any]] = None,
     ):
@@ -277,7 +261,7 @@ class GeneratedRunner(BaseRunner):
             calib_data,
             use_forward_pipeline,
         )
-        group = self._build_run_group(generators)
+        group = self._build_run_group(generators, adapter=self.adapter)
         completed = False
         try:
             group.start()
@@ -286,7 +270,7 @@ class GeneratedRunner(BaseRunner):
                 if isinstance(result, RunCompleted):
                     completed = True
                     break
-                decision = self._run_target(result, process_units, data_recorder)
+                decision = self._run_target(result, process_units)
                 group.resume(decision)
         except UnexpectedError as error:
             if "ended before barrier" in str(error):
@@ -305,6 +289,7 @@ class GeneratedRunner(BaseRunner):
     @staticmethod
     def _build_run_group(
         generators: List[Generator[ProcessRequest, Any, None]],
+        adapter: Optional[PipelineInterface] = None,
     ) -> RunGroup:
         runs = [
             Run(
@@ -315,25 +300,29 @@ class GeneratedRunner(BaseRunner):
             )
             for index, generator in enumerate(generators)
         ]
-        return RunGroup("generated-samples", runs)
+        phase_order = None
+        if isinstance(adapter, HeterogeneousScheduleOptionalInterface) and adapter.allow_heterogeneous_schedule():
+            phase_order = tuple(adapter.get_target_phase_order())
+            if not phase_order:
+                raise ConfigError(
+                    "heterogeneous schedule requires a non-empty get_target_phase_order()",
+                    action="Return coarse phase patterns such as ('audio_tower', 'visual', 'model.layers.*')",
+                )
+            get_logger().info(
+                "Heterogeneous sample scheduling enabled with phase_order=%s",
+                list(phase_order),
+            )
+        return RunGroup("generated-samples", runs, phase_order=phase_order)
 
     def _run_target(
         self,
         target_batch: TargetBatch,
         process_units: List[GeneratedProcessUnit],
-        data_recorder: DataUnit,
     ):
         batch_request = BatchProcessRequest(
-            name=(
-                ""
-                if target_batch.target.path == "<root>"
-                else target_batch.target.path
-            ),
+            name=("" if target_batch.target.path == "<root>" else target_batch.target.path),
             module=target_batch.module,
-            datas=[
-                (event.args, dict(event.kwargs))
-                for event in target_batch.events
-            ],
+            datas=[(event.args, dict(event.kwargs)) for event in target_batch.events],
             outputs=None,
             target_id=target_batch.target.path,
             occurrence=target_batch.target.occurrence,
@@ -350,10 +339,7 @@ class GeneratedRunner(BaseRunner):
                 f"target={target_batch.target} processor output count "
                 f"expected={len(target_batch.events)} actual={len(outputs)}"
             )
-        return ReplaceOutput({
-            event.lane_id: output
-            for event, output in zip(target_batch.events, outputs)
-        })
+        return ReplaceOutput({event.lane_id: output for event, output in zip(target_batch.events, outputs)})
 
 
 def enable_kv_cache(
@@ -367,12 +353,8 @@ def enable_kv_cache(
         adapter.enable_kv_cache(model, need_kv_cache)
     except (AttributeError, NotImplementedError, ToDoError) as error:
         if need_kv_cache:
-            raise UnsupportedError(
-                "Some processors need enable kv cache, but failed to enable kv cache"
-            ) from error
-        get_logger().warning(
-            "Failed to disable kv cache, this may cause more memory usage"
-        )
+            raise UnsupportedError("Some processors need enable kv cache, but failed to enable kv cache") from error
+        get_logger().warning("Failed to disable kv cache, this may cause more memory usage")
 
 
 def get_input_datas(
