@@ -99,7 +99,15 @@ class BuildManager:
         )
 
     def _prepare_all_dependencies(self):
-        """安装全量依赖（来源 requirements_all.txt，包含运行时 + 测试 + 子系统测试依赖）。"""
+        """安装全量依赖（来源 requirements_all.txt + mindformers --no-deps）。
+
+        mindformers==1.3.2 依赖 tokenizers==0.15.0，但 UT 环境需要 tokenizers==0.21.2，
+        此处先以 --no-deps 安装 mindformers 再安装 requirements_all.txt，避免版本冲突。
+        """
+        self._execute_command(
+            ["pip", "install", "mindformers==1.3.2", "--no-deps"],
+            cwd=self.project_root,
+        )
         self._execute_command(
             ["pip", "install", "-r", str(self.project_root / "test" / "requirements_all.txt")],
             cwd=self.project_root,
