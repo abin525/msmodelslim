@@ -145,11 +145,26 @@ class TieredCacheStore(IValidatedState):
         if target == DEVICE_TIER and not is_tensor:
             return
         old_internal = self._internal_key(key)
-        self._tiers[cur_tier].delete(old_internal)
-        self._monitor.release(cur_tier, size)
-        self._tiers[target].put(old_internal, value)
+        # 先写后删：put 失败时旧数据仍在原层，仅放弃本次提升（提升是读时优化，不应破坏语义）
+        try:
+            self._tiers[target].put(old_internal, value)
+        except Exception as exc:
+            logger.warning(
+                "promote key=%s from %s to %s failed, keep in %s: %s",
+                key, cur_tier, target, cur_tier, exc,
+            )
+            return
         self._monitor.acquire(target, size)
         self._index[key] = (target, size, is_tensor)
+        # delete 成功才 release：失败时残留副本仍占旧层空间，保留账目避免漏减导致超容
+        try:
+            self._tiers[cur_tier].delete(old_internal)
+            self._monitor.release(cur_tier, size)
+        except Exception as exc:
+            logger.warning(
+                "promote key=%s: delete stale copy in %s failed: %s",
+                key, cur_tier, exc,
+            )
 
     def keys(self):
         with self._lock:
@@ -291,10 +306,25 @@ class LocalTieredCacheStore(TieredCacheStore):
         if target == DEVICE_TIER and not is_tensor:
             return
         old_internal = self._internal_key(key)
-        self._tiers[cur_tier].delete(old_internal)
-        self._monitor.release(cur_tier, size)
-        self._update_global(cur_tier, size, -1)
-        self._tiers[target].put(old_internal, value)
+        # 先写后删：put 失败时旧数据仍在原层，仅放弃本次提升（提升是读时优化，不应破坏语义）
+        try:
+            self._tiers[target].put(old_internal, value)
+        except Exception as exc:
+            logger.warning(
+                "promote key=%s from %s to %s failed, keep in %s: %s",
+                key, cur_tier, target, cur_tier, exc,
+            )
+            return
         self._monitor.acquire(target, size)
         self._update_global(target, size, +1)
         self._index[key] = (target, size, is_tensor)
+        # delete 成功才 release + 全局 -1：失败时残留副本仍占旧层空间，保留账目避免漏减导致超容
+        try:
+            self._tiers[cur_tier].delete(old_internal)
+            self._monitor.release(cur_tier, size)
+            self._update_global(cur_tier, size, -1)
+        except Exception as exc:
+            logger.warning(
+                "promote key=%s: delete stale copy in %s failed: %s",
+                key, cur_tier, exc,
+            )

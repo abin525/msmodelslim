@@ -17,6 +17,7 @@ from msmodelslim.core.context.adaptive_context.capacity_monitor import (
 from msmodelslim.core.context.adaptive_context.cache_store import (
     TieredCacheStore,
     DebugTieredStore,
+    LocalTieredCacheStore,
 )
 from msmodelslim.core.context.adaptive_context.storage_tier import (
     DeviceStorage,
@@ -152,6 +153,73 @@ class TestPromoteOnRead:
         assert store._index["k"][0] == MEMORY_TIER
         _ = store["k"]
         assert store._index["k"][0] == MEMORY_TIER
+
+    def test_promote_put_failure_keeps_data(self, tmp_disk_dir, monkeypatch):
+        """场景：提升时目标层 put 失败。预期：数据保留在原层，仍可读取（不丢失）。"""
+        store = _build_store(tmp_disk_dir, device_cap=180 * 1024,
+                             memory_cap=10 * 1024 * 1024, promote_on_read=True)
+        store["fill"] = torch.randn(200, 200, dtype=torch.float32)  # 160KB → device
+        t = torch.randn(100, 100, dtype=torch.float32)  # 40KB → memory
+        store["m"] = t
+        assert store._index["m"][0] == MEMORY_TIER
+        del store["fill"]  # 腾出 device，触发下次读时提升
+        # 模拟目标层写入失败（如空间不足/IO 错误）
+        def _fail_put(key, value):
+            raise OSError("mock put failure")
+        monkeypatch.setattr(store._tiers[DEVICE_TIER], "put", _fail_put)
+        got = store["m"]  # 提升失败不抛异常
+        assert torch.equal(got, t)
+        # 数据仍在 memory 层，未丢失，可再次读取
+        assert store._index["m"][0] == MEMORY_TIER
+        assert torch.equal(store["m"], t)
+
+    def test_promote_delete_failure_keeps_data_in_target(self, tmp_disk_dir, monkeypatch):
+        """场景：提升时目标层 put 成功、旧层 delete 失败。预期：数据已在目标层可读，不抛异常。"""
+        store = _build_store(tmp_disk_dir, device_cap=180 * 1024,
+                             memory_cap=10 * 1024 * 1024, promote_on_read=True)
+        store["fill"] = torch.randn(200, 200, dtype=torch.float32)  # device 160KB
+        t = torch.randn(100, 100, dtype=torch.float32)  # 40KB → memory
+        store["m"] = t
+        del store["fill"]  # 腾出 device，触发下次读时提升
+        # 提升时 put 到 device 成功，但旧层 memory 的 delete 失败（如 IO 错误）
+        def _fail_delete(key):
+            raise OSError("mock delete failure")
+        monkeypatch.setattr(store._tiers[MEMORY_TIER], "delete", _fail_delete)
+        got = store["m"]  # 不抛异常
+        assert torch.equal(got, t)
+        # 提升成功：index 指向 device，数据在 device 可重复读取
+        assert store._index["m"][0] == DEVICE_TIER
+        assert torch.equal(store["m"], t)
+
+    def test_promote_delete_failure_no_global_leak(self, tmp_disk_dir, monkeypatch):
+        """场景：分布式提升时旧层 delete 失败。预期：全局计数器不漏减（残留副本仍占旧层空间）。"""
+        import multiprocessing as mp
+        glock = mp.Lock()
+        gmem = mp.Value('q', 0, lock=False)
+        tiers = {
+            DEVICE_TIER: DeviceStorage(capacity_limit=180 * 1024, device="cpu"),
+            MEMORY_TIER: MemoryStorage(capacity_limit=10 * 1024 * 1024),
+            DISK_TIER: DiskStorage(capacity_limit=10 * 1024 * 1024, root_dir=tmp_disk_dir),
+        }
+        monitor = CapacityMonitor(tiers, global_memory_used=gmem)
+        store = LocalTieredCacheStore(tiers, monitor, promote_on_read=True,
+                                      global_lock=glock, global_memory_used=gmem)
+        store["fill"] = torch.randn(200, 200, dtype=torch.float32)  # device 160KB
+        t = torch.randn(100, 100, dtype=torch.float32)  # 40KB → memory
+        store["m"] = t
+        assert store._index["m"][0] == MEMORY_TIER
+        # m 写入 memory 层，全局 memory 计数应为 40KB（fill 在 device 不入全局账）
+        assert gmem.value == t.nbytes
+        del store["fill"]  # 腾出 device
+        # 提升时 put 到 device 成功，但 memory 层 delete 失败
+        def _fail_delete(key):
+            raise OSError("mock delete failure")
+        monkeypatch.setattr(store._tiers[MEMORY_TIER], "delete", _fail_delete)
+        got = store["m"]  # 不抛异常
+        assert torch.equal(got, t)
+        assert store._index["m"][0] == DEVICE_TIER
+        # delete 失败 → 全局 memory 计数不应被扣减（残留副本仍占 memory 空间，账目须一致）
+        assert gmem.value == t.nbytes
 
 
 class TestDebugTieredStore:
