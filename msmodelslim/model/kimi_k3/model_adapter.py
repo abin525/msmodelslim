@@ -58,6 +58,9 @@ from .convert_mxfp4_to_bf16 import (
     auto_convert_module_mxfp4_to_bf16,
     replace_compressed_linear_with_bf16,
 )
+from msmodelslim.model.common.utils import _get_expert_range
+
+from .ep_patches import apply_kimi_k3_ep_patches
 from .runtime_patches import apply_kimi_k3_runtime_patches
 
 
@@ -208,6 +211,9 @@ class KimiK3ModelAdapter(
             self.config.text_config._attn_implementation = "eager"
             self.config.vision_config._attn_implementation = "eager"
 
+            # EP must patch KimiSparseMoeBlock before any MoE layer is constructed.
+            apply_kimi_k3_ep_patches(model_path=str(self.model_path))
+
             # from_config + manual shard load avoids transformers matching the
             # full 93-layer mxfp4 index against a 1-layer skeleton.
             with patch.object(nn.Linear, "reset_parameters", lambda _self: None):
@@ -216,9 +222,11 @@ class KimiK3ModelAdapter(
                     trust_remote_code=self.trust_remote_code,
                     attn_implementation="eager",
                 )
+            # Catch transformers_modules.* imports that happened during from_config.
+            apply_kimi_k3_ep_patches(model_path=str(self.model_path))
 
-            # self.config.text_config.num_hidden_layers = origin_layers
-            self.config.text_config.num_hidden_layers = 5
+            self.config.text_config.num_hidden_layers = origin_layers
+            # self.config.text_config.num_hidden_layers = 5
             self.config.text_config._attn_implementation = "eager"
             self.config.vision_config._attn_implementation = "eager"
 
@@ -239,8 +247,9 @@ class KimiK3ModelAdapter(
                 model.language_model.lm_head, "language_model.lm_head", str(self.model_path)
             )
 
-            # NPU-safe KDA (do not edit weight-dir modeling_*.py).
+            # NPU-safe KDA + EP (do not edit weight-dir modeling_*.py).
             apply_kimi_k3_runtime_patches(model)
+            apply_kimi_k3_ep_patches(model_path=str(self.model_path))
 
             model.eval()
 
@@ -486,9 +495,9 @@ class KimiK3ModelAdapter(
                 )
             )
 
-        # Routed experts: w3 (up) -> w2 (down)
-        expert_num = int(getattr(text_cfg, "num_experts", 0) or 0)
-        for expert in range(expert_num):
+        # Routed experts: w3 (up) -> w2 (down); EP ranks only map local experts.
+        expert_start, expert_end = _get_expert_range(text_cfg)
+        for expert in range(expert_start, expert_end):
             configs.append(
                 AdapterConfig(
                     subgraph_type="up-down",
