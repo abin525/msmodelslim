@@ -41,6 +41,7 @@ from msmodelslim.model.common.layer_wise_forward import (
     generated_decoder_layer_visit_func,
 )
 from msmodelslim.model.interface_hub import (
+    HeterogeneousScheduleOptionalInterface,
     IterSmoothInterface,
     FlexSmoothQuantInterface,
     ModelSlimPipelineInterfaceV1,
@@ -65,12 +66,19 @@ class Qwen3VLModelAdapter(
     IterSmoothInterface,
     FlexSmoothQuantInterface,
     QuaRotInterface,
+    HeterogeneousScheduleOptionalInterface,
 ):
     def __init__(self, model_type: str, model_path: Path, trust_remote_code: bool = False):
         # Cache for processor (used in dataset handling)
         self._processor = None
         self._tokenizer = None
         super().__init__(model_type, model_path, trust_remote_code)
+
+    def allow_heterogeneous_schedule(self) -> bool:
+        return True
+
+    def get_target_phase_order(self):
+        return ("model.visual", "model.language_model.layers.*")
 
     def get_model_pedigree(self) -> str:
         """Return model pedigree for best practice matching"""

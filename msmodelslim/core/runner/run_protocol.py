@@ -188,11 +188,7 @@ class TargetBatch:
     @property
     def inputs(self) -> Mapping[str, LaneInput]:
         """Return an immutable lane-to-input mapping."""
-        return MappingProxyType({
-            event.lane_id: event.lane_input
-            for event in self.events
-        })
-
+        return MappingProxyType({event.lane_id: event.lane_input for event in self.events})
 
 # ---------------------------------------------------------------------------
 # Runner-owned sample identity (Feature 1; not part of PausableForward).

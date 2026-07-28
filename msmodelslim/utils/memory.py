@@ -66,7 +66,15 @@ def _align_input_to_module_device(module: Optional[nn.Module], input_data: Any, 
             raise RecursionError(f"Maximum recursion depth {MAX_RECURSION_DEPTH} exceeded")
 
         if isinstance(data, dict):
-            return {k: _to_device(v, device, depth=depth + 1) for k, v in data.items()}
+            moved = {k: _to_device(v, device, depth=depth + 1) for k, v in data.items()}
+            # ModelOutput and other dict subclasses must keep their type so
+            # callers can use attribute access (e.g. output.last_hidden_state).
+            if type(data) is not dict:
+                try:
+                    return type(data)(**moved)
+                except TypeError:
+                    return moved
+            return moved
         elif isinstance(data, list):
             return [_to_device(item, device, depth=depth + 1) for item in data]
         elif isinstance(data, tuple):

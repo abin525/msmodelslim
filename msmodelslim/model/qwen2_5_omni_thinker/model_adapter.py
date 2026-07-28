@@ -1,4 +1,5 @@
 # -*- coding: UTF-8 -*-
+# pylint: disable=logging-fstring-interpolation,too-many-ancestors
 
 """
 -------------------------------------------------------------------------
@@ -36,56 +37,72 @@ from msmodelslim.core.const import DeviceType
 from msmodelslim.app.naive_quantization.model_info_interface import ModelInfoInterface
 from msmodelslim.core.base.protocol import ProcessRequest
 from msmodelslim.core.graph import AdapterConfig, MappingConfig
-from msmodelslim.model.common.layer_wise_forward import generated_decoder_layer_visit_func
+from msmodelslim.model.common.layer_wise_forward import (
+    generated_decoder_layer_visit_func,
+)
 from msmodelslim.model.interface_hub import (
+    HeterogeneousScheduleOptionalInterface,
     IterSmoothInterface,
     FlexSmoothQuantInterface,
     ModelSlimPipelineInterfaceV1,
-    QuaRotInterface,
-    AscendV1SaveInterface
+    AscendV1SaveInterface,
 )
 from msmodelslim.model.common.vlm_base import VLMBaseModelAdapter
-from msmodelslim.utils.exception import InvalidDatasetError
+from msmodelslim.utils.exception import InvalidDatasetError, UnexpectedError
 from msmodelslim.utils.logging import logger_setter, get_logger
-from msmodelslim.utils.security import get_valid_read_path, json_safe_load, json_safe_dump, MAX_READ_FILE_SIZE_32G
+from msmodelslim.utils.security import (
+    get_valid_read_path,
+    json_safe_load,
+    json_safe_dump,
+    MAX_READ_FILE_SIZE_32G,
+)
+
+
+_OMNI_DUAL_VISUAL = object()
 
 
 @logger_setter()
-class Qwen25OmniThinkerModelAdapter(
+class Qwen25OmniThinkerModelAdapter(  # pylint: disable=too-many-ancestors
     VLMBaseModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
     IterSmoothInterface,
     FlexSmoothQuantInterface,
-    AscendV1SaveInterface):
+    AscendV1SaveInterface,
+    HeterogeneousScheduleOptionalInterface,
+):
     """
     Adapter for Qwen2.5-Omni model.
     Focuses on quantizing the 'thinker' (LLM) part for ASR scenarios.
     """
+
     def __init__(self, model_type: str, model_path: str, trust_remote_code: bool = False):
         self._processor = None
         self._tokenizer = None
         super().__init__(model_type, model_path, trust_remote_code)
 
+    def allow_heterogeneous_schedule(self) -> bool:
+        return True
+
+    def get_target_phase_order(self):
+        return ("audio_tower", "visual", "model.layers.*")
+
     def get_model_pedigree(self) -> str:
         """Return model pedigree for best practice matching"""
-        return 'qwen2_5_omni_thinker'
-    
+        return "qwen2_5_omni_thinker"
+
     def get_model_type(self) -> str:
         """Return model type"""
         return self.model_type
 
-    def handle_dataset(
-        self,
-        dataset: Any,
-        device: DeviceType = DeviceType.NPU
-    ) -> List[Any]:
+    def handle_dataset(self, dataset: Any, device: DeviceType = DeviceType.NPU) -> List[Any]:
         """
         Prepare calibration dataset for Qwen2.5-Omni.
         """
         from transformers import Qwen2_5OmniProcessor
+
         # 1. Init processor (once)
-        self._processor = Qwen2_5OmniProcessor.from_pretrained(
+        self._processor = Qwen2_5OmniProcessor.from_pretrained(  # nosec B615: model_path is validated and local_files_only blocks Hub downloads.
             self.model_path,
             trust_remote_code=self.trust_remote_code,
             local_files_only=True,
@@ -95,38 +112,30 @@ class Qwen25OmniThinkerModelAdapter(
 
         # 2. Preprocess each sample
         for item in tqdm(dataset, desc="Processing Qwen2.5-Omni calibration dataset"):
-
             # -------- normalize input sample --------
             text = item.text
             image_path = item.image
             audio_path = item.audio
             video_path = item.video
-            if text is None or image_path is None or audio_path is None or video_path is None:
-                get_logger().warning(f"Sample {item} is missing text, image, audio, or video, skipping...")
+            if text is None and image_path is None and audio_path is None and video_path is None:
+                get_logger().warning(f"Sample {item} is empty (no text/image/audio/video), skipping...")
                 continue
             # -------- build multimodal content --------
             if text and image_path is None and audio_path is None and video_path is None:
                 content = text
             else:
                 content = []
-                content.append(
-                    {"type": "text", "text": text}
-                )
+                if text:
+                    content.append({"type": "text", "text": text})
                 if image_path:
                     image_path = get_valid_read_path(image_path)
-                    content.append(
-                        {"type": "image", "image": str(image_path)}
-                    )
+                    content.append({"type": "image", "image": str(image_path)})
                 if audio_path:
                     audio_path = get_valid_read_path(audio_path)
-                    content.append(
-                        {"type": "audio", "audio": str(audio_path)}
-                    )
+                    content.append({"type": "audio", "audio": str(audio_path)})
                 if video_path:
                     video_path = get_valid_read_path(video_path)
-                    content.append(
-                        {"type": "video", "video": str(video_path)}
-                    )
+                    content.append({"type": "video", "video": str(video_path)})
 
             conversation = [
                 {
@@ -138,26 +147,19 @@ class Qwen25OmniThinkerModelAdapter(
                                 "You are Qwen, a virtual human developed by the Qwen Team, Alibaba Group, "
                                 "capable of perceiving auditory and visual inputs, as well as generating text "
                                 "and speech."
-                            )
+                            ),
                         }
-                    ]
+                    ],
                 },
-                {
-                    "role": "user",
-                    "content": content
-                }
+                {"role": "user", "content": content},
             ]
 
             # set use audio in video
             USE_AUDIO_IN_VIDEO = True
 
             # Preparation for batch inference
-            text = self._processor.apply_chat_template(
-                conversation, add_generation_prompt=True, tokenize=False
-            )
-            audios, images, videos = process_mm_info(
-                conversation, use_audio_in_video=USE_AUDIO_IN_VIDEO
-            )
+            text = self._processor.apply_chat_template(conversation, add_generation_prompt=True, tokenize=False)
+            audios, images, videos = process_mm_info(conversation, use_audio_in_video=USE_AUDIO_IN_VIDEO)
             inputs = self._processor(
                 text=text,
                 audio=audios,
@@ -165,9 +167,9 @@ class Qwen25OmniThinkerModelAdapter(
                 videos=videos,
                 return_tensors="pt",
                 padding=True,
-                use_audio_in_video=USE_AUDIO_IN_VIDEO
+                use_audio_in_video=USE_AUDIO_IN_VIDEO,
             )
-            
+
             processed_item = self._collect_inputs_to_device(
                 inputs,
                 device,
@@ -194,7 +196,7 @@ class Qwen25OmniThinkerModelAdapter(
                     "cache_position",
                     "video_second_per_grid",
                 ],
-                defaults={}
+                defaults={},
             )
 
             processed_data.append(processed_item)
@@ -205,9 +207,7 @@ class Qwen25OmniThinkerModelAdapter(
                 "Qwen2.5 Omni currently requires four modalities (text, image, audio, video) for calibration."
             )
 
-        get_logger().info(
-            f"Processed {len(processed_data)} Qwen2.5-Omni multimodal samples"
-        )
+        get_logger().info(f"Processed {len(processed_data)} Qwen2.5-Omni multimodal samples")
 
         return processed_data
 
@@ -220,7 +220,7 @@ class Qwen25OmniThinkerModelAdapter(
         except ImportError as e:
             raise ImportError(
                 "Please install transformers with Qwen2.5-Omni support.",
-                action="pip install transformers==4.57.3"
+                action="pip install transformers==4.57.3",
             ) from e
 
         get_logger().info("Initializing Qwen2.5-Omni model...")
@@ -228,19 +228,24 @@ class Qwen25OmniThinkerModelAdapter(
         thinker_config = self.config.thinker_config
         origin_layers = thinker_config.text_config.num_hidden_layers
         thinker_config.text_config.num_hidden_layers = 1
-        self.config.use_cache = False 
+        self.config.use_cache = False
 
         # 1. Load Skeleton
         self.model_path = get_valid_read_path(str(self.model_path), is_dir=True, check_user_stat=True)
-        model = Qwen2_5OmniThinkerForConditionalGeneration.from_pretrained(
-            self.model_path, config=thinker_config, trust_remote_code=self.trust_remote_code,
-            torch_dtype="auto", local_files_only=True, device_map="cpu", 
-            attn_implementation="eager", use_safetensors=True,
+        model = Qwen2_5OmniThinkerForConditionalGeneration.from_pretrained(  # nosec B615: model_path is validated and local_files_only blocks Hub downloads.
+            self.model_path,
+            config=thinker_config,
+            trust_remote_code=self.trust_remote_code,
+            torch_dtype="auto",
+            local_files_only=True,
+            device_map="cpu",
+            attn_implementation="eager",
+            use_safetensors=True,
         ).eval()
 
         thinker_config.text_config.num_hidden_layers = origin_layers
 
-        state_dict = self._get_state_dict(model, prefix='thinker')
+        state_dict = self._get_state_dict(model, prefix="thinker")
         model.load_state_dict(state_dict)
 
         get_logger().info("Model initialized.")
@@ -254,89 +259,66 @@ class Qwen25OmniThinkerModelAdapter(
     def generate_model_visit(self, model: nn.Module) -> Generator[ProcessRequest, Any, None]:
         """
         Generate model visit pipeline for layer-wise processing.
-        
-        Uses the common layer-wise visit function for consistent behavior.
-        
+
         Processing order:
-            1. Audio encoder (model.visual) - processed as a whole
-            2. Visual encoder (model.visual) - processed as a whole
-            3. Text decoder layers (model.language_model.layers[0..N]) - loaded on-demand
-        
-        Yields:
-            ProcessRequest(name, module, args, kwargs)
+            1. Audio encoder (model.audio_tower)
+            2. Visual encoder (model.visual) once for image and video
+            3. Text decoder layers loaded on-demand
         """
-        # 1. Audio Tower
         get_logger().info("Processing audio encoder...")
-        yield ProcessRequest(
-            name="audio_tower",
-            module=model.audio_tower,
-            args=(), kwargs={}
-        )
+        yield ProcessRequest(name="audio_tower", module=model.audio_tower, args=(), kwargs={})
 
-        # 2. Visual Encoder (Includes Merger inside)
-        get_logger().info("Processing image vision encoder...")
-        yield ProcessRequest(
-            name="visual",
-            module=model.visual,
-            args=(), kwargs={}
-        )
+        get_logger().info("Processing vision encoder...")
+        yield ProcessRequest(name="visual", module=model.visual, args=(), kwargs={})
 
-        # 3. Visual Encoder (Includes Merger inside)
-        get_logger().info("Processing video vision encoder...")
-        yield ProcessRequest(
-            name="visual",
-            module=model.visual,
-            args=(), kwargs={}
-        )
-
-        # 4. Text Decoder
         get_logger().info("Processing text decoder layers...")
-        yield from generated_decoder_layer_visit_func(
-            model, 
-            transformer_blocks=self.generate_decoder_layer(model)
-        )
+        yield from generated_decoder_layer_visit_func(model, transformer_blocks=self.generate_decoder_layer(model))
 
     def generate_model_forward(self, model: nn.Module, inputs: Any) -> Generator[ProcessRequest, Any, None]:
         """
         Generate model forward pipeline for calibration.
-        
+
         This mimics Qwen2_5OmniThinkerForConditionalGeneration.forward() logic:
             1. Extract text embeddings
-            2. Run audio encoder to get audio features  
+            2. Run audio encoder to get audio features
             3. Run vision encoder to get image/video features
             4. Merge multimodal features into text embeddings (masked_scatter)
             5. Compute 3D RoPE position encoding
             6. Run each text decoder layer with proper inputs
             7. Apply final layer norm and lm_head
-        
+
         Args:
             model: The Qwen2.5-Omni thinker model
             inputs: Preprocessed data from handle_dataset
-        
+
         Yields:
             ProcessRequest with forward results
         """
-        from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
+        from transformers.masking_utils import (
+            create_causal_mask,
+            create_sliding_window_causal_mask,
+        )
+
         # 1. Initialize sample
         sample = inputs
-        
+
         # 2. Extract all inputs (following thinker.forward signature)
-        input_ids = sample.get('input_ids')
-        input_features = sample.get('input_features')
-        pixel_values = sample.get('pixel_values')
-        pixel_values_videos = sample.get('pixel_values_videos')
-        image_grid_thw = sample.get('image_grid_thw')
-        video_grid_thw = sample.get('video_grid_thw')
-        attention_mask = sample.get('attention_mask')
-        feature_attention_mask = sample.get('feature_attention_mask')
-        audio_feature_lengths = sample.get('audio_feature_lengths')
-        position_ids = sample.get('position_ids')
-        use_audio_in_video = sample.get('use_audio_in_video', False)
-        video_second_per_grid = sample.get('video_second_per_grid')
-        
+        input_ids = sample.get("input_ids")
+        input_features = sample.get("input_features")
+        pixel_values = sample.get("pixel_values")
+        pixel_values_videos = sample.get("pixel_values_videos")
+        image_grid_thw = sample.get("image_grid_thw")
+        video_grid_thw = sample.get("video_grid_thw")
+        attention_mask = sample.get("attention_mask")
+        feature_attention_mask = sample.get("feature_attention_mask")
+        audio_feature_lengths = sample.get("audio_feature_lengths")
+        position_ids = sample.get("position_ids")
+        use_audio_in_video = sample.get("use_audio_in_video", False)
+        video_second_per_grid = sample.get("video_second_per_grid")
+
         # 3. Get text embeddings
         inputs_embeds = model.get_input_embeddings()(input_ids)
-        
+
         # 4. Process Audio Features
         if input_features is not None:
             # Preprocess input_features following get_audio_features logic
@@ -345,80 +327,68 @@ class Qwen25OmniThinkerModelAdapter(
                 # Permute and filter: (batch, mel_bins, seq_len) -> (mel_bins, total_valid_len)
                 input_features = input_features.permute(0, 2, 1)[feature_attention_mask.bool()].permute(1, 0)
             # else: audio_feature_lengths uses value from sample (or None)
-            
+
             # Calculate lengths after CNN (following get_audio_features logic)
             # audio_feature_lengths should be set by now (either from mask or from sample)
-            feature_lens_for_calc = audio_feature_lengths if audio_feature_lengths is not None else (
-                feature_attention_mask.sum(-1) if feature_attention_mask is not None else None
+            feature_lens_for_calc = (
+                audio_feature_lengths
+                if audio_feature_lengths is not None
+                else (feature_attention_mask.sum(-1) if feature_attention_mask is not None else None)
             )
             if feature_lens_for_calc is None:
-                raise ValueError("Either audio_feature_lengths or feature_attention_mask must be provided for audio processing")
-            
-            audio_feat_lengths, audio_output_lengths = model.audio_tower._get_feat_extract_output_lengths(feature_lens_for_calc)
-            feature_lens = audio_feature_lengths if audio_feature_lengths is not None else feature_attention_mask.sum(-1)
-            
+                raise ValueError(
+                    "Either audio_feature_lengths or feature_attention_mask must be provided for audio processing"
+                )
+
+            audio_feat_lengths, audio_output_lengths = model.audio_tower._get_feat_extract_output_lengths(
+                feature_lens_for_calc
+            )
+            feature_lens = (
+                audio_feature_lengths if audio_feature_lengths is not None else feature_attention_mask.sum(-1)
+            )
+
             # Run audio encoder
             audio_features = yield ProcessRequest(
                 name="audio_tower",
                 module=model.audio_tower,
                 args=(),
                 kwargs={
-                    'input_features': input_features,
-                    'feature_lens': feature_lens,
-                    'aftercnn_lens': audio_feat_lengths,
-                }
+                    "input_features": input_features,
+                    "feature_lens": feature_lens,
+                    "aftercnn_lens": audio_feat_lengths,
+                },
             )
             # Extract last_hidden_state from audio encoder output
             if isinstance(audio_features, dict):
-                audio_features = audio_features.get('last_hidden_state', audio_features)
-            elif hasattr(audio_features, 'last_hidden_state'):
+                audio_features = audio_features.get("last_hidden_state", audio_features)
+            elif hasattr(audio_features, "last_hidden_state"):
                 audio_features = audio_features.last_hidden_state
-            
+
             # Convert to proper device/dtype
             audio_features = audio_features.to(inputs_embeds.device, inputs_embeds.dtype)
-            
+
             # Get placeholder mask and merge
             _, _, audio_mask = model.get_placeholder_mask(input_ids, inputs_embeds=inputs_embeds)
             inputs_embeds = inputs_embeds.masked_scatter(audio_mask, audio_features)
-        
-        # 5. Process Image Features
-        if pixel_values is not None:
-            # Run vision encoder for images
-            image_embeds = yield ProcessRequest(
-                name="visual",
-                module=model.visual,
-                args=(pixel_values,),
-                kwargs={'grid_thw': image_grid_thw}
+
+        # 5-6. Process Image / Video Features in one visual yield
+        if pixel_values is not None or pixel_values_videos is not None:
+            visual_result = yield from self._yield_visual_once(
+                model,
+                pixel_values=pixel_values,
+                pixel_values_videos=pixel_values_videos,
+                image_grid_thw=image_grid_thw,
+                video_grid_thw=video_grid_thw,
             )
-            
-            # Convert to proper device/dtype
-            image_embeds = image_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
-            
-            # Get placeholder mask and merge
-            image_mask, _, _ = model.get_placeholder_mask(
-                input_ids, inputs_embeds=inputs_embeds, image_features=image_embeds
+            inputs_embeds = self._merge_visual_into_embeds(
+                model,
+                input_ids=input_ids,
+                inputs_embeds=inputs_embeds,
+                visual_result=visual_result,
+                has_image=pixel_values is not None,
+                has_video=pixel_values_videos is not None,
             )
-            inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
-        
-        # 6. Process Video Features
-        if pixel_values_videos is not None:
-            # Run vision encoder for videos
-            video_embeds = yield ProcessRequest(
-                name="visual",
-                module=model.visual,
-                args=(pixel_values_videos,),
-                kwargs={'grid_thw': video_grid_thw}
-            )
-            
-            # Convert to proper device/dtype
-            video_embeds = video_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
-            
-            # Get placeholder mask and merge
-            _, video_mask, _ = model.get_placeholder_mask(
-                input_ids, inputs_embeds=inputs_embeds, video_features=video_embeds
-            )
-            inputs_embeds = inputs_embeds.masked_scatter(video_mask, video_embeds)
-        
+
         # 7. Update audio_feature_lengths from mask if needed
         # Note: audio_feature_lengths is already calculated in step 4 if input_features is not None
         # Only calculate here if input_features is None (no audio processing in step 4)
@@ -426,7 +396,7 @@ class Qwen25OmniThinkerModelAdapter(
             if feature_attention_mask is not None:
                 audio_feature_lengths = torch.sum(feature_attention_mask, dim=1)
             # else: audio_feature_lengths remains as from sample (or None)
-        
+
         # 8. Compute 3D RoPE position IDs
         if attention_mask is not None and position_ids is None:
             # Compute position_ids using get_rope_index
@@ -442,23 +412,21 @@ class Qwen25OmniThinkerModelAdapter(
             )
             rope_deltas = rope_deltas - delta0
             model.rope_deltas = rope_deltas
-        
+
         # Expand position_ids to 3D if needed (for mROPE)
         if position_ids.ndim == 2:
             position_ids = position_ids[None, ...].expand(3, position_ids.shape[0], -1)
-        
+
         # Extract text position ids (for causal mask creation)
         if position_ids.ndim == 3 and position_ids.shape[0] == 4:
             text_position_ids = position_ids[0]
             position_ids = position_ids[1:]
         else:
             text_position_ids = None
-        
+
         # 9. Create cache_position
-        cache_position = torch.arange(
-            0, inputs_embeds.shape[1], device=inputs_embeds.device
-        )
-        
+        cache_position = torch.arange(0, inputs_embeds.shape[1], device=inputs_embeds.device)
+
         # 10. Create 4D causal attention mask
         # This follows Qwen2_5OmniThinkerTextModel.forward logic
         if not isinstance(attention_mask, dict):
@@ -478,10 +446,10 @@ class Qwen25OmniThinkerModelAdapter(
                 causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(**mask_kwargs)
         else:
             causal_mask_mapping = attention_mask
-        
+
         # 11. Create position embeddings (shared across all layers)
         position_embeddings = model.model.rotary_emb(inputs_embeds, position_ids)
-        
+
         # 12. Process each decoder layer
         hidden_states = inputs_embeds
         for layer_idx, (name, layer) in enumerate(self.generate_decoder_layer(model)):
@@ -491,19 +459,119 @@ class Qwen25OmniThinkerModelAdapter(
                 module=layer,
                 args=(hidden_states,),
                 kwargs={
-                    'attention_mask': causal_mask_mapping[layer.attention_type],
-                    'position_ids': text_position_ids,
-                    'position_embeddings': position_embeddings,
-                    'past_key_values': None,
-                    'output_attentions': False,
-                    'use_cache': False,
-                    'cache_position': cache_position,
-                }
+                    "attention_mask": causal_mask_mapping[layer.attention_type],
+                    "position_ids": text_position_ids,
+                    "position_embeddings": position_embeddings,
+                    "past_key_values": None,
+                    "output_attentions": False,
+                    "use_cache": False,
+                    "cache_position": cache_position,
+                },
             )
             # Extract hidden states from layer output
             if isinstance(hidden_states, tuple):
                 hidden_states = hidden_states[0]
-        
+
+    def _yield_visual_once(
+        self,
+        model: nn.Module,
+        *,
+        pixel_values,
+        pixel_values_videos,
+        image_grid_thw,
+        video_grid_thw,
+    ) -> Generator[ProcessRequest, Any, Any]:
+        """Yield ``visual`` exactly once; run image and/or video inside that hit."""
+        has_image = pixel_values is not None
+        has_video = pixel_values_videos is not None
+        if has_image and not has_video:
+            return (
+                yield ProcessRequest(
+                    name="visual",
+                    module=model.visual,
+                    args=(pixel_values,),
+                    kwargs={"grid_thw": image_grid_thw},
+                )
+            )
+        if has_video and not has_image:
+            return (
+                yield ProcessRequest(
+                    name="visual",
+                    module=model.visual,
+                    args=(pixel_values_videos,),
+                    kwargs={"grid_thw": video_grid_thw},
+                )
+            )
+
+        original_forward = model.visual.forward
+
+        def dual_forward(*args, **kwargs):
+            # Other cohort lanes may call the shared visual with real args; honor them.
+            if args:
+                return original_forward(*args, **kwargs)
+            # Closure tensors may still be on CPU under layer-wise loading.
+            device = next(model.visual.parameters()).device
+            image_out = original_forward(
+                pixel_values.to(device=device),
+                grid_thw=None if image_grid_thw is None else image_grid_thw.to(device=device),
+            )
+            video_out = original_forward(
+                pixel_values_videos.to(device=device),
+                grid_thw=None if video_grid_thw is None else video_grid_thw.to(device=device),
+            )
+            return (_OMNI_DUAL_VISUAL, image_out, video_out)
+
+        model.visual.forward = dual_forward
+        try:
+            result = yield ProcessRequest(
+                name="visual",
+                module=model.visual,
+                args=(),
+                # Non-empty kwargs so BaseProcessor._run_forward_if_need invokes the module.
+                kwargs={"_omni_dual_visual": True},
+            )
+        finally:
+            model.visual.forward = original_forward
+        return result
+
+    @staticmethod
+    def _unpack_visual_pair(visual_result, *, has_image: bool, has_video: bool):
+        if has_image and has_video:
+            if isinstance(visual_result, tuple) and len(visual_result) == 3 and visual_result[0] is _OMNI_DUAL_VISUAL:
+                return visual_result[1], visual_result[2]
+            raise UnexpectedError(
+                "expected dual visual output (image+video) from a single visual yield",
+                action="Ensure processors return the module forward output for visual",
+            )
+        if has_image:
+            return visual_result, None
+        return None, visual_result
+
+    def _merge_visual_into_embeds(
+        self,
+        model: nn.Module,
+        *,
+        input_ids,
+        inputs_embeds,
+        visual_result,
+        has_image: bool,
+        has_video: bool,
+    ):
+        image_embeds, video_embeds = self._unpack_visual_pair(visual_result, has_image=has_image, has_video=has_video)
+        if image_embeds is not None:
+            image_embeds = image_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
+            image_mask, _, _ = model.get_placeholder_mask(
+                input_ids, inputs_embeds=inputs_embeds, image_features=image_embeds
+            )
+            inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
+        if video_embeds is not None:
+            video_embeds = video_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
+            _, video_mask, _ = model.get_placeholder_mask(
+                input_ids, inputs_embeds=inputs_embeds, video_features=video_embeds
+            )
+            inputs_embeds = inputs_embeds.masked_scatter(video_mask, video_embeds)
+        return inputs_embeds
+
     def generate_decoder_layer(self, model: nn.Module) -> Generator[Tuple[str, nn.Module], None, None]:
         """
         Generate Qwen2.5-Omni thinker decoder layers on-demand.
@@ -527,11 +595,11 @@ class Qwen25OmniThinkerModelAdapter(
             )
 
             yield layer_name, layer
-    
+
     def enable_kv_cache(self, model: nn.Module, need_kv_cache: bool) -> None:
         """
         Enable/disable KV cache.
-        
+
         For calibration, we typically don't need KV cache.
         """
         model.config.use_cache = need_kv_cache
@@ -540,13 +608,13 @@ class Qwen25OmniThinkerModelAdapter(
     def get_adapter_config_for_subgraph(self) -> List[AdapterConfig]:
         """
         Get adapter config for subgraph-based anti-outlier processing (iter_smooth).
-        
+
         Defines the subgraph structure for norm-linear, ov, and other fusions.
-        
+
         Includes both audio tower, vision encoder and text decoder layers.
         """
         adapter_config = []
-        
+
         audio_config = self.config.thinker_config.audio_config
         vision_config = self.config.thinker_config.vision_config
         text_config = self.config.thinker_config.text_config
@@ -557,18 +625,20 @@ class Qwen25OmniThinkerModelAdapter(
                 targets=[
                     f"audio_tower.layers.{layer_idx}.self_attn.q_proj",
                     f"audio_tower.layers.{layer_idx}.self_attn.k_proj",
-                    f"audio_tower.layers.{layer_idx}.self_attn.v_proj"
-                ]
+                    f"audio_tower.layers.{layer_idx}.self_attn.v_proj",
+                ],
             )
 
             # Skip OV mapping
 
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=audio_attn_norm_linear_mapping_config
-                ),
-            ])
+            adapter_config.extend(
+                [
+                    AdapterConfig(
+                        subgraph_type="norm-linear",
+                        mapping=audio_attn_norm_linear_mapping_config,
+                    ),
+                ]
+            )
 
         for layer_idx in range(vision_config.depth):
             # Norm-Linear: input_layernorm -> fused QKV
@@ -577,8 +647,8 @@ class Qwen25OmniThinkerModelAdapter(
                 targets=[
                     f"visual.blocks.{layer_idx}.attn.q",
                     f"visual.blocks.{layer_idx}.attn.k",
-                    f"visual.blocks.{layer_idx}.attn.v"
-                ]
+                    f"visual.blocks.{layer_idx}.attn.v",
+                ],
             )
 
             # Note: OV mapping is not applicable with fused QKV
@@ -589,30 +659,32 @@ class Qwen25OmniThinkerModelAdapter(
                 source=f"visual.blocks.{layer_idx}.norm2",
                 targets=[
                     f"visual.blocks.{layer_idx}.mlp.gate_proj",
-                    f"visual.blocks.{layer_idx}.mlp.up_proj"
-                ]
+                    f"visual.blocks.{layer_idx}.mlp.up_proj",
+                ],
             )
 
             visual_mlp_up_down_mapping_config = MappingConfig(
                 source=f"visual.blocks.{layer_idx}.mlp.up_proj",
-                targets=[f"visual.blocks.{layer_idx}.mlp.down_proj"]
+                targets=[f"visual.blocks.{layer_idx}.mlp.down_proj"],
             )
 
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=visual_attn_norm_linear_mapping_config
-                ),
-                # Skip OV mapping for fused QKV
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=visual_mlp_norm_linear_mapping_config
-                ),
-                AdapterConfig(
-                    subgraph_type="up-down",
-                    mapping=visual_mlp_up_down_mapping_config
-                ),
-            ])
+            adapter_config.extend(
+                [
+                    AdapterConfig(
+                        subgraph_type="norm-linear",
+                        mapping=visual_attn_norm_linear_mapping_config,
+                    ),
+                    # Skip OV mapping for fused QKV
+                    AdapterConfig(
+                        subgraph_type="norm-linear",
+                        mapping=visual_mlp_norm_linear_mapping_config,
+                    ),
+                    AdapterConfig(
+                        subgraph_type="up-down",
+                        mapping=visual_mlp_up_down_mapping_config,
+                    ),
+                ]
+            )
 
         for layer_idx in range(text_config.num_hidden_layers):
             text_attn_norm_linear_mapping_config = MappingConfig(
@@ -620,46 +692,48 @@ class Qwen25OmniThinkerModelAdapter(
                 targets=[
                     f"model.layers.{layer_idx}.self_attn.q_proj",
                     f"model.layers.{layer_idx}.self_attn.k_proj",
-                    f"model.layers.{layer_idx}.self_attn.v_proj"
-                ]
+                    f"model.layers.{layer_idx}.self_attn.v_proj",
+                ],
             )
-            
+
             # Note: OV mapping can cause accuracy degradation, so we skip it
 
             text_mlp_norm_linear_mapping_config = MappingConfig(
                 source=f"model.layers.{layer_idx}.post_attention_layernorm",
                 targets=[
                     f"model.layers.{layer_idx}.mlp.gate_proj",
-                    f"model.layers.{layer_idx}.mlp.up_proj"
-                ]
+                    f"model.layers.{layer_idx}.mlp.up_proj",
+                ],
             )
 
             text_mlp_up_down_mapping_config = MappingConfig(
                 source=f"model.layers.{layer_idx}.mlp.up_proj",
-                targets=[f"model.layers.{layer_idx}.mlp.down_proj"]
+                targets=[f"model.layers.{layer_idx}.mlp.down_proj"],
             )
 
-            adapter_config.extend([
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=text_attn_norm_linear_mapping_config
-                ),
-                AdapterConfig(
-                    subgraph_type="norm-linear",
-                    mapping=text_mlp_norm_linear_mapping_config
-                ),
-                AdapterConfig(
-                    subgraph_type="up-down",
-                    mapping=text_mlp_up_down_mapping_config
-                ),
-            ])
-        
+            adapter_config.extend(
+                [
+                    AdapterConfig(
+                        subgraph_type="norm-linear",
+                        mapping=text_attn_norm_linear_mapping_config,
+                    ),
+                    AdapterConfig(
+                        subgraph_type="norm-linear",
+                        mapping=text_mlp_norm_linear_mapping_config,
+                    ),
+                    AdapterConfig(subgraph_type="up-down", mapping=text_mlp_up_down_mapping_config),
+                ]
+            )
+
         return adapter_config
 
     def ascendv1_save_postprocess(self, model: nn.Module, save_directory: str) -> None:
         """为满足 vLLM Ascend 要求，在描述/索引与权重文件中为键名统一添加 thinker. 前缀。"""
         prefix = "thinker."
-        for name in ("quant_model_description.json", "quant_model_weights.safetensors.index.json"):
+        for name in (
+            "quant_model_description.json",
+            "quant_model_weights.safetensors.index.json",
+        ):
             path = os.path.join(save_directory, name)
             data = json_safe_load(path)
             target = data.get("weight_map") if data.get("weight_map") is not None else data
@@ -667,30 +741,30 @@ class Qwen25OmniThinkerModelAdapter(
         for path in glob.glob(os.path.join(save_directory, "*.safetensors")):
             with safe_open(path, framework="pt", device="cpu") as f:
                 save_file({f"{prefix}{k}": f.get_tensor(k) for k in f.keys()}, path)
-    
+
     @lru_cache(maxsize=1)
     def _get_weight_map(self) -> Dict[str, str]:
         """Get weight map from model.safetensors.index.json"""
         index_path = os.path.join(self.model_path, "model.safetensors.index.json")
         index_data = json_safe_load(index_path)
-        return index_data['weight_map']
+        return index_data["weight_map"]
 
     def _get_state_dict(self, module: nn.Module, prefix: str = "") -> Dict[str, torch.Tensor]:
         """
         Load state dict for a specific module from safetensors files.
-        
+
         Args:
             module: The module to load weights for
             prefix: Name prefix for the module in the full model
-        
+
         Returns:
             State dict for the module
         """
         weight_map = self._get_weight_map()
-        
+
         # Get all parameter names for this module
         param_names = [name for name, _ in module.named_parameters()]
-        
+
         # Group by safetensors file
         file_groups = defaultdict(list)
         for param_name in param_names:
@@ -698,26 +772,21 @@ class Qwen25OmniThinkerModelAdapter(
             if full_name in weight_map:
                 file_name = weight_map[full_name]
                 file_groups[file_name].append(param_name)
-        
+
         # Load weights file by file
         state_dict = {}
         for file_name, names in tqdm(file_groups.items(), desc=f"Loading {prefix}", leave=False):
             file_path = os.path.join(self.model_path, file_name)
-            file_path = get_valid_read_path(file_path, extensions='safetensors', size_max=MAX_READ_FILE_SIZE_32G)
-            
-            with safe_open(file_path, framework='pt', device='cpu') as f:
+            file_path = get_valid_read_path(file_path, extensions="safetensors", size_max=MAX_READ_FILE_SIZE_32G)
+
+            with safe_open(file_path, framework="pt", device="cpu") as f:
                 for param_name in names:
                     full_name = f"{prefix}.{param_name}" if prefix else param_name
                     state_dict[param_name] = f.get_tensor(full_name)
-        
+
         return state_dict
 
-    def _load_decoder_if_not_exist(
-        self,
-        model: nn.Module,
-        name: str,
-        idx: int
-    ) -> nn.Module:
+    def _load_decoder_if_not_exist(self, model: nn.Module, name: str, idx: int) -> nn.Module:
         """
         Load a specific Qwen2.5-Omni decoder layer from safetensors if not already loaded.
         """
@@ -739,8 +808,9 @@ class Qwen25OmniThinkerModelAdapter(
         # 2. 禁用 reset_parameters
         with patch.object(nn.Linear, "reset_parameters", lambda _self: None):
             from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import (
-                Qwen2_5OmniDecoderLayer
+                Qwen2_5OmniDecoderLayer,
             )
+
             # 3. 正确创建 Decoder
             decoder = Qwen2_5OmniDecoderLayer(
                 config=model.config.text_config,
@@ -751,10 +821,7 @@ class Qwen25OmniThinkerModelAdapter(
             # 注意：prefix 必须是 Omni 的真实权重路径
             weight_prefix = f"thinker.model.layers.{idx}"
 
-            state_dict = self._get_state_dict(
-                decoder,
-                prefix=weight_prefix
-            )
+            state_dict = self._get_state_dict(decoder, prefix=weight_prefix)
 
             # 5. load_state_dict
             decoder.load_state_dict(state_dict, strict=True)
@@ -768,8 +835,6 @@ class Qwen25OmniThinkerModelAdapter(
             else:
                 module_list[idx] = decoder
 
-            get_logger().info(
-                f"Decoder layer {idx} loaded successfully (Qwen2.5-Omni)"
-            )
+            get_logger().info(f"Decoder layer {idx} loaded successfully (Qwen2.5-Omni)")
 
         return decoder
