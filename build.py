@@ -105,7 +105,7 @@ class BuildManager:
         此处先以 --no-deps 安装 mindformers 再安装 requirements_all.txt，避免版本冲突。
         """
         self._execute_command(
-            ["pip", "install", "mindformers==1.3.2", "--no-deps"],
+            ["pip", "install", "mindformers==1.3.2"],
             cwd=self.project_root,
         )
         self._execute_command(
