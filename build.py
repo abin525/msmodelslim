@@ -101,7 +101,7 @@ class BuildManager:
     def _prepare_all_dependencies(self):
         """安装全量依赖（来源 requirements_all.txt，包含运行时 + 测试 + 子系统测试依赖）。"""
         self._execute_command(
-            ["pip", "install", "-r", str(self.project_root / "requirements_all.txt")],
+            ["pip", "install", "-r", str(self.project_root / "test" / "requirements_all.txt")],
             cwd=self.project_root,
         )
 
