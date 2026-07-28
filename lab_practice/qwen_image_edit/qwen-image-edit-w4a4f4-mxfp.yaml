@@ -6,12 +6,15 @@ metadata:
   verified_tags:
     Qwen-Image-Edit-2509:
       - - MindIE-SD
+        - Ascend_950
+      - - MindIE-SD
         - Atlas_350
   label:
     w_bit: 4
     a_bit: 4
     is_sparse: False
     fa_quant: True
+    fa_bit: 4
 
 default_w4a4_dynamic: &default_w4a4_dynamic
   act:

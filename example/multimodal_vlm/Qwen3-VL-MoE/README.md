@@ -11,8 +11,8 @@ Qwen3-VL-MoE 是阿里云 Qwen 团队推出的大规模多模态视觉语言 Mix
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](../../../docs/zh/install_guide/install_guide.md)。
-- 注意：由于高版本transformers的特殊性，PyTorch及torch_npu需要配置安装为2.7.1版本
+- 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../../../docs/zh/install_guide/install_guide.md)》。
+- 注意：由于高版本transformers的特殊性，PyTorch及TorchNPU需要配置安装为2.7.1版本
 - 针对 Qwen3-VL-MoE，transformers 版本需要 4.57.1：
 
   ```bash
@@ -30,9 +30,9 @@ Qwen3-VL-MoE 是阿里云 Qwen 团队推出的大规模多模态视觉语言 Mix
 | 模型 | 原始浮点权重 | 量化方式 | 推理框架支持情况 | 量化命令 |
 |------|-------------|---------|----------------|---------|
 | Qwen3-VL-235B-A22B | [Qwen3-VL-235B-A22B](https://huggingface.co/Qwen/Qwen3-VL-235B-A22B-Instruct/tree/main) | W8A8 混合量化 | MindIE 待支持<br>vLLM Ascend 支持中 | [W8A8 混合量化](#qwen3-vl-moe-w8a8-混合量化) |
-| Qwen3-VL-235B-A22B / Qwen3-VL-30B-A3B | [Qwen3-VL-235B-A22B](https://huggingface.co/Qwen/Qwen3-VL-235B-A22B-Instruct/tree/main) / [Qwen3-VL-30B-A3B](https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct/tree/main) | W8A8 + MXFP8 静态量化 | MindIE 待支持<br>vLLM Ascend 支持中 | [W8A8 + MXFP8 静态量化](#qwen3-vl-moe-w8a8-mxfp8) |
+| Qwen3-VL-30B-A3B | [Qwen3-VL-30B-A3B](https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct/tree/main) | W8A8 混合量化 | MindIE 待支持<br>vLLM Ascend 支持中 | [W8A8 混合量化](#qwen3-vl-moe-30b-A3b-w8a8-mxfp8) |
 
-注：[Qwen3-VL-30B-A3B](https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct/tree/main) 尚未验证过量化精度，用户可根据实际需求进行配置尝试，但量化效果和功能稳定性无法得到官方保证。
+注：[Qwen3-VL-30B-A3B](https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct/tree/main) 的 W8A8 混合量化尚未验证过量化精度，用户可根据实际需求进行配置尝试，但量化效果和功能稳定性无法得到官方保证。
 
 **说明：**
 
@@ -65,7 +65,7 @@ Qwen3-VL-MoE 是阿里云 Qwen 团队推出的大规模多模态视觉语言 Mix
 ### 逐层量化
 
 - **内存优化**: 支持逐层加载、量化、offload 的流程，显著降低显存占用
-- **单卡支持**: 结合逐层量化特性，可在 Atlas 800I A2 (64G) 设备上完成大模型量化
+- **单卡支持**: 结合逐层量化特性，由于模型量化对显存要求较高，请确保在单卡显存不低于64G的环境下执行。
 
 ## 生成量化权重
 
@@ -73,7 +73,7 @@ Qwen3-VL-MoE 是阿里云 Qwen 团队推出的大规模多模态视觉语言 Mix
 
 ### <span id="qwen3-vl-moe-w8a8-混合量化">Qwen3-VL-235B-A22B W8A8 混合量化</span>
 
-该模型的量化已经集成至《一键量化》文档中的"[参数说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#42-参数说明)"章节内容，具体量化命令参考如下：
+该模型的量化已经集成至《一键量化》文档中的"[参数说明](../../../docs/zh/user_guide/usage_quick_quantization.md#32-参数说明)"章节内容，具体量化命令参考如下：
 
 ```shell
 msmodelslim quant \
@@ -85,9 +85,9 @@ msmodelslim quant \
     --trust_remote_code True
 ```
 
-### <span id="qwen3-vl-moe-w8a8-mxfp8">Qwen3-VL-MoE W8A8 + MXFP8 静态量化</span>
+Qwen3-VL-235B-A22B W8A8 MXFP8 混合量化：
 
-该模型的量化已经集成至《一键量化》文档中的"[参数说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#42-参数说明)"章节内容，具体量化命令参考如下：
+该量化已经集成至《一键量化》文档中的"[参数说明](../../../docs/zh/user_guide/usage_quick_quantization.md#32-参数说明)"章节内容，具体量化命令参考如下：
 
 ```shell
 msmodelslim quant \
@@ -96,7 +96,22 @@ msmodelslim quant \
     --device npu \
     --model_type Qwen3-VL-235B-A22B \
     --quant_type w8a8 \
-    --tag vLLM_Ascend Atlas_350 \
+    --tag vLLM_Ascend Ascend_950 \
+    --trust_remote_code True
+```
+
+### <span id="qwen3-vl-moe-30b-A3b-w8a8-mxfp8">Qwen3-VL-30B-A3B W8A8 混合量化</span>
+
+ 该量化已经集成至《一键量化》文档中的"[参数说明](../../../docs/zh/user_guide/usage_quick_quantization.md#32-参数说明)"章节内容，具体量化命令参考如下：
+
+```shell
+msmodelslim quant \
+    --model_path /path/to/qwen3_vl_moe_float_weights \
+    --save_path /path/to/qwen3_vl_moe_quantized_weights \
+    --device npu \
+    --model_type Qwen3-VL-30B-A3B \
+    --quant_type w8a8 \
+    --tag vLLM_Ascend Ascend_950 \
     --trust_remote_code True
 ```
 
@@ -116,9 +131,9 @@ msmodelslim quant \
 **A**: 有以下几种方式：
 
 1. 使用 `lab_calib/calibImages/` 目录，并统一自定义所有图像的文本prompt：通过yaml配置文件中default_text字段配置文本prompt；
-2. 使用 `lab_calib/calibImages/` 目录，并自定义每个图像的文本prompt：在图像目录添加一个JSON/JSONL文件，具体示例可参考[dataset - 校准数据路径配置](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#dataset---校准数据路径配置)；
+2. 使用 `lab_calib/calibImages/` 目录，并自定义每个图像的文本prompt：在图像目录添加一个JSON/JSONL文件，具体示例可参考[dataset - 校准数据路径配置](../../../docs/zh/user_guide/usage_quick_quantization.md#dataset---校准数据路径配置)；
 3. 使用自定义图像目录，并统一自定义所有图像的文本prompt：在yaml配置文件中修改 `dataset` 字段为自定义图像目录，并通过yaml配置文件中default_text字段配置文本prompt；
-4. 使用自定义图像目录，并自定义每个图像的文本prompt：在yaml配置文件中修改 `dataset` 字段为自定义图像目录，在图像目录添加一个JSON/JSONL文件，具体示例可参考[dataset - 校准数据路径配置](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#dataset---校准数据路径配置)。
+4. 使用自定义图像目录，并自定义每个图像的文本prompt：在yaml配置文件中修改 `dataset` 字段为自定义图像目录，在图像目录添加一个JSON/JSONL文件，具体示例可参考[dataset - 校准数据路径配置](../../../docs/zh/user_guide/usage_quick_quantization.md#dataset---校准数据路径配置)。
 
 建议使用与实际应用场景相似的图像作为校准集，数量一般不超过30张。
 
@@ -126,9 +141,9 @@ msmodelslim quant \
 
 ### 相关资源
 
-- [multimodal_vlm_modelslim_v1 配置详解](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#62-modelslim_v1-配置详解)
-- [一键量化配置协议说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#6-量化配置协议详解)
-- [逐层量化特性说明](../../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md#51-逐层量化及分布式逐层量化)
-- [QuaRot 算法说明](../../../docs/zh/user_guide/quantization_algorithms/outlier_suppression_algorithms/quarot.md)
-- [Iterative Smooth 算法说明](../../../docs/zh/user_guide/quantization_algorithms/outlier_suppression_algorithms/iterative_smooth.md)
-- [LinearQuantProcess 线性层量化处理器说明](../../../docs/zh/user_guide/quantization_algorithms/quantization_algorithms/linear_quant.md)
+- [multimodal_vlm_modelslim_v1 配置详解](../../../docs/zh/user_guide/usage_quick_quantization.md#54-multimodal_vlm_modelslim_v1-配置详解)
+- [一键量化配置协议说明](../../../docs/zh/user_guide/usage_quick_quantization.md#5-量化配置协议详解)
+- [逐层量化特性说明](../../../docs/zh/user_guide/usage_quick_quantization.md#41-逐层量化及分布式逐层量化)
+- [QuaRot 算法说明](../../../docs/zh/knowledge_base/quantization_algorithms/quarot/quarot.md)
+- [Iterative Smooth 算法说明](../../../docs/zh/knowledge_base/quantization_algorithms/iterative_smooth/iterative_smooth.md)
+- [LinearQuantProcess 线性层量化处理器说明](../../../docs/zh/knowledge_base/quantization_algorithms/linear_quant/linear_quant.md)

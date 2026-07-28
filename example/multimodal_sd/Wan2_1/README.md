@@ -10,7 +10,7 @@ Wan2.1是阿里巴巴发布的一套全面且开放的视频基础模型，它�
 
 ## 使用前准备
 
-- 安装 msModelSlim 工具，详情请参见[《msModelSlim工具安装指南》](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/install_guide/install_guide/)。
+- 安装 msModelSlim 工具，详情请参见《[msModelSlim工具安装指南](../../../docs/zh/install_guide/install_guide.md)》。
 
 ## 支持的模型版本与量化策略
 
@@ -38,7 +38,7 @@ Wan2.1模型基于Transformer架构，msmodelslim支持对其中Transformer部�
 ### 量化特性
 
 - **逐层量化**: 支持逐层处理，大幅降低内存占用
-- **单卡量化**: 结合逐层量化特性，可实现在Atlas 800I/800T A2(64G)设备上的单卡量化
+- **单卡量化**: 由于模型量化对显存要求较高，请确保在单卡显存不低于64G的环境下执行。
 - **动态激活值量化**: 激活值使用per_token量化范围，提高精度
 
 ## 量化命令
@@ -97,7 +97,7 @@ msmodelslim quant \
 
 ### 一键量化命令参数说明
 
-一键量化参数基本说明可参考：[一键量化参数说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/user_guide/feature_guide/quick_quantization_v1/usage/#42-%E5%8F%82%E6%95%B0%E8%AF%B4%E6%98%8E)
+一键量化参数基本说明可参考：[一键量化参数说明](../../../docs/zh/user_guide/usage_quick_quantization.md#32-参数说明)。
 
 针对Wan2.1模型，有不同的限制：
 
@@ -212,5 +212,5 @@ export ENABLE_ROPE_BF16=1
 ### 相关资源
 
 - [Wan2.1模型仓库](https://modelers.cn/models/MindIE/Wan2.1)
-- [一键量化配置协议说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/user_guide/feature_guide/quick_quantization_v1/usage/#6-%E9%87%8F%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8D%8F%E8%AE%AE%E8%AF%A6%E8%A7%A3)
-- [逐层量化特性说明](https://msmodelslim.readthedocs.io/zh-cn/latest/zh/user_guide/feature_guide/quick_quantization_v1/usage/#51-%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96%E5%8F%8A%E5%88%86%E5%B8%83%E5%BC%8F%E9%80%90%E5%B1%82%E9%87%8F%E5%8C%96)
+- [一键量化配置协议说明](../../../docs/zh/user_guide/usage_quick_quantization.md#5-量化配置协议详解)
+- [逐层量化特性说明](../../../docs/zh/user_guide/usage_quick_quantization.md#41-逐层量化及分布式逐层量化)

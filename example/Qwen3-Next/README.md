@@ -10,10 +10,6 @@
 - 需要安装 transformers 4.57.1：
     - pip install transformers==4.57.1
 
-## 昇腾AI处理器支持情况
-
-- 支持Atlas A2训练、推理产品，Atlas A3训练、推理产品
-
 ## 支持的模型版本与量化策略
 
 | 模型系列 | 模型版本 | HuggingFace链接                                                 | W8A8 | W8A16 | W4A8 | W4A16 | W4A4  | 稀疏量化 | KV Cache | Attention | 量化命令                                          |
@@ -36,7 +32,7 @@
 
 ##### <span id="qwen3-next-80b-a3b-instruct-w8a8量">Qwen3-Next-80B-A3B-Instruct W8A8量化</span>
 
-该模型的量化已经集成至[一键量化](../../docs/zh/user_guide/feature_guide/quick_quantization_v1/usage.md)。
+该模型的量化已经集成至[一键量化](../../docs/zh/user_guide/usage_quick_quantization.md)。
 
   ```shell
   msmodelslim quant --model_path ${MODEL_PATH} --save_path ${SAVE_PATH} --device npu --model_type Qwen3-Next-80B-A3B-Instruct --quant_type w8a8 --trust_remote_code True
