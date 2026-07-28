@@ -22,6 +22,42 @@ from msmodelslim.utils.logging import get_logger
 
 _PATCHED_MODULES = set()
 
+# Match both legacy modeling_kimi and current modeling_kimi_linear module names.
+_KIMI_TEXT_MODELING_SUFFIXES = ("modeling_kimi_linear", "modeling_kimi")
+
+
+def _is_kimi_text_modeling_name(name: str) -> bool:
+    """True if ``name`` is (or ends with) a known Kimi text modeling module."""
+    if not name:
+        return False
+    leaf = name.rsplit(".", 1)[-1]
+    return leaf in _KIMI_TEXT_MODELING_SUFFIXES
+
+
+def _reject_torch_ops_proxy(mod: Any) -> bool:
+    """``torch.ops`` returns truthy objects for arbitrary attribute names."""
+    name = getattr(mod, "__name__", "") or ""
+    return name.startswith("torch.ops") or name.startswith("torch._ops") or name in (
+        "torch.ops",
+        "torch._ops",
+    )
+
+
+def _is_kda_modeling_module(mod: Any) -> bool:
+    """True for a real Kimi text modeling module that exposes KDA ops."""
+    if mod is None or _reject_torch_ops_proxy(mod):
+        return False
+    chunk = getattr(mod, "chunk_kda", None)
+    fused = getattr(mod, "fused_recurrent_kda", None)
+    if not callable(chunk) or not callable(fused):
+        return False
+    # Prefer modules that look like Kimi text modeling (class or module name).
+    name = getattr(mod, "__name__", "") or ""
+    if _is_kimi_text_modeling_name(name):
+        return True
+    delta = getattr(mod, "KimiDeltaAttention", None)
+    return isinstance(delta, type)
+
 
 def _run_naive_kda(
     *,
@@ -109,25 +145,38 @@ def _resolve_modeling_module(model: Optional[torch.nn.Module] = None) -> Any:
     if model is not None:
         for module in model.modules():
             mod = inspect.getmodule(type(module))
-            if mod is not None and hasattr(mod, "chunk_kda"):
+            if _is_kda_modeling_module(mod):
                 return mod
         language_model = getattr(model, "language_model", None)
         if language_model is not None:
             mod = inspect.getmodule(type(language_model))
-            if mod is not None:
+            if _is_kda_modeling_module(mod):
                 return mod
 
+    # Prefer explicit module-name matches (legacy + current).
     for name, mod in list(sys.modules.items()):
-        if name.endswith("modeling_kimi") and hasattr(mod, "chunk_kda"):
+        if mod is None:
+            continue
+        if _is_kimi_text_modeling_name(name) and _is_kda_modeling_module(mod):
+            return mod
+
+    # Fallback: any imported module that looks like Kimi text modeling + KDA.
+    for _name, mod in list(sys.modules.items()):
+        if _is_kda_modeling_module(mod):
             return mod
     return None
 
 
 def apply_kimi_k3_runtime_patches(model: Optional[torch.nn.Module] = None) -> None:
-    """Patch imported ``modeling_kimi`` KDA ops for Ascend NPU."""
+    """Patch imported Kimi text-modeling KDA ops for Ascend NPU.
+
+    Works with both ``modeling_kimi`` (legacy) and ``modeling_kimi_linear`` (current).
+    """
     modeling = _resolve_modeling_module(model)
     if modeling is None:
-        get_logger().warning("Kimi-K3 runtime patches skipped; modeling_kimi not found.")
+        get_logger().warning(
+            "Kimi-K3 runtime patches skipped; modeling_kimi / modeling_kimi_linear not found."
+        )
         return
 
     mod_id = id(modeling)
