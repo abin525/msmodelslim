@@ -83,6 +83,7 @@ def _run_multi_card_scenario(
         global_lock=global_lock,
         global_memory_used=global_memory_used,
         global_disk_used=global_disk_used,
+        device_indices=DEVICE_INDICES,
     )
     server_address = server_ctx.server_address
 

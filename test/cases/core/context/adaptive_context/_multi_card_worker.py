@@ -54,8 +54,12 @@ def distributed_worker(
             global_lock=global_lock,
             global_memory_used=global_memory_used,
             global_disk_used=global_disk_used,
+            device_indices=device_indices,
         )
-        print("[rank%d] ctx created (client mode)" % rank, flush=True)
+        from msmodelslim.core.context.adaptive_context.capacity_monitor import DEVICE_TIER
+        _bound = ctx._tiers[DEVICE_TIER].device
+        print("[rank%d] ctx created (client mode), device bound=%s (expected npu:%d)" % (
+            rank, _bound, device_indices[rank]), flush=True)
 
         tiers_used = set()
         error = None

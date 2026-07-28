@@ -30,7 +30,7 @@ adaptive_context.context
 - 分布式上下文复用 :class:`AdaptiveManager`（Peercred IPC）。
 """
 
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 from msmodelslim.core.context.base import BaseContext
 from msmodelslim.core.context.interface import IContext, IContextFactory, INamespace
@@ -163,6 +163,7 @@ class AdaptiveSharedContext(AdaptiveContext):
         global_lock: Any = None,
         global_memory_used: Any = None,
         global_disk_used: Any = None,
+        device_indices: Optional[List[int]] = None,
     ) -> None:
         from .manager import AdaptiveManager
         BaseContext.__init__(self, enable_debug=enable_debug)
@@ -177,6 +178,9 @@ class AdaptiveSharedContext(AdaptiveContext):
         self._global_lock = global_lock
         self._global_memory_used = global_memory_used
         self._global_disk_used = global_disk_used
+        # 非连续卡映射（如屏蔽故障卡用 [0,2,3]）：rank i 实际用 device_indices[i] 号卡。
+        # 不传时退回 rank i ↔ npu:i 的连续假设（既有行为）。
+        self._device_indices = device_indices
         # 本地完整三级后端（device 绑本 rank 的 NPU）
         self._tiers = build_tiers(self._config, save_path,
                                   device=self._resolve_local_npu_device())
@@ -185,16 +189,6 @@ class AdaptiveSharedContext(AdaptiveContext):
             global_memory_used=global_memory_used,
             global_disk_used=global_disk_used,
         )
-        self._rank = self._resolve_rank()
-
-    def _resolve_rank(self) -> int:
-        try:
-            import torch.distributed as dist
-            if dist.is_initialized():
-                return dist.get_rank()
-        except Exception:  # pylint: disable=broad-except
-            pass
-        return 0
 
     @property
     def server_address(self) -> str:
@@ -202,11 +196,21 @@ class AdaptiveSharedContext(AdaptiveContext):
         return self._manager.address
 
     def _resolve_local_npu_device(self) -> str:
-        """返回本 rank 的 NPU 设备号；分布式初始化后按 rank 取卡，否则取配置默认。"""
+        """返回本 rank 的 NPU 设备号。
+
+        分布式初始化后：
+        - 传了 device_indices（如 [0,2,3]）→ 用 device_indices[rank] 取实际卡
+          （支持非连续映射，可屏蔽故障卡）
+        - 未传 → 退回 rank i ↔ npu:i 的连续假设（既有行为）
+        否则取配置默认。
+        """
         try:
             import torch.distributed as dist
             if dist.is_initialized():
-                return "npu:%d" % dist.get_rank()
+                rank = dist.get_rank()
+                if self._device_indices is not None and rank < len(self._device_indices):
+                    return "npu:%d" % self._device_indices[rank]
+                return "npu:%d" % rank
         except Exception:  # pylint: disable=broad-except
             pass
         return self._config.resolve_npu_device()
@@ -267,7 +271,6 @@ class AdaptiveSharedContext(AdaptiveContext):
             global_memory_used=self._global_memory_used,
             global_disk_used=self._global_disk_used,
         )
-        self._rank = self._resolve_rank()
 
     def __del__(self):
         try:
