@@ -34,3 +34,4 @@ from .cache_store import TieredCacheStore, DebugTieredStore
 from .namespace import AdaptiveNamespace
 from .context import AdaptiveContext, AdaptiveSharedContext, AdaptiveContextFactory, build_tiers
 from .config_loader import load_adaptive_config, AdaptiveConfig
+from msmodelslim.utils.exception import ContextCapacityError
