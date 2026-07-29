@@ -85,7 +85,7 @@ class FlatQuantProcessorConfig(AutoProcessorConfig):
 
     epochs: int = Field(default=15, init=False, description="校准训练的总轮数")
     nsamples: Optional[int] = Field(default=40, init=False, description="用于校准的样本数量")
-    cali_bsz: int = Field(default=4, init=False, description="校准阶段的批次大小")
+    cali_bsz: int = Field(default=4, init=True, description="校准阶段的批次大小")
     flat_lr: float = Field(default=8e-3, init=False, description="FlatQuant 量化训练的学习率")
     add_diag: bool = Field(default=True, init=False, description="是否启用对角缩放矩阵，用于全局缩放")
     lwc: bool = Field(default=True, init=False, description="是否启用权重校准（训练权重量化参数）")

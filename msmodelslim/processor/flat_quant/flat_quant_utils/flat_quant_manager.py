@@ -69,10 +69,12 @@ class FlatQuantLayerManager:
         pairs_dict = self._structure_pair_map
         self._layer_pairs_list = []
         support_structure_pairs = StructurePair.support_structure_pairs
-        num = max([len(pairs_dict[pair_type.__name__]) for pair_type in support_structure_pairs])
+        # 并非所有模块都包含全部结构对类型（例如多模态模型的视觉编码器、embedding/lm_head
+        # 等非解码层没有任何结构对），此时应跳过而非抛出 KeyError，使 FlatQuant 对这些层成为 no-op。
+        num = max([len(pairs_dict.get(pair_type.__name__, [])) for pair_type in support_structure_pairs])
         for i in range(num):
             for pair_type in support_structure_pairs:
-                if i < len(pairs_dict[pair_type.__name__]):
+                if i < len(pairs_dict.get(pair_type.__name__, [])):
                     self._layer_pairs_list.append(pairs_dict[pair_type.__name__][i])
         
     def wrap_linear(self, device: Union[str, torch.device] = None) -> None:
