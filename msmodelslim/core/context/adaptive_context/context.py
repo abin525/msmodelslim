@@ -209,7 +209,7 @@ class AdaptiveSharedContext(AdaptiveContext):
                     return "npu:%d" % self._device_indices[rank]
                 return "npu:%d" % rank
         except Exception:  # pylint: disable=broad-except
-            pass
+            logger.debug("resolve local npu device failed, fallback to config default", exc_info=True)
         return self._config.resolve_npu_device()
 
     def _make_namespace(self) -> AdaptiveNamespace:
@@ -272,5 +272,5 @@ class AdaptiveSharedContext(AdaptiveContext):
     def __del__(self):
         try:
             self.shutdown()
-        except Exception:
+        except Exception:  # nosec B110 - 析构期吞异常避免抛出
             pass

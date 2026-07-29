@@ -32,7 +32,7 @@ adaptive_context.storage_tier
 """
 
 import os
-import pickle
+import pickle  # nosec B403 - 缓存非张量对象序列化/反序列化，数据为本组件自写入
 import hashlib
 import threading
 from abc import ABC, abstractmethod

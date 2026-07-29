@@ -36,7 +36,7 @@ adaptive_context.capacity_monitor
 ``acquire``/``release`` 仅用于补充记账（如读时提升时的中间态）。
 """
 
-import pickle
+import pickle  # nosec B403 - 仅估算非张量对象大小
 import threading
 from typing import Any, Dict, Optional
 
