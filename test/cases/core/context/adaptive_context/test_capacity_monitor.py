@@ -89,6 +89,8 @@ class TestNotifySpill:
         # msmodelslim logger propagate=False，caplog 默认挂载在 root，需直接挂载到目标 logger
         target_logger = logging.getLogger("msmodelslim.core.context.adaptive_context")
         target_logger.addHandler(caplog.handler)
+        old_propagate = target_logger.propagate
+        target_logger.propagate = False
         try:
             with caplog.at_level(logging.WARNING, logger="msmodelslim.core.context.adaptive_context"):
                 monitor.notify_spill(DEVICE_TIER)
@@ -98,6 +100,7 @@ class TestNotifySpill:
             assert len(spill_msgs) == 1
         finally:
             target_logger.removeHandler(caplog.handler)
+            target_logger.propagate = old_propagate
 
     def test_memory_spill_warns_once(self, tmp_disk_dir, caplog):
         """场景：memory→disk 下放。预期：首次告警、二次不告警。"""
@@ -105,6 +108,8 @@ class TestNotifySpill:
         monitor = CapacityMonitor(tiers)
         target_logger = logging.getLogger("msmodelslim.core.context.adaptive_context")
         target_logger.addHandler(caplog.handler)
+        old_propagate = target_logger.propagate
+        target_logger.propagate = False
         try:
             with caplog.at_level(logging.WARNING, logger="msmodelslim.core.context.adaptive_context"):
                 monitor.notify_spill(MEMORY_TIER)
@@ -114,6 +119,7 @@ class TestNotifySpill:
             assert len(spill_msgs) == 1
         finally:
             target_logger.removeHandler(caplog.handler)
+            target_logger.propagate = old_propagate
 
 
 class TestBestAvailableTier:

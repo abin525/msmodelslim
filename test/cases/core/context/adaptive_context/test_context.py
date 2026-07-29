@@ -33,6 +33,7 @@ def _cfg(tmp_disk_dir, **kw):
         disk_capacity_limit=10 * 1024 * 1024,
         disk_cache_dir=tmp_disk_dir,
         state_promote_on_read=True,
+        npu_device="cpu",
     )
     base.update(kw)
     return AdaptiveConfig(**base)
@@ -70,7 +71,7 @@ class TestAdaptiveContext:
     @npu_required
     def test_npu_tensor_placement(self, tmp_disk_dir):
         """场景：NPU 张量写入。预期：放 device。"""
-        ctx = AdaptiveContext(config=_cfg(tmp_disk_dir, device_capacity_limit=10 * 1024 * 1024))
+        ctx = AdaptiveContext(config=_cfg(tmp_disk_dir, device_capacity_limit=10 * 1024 * 1024, npu_device="npu:0"))
         ctx["l"].state["npu"] = torch.randn(50, 50, dtype=torch.float32).npu()
         assert ctx["l"].state._index["npu"][0] == DEVICE_TIER
         back = ctx["l"].state["npu"]
