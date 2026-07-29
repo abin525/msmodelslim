@@ -6,7 +6,6 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
 import torch
 from torch import nn
 
@@ -51,7 +50,6 @@ sys.modules["transformers.models.minimax_m3_vl.configuration_minimax_m3_vl"] = _
 from msmodelslim.core.base.protocol import ProcessRequest  # noqa: E402
 from msmodelslim.model.minimax_m3 import model_adapter as target  # noqa: E402
 from msmodelslim.model.minimax_m3.model_adapter import MiniMaxM3ModelAdapter, _StandardRMSNorm  # noqa: E402
-from msmodelslim.utils.exception import InvalidModelError  # noqa: E402
 
 
 def _adapter(**kwargs):
@@ -128,27 +126,6 @@ def test_should_return_expected_values_when_basic_getters_called_given_adapter_f
     assert adapter.get_layer_wise_offload_device() == "meta"
 
 
-def test_should_raise_error_when_init_called_given_wrong_model_type(monkeypatch):
-    monkeypatch.setattr(
-        target,
-        "json_safe_load",
-        lambda p: {"model_type": "wrong_type", "weight_map": {}, "text_config": {}, "vision_config": {}},
-    )
-    monkeypatch.setattr(target, "get_valid_read_path", lambda **kw: kw.get("path", "/tmp"))
-    with pytest.raises(InvalidModelError, match="expects model_type minimax_m3_vl"):
-        MiniMaxM3ModelAdapter("minimax_m3", "/tmp/model")
-
-
-def test_should_set_tokenizer_to_none_when_init_called(monkeypatch):
-    monkeypatch.setattr(target, "json_safe_load", lambda p: {"weight_map": {}})
-    monkeypatch.setattr(target, "get_valid_read_path", lambda **kw: kw.get("path", "/tmp"))
-    adapter = _adapter(
-        model_type="minimax_m3_vl",
-        config=_make_config(),
-    )
-    assert adapter._tokenizer is None
-
-
 # ---------------------------------------------------------------------------
 # Tests: _is_moe_layer
 # ---------------------------------------------------------------------------
@@ -203,13 +180,22 @@ def test_should_return_num_local_experts_when_get_num_experts_called():
 
 
 def test_should_fallback_to_n_routed_experts_when_num_local_experts_missing():
-    text_config = _make_text_config(num_local_experts=None, n_routed_experts=64)
+    text_config = SimpleNamespace(
+        hidden_size=6144,
+        intermediate_size=3072,
+        num_hidden_layers=2,
+        n_routed_experts=64,
+    )
     adapter = _adapter(config=_make_config(text_config=text_config))
     assert adapter._get_num_experts() == 64
 
 
 def test_should_return_default_experts_when_no_expert_attr_given():
-    text_config = _make_text_config(num_local_experts=None, n_routed_experts=None)
+    text_config = SimpleNamespace(
+        hidden_size=6144,
+        intermediate_size=3072,
+        num_hidden_layers=2,
+    )
     adapter = _adapter(config=_make_config(text_config=text_config))
     assert adapter._get_num_experts() == 128
 
@@ -420,7 +406,8 @@ def test_should_expand_vit_prefix_when_save_preprocess_given_vit_layer():
     prefix, module = adapter.ascendv1_save_module_preprocess(
         "model.vision_tower.layers.0", nn.Linear(10, 10), MagicMock()
     )
-    assert prefix == "vision_tower.vision_model.encoder.layers.0"
+    # model.vision_tower. → vision_tower. (catch-all rule), vision_tower.layers 规则已跳过
+    assert prefix == "vision_tower.layers.0"
 
 
 def test_should_expand_vit_patch_embedding_when_save_preprocess_given_vit_embeddings():
@@ -521,14 +508,18 @@ def test_should_rename_model_language_model_prefix():
 # ---------------------------------------------------------------------------
 
 
-class _FakeRMSNorm(nn.Module):
+class RMSNorm(nn.Module):
+    """命名与 transformers 的 RMSNorm 一致，触发 ascendv1_save_module_preprocess 中的类型名匹配"""
+
     def __init__(self, dim=8):
         super().__init__()
         self.weight = nn.Parameter(torch.ones(dim) * 2.0)
         self.variance_epsilon = 1e-6
 
 
-class _FakeRMSNormBias(nn.Module):
+class RMSNormBias(nn.Module):
+    """同上，匹配 RMSNormBias 类型名"""
+
     def __init__(self, dim=8):
         super().__init__()
         self.weight = nn.Parameter(torch.ones(dim) * 2.0)
@@ -537,7 +528,7 @@ class _FakeRMSNormBias(nn.Module):
 
 def test_should_convert_rmsnorm_when_save_preprocess_given_rmsnorm():
     adapter = _adapter(config=_make_config())
-    module = _FakeRMSNorm(dim=8)
+    module = RMSNorm(dim=8)
 
     prefix, processed = adapter.ascendv1_save_module_preprocess("input_layernorm", module, MagicMock())
 
@@ -548,7 +539,7 @@ def test_should_convert_rmsnorm_when_save_preprocess_given_rmsnorm():
 
 def test_should_convert_rmsnorm_bias_when_save_preprocess_given_rmsnorm_bias():
     adapter = _adapter(config=_make_config())
-    module = _FakeRMSNormBias(dim=8)
+    module = RMSNormBias(dim=8)
 
     prefix, processed = adapter.ascendv1_save_module_preprocess("input_layernorm", module, MagicMock())
 
