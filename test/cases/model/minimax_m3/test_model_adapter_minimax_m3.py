@@ -2,6 +2,7 @@
 # -*- coding: UTF-8 -*-
 
 import os
+import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -9,10 +10,48 @@ import pytest
 import torch
 from torch import nn
 
-from msmodelslim.core.base.protocol import ProcessRequest
-from msmodelslim.model.minimax_m3 import model_adapter as target
-from msmodelslim.model.minimax_m3.model_adapter import MiniMaxM3ModelAdapter, _StandardRMSNorm
-from msmodelslim.utils.exception import InvalidModelError
+
+# Mock transformers.models.minimax_m3_vl before importing model_adapter
+# (UT 环境 transformers 版本较低，不包含该子模块)
+class _MockMiniMaxM3VLDecoderLayer:
+    pass
+
+
+class _MockMiniMaxM3VLDenseMLP:
+    pass
+
+
+class _MockMiniMaxM3VLRMSNorm:
+    pass
+
+
+class _MockMiniMaxM3VLSparseMoeBlock:
+    pass
+
+
+class _MockMiniMaxM3VLVisionConfig:
+    pass
+
+
+class _MockMiniMaxM3VLTextConfig:
+    pass
+
+
+_mock_vl = MagicMock()
+_mock_vl.modeling_minimax_m3_vl.MiniMaxM3VLDecoderLayer = _MockMiniMaxM3VLDecoderLayer
+_mock_vl.modeling_minimax_m3_vl.MiniMaxM3VLDenseMLP = _MockMiniMaxM3VLDenseMLP
+_mock_vl.modeling_minimax_m3_vl.MiniMaxM3VLRMSNorm = _MockMiniMaxM3VLRMSNorm
+_mock_vl.modeling_minimax_m3_vl.MiniMaxM3VLSparseMoeBlock = _MockMiniMaxM3VLSparseMoeBlock
+_mock_vl.configuration_minimax_m3_vl.MiniMaxM3VLVisionConfig = _MockMiniMaxM3VLVisionConfig
+_mock_vl.configuration_minimax_m3_vl.MiniMaxM3VLTextConfig = _MockMiniMaxM3VLTextConfig
+sys.modules["transformers.models.minimax_m3_vl"] = _mock_vl
+sys.modules["transformers.models.minimax_m3_vl.modeling_minimax_m3_vl"] = _mock_vl.modeling_minimax_m3_vl
+sys.modules["transformers.models.minimax_m3_vl.configuration_minimax_m3_vl"] = _mock_vl.configuration_minimax_m3_vl
+
+from msmodelslim.core.base.protocol import ProcessRequest  # noqa: E402
+from msmodelslim.model.minimax_m3 import model_adapter as target  # noqa: E402
+from msmodelslim.model.minimax_m3.model_adapter import MiniMaxM3ModelAdapter, _StandardRMSNorm  # noqa: E402
+from msmodelslim.utils.exception import InvalidModelError  # noqa: E402
 
 
 def _adapter(**kwargs):
