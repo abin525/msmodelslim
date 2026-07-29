@@ -22,9 +22,10 @@ class _MockMiniMaxM3VLDenseMLP:
         pass
 
 
-class _MockMiniMaxM3VLRMSNorm:
+class _MockMiniMaxM3VLRMSNorm(nn.Module):
     def __init__(self, *args, **kwargs):
-        pass
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(1))
 
 
 class _MockMiniMaxM3VLSparseMoeBlock:
