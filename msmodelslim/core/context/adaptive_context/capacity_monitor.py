@@ -62,8 +62,7 @@ class CapacityMonitor:
         global_disk_used: 可选的全局 disk 用量计数器（同上）。
     """
 
-    def __init__(self, tiers: Dict[str, Any], global_memory_used: Any = None,
-                 global_disk_used: Any = None):
+    def __init__(self, tiers: Dict[str, Any], global_memory_used: Any = None, global_disk_used: Any = None):
         self._tiers = tiers
         self._lock = threading.Lock()
         self._warned = {DEVICE_TIER: False, MEMORY_TIER: False}
@@ -112,7 +111,7 @@ class CapacityMonitor:
         if self._remaining(DISK_TIER) >= size:
             self.notify_spill(MEMORY_TIER)
             return DISK_TIER
-        self._raise_exhausted(size)
+        raise self._build_exhausted_error(size)
 
     def _select_tensor(self, size: int, write_low_first: bool = False) -> str:
         if write_low_first:
@@ -120,7 +119,7 @@ class CapacityMonitor:
                 return DISK_TIER
             if self._remaining(MEMORY_TIER) >= size:
                 return MEMORY_TIER
-            self._raise_exhausted(size)
+            raise self._build_exhausted_error(size)
         if self._remaining(DEVICE_TIER) >= size:
             return DEVICE_TIER
         if self._remaining(MEMORY_TIER) >= size:
@@ -129,21 +128,24 @@ class CapacityMonitor:
         if self._remaining(DISK_TIER) >= size:
             self.notify_spill(MEMORY_TIER)
             return DISK_TIER
-        self._raise_exhausted(size)
+        raise self._build_exhausted_error(size)
 
-    def _raise_exhausted(self, size: int) -> None:
+    def _build_exhausted_error(self, size: int) -> ContextCapacityError:
         device_used = self._tiers[DEVICE_TIER].used()
         memory_used = self._tiers[MEMORY_TIER].used()
         disk_used = self._tiers[DISK_TIER].used()
-        raise ContextCapacityError(
+        return ContextCapacityError(
             "Context capacity exhausted across all storage tiers: "
             "incoming size=%d bytes, device=%d/%d, memory=%d/%d, disk=%d/%d. "
             "Please increase capacity limits or reduce calibration data size."
             % (
                 size,
-                device_used, self._tiers[DEVICE_TIER].capacity_limit,
-                memory_used, self._tiers[MEMORY_TIER].capacity_limit,
-                disk_used, self._tiers[DISK_TIER].capacity_limit,
+                device_used,
+                self._tiers[DEVICE_TIER].capacity_limit,
+                memory_used,
+                self._tiers[MEMORY_TIER].capacity_limit,
+                disk_used,
+                self._tiers[DISK_TIER].capacity_limit,
             )
         )
 
@@ -155,13 +157,11 @@ class CapacityMonitor:
             self._warned[from_tier] = True
         if from_tier == DEVICE_TIER:
             logger.warning(
-                "Device memory capacity exceeded, data spilling to host memory. "
-                "This may cause performance degradation."
+                "Device memory capacity exceeded, data spilling to host memory. This may cause performance degradation."
             )
         elif from_tier == MEMORY_TIER:
             logger.warning(
-                "Host memory capacity exceeded, data spilling to disk. "
-                "This may cause severe performance degradation."
+                "Host memory capacity exceeded, data spilling to disk. This may cause severe performance degradation."
             )
 
     def acquire(self, tier_name: str, size: int) -> None:

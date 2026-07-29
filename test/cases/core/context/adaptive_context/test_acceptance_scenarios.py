@@ -34,6 +34,7 @@ from msmodelslim.utils.exception import ContextCapacityError
 
 try:
     import torch_npu  # noqa: F401
+
     _HAS_NPU = torch.npu.is_available()
 except Exception:  # pylint: disable=broad-except
     _HAS_NPU = False
@@ -130,34 +131,26 @@ class TestAcceptanceScenarios:
 
         if expected == "capacity_error":
             # 预期：总量超过三级总和，postprocess 抛 ContextCapacityError
-            assert total > capacity, (
-                f"[{sid}] 场景构造错误：期望容量不足，但 total={total} <= capacity={capacity}"
-            )
+            assert total > capacity, f"[{sid}] 场景构造错误：期望容量不足，但 total={total} <= capacity={capacity}"
             with pytest.raises(ContextCapacityError):
                 _run_scenario(tmp_disk_dir, seq_len, device_cap, memory_cap, disk_cap)
             return
 
         # 非异常场景：总量必须不超过三级总和
-        assert total <= capacity, (
-            f"[{sid}] 场景构造错误：期望可容纳，但 total={total} > capacity={capacity}"
-        )
+        assert total <= capacity, f"[{sid}] 场景构造错误：期望可容纳，但 total={total} > capacity={capacity}"
         ctx, collected = _run_scenario(tmp_disk_dir, seq_len, device_cap, memory_cap, disk_cap)
 
         assert len(collected) == NUM_LAYERS, f"[{sid}] 采集层数 {len(collected)} != {NUM_LAYERS}"
         tiers_used = {_tier_of(ctx, name) for name in collected}
 
         if expected == "no_spill":
-            assert tiers_used == {DEVICE_TIER}, (
-                f"[{sid}] {label} 预期全部在 device，实际 tiers={tiers_used}"
-            )
+            assert tiers_used == {DEVICE_TIER}, f"[{sid}] {label} 预期全部在 device，实际 tiers={tiers_used}"
         elif expected == "spill_memory":
             assert MEMORY_TIER in tiers_used and DISK_TIER not in tiers_used, (
                 f"[{sid}] {label} 预期下放内存且不下放硬盘，实际 tiers={tiers_used}"
             )
             assert DEVICE_TIER in tiers_used, f"[{sid}] {label} 预期部分仍在 device，实际 tiers={tiers_used}"
         elif expected == "spill_disk":
-            assert DISK_TIER in tiers_used, (
-                f"[{sid}] {label} 预期下放硬盘，实际 tiers={tiers_used}"
-            )
+            assert DISK_TIER in tiers_used, f"[{sid}] {label} 预期下放硬盘，实际 tiers={tiers_used}"
         else:
             pytest.fail(f"[{sid}] 未知预期值: {expected}")

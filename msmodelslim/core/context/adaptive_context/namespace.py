@@ -25,14 +25,13 @@ adaptive_context.namespace
 :class:`TieredCacheStore` / :class:`DebugTieredStore`，共享同一组三级后端与容量监测。
 """
 
-from typing import Any, Callable, Optional
+from typing import Callable, Optional
 
 from msmodelslim.core.context.base import BaseNamespace
 from msmodelslim.core.context.interface import IValidatedState
 
 from .cache_store import TieredCacheStore, DebugTieredStore
 from .capacity_monitor import CapacityMonitor
-from .storage_tier import StorageTier
 
 
 class AdaptiveNamespace(BaseNamespace):
@@ -94,6 +93,4 @@ class AdaptiveNamespace(BaseNamespace):
         return self._debug
 
     def __repr__(self) -> str:
-        return "%s(state=%s, debug=%s)" % (
-            self.__class__.__name__, self._state, self._debug
-        )
+        return "%s(state=%s, debug=%s)" % (self.__class__.__name__, self._state, self._debug)

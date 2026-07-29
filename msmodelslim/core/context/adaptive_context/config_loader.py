@@ -30,7 +30,7 @@ adaptive_context.config_loader
 import os
 import re
 from configparser import ConfigParser
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 
 from msmodelslim.utils.exception import ConfigError
@@ -43,7 +43,7 @@ DEFAULT_DISK_CAPACITY = 20 * 1024 * 1024 * 1024
 DEFAULT_STATE_PROMOTE_ON_READ = True
 
 _SIZE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([KMGT]?)\s*$", re.IGNORECASE)
-_UNIT_FACTOR = {"": 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}
+_UNIT_FACTOR = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
 
 
 def parse_size(raw: str) -> int:
@@ -69,6 +69,7 @@ def _config_path() -> str:
 @dataclass
 class AdaptiveConfig:
     """自适应上下文配置。"""
+
     device_capacity_limit: int = DEFAULT_DEVICE_CAPACITY
     memory_capacity_limit: int = DEFAULT_MEMORY_CAPACITY
     disk_capacity_limit: int = DEFAULT_DISK_CAPACITY
@@ -102,8 +103,9 @@ def _get_bool(value: str, default: bool) -> bool:
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 
 
-def load_adaptive_config(file_config: Optional[ConfigParser] = None,
-                         config_path: Optional[str] = None) -> AdaptiveConfig:
+def load_adaptive_config(
+    file_config: Optional[ConfigParser] = None, config_path: Optional[str] = None
+) -> AdaptiveConfig:
     """加载 ``[Context:Adaptive]`` 配置；段缺失时返回全默认值。
 
     Args:
@@ -135,8 +137,6 @@ def load_adaptive_config(file_config: Optional[ConfigParser] = None,
     if raw_disk.strip():
         cfg.disk_capacity_limit = parse_size(raw_disk)
     cfg.disk_cache_dir = _get("disk_cache_dir").strip()
-    cfg.state_promote_on_read = _get_bool(
-        _get("state_promote_on_read"), DEFAULT_STATE_PROMOTE_ON_READ
-    )
+    cfg.state_promote_on_read = _get_bool(_get("state_promote_on_read"), DEFAULT_STATE_PROMOTE_ON_READ)
     cfg.npu_device = _get("npu_device").strip()
     return cfg

@@ -13,11 +13,7 @@ AdaptiveSharedContext + 真实 Peercred IPC，禁止单卡模拟。
 前置条件：至少 3 张可用 NPU 卡，Linux 环境。
 """
 
-import os
-import sys
-import tempfile
-import time
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 import pytest
 import torch
@@ -37,9 +33,9 @@ MASTER_ADDR = "127.0.0.1"
 MASTER_PORT = "29600"
 
 # 容量配比（均 ≥10M）
-PER_CARD_DEVICE = 10 * 1024 * 1024       # 10M
-PER_CARD_MEMORY = 20 * 1024 * 1024       # 20M
-PER_CARD_DISK = 100 * 1024 * 1024        # 100M
+PER_CARD_DEVICE = 10 * 1024 * 1024  # 10M
+PER_CARD_MEMORY = 20 * 1024 * 1024  # 20M
+PER_CARD_DISK = 100 * 1024 * 1024  # 100M
 
 # 每层张量大小 = seq_len × HIDDEN × 4 字节
 # seq=4:   2KB/层,  8层=16KB   → device(10M) 放得下
@@ -79,7 +75,8 @@ def _run_multi_card_scenario(
     global_disk_used = ctx_mp.Value('q', 0, lock=False)
 
     server_ctx = AdaptiveSharedContext(
-        config=cfg, save_path=tmp_disk_dir,
+        config=cfg,
+        save_path=tmp_disk_dir,
         global_lock=global_lock,
         global_memory_used=global_memory_used,
         global_disk_used=global_disk_used,
@@ -94,10 +91,21 @@ def _run_multi_card_scenario(
         p = ctx_mp.Process(
             target=distributed_worker,
             args=(
-                rank, WORLD_SIZE, DEVICE_INDICES, result_queue,
-                server_address, global_lock, global_memory_used, global_disk_used,
-                seq_len, device_cap, memory_cap, disk_cap,
-                tmp_disk_dir, expected, master_port,
+                rank,
+                WORLD_SIZE,
+                DEVICE_INDICES,
+                result_queue,
+                server_address,
+                global_lock,
+                global_memory_used,
+                global_disk_used,
+                seq_len,
+                device_cap,
+                memory_cap,
+                disk_cap,
+                tmp_disk_dir,
+                expected,
+                master_port,
             ),
         )
         p.daemon = False
@@ -127,28 +135,32 @@ class TestMultiCardAcceptance:
     def test_TC_A05_three_card_small_seq_no_spill(self, tmp_path):
         """TC-A05: 3卡小序列，全在 device，无下放。"""
         results = _run_multi_card_scenario(
-            seq_len=4, device_cap=PER_CARD_DEVICE,
-            memory_cap=PER_CARD_MEMORY, disk_cap=PER_CARD_DISK,
-            expected="no_spill", tmp_disk_dir=str(tmp_path),
+            seq_len=4,
+            device_cap=PER_CARD_DEVICE,
+            memory_cap=PER_CARD_MEMORY,
+            disk_cap=PER_CARD_DISK,
+            expected="no_spill",
+            tmp_disk_dir=str(tmp_path),
             master_port=MASTER_PORT,
         )
         ok = 0
         for r in results:
             if r["error"] is None:
                 ok += 1
-                assert r["device"] == "npu:%d" % DEVICE_INDICES[r["rank"]], \
-                    f"rank{r['rank']} 未绑对应卡: {r['device']}"
-                assert "disk" not in r["tiers_used"], \
-                    f"rank{r['rank']} 不应下放 disk: {r['tiers_used']}"
+                assert r["device"] == "npu:%d" % DEVICE_INDICES[r["rank"]], f"rank{r['rank']} 未绑对应卡: {r['device']}"
+                assert "disk" not in r["tiers_used"], f"rank{r['rank']} 不应下放 disk: {r['tiers_used']}"
         assert ok >= 2, f"至少 2 个 rank 成功，实际 {ok}/{WORLD_SIZE}"
 
     @_npu_required
     def test_TC_A06_three_card_spill_memory(self, tmp_path):
         """TC-A06: 3卡中序列，下放 memory，无 disk。"""
         results = _run_multi_card_scenario(
-            seq_len=4096, device_cap=PER_CARD_DEVICE,
-            memory_cap=PER_CARD_MEMORY, disk_cap=PER_CARD_DISK,
-            expected="spill_memory", tmp_disk_dir=str(tmp_path),
+            seq_len=4096,
+            device_cap=PER_CARD_DEVICE,
+            memory_cap=PER_CARD_MEMORY,
+            disk_cap=PER_CARD_DISK,
+            expected="spill_memory",
+            tmp_disk_dir=str(tmp_path),
             master_port=str(int(MASTER_PORT) + 1),
         )
         ok = 0
@@ -156,8 +168,7 @@ class TestMultiCardAcceptance:
             if r["error"] is None:
                 ok += 1
                 assert r["device"] == "npu:%d" % DEVICE_INDICES[r["rank"]]
-                assert "disk" not in r["tiers_used"], \
-                    f"rank{r['rank']} 不应下放 disk: {r['tiers_used']}"
+                assert "disk" not in r["tiers_used"], f"rank{r['rank']} 不应下放 disk: {r['tiers_used']}"
         assert ok >= 2, f"至少 2 个 rank 成功，实际 {ok}/{WORLD_SIZE}"
         # 至少一个 rank 有 memory 下放
         has_memory = any("memory" in r.get("tiers_used", set()) for r in results if r["error"] is None)
@@ -167,9 +178,12 @@ class TestMultiCardAcceptance:
     def test_TC_A07_three_card_spill_disk(self, tmp_path):
         """TC-A07: 3卡大序列，下放 disk。"""
         results = _run_multi_card_scenario(
-            seq_len=8192, device_cap=PER_CARD_DEVICE,
-            memory_cap=PER_CARD_MEMORY, disk_cap=PER_CARD_DISK,
-            expected="spill_disk", tmp_disk_dir=str(tmp_path),
+            seq_len=8192,
+            device_cap=PER_CARD_DEVICE,
+            memory_cap=PER_CARD_MEMORY,
+            disk_cap=PER_CARD_DISK,
+            expected="spill_disk",
+            tmp_disk_dir=str(tmp_path),
             master_port=str(int(MASTER_PORT) + 2),
         )
         ok = 0
@@ -185,24 +199,31 @@ class TestMultiCardAcceptance:
     def test_TC_A08_three_card_capacity_error(self, tmp_path):
         """TC-A08: 3卡超大序列，容量不足。"""
         results = _run_multi_card_scenario(
-            seq_len=65536, device_cap=PER_CARD_DEVICE,
-            memory_cap=PER_CARD_MEMORY, disk_cap=PER_CARD_DISK,
-            expected="capacity_error", tmp_disk_dir=str(tmp_path),
+            seq_len=65536,
+            device_cap=PER_CARD_DEVICE,
+            memory_cap=PER_CARD_MEMORY,
+            disk_cap=PER_CARD_DISK,
+            expected="capacity_error",
+            tmp_disk_dir=str(tmp_path),
             master_port=str(int(MASTER_PORT) + 3),
         )
         errors = [r for r in results if r["error"] is not None]
         assert len(errors) > 0, "预期至少部分 rank 抛容量不足异常"
         for e in errors:
-            assert "ContextCapacityError" in e["error"] or "capacity" in e["error"].lower(), \
+            assert "ContextCapacityError" in e["error"] or "capacity" in e["error"].lower(), (
                 f"异常类型不符: {e['error']}"
+            )
 
     @_npu_required
     def test_multi_card_stats_coordination(self, tmp_path):
         """验证共享内存统计变量全局协调。"""
         results = _run_multi_card_scenario(
-            seq_len=4096, device_cap=PER_CARD_DEVICE,
-            memory_cap=PER_CARD_MEMORY, disk_cap=PER_CARD_DISK,
-            expected="spill_memory", tmp_disk_dir=str(tmp_path),
+            seq_len=4096,
+            device_cap=PER_CARD_DEVICE,
+            memory_cap=PER_CARD_MEMORY,
+            disk_cap=PER_CARD_DISK,
+            expected="spill_memory",
+            tmp_disk_dir=str(tmp_path),
             master_port=str(int(MASTER_PORT) + 4),
         )
         ok = [r for r in results if r["error"] is None]

@@ -23,8 +23,7 @@ from msmodelslim.core.context.interface import IContextFactory, IContext
 
 
 class ContextFactory(IContextFactory):
-    def __init__(self, enable_debug: bool = False, context_type: str = "default",
-                 save_path: str = None):
+    def __init__(self, enable_debug: bool = False, context_type: str = "default", save_path: str = None):
         """Initialize ContextFactory with debug setting.
 
         Args:
@@ -51,6 +50,7 @@ class ContextFactory(IContextFactory):
         """
         if self.context_type == "adaptive":
             from msmodelslim.core.context.adaptive_context import AdaptiveContextFactory
+
             factory = AdaptiveContextFactory(
                 enable_debug=self.enable_debug,
                 context_type="adaptive",

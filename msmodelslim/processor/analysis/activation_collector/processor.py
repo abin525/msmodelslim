@@ -17,9 +17,8 @@ EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
 MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
-"""
 
-"""激活值采集 Processor。
+激活值采集 Processor。
 
 将每个目标层（默认 ``nn.Linear``）的前向输出激活写入当前上下文
 ``ctx[layer_name].state[state_key]``，用于验收"上下文容量自适应拓展"特性：
@@ -101,7 +100,6 @@ class ActivationCollectorProcessor(AutoSessionProcessor):
         self._collected_layers: List[str] = []
         self._logger = get_logger()
 
-    @property
     def support_distributed(self) -> bool:
         """激活值采集支持分布式：每 rank 采集自己分到的层，写入本地上下文。"""
         return True
@@ -121,8 +119,7 @@ class ActivationCollectorProcessor(AutoSessionProcessor):
         )
         if not self._target_layers:
             self._logger.warning(
-                "No target layers found matching patterns %s for %s. "
-                "Please check the patterns and model structure.",
+                "No target layers found matching patterns %s for %s. Please check the patterns and model structure.",
                 self.config.patterns,
                 request.name,
             )

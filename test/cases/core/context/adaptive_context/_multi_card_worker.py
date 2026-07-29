@@ -7,10 +7,21 @@ import os
 
 
 def distributed_worker(
-    rank, world_size, device_indices, result_queue,
-    server_address, global_lock, global_memory_used, global_disk_used,
-    seq_len, device_cap, memory_cap, disk_cap,
-    disk_dir, expected, master_port,
+    rank,
+    world_size,
+    device_indices,
+    result_queue,
+    server_address,
+    global_lock,
+    global_memory_used,
+    global_disk_used,
+    seq_len,
+    device_cap,
+    memory_cap,
+    disk_cap,
+    disk_dir,
+    expected,
+    master_port,
 ):
     import torch
     import torch.distributed as dist
@@ -27,8 +38,10 @@ def distributed_worker(
     print("[rank%d] device set to %s" % (rank, actual_device), flush=True)
 
     dist.init_process_group(
-        backend="hccl", init_method="env://",
-        world_size=world_size, rank=rank,
+        backend="hccl",
+        init_method="env://",
+        world_size=world_size,
+        rank=rank,
     )
     print("[rank%d] hccl init done" % rank, flush=True)
 
@@ -36,10 +49,9 @@ def distributed_worker(
         HIDDEN = 128
         DTYPE = torch.float32
         NUM_LAYERS = 8
-        model = torch.nn.Sequential(*[
-            torch.nn.Linear(HIDDEN, HIDDEN, dtype=DTYPE, device=actual_device)
-            for _ in range(NUM_LAYERS)
-        ])
+        model = torch.nn.Sequential(
+            *[torch.nn.Linear(HIDDEN, HIDDEN, dtype=DTYPE, device=actual_device) for _ in range(NUM_LAYERS)]
+        )
         x = torch.randn(seq_len, HIDDEN, dtype=DTYPE, device=actual_device)
 
         cfg = AdaptiveConfig(
@@ -50,16 +62,22 @@ def distributed_worker(
             state_promote_on_read=True,
         )
         ctx = AdaptiveSharedContext(
-            config=cfg, save_path=disk_dir, server_address=server_address,
+            config=cfg,
+            save_path=disk_dir,
+            server_address=server_address,
             global_lock=global_lock,
             global_memory_used=global_memory_used,
             global_disk_used=global_disk_used,
             device_indices=device_indices,
         )
         from msmodelslim.core.context.adaptive_context.capacity_monitor import DEVICE_TIER
+
         _bound = ctx._tiers[DEVICE_TIER].device
-        print("[rank%d] ctx created (client mode), device bound=%s (expected npu:%d)" % (
-            rank, _bound, device_indices[rank]), flush=True)
+        print(
+            "[rank%d] ctx created (client mode), device bound=%s (expected npu:%d)"
+            % (rank, _bound, device_indices[rank]),
+            flush=True,
+        )
 
         tiers_used = set()
         error = None
@@ -81,11 +99,16 @@ def distributed_worker(
         except Exception:
             pass
 
-        result_queue.put({
-            "rank": rank, "device": actual_device,
-            "tiers_used": tiers_used, "error": error,
-            "global_stats": global_stats, "expected": expected,
-        })
+        result_queue.put(
+            {
+                "rank": rank,
+                "device": actual_device,
+                "tiers_used": tiers_used,
+                "error": error,
+                "global_stats": global_stats,
+                "expected": expected,
+            }
+        )
     finally:
         dist.destroy_process_group()
         print("[rank%d] done" % rank, flush=True)

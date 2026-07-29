@@ -46,19 +46,24 @@ def _make_globals():
     return MockLock(), MockGlobalValue(0), MockGlobalValue(0)
 
 
-def _build_store(device_cap=10 * 1024 * 1024, mem_cap=10 * 1024 * 1024,
-                 disk_cap=50 * 1024 * 1024, promote=True, write_low=False,
-                 global_lock=None, global_memory_used=None, global_disk_used=None,
-                 tmp_path=None):
+def _build_store(
+    device_cap=10 * 1024 * 1024,
+    mem_cap=10 * 1024 * 1024,
+    disk_cap=50 * 1024 * 1024,
+    promote=True,
+    write_low=False,
+    global_lock=None,
+    global_memory_used=None,
+    global_disk_used=None,
+    tmp_path=None,
+):
     config = AdaptiveConfig(
         device_capacity_limit=device_cap,
         memory_capacity_limit=mem_cap,
         disk_capacity_limit=disk_cap,
     )
-    tiers = build_tiers(config, save_path=str(tmp_path) if tmp_path else None,
-                        device="cpu")
-    monitor = CapacityMonitor(tiers, global_memory_used=global_memory_used,
-                              global_disk_used=global_disk_used)
+    tiers = build_tiers(config, save_path=str(tmp_path) if tmp_path else None, device="cpu")
+    monitor = CapacityMonitor(tiers, global_memory_used=global_memory_used, global_disk_used=global_disk_used)
     store = LocalTieredCacheStore(
         tiers=tiers,
         monitor=monitor,
@@ -142,8 +147,9 @@ class TestGlobalStatsSync:
     def test_memory_write_updates_global(self, tmp_path):
         """非张量落 memory → global_memory_used 增加，disk 不变。"""
         glock, gmem, gdisk = _make_globals()
-        store, _, _ = _build_store(global_lock=glock, global_memory_used=gmem,
-                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store, _, _ = _build_store(
+            global_lock=glock, global_memory_used=gmem, global_disk_used=gdisk, tmp_path=tmp_path
+        )
         store["d"] = {"x": 1}
         assert gmem.value > 0
         assert gdisk.value == 0
@@ -151,17 +157,23 @@ class TestGlobalStatsSync:
     def test_disk_write_updates_global(self, tmp_path):
         """张量下放 disk → global_disk_used 增加。"""
         glock, gmem, gdisk = _make_globals()
-        store, _, _ = _build_store(device_cap=100, mem_cap=100,
-                                   global_lock=glock, global_memory_used=gmem,
-                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store, _, _ = _build_store(
+            device_cap=100,
+            mem_cap=100,
+            global_lock=glock,
+            global_memory_used=gmem,
+            global_disk_used=gdisk,
+            tmp_path=tmp_path,
+        )
         store["k"] = torch.randn(100, 100, dtype=torch.float32)
         assert gdisk.value > 0
 
     def test_device_write_skips_global(self, tmp_path):
         """张量落 device（NPU）→ 不入全局账，两个计数器均为 0。"""
         glock, gmem, gdisk = _make_globals()
-        store, _, _ = _build_store(global_lock=glock, global_memory_used=gmem,
-                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store, _, _ = _build_store(
+            global_lock=glock, global_memory_used=gmem, global_disk_used=gdisk, tmp_path=tmp_path
+        )
         store["k"] = torch.randn(10, 10, dtype=torch.float32)
         assert store._index["k"][0] == DEVICE_TIER
         assert gmem.value == 0
@@ -170,8 +182,9 @@ class TestGlobalStatsSync:
     def test_delete_decrements_global(self, tmp_path):
         """删除 memory 数据 → global_memory_used 回退为 0。"""
         glock, gmem, gdisk = _make_globals()
-        store, _, _ = _build_store(global_lock=glock, global_memory_used=gmem,
-                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store, _, _ = _build_store(
+            global_lock=glock, global_memory_used=gmem, global_disk_used=gdisk, tmp_path=tmp_path
+        )
         store["d"] = {"x": 1}
         assert gmem.value > 0
         del store["d"]
@@ -180,9 +193,13 @@ class TestGlobalStatsSync:
     def test_promote_updates_global(self, tmp_path):
         """memory→device 提升 → memory 计数回退（device 不入账）。"""
         glock, gmem, gdisk = _make_globals()
-        store, _, _ = _build_store(device_cap=10 * 1024 * 1024,
-                                   global_lock=glock, global_memory_used=gmem,
-                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store, _, _ = _build_store(
+            device_cap=10 * 1024 * 1024,
+            global_lock=glock,
+            global_memory_used=gmem,
+            global_disk_used=gdisk,
+            tmp_path=tmp_path,
+        )
         t = torch.randn(10, 10, dtype=torch.float32)
         # 直接放 memory 并登记，触发提升
         store._tiers[MEMORY_TIER].put(store._internal_key("k"), t)
@@ -197,8 +214,9 @@ class TestGlobalStatsSync:
     def test_evict_decrements_global(self, tmp_path):
         """覆盖写入同 key → evict 旧值回退 memory 计数。"""
         glock, gmem, gdisk = _make_globals()
-        store, _, _ = _build_store(global_lock=glock, global_memory_used=gmem,
-                                   global_disk_used=gdisk, tmp_path=tmp_path)
+        store, _, _ = _build_store(
+            global_lock=glock, global_memory_used=gmem, global_disk_used=gdisk, tmp_path=tmp_path
+        )
         store["d"] = {"x": 1}
         first_mem = gmem.value
         assert first_mem > 0
@@ -208,8 +226,7 @@ class TestGlobalStatsSync:
 
     def test_no_global_no_error(self, tmp_path):
         """无全局变量（单进程模式）时写入不报错。"""
-        store, _, _ = _build_store(global_lock=None, global_memory_used=None,
-                                   global_disk_used=None, tmp_path=tmp_path)
+        store, _, _ = _build_store(global_lock=None, global_memory_used=None, global_disk_used=None, tmp_path=tmp_path)
         store["k"] = torch.randn(10, 10, dtype=torch.float32)
         store["d"] = {"x": 1}
         del store["k"]
@@ -222,16 +239,18 @@ class TestGlobalStats:
         glock, gmem, gdisk = _make_globals()
         gmem.value = 1024
         gdisk.value = 2048
-        store, monitor, _ = _build_store(global_lock=glock, global_memory_used=gmem,
-                                         global_disk_used=gdisk, tmp_path=tmp_path)
+        store, monitor, _ = _build_store(
+            global_lock=glock, global_memory_used=gmem, global_disk_used=gdisk, tmp_path=tmp_path
+        )
         result = monitor.get_global_stats()
         assert result is not None
         assert result["memory_used"] == 1024
         assert result["disk_used"] == 2048
 
     def test_get_global_stats_none_when_no_global(self, tmp_path):
-        store, monitor, _ = _build_store(global_lock=None, global_memory_used=None,
-                                         global_disk_used=None, tmp_path=tmp_path)
+        store, monitor, _ = _build_store(
+            global_lock=None, global_memory_used=None, global_disk_used=None, tmp_path=tmp_path
+        )
         assert monitor.get_global_stats() is None
 
 

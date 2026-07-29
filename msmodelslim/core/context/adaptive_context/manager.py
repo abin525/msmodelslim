@@ -38,7 +38,6 @@ from msmodelslim.core.context.shared_dict_context.peercred_manager import (
     PeercredManager,
     PeercredServer,
     PeercredProxy,
-    _run_server_process,
 )
 from msmodelslim.utils.logging import get_logger
 
@@ -97,8 +96,9 @@ class AdaptiveManager(PeercredManager):
     统计变量走共享内存（主进程创建 ``mp.Lock`` + ``mp.Value``，pickle 下发各 rank）。
     """
 
-    def __init__(self, config: AdaptiveConfig, save_path: Optional[str] = None,
-                 address: Optional[str] = None, allowed_uids=None):
+    def __init__(
+        self, config: AdaptiveConfig, save_path: Optional[str] = None, address: Optional[str] = None, allowed_uids=None
+    ):
         super().__init__(address=address, allowed_uids=allowed_uids)
         self._adaptive_config = config
         self._save_path = save_path
@@ -108,6 +108,7 @@ class AdaptiveManager(PeercredManager):
             # client 模式：不启动 server，直接返回（server 已在主进程启动）
             return
         from multiprocessing import Process
+
         self._process = Process(
             target=_run_adaptive_server_process,
             args=(self.address, self.allowed_uids, self._adaptive_config, self._save_path),
@@ -122,6 +123,7 @@ class AdaptiveManager(PeercredManager):
             format_address_for_log,
             util,
         )
+
         time.sleep(SERVER_STARTUP_DELAY)
         deadline = time.monotonic() + SERVER_SOCKET_WAIT_TIMEOUT
         while time.monotonic() < deadline:

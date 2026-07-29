@@ -12,13 +12,13 @@ from msmodelslim.core.context.adaptive_context.namespace import AdaptiveNamespac
 from msmodelslim.core.context.adaptive_context.capacity_monitor import (
     DEVICE_TIER,
     MEMORY_TIER,
-    DISK_TIER,
 )
 from msmodelslim.core.context.context_factory import ContextFactory
 from msmodelslim.core.context.local_dict_context.context import LocalDictContext
 
 try:
     import torch_npu  # noqa: F401
+
     _HAS_NPU = torch.npu.is_available()
 except Exception:  # pylint: disable=broad-except
     _HAS_NPU = False

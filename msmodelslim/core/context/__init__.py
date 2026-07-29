@@ -18,18 +18,16 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
+
 __all__ = [
     'IContextFactory',
     'IContext',
     'INamespace',
-
     'Namespace',
     'LocalDictContext',
     'ContextFactory',
-
     'ContextManager',
     'get_current_context',
-
     'AdaptiveContext',
     'AdaptiveSharedContext',
     'AdaptiveNamespace',
@@ -49,4 +47,3 @@ from .adaptive_context import (
     TieredCacheStore,
 )
 from msmodelslim.utils.exception import ContextCapacityError
-

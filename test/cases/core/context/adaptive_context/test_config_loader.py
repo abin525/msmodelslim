@@ -36,7 +36,7 @@ class TestParseSize:
 
     def test_parse_size_with_t_suffix(self):
         """场景：T 后缀。"""
-        assert parse_size("1T") == 1024 ** 4
+        assert parse_size("1T") == 1024**4
 
     def test_parse_size_invalid_raises(self):
         """场景：非法值。预期：抛 ConfigError。"""
@@ -50,6 +50,7 @@ class TestLoadAdaptiveConfig:
     def test_defaults_when_section_missing(self):
         """场景：配置文件无 [Context:Adaptive] 段。预期：返回全默认值。"""
         from configparser import ConfigParser
+
         cfg = load_adaptive_config(file_config=ConfigParser())
         assert cfg.device_capacity_limit == DEFAULT_DEVICE_CAPACITY
         assert cfg.memory_capacity_limit == DEFAULT_MEMORY_CAPACITY
@@ -59,6 +60,7 @@ class TestLoadAdaptiveConfig:
     def test_loads_from_section(self):
         """场景：配置文件含 [Context:Adaptive] 段。预期：按配置解析。"""
         from configparser import ConfigParser
+
         cp = ConfigParser()
         cp.read_string(
             "[Context:Adaptive]\n"

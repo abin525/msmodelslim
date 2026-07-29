@@ -26,9 +26,7 @@ from msmodelslim.core.context.adaptive_context.config_loader import AdaptiveConf
 from msmodelslim.core.context.adaptive_context.context import AdaptiveSharedContext
 from msmodelslim.utils.exception import ContextCapacityError
 
-linux_required = pytest.mark.skipif(
-    sys.platform != "linux", reason="requires Linux SO_PEERCRED"
-)
+linux_required = pytest.mark.skipif(sys.platform != "linux", reason="requires Linux SO_PEERCRED")
 
 
 def _npu_initialized() -> bool:
@@ -121,8 +119,7 @@ class TestAdaptiveSharedContext:
     def test_capacity_exhausted(self, tmp_disk_dir):
         """场景：经 proxy 写入超容量数据。预期：抛 ContextCapacityError。"""
         ctx = AdaptiveSharedContext(
-            config=_cfg(tmp_disk_dir, device_capacity_limit=0, memory_capacity_limit=0,
-                        disk_capacity_limit=0),
+            config=_cfg(tmp_disk_dir, device_capacity_limit=0, memory_capacity_limit=0, disk_capacity_limit=0),
             save_path=tmp_disk_dir,
         )
         try:
@@ -138,8 +135,7 @@ class TestAdaptiveSharedContext:
     def test_multi_namespace_shared_capacity(self, tmp_disk_dir):
         """场景：多 namespace 经 proxy 共享 server 侧容量。预期：全局协调。"""
         ctx = AdaptiveSharedContext(
-            config=_cfg(tmp_disk_dir, device_capacity_limit=200 * 1024,
-                        memory_capacity_limit=4 * 1024 * 1024),
+            config=_cfg(tmp_disk_dir, device_capacity_limit=200 * 1024, memory_capacity_limit=4 * 1024 * 1024),
             save_path=tmp_disk_dir,
         )
         try:
@@ -154,8 +150,8 @@ class TestAdaptiveSharedContext:
     def test_factory_create_distributed_returns_adaptive_shared_context(self, tmp_disk_dir):
         """场景：AdaptiveContextFactory 分布式创建。预期：返回 AdaptiveSharedContext（验证 factory 路径不再 ImportError）。"""
         from msmodelslim.core.context.adaptive_context.context import AdaptiveContextFactory
-        factory = AdaptiveContextFactory(
-            context_type="adaptive", config=_cfg(tmp_disk_dir), save_path=tmp_disk_dir)
+
+        factory = AdaptiveContextFactory(context_type="adaptive", config=_cfg(tmp_disk_dir), save_path=tmp_disk_dir)
         ctx = factory.create(is_distributed=True)
         try:
             assert isinstance(ctx, AdaptiveSharedContext)

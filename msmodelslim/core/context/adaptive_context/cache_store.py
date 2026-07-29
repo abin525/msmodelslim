@@ -33,12 +33,10 @@ adaptive_context.cache_store
 :class:`CapacityMonitor`（全局容量），通过 ``store_id`` 前缀隔离键空间。
 """
 
-import os
 import uuid
 import threading
 from typing import Any, Dict, Optional
 
-import torch
 
 from msmodelslim.core.context.interface import IValidatedState
 from msmodelslim.core.context.base import _validate_namespace_value
@@ -153,7 +151,11 @@ class TieredCacheStore(IValidatedState):
         except Exception as exc:
             logger.warning(
                 "promote key=%s from %s to %s failed, keep in %s: %s",
-                key, cur_tier, target, cur_tier, exc,
+                key,
+                cur_tier,
+                target,
+                cur_tier,
+                exc,
             )
             return
         self._monitor.acquire(target, size)
@@ -165,7 +167,9 @@ class TieredCacheStore(IValidatedState):
         except Exception as exc:
             logger.warning(
                 "promote key=%s: delete stale copy in %s failed: %s",
-                key, cur_tier, exc,
+                key,
+                cur_tier,
+                exc,
             )
 
     def keys(self):
@@ -181,9 +185,7 @@ class TieredCacheStore(IValidatedState):
             yield self[key]
 
     def __repr__(self) -> str:
-        return "%s(store_id=%s, keys=%d)" % (
-            self.__class__.__name__, self._store_id, len(self._index)
-        )
+        return "%s(store_id=%s, keys=%d)" % (self.__class__.__name__, self._store_id, len(self._index))
 
 
 class DebugTieredStore(TieredCacheStore):
@@ -251,9 +253,9 @@ class LocalTieredCacheStore(TieredCacheStore):
             write_low_first=write_low_first,
             store_id=store_id,
         )
-        self._global_lock = global_lock                 # mp.Lock()，非分布式传 None
-        self._global_memory_used = global_memory_used   # mp.Value('q', 0, lock=False)
-        self._global_disk_used = global_disk_used       # mp.Value('q', 0, lock=False)
+        self._global_lock = global_lock  # mp.Lock()，非分布式传 None
+        self._global_memory_used = global_memory_used  # mp.Value('q', 0, lock=False)
+        self._global_disk_used = global_disk_used  # mp.Value('q', 0, lock=False)
 
     def _update_global(self, tier: str, size: int, sign: int) -> None:
         """按需更新全局计数器。
@@ -274,8 +276,7 @@ class LocalTieredCacheStore(TieredCacheStore):
         size = self._monitor.sizeof(value)
         is_tensor = self._monitor.is_tensor(value)
         with self._lock:
-            tier = self._monitor.select_tier_with_policy(
-                value, size, self._write_low_first)
+            tier = self._monitor.select_tier_with_policy(value, size, self._write_low_first)
             self._evict_existing(key)
             self._tiers[tier].put(self._internal_key(key), value)
             self._monitor.acquire(tier, size)
@@ -314,7 +315,11 @@ class LocalTieredCacheStore(TieredCacheStore):
         except Exception as exc:
             logger.warning(
                 "promote key=%s from %s to %s failed, keep in %s: %s",
-                key, cur_tier, target, cur_tier, exc,
+                key,
+                cur_tier,
+                target,
+                cur_tier,
+                exc,
             )
             return
         self._monitor.acquire(target, size)
@@ -328,5 +333,7 @@ class LocalTieredCacheStore(TieredCacheStore):
         except Exception as exc:
             logger.warning(
                 "promote key=%s: delete stale copy in %s failed: %s",
-                key, cur_tier, exc,
+                key,
+                cur_tier,
+                exc,
             )

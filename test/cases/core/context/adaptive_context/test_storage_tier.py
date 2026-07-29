@@ -3,9 +3,6 @@
 
 """storage_tier 单元测试。"""
 
-import os
-import sys
-
 import pytest
 import torch
 
@@ -17,6 +14,7 @@ from msmodelslim.core.context.adaptive_context.storage_tier import (
 
 try:
     import torch_npu  # noqa: F401
+
     _HAS_NPU = torch.npu.is_available()
 except Exception:  # pylint: disable=broad-except
     _HAS_NPU = False

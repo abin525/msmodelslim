@@ -38,15 +38,14 @@ from msmodelslim.core.context.interface import IContext, IContextFactory, INames
 from .capacity_monitor import CapacityMonitor, DEVICE_TIER, MEMORY_TIER, DISK_TIER
 from .config_loader import AdaptiveConfig, load_adaptive_config
 from .namespace import AdaptiveNamespace
-from .storage_tier import DeviceStorage, MemoryStorage, DiskStorage, StorageTier
+from .storage_tier import DeviceStorage, MemoryStorage, DiskStorage
 from .cache_store import LocalTieredCacheStore, DebugTieredStore
 from msmodelslim.utils.logging import get_logger
 
 logger = get_logger("msmodelslim.core.context.adaptive_context")
 
 
-def build_tiers(config: AdaptiveConfig, save_path: Optional[str] = None,
-                device: Optional[str] = None) -> dict:
+def build_tiers(config: AdaptiveConfig, save_path: Optional[str] = None, device: Optional[str] = None) -> dict:
     """根据配置构建三级 ``StorageTier``。
 
     Args:
@@ -98,9 +97,7 @@ class AdaptiveContext(BaseContext):
         return self._namespaces[key]
 
     def __repr__(self) -> str:
-        return "%s(namespaces=%s)" % (
-            self.__class__.__name__, list(self._namespaces.keys())
-        )
+        return "%s(namespaces=%s)" % (self.__class__.__name__, list(self._namespaces.keys()))
 
 
 class AdaptiveContextFactory(IContextFactory):
@@ -153,7 +150,7 @@ class AdaptiveSharedContext(AdaptiveContext):
     协调。详见设计文档 3.6.6 及第 9 章"设计约束"。
     """
 
-    def __init__(
+    def __init__(  # pylint: disable=super-init-not-called,non-parent-init-called
         self,
         enable_debug: bool = False,
         config: Optional[AdaptiveConfig] = None,
@@ -165,6 +162,7 @@ class AdaptiveSharedContext(AdaptiveContext):
         device_indices: Optional[List[int]] = None,
     ) -> None:
         from .manager import AdaptiveManager
+
         BaseContext.__init__(self, enable_debug=enable_debug)
         self._config = config or load_adaptive_config()
         self._save_path = save_path
@@ -181,8 +179,7 @@ class AdaptiveSharedContext(AdaptiveContext):
         # 不传时退回 rank i ↔ npu:i 的连续假设（既有行为）。
         self._device_indices = device_indices
         # 本地完整三级后端（device 绑本 rank 的 NPU）
-        self._tiers = build_tiers(self._config, save_path,
-                                  device=self._resolve_local_npu_device())
+        self._tiers = build_tiers(self._config, save_path, device=self._resolve_local_npu_device())
         self._monitor = CapacityMonitor(
             self._tiers,
             global_memory_used=global_memory_used,
@@ -205,6 +202,7 @@ class AdaptiveSharedContext(AdaptiveContext):
         """
         try:
             import torch.distributed as dist
+
             if dist.is_initialized():
                 rank = dist.get_rank()
                 if self._device_indices is not None and rank < len(self._device_indices):
@@ -260,11 +258,11 @@ class AdaptiveSharedContext(AdaptiveContext):
         """子进程反序列化：用 address 重连 manager + 重建本地 _tiers。"""
         self.__dict__.update(state)
         from .manager import AdaptiveManager
+
         addr = getattr(self, "_server_address", None)
         self._manager = AdaptiveManager(self._config, self._save_path, address=addr)
         self._manager.start()  # client 模式：连接已有 server，不 fork
-        self._tiers = build_tiers(self._config, self._save_path,
-                                  device=self._resolve_local_npu_device())
+        self._tiers = build_tiers(self._config, self._save_path, device=self._resolve_local_npu_device())
         self._monitor = CapacityMonitor(
             self._tiers,
             global_memory_used=self._global_memory_used,

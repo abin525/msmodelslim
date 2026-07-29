@@ -121,9 +121,7 @@ class DeviceStorage(StorageTier):
 
     def put(self, key: str, value: Any) -> int:
         if not _is_torch_tensor(value):
-            raise TypeError(
-                "DeviceStorage only accepts torch.Tensor, got %s." % type(value).__name__
-            )
+            raise TypeError("DeviceStorage only accepts torch.Tensor, got %s." % type(value).__name__)
         tensor = value
         if str(tensor.device) != self.device:
             tensor = tensor.to(self.device)
@@ -222,7 +220,7 @@ class DiskStorage(StorageTier):
         self._sizes: dict = {}
 
     def _path(self, key: str, ext: str) -> str:
-        digest = hashlib.sha1(key.encode("utf-8")).hexdigest()
+        digest = hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).hexdigest()
         return os.path.join(self.root_dir, digest + ext)
 
     def _key_path(self, key: str) -> Tuple[str, str]:
@@ -250,7 +248,7 @@ class DiskStorage(StorageTier):
             return self._load_tensor(tensor_path)
         if os.path.exists(pkl_path):
             with open(pkl_path, "rb") as f:
-                return pickle.load(f)
+                return pickle.load(f)  # nosec B301 - 仅反序列化本组件自写入的缓存对象
         raise KeyError(key)
 
     def delete(self, key: str) -> int:
@@ -275,9 +273,11 @@ class DiskStorage(StorageTier):
     @staticmethod
     def _save_tensor(path: str, tensor: torch.Tensor) -> None:
         from safetensors.torch import save_file
+
         save_file({"value": tensor.contiguous()}, path)
 
     @staticmethod
     def _load_tensor(path: str) -> torch.Tensor:
         from safetensors.torch import load_file
+
         return load_file(path)["value"]

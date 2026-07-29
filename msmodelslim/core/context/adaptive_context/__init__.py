@@ -25,9 +25,11 @@ __all__ = [
     'AdaptiveNamespace',
     'AdaptiveContextFactory',
     'TieredCacheStore',
+    'DebugTieredStore',
     'ContextCapacityError',
     'build_tiers',
     'load_adaptive_config',
+    'AdaptiveConfig',
 ]
 
 from .cache_store import TieredCacheStore, DebugTieredStore
