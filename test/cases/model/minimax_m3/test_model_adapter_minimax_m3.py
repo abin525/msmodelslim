@@ -13,27 +13,33 @@ from torch import nn
 # Mock transformers.models.minimax_m3_vl before importing model_adapter
 # (UT 环境 transformers 版本较低，不包含该子模块)
 class _MockMiniMaxM3VLDecoderLayer:
-    pass
+    def __init__(self, *args, **kwargs):
+        pass
 
 
 class _MockMiniMaxM3VLDenseMLP:
-    pass
+    def __init__(self, *args, **kwargs):
+        pass
 
 
 class _MockMiniMaxM3VLRMSNorm:
-    pass
+    def __init__(self, *args, **kwargs):
+        pass
 
 
 class _MockMiniMaxM3VLSparseMoeBlock:
-    pass
+    def __init__(self, *args, **kwargs):
+        pass
 
 
 class _MockMiniMaxM3VLVisionConfig:
-    pass
+    def __init__(self, *args, **kwargs):
+        pass
 
 
 class _MockMiniMaxM3VLTextConfig:
-    pass
+    def __init__(self, *args, **kwargs):
+        pass
 
 
 _mock_vl = MagicMock()
