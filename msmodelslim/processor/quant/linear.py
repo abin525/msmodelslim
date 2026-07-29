@@ -28,12 +28,17 @@ from torch import nn
 
 from msmodelslim.core.base.protocol import BatchProcessRequest
 from msmodelslim.core.quantizer.linear import LinearQuantizer, LinearQConfig
+from msmodelslim.core.quantizer.impl.gptq import WeightPerChannelGPTQ, WeightPerGroupGPTQ
 from msmodelslim.ir.qal.qregistry import QABCRegistry
 from msmodelslim.processor.base import AutoSessionProcessor, AutoProcessorConfig
 from msmodelslim.utils.config_map import ConfigSet
 from msmodelslim.utils.distributed import DistHelper, DistributedTaskScheduler
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.validation.pydantic import validate_str_length
+
+
+def _is_gptq_weight_quantizer(weight_quantizer: nn.Module) -> bool:
+    return isinstance(weight_quantizer, (WeightPerChannelGPTQ, WeightPerGroupGPTQ))
 
 
 class LinearProcessorConfig(AutoProcessorConfig):
@@ -114,6 +119,10 @@ class LinearQuantProcessor(AutoSessionProcessor):
             self._calibrate_shared_data_free_with_dts(request.name, request.module)
 
     def postprocess(self, request: BatchProcessRequest) -> None:
+        # 校准结束后合并 Gram / 构造 Hessian（单卡与多卡均走此路径）
+        self._finalize_gptq_gram_stats(request.name, request.module)
+        if dist.is_initialized() and self.dist_helper is not None:
+            self._quantize_gptq_with_dts(request.name, request.module)
         self._deploy(request.name, request.module)
         # 清理分布式辅助类
         self.dist_helper = None
@@ -133,8 +142,46 @@ class LinearQuantProcessor(AutoSessionProcessor):
 
     def _deploy(self, prefix: str, module: nn.Module) -> None:
         for name, submodule in module.named_modules(prefix=prefix):
-            if hasattr(submodule, "deploy"):
-                self.model.set_submodule(name, submodule.deploy())
+            if not hasattr(submodule, "deploy"):
+                continue
+            if isinstance(submodule, LinearQuantizer) and self._should_keep_float_linear(submodule):
+                get_logger().warning(
+                    "Linear %s received no calibration activations; "
+                    "keeping float Linear (skip GPTQ deploy). "
+                    "This may happen for unused MoE experts.",
+                    name,
+                )
+                self.model.set_submodule(name, self._restore_float_linear(submodule))
+                continue
+            self.model.set_submodule(name, submodule.deploy())
+
+    @staticmethod
+    def _should_keep_float_linear(submodule: LinearQuantizer) -> bool:
+        """未收集到激活的 GPTQ Linear：无法安全 deploy，回退为 float。"""
+        wq = submodule.weight_quantizer
+        if not _is_gptq_weight_quantizer(wq):
+            return False
+        if not wq._hessian_finalized:
+            wq.finalize_hessian_for_quant()
+        return not wq.is_calibration_ready()
+
+    @staticmethod
+    def _restore_float_linear(submodule: LinearQuantizer) -> nn.Linear:
+        """用量化器中保存的浮点权重还原 nn.Linear。"""
+        weight = submodule.weight_quantizer.weight.value
+        bias = submodule.bias
+        linear = nn.Linear(
+            weight.shape[1],
+            weight.shape[0],
+            bias=bias is not None,
+            device=weight.device,
+            dtype=weight.dtype,
+        )
+        with torch.no_grad():
+            linear.weight.copy_(weight)
+            if bias is not None:
+                linear.bias.copy_(bias)
+        return linear
 
     def _process_linear(self, full_name: str, module: nn.Linear) -> None:
         """
@@ -201,3 +248,78 @@ class LinearQuantProcessor(AutoSessionProcessor):
         wq = lq.weight_quantizer
         with torch.no_grad():
             _ = wq.forward(None)
+
+    def _finalize_gptq_gram_stats(self, prefix: str, module: nn.Module) -> None:
+        """校准 forward 结束后，对 GPTQ 模块合并 Gram 统计量并构造 Hessian。"""
+        for name, submodule in module.named_modules(prefix=prefix):
+            if not isinstance(submodule, LinearQuantizer):
+                continue
+            if name not in self.include or name in self.exclude:
+                continue
+            wq = submodule.weight_quantizer
+            if not _is_gptq_weight_quantizer(wq):
+                continue
+            if not self._should_process_gptq_module(name):
+                continue
+            ready = wq.finalize_hessian_for_quant()
+            if not ready:
+                get_logger().warning(
+                    "Skipping GPTQ for %s: no calibration activations on any rank "
+                    "(Linear may be an unused MoE expert).",
+                    name,
+                )
+
+    def _quantize_gptq_with_dts(self, prefix: str, module: nn.Module) -> None:
+        """通过 DTS 并行调度 GPTQ 权重量化（Hessian 已确定，各层相互独立）。"""
+        candidates: List[str] = []
+        for name, submodule in module.named_modules(prefix=prefix):
+            if not isinstance(submodule, LinearQuantizer):
+                continue
+            if name not in self.include or name in self.exclude:
+                continue
+            wq = submodule.weight_quantizer
+            if not _is_gptq_weight_quantizer(wq):
+                continue
+            if not self._should_process_gptq_module(name):
+                continue
+            if not wq.is_calibration_ready():
+                continue
+            candidates.append(name)
+
+        candidates.sort()
+        if not candidates:
+            return
+
+        rank = dist.get_rank()
+        world_size = dist.get_world_size()
+        get_logger().debug(
+            "LinearQuantProcessor DTS: submitting %s GPTQ quantize tasks, rank=%s/%s",
+            len(candidates),
+            rank,
+            world_size,
+        )
+
+        with DistributedTaskScheduler(self.model) as dts:
+            for name in candidates:
+                dts.submit(
+                    fn=self._dts_gptq_quantize,
+                    args=(name,),
+                    dependencies=[name + ".weight_quantizer"],
+                    parallel=True,
+                )
+            dts.run()
+
+    def _should_process_gptq_module(self, name: str) -> bool:
+        """shared 模块所有 rank 参与；local_only 模块仅持有该模块的 rank 参与。"""
+        if self.dist_helper is None:
+            return True
+        if self.dist_helper.is_shared(name):
+            return True
+        return self.dist_helper.is_local(name)
+
+    def _dts_gptq_quantize(self, module_name: str) -> None:
+        """在 executor rank 上执行 GPTQ 权重量化（get_q_storage）。"""
+        lq = self.model.get_submodule(module_name)
+        wq = lq.weight_quantizer
+        with torch.no_grad():
+            _ = wq.get_q_storage()

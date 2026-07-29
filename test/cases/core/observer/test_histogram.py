@@ -74,11 +74,22 @@ class TestHistogramObserver:
         with pytest.raises(SpecError, match="Clip min or clip max is not set"):
             observer.get_clip_bounds()
 
-    def test_update_raises_spec_error_when_empty_tensor(self):
-        """场景：update 空张量。预期：SpecError 提示 empty。"""
+    def test_update_skips_when_empty_tensor_without_sync(self):
+        """场景：sync=False 时空张量。预期：不抛错，保留未设置的 clip（MoE 无 token）。"""
         observer = HistogramObserver(HistogramObserverConfig())
-        with pytest.raises(SpecError, match="empty"):
-            observer.update(torch.tensor([]))
+        observer.update(torch.tensor([]))
+        with pytest.raises(SpecError, match="Clip min or clip max is not set"):
+            observer.get_clip_bounds()
+
+    def test_update_keeps_previous_clip_when_empty_after_valid_update(self):
+        """场景：先合法 update，再空张量。预期：保留先前 clip。"""
+        observer = HistogramObserver(HistogramObserverConfig())
+        observer.update(torch.tensor([0.0, 1.0, 2.0, 3.0]))
+        prev_min, prev_max = observer.get_clip_bounds()
+        observer.update(torch.tensor([]))
+        clip_min, clip_max = observer.get_clip_bounds()
+        assert clip_min.item() == pytest.approx(prev_min.item())
+        assert clip_max.item() == pytest.approx(prev_max.item())
 
     def test_update_sets_clip_bounds_when_all_same_value(self):
         """场景：张量元素全相同。预期：update 成功且 clip bounds 等于该值。"""
@@ -87,3 +98,29 @@ class TestHistogramObserver:
         clip_min, clip_max = observer.get_clip_bounds()
         assert clip_min.item() == pytest.approx(2.0)
         assert clip_max.item() == pytest.approx(2.0)
+
+    def test_update_all_same_value_does_not_call_forward_when_constant(self, monkeypatch):
+        """场景：全相同值不走 histc；正常分布只 forward 一次。"""
+        observer = HistogramObserver(HistogramObserverConfig())
+        calls = {"n": 0}
+        orig_forward = observer.forward
+
+        def counting_forward(x):
+            calls["n"] += 1
+            return orig_forward(x)
+
+        monkeypatch.setattr(observer, "forward", counting_forward)
+        observer.update(torch.tensor([2.0, 2.0, 2.0]), sync=False)
+        assert calls["n"] == 0
+
+        observer2 = HistogramObserver(HistogramObserverConfig())
+        calls2 = {"n": 0}
+        orig2 = observer2.forward
+
+        def counting_forward2(x):
+            calls2["n"] += 1
+            return orig2(x)
+
+        monkeypatch.setattr(observer2, "forward", counting_forward2)
+        observer2.update(torch.tensor([0.0, 1.0, 2.0, 3.0]), sync=False)
+        assert calls2["n"] == 1
