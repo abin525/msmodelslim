@@ -23,16 +23,16 @@ from typing import List, Dict, Any, Literal, Tuple
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.processor.flat_quant.flat_quant_utils.utils import (
     get_trainable_parameters,
-    move_tensors_to_device,
     convert_outputs_to_inputs,
 )
 from msmodelslim.utils.exception import UnexpectedError
 
 class LayerTrainer:
     """Per-layer trainer for quantization calibration."""
-    def __init__(self, config):
-        """初始化训练器，设置配置和损失函数"""
+    def __init__(self, config, adapter):
+        """初始化训练器，设置配置、损失函数与模型适配器接口"""
         self.config = config
+        self.adapter = adapter
         self.loss_fn = torch.nn.MSELoss()
 
     def setup_optimizer(self, trainable_params, nsamples):
@@ -75,18 +75,9 @@ class LayerTrainer:
                 for j in range(nsamples // self.config.cali_bsz):
                     index = j * self.config.cali_bsz
 
-                    device_args = []
-                    device_kwargs = {}
-                    float_out = []
-                    for i in range(index, index + self.config.cali_bsz):
-                        device_args.append(request.datas[i][0][0])
-                        float_out.append(float_output[i])
-
-                    float_out = torch.cat(float_out, dim=0)
-                    device_args = move_tensors_to_device(torch.cat(device_args, dim=0), device)
-                    device_kwargs = move_tensors_to_device(request.datas[index][1], device)
-                    
-                    quant_output = request.module(device_args, **device_kwargs)[0]
+                    quant_output, float_out = self.adapter.forward_layer_batch(
+                        request, float_output, index, self.config.cali_bsz, device
+                    )
                     loss = self.loss_fn(quant_output.to(device), float_out.to(device))
                     mse += loss.detach().cpu().item()
                     loss = loss / loss.clone().detach()

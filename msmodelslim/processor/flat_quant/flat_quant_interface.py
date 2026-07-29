@@ -18,11 +18,22 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
-from typing import Dict, List
+from typing import Any, Dict, List, Tuple
 from abc import abstractmethod
 
 
 class FlatQuantInterface:
     @abstractmethod
     def get_flatquant_subgraph(self) -> List[Dict[str, object]]:
+        ...
+
+    @abstractmethod
+    def forward_layer_batch(
+        self,
+        request: Any,
+        float_output: List[Any],
+        index: int,
+        batch_size: int,
+        device: str,
+    ) -> Tuple[Any, Any]:
         ...

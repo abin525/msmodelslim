@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 from typing import List, Any, Generator, Dict
 
+import torch
 from torch import nn
 
 from msmodelslim.core.base.protocol import ProcessRequest
@@ -52,6 +53,7 @@ from msmodelslim.processor.flat_quant.flat_quant_utils.structure_pair import (
     MLPNormLinearPair,
     MLPLinearLinearPair,
 )
+from msmodelslim.processor.flat_quant.flat_quant_utils.utils import move_tensors_to_device
 
 
 @logger_setter()
@@ -108,6 +110,27 @@ class Qwen3ModelAdapter(  # pylint: disable=too-many-ancestors
             }
         ]
         return structure_configs
+
+    def forward_layer_batch(self, request, float_output, index, batch_size, device):
+        """构造一个校准批次的前向输入并执行 decoder 层前向，返回 (量化隐藏状态, 浮点参考隐藏状态)。
+
+        从 request.datas[index:index+batch_size] 拼接前向 args/kwargs，从 float_output
+        拼接对齐目标，迁移至 device；调用 request.module 前向，并从输出中提取隐藏状态。
+        Qwen3 decoder 层输出为 tuple，首元素为 hidden_states，其后可能附带 kv_cache、
+        attention 权重等，此处统一取首元素作为量化校准对齐目标。
+        """
+        device_args = []
+        float_out = []
+        for i in range(index, index + batch_size):
+            device_args.append(request.datas[i][0][0])
+            raw_float = float_output[i]
+            float_out.append(raw_float[0] if isinstance(raw_float, tuple) else raw_float)
+        float_out = torch.cat(float_out, dim=0)
+        device_args = move_tensors_to_device(torch.cat(device_args, dim=0), device)
+        device_kwargs = move_tensors_to_device(request.datas[index][1], device)
+        quant_raw = request.module(device_args, **device_kwargs)
+        quant_output = quant_raw[0] if isinstance(quant_raw, tuple) else quant_raw
+        return quant_output, float_out
 
     def get_model_type(self) -> str:
         return self.model_type

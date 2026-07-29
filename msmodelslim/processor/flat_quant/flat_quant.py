@@ -170,7 +170,7 @@ class FlatQuantProcessor(AutoSessionProcessor):
         self.adapter = adapter
         self.structure_config = adapter.get_flatquant_subgraph()
         self.float_output = None
-        self.layer_trainer = LayerTrainer(self.config)
+        self.layer_trainer = LayerTrainer(self.config, self.adapter)
         self.layer_quantizer = None
         self.device = ''
         self.dtype_dict = {}
@@ -196,7 +196,7 @@ class FlatQuantProcessor(AutoSessionProcessor):
         with torch.no_grad():
             request.module.float()
             
-        self.float_output = [output[0] for output in request.outputs]
+        self.float_output = list(request.outputs)
         
         if self.config.use_rollback_for_training:
             self._rollback_trans(request.name, request.module)
