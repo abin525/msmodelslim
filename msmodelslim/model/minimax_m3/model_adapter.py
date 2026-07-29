@@ -237,7 +237,7 @@ class MiniMaxM3ModelAdapter(  # pylint: disable=too-many-ancestors
         except AttributeError:
             pass
 
-        get_logger().info("Loading MiniMax-M3 decoder layer %s...", idx)
+        get_logger().debug("Loading MiniMax-M3 decoder layer %s...", idx)
 
         with patch.object(nn.Linear, "reset_parameters", lambda _self: None):
             decoder = MiniMaxM3VLDecoderLayer(self.config.text_config, layer_idx=idx)
@@ -259,7 +259,7 @@ class MiniMaxM3ModelAdapter(  # pylint: disable=too-many-ancestors
             else:
                 module_list[idx] = decoder
 
-            get_logger().info("Decoder layer %s loaded successfully", idx)
+            get_logger().debug("Decoder layer %s loaded successfully", idx)
 
         self._postprocess_decoder_layer(decoder, idx)
         return decoder
@@ -293,13 +293,13 @@ class MiniMaxM3ModelAdapter(  # pylint: disable=too-many-ancestors
 
         # 2. MoE / dense 转换
         if self._is_moe_layer(layer_idx):
-            get_logger().info("Layer %s is a MoE layer, performing architecture adaptation...", layer_idx)
+            get_logger().debug("Layer %s is a MoE layer, performing architecture adaptation...", layer_idx)
             self._convert_single_moe_layer(decoder, layer_idx)
-            get_logger().info("Layer %s architecture adaptation completed", layer_idx)
+            get_logger().debug("Layer %s architecture adaptation completed", layer_idx)
         else:
-            get_logger().info("Layer %s is a dense layer, performing architecture adaptation...", layer_idx)
+            get_logger().debug("Layer %s is a dense layer, performing architecture adaptation...", layer_idx)
             self._convert_single_dense_layer(decoder, layer_idx)
-            get_logger().info("Layer %s architecture adaptation completed", layer_idx)
+            get_logger().debug("Layer %s architecture adaptation completed", layer_idx)
 
         # 3. e_score_correction_bias: UnstackedM3MoeBlock 中为 buffer，转为 parameter 才能导出
         if hasattr(decoder, 'mlp') and hasattr(decoder.mlp, 'e_score_correction_bias'):
@@ -570,7 +570,7 @@ class MiniMaxM3ModelAdapter(  # pylint: disable=too-many-ancestors
     ) -> Tuple[str, nn.Module]:
         # RMSNorm / RMSNormBias（iter_smooth 替换后）→ _StandardRMSNorm，再走下方 -1 统一保存
         if type(module).__name__ in ('RMSNorm', 'RMSNormBias'):
-            get_logger().info(
+            get_logger().debug(
                 "[SavePreprocess] %s → _StandardRMSNorm: %s  w.mean=%.4f",
                 type(module).__name__,
                 prefix,
@@ -584,7 +584,7 @@ class MiniMaxM3ModelAdapter(  # pylint: disable=too-many-ancestors
             new_module = MiniMaxM3VLRMSNorm(module.weight.shape[0], module.variance_epsilon)
             new_module.weight.data = module.weight.data.float().sub(1).to(module.weight.dtype)
             w_after = new_module.weight.data.float().mean().item()
-            get_logger().info(
+            get_logger().debug(
                 "[SavePreprocess] _StandardRMSNorm → MiniMaxM3VLRMSNorm -1: %s  w.mean=%.4f → %.4f",
                 prefix,
                 w_before,

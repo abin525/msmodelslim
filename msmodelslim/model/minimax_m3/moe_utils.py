@@ -26,13 +26,11 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from msmodelslim.utils.logging import get_logger
 from msmodelslim.pytorch.llm_ptq.accelerate_adapter.hook_adapter import PrepareWeight
 
 __all__ = [
     "UnstackedM3MoeExpert",
     "UnstackedM3MoeBlock",
-    "convert_m3_moe_block",
 ]
 
 
@@ -237,42 +235,3 @@ class UnstackedM3MoeBlock(nn.Module):
         if in_place:
             del original_moe_block
             gc.collect()
-
-
-def convert_m3_moe_block(
-    layer: nn.Module,
-    config=None,
-    in_place: bool = True,
-    verbose: bool = True,
-) -> UnstackedM3MoeBlock:
-    """Convert a single decoder layer's 3D MoE experts to per-expert nn.Linear.
-
-    Args:
-        layer: A `MiniMaxM3VLDecoderLayer` whose `mlp` is a
-            `MiniMaxM3VLSparseMoeBlock` (transformers native).
-        config: The model config (MiniMaxM3VLConfig or MiniMaxM3VLTextConfig).
-            If None, falls back to ``layer._m3_config``.
-        in_place: If True, free the original 3D weights after conversion.
-        verbose: If True, log the conversion.
-
-    Returns:
-        The new `UnstackedM3MoeBlock` (also assigned to `layer.mlp`).
-    """
-    if config is None:
-        config = getattr(layer, "_m3_config", None)
-    if config is None:
-        raise ValueError(
-            "DecoderLayer is missing _m3_config attribute and no config was "
-            "passed; cannot convert MoE.  Call convert_m3_moe_block(layer, config=...)"
-        )
-
-    original = layer.mlp
-    new_block = UnstackedM3MoeBlock(config, original, copy_weights=True)
-    if in_place:
-        new_block._transform_weights_from_original(original, in_place=True)
-        new_block.eval()
-        layer.mlp = new_block
-
-    if verbose:
-        get_logger().info("MoE layer converted: experts=%s, top_k=%s", new_block.num_experts, new_block.top_k)
-    return new_block
