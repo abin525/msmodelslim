@@ -132,7 +132,6 @@ class AdaptiveContextFactory(IContextFactory):
                 "got %r. Use ContextFactory for 'default'." % self.context_type
             )
         if is_distributed:
-            from .manager import AdaptiveSharedContext
             return AdaptiveSharedContext(
                 enable_debug=self.enable_debug,
                 config=self.config,

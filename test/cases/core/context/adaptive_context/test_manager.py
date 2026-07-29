@@ -150,3 +150,14 @@ class TestAdaptiveSharedContext:
             assert torch.equal(ctx["A"].state["big"], ctx["A"].state["big"])
         finally:
             ctx.shutdown()
+
+    def test_factory_create_distributed_returns_adaptive_shared_context(self, tmp_disk_dir):
+        """场景：AdaptiveContextFactory 分布式创建。预期：返回 AdaptiveSharedContext（验证 factory 路径不再 ImportError）。"""
+        from msmodelslim.core.context.adaptive_context.context import AdaptiveContextFactory
+        factory = AdaptiveContextFactory(
+            context_type="adaptive", config=_cfg(tmp_disk_dir), save_path=tmp_disk_dir)
+        ctx = factory.create(is_distributed=True)
+        try:
+            assert isinstance(ctx, AdaptiveSharedContext)
+        finally:
+            ctx.shutdown()

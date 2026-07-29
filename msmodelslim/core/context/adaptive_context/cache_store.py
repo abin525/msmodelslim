@@ -92,8 +92,10 @@ class TieredCacheStore(IValidatedState):
         _validate_namespace_value(value, allow_npu_tensor=True)
         size = self._monitor.sizeof(value)
         is_tensor = self._monitor.is_tensor(value)
-        tier = self._monitor.select_tier_with_policy(value, size, self._write_low_first)
+        # select_tier 读共享容量状态（StorageTier.used），须在锁内与驱逐/写入串行，
+        # 避免并发选层竞态（两线程同时选同一层导致真实超容）；与 LocalTieredCacheStore 一致
         with self._lock:
+            tier = self._monitor.select_tier_with_policy(value, size, self._write_low_first)
             self._evict_existing(key)
             self._tiers[tier].put(self._internal_key(key), value)
             self._monitor.acquire(tier, size)
