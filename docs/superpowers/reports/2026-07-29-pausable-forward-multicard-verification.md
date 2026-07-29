@@ -1,56 +1,67 @@
-# 特性 2：PausableForward 验证报告（更正）
+# 特性 2：PausableForward 验证报告
 
-**日期**: 2026-07-29（同日更正）  
+**日期**: 2026-07-29  
 **执行者**: Auto  
-**分支**: `feat/pausable-forward` @ `92c405e`  
+**分支**: `feat/pausable-forward` @ `7959c7c`（报告合入后更新 tip）  
 **节点**: `dev-123-ms`（CANN 8.5.0，`transformers==4.57.3`）
 
-## 一、重要更正
+## 一、VLM「多卡」试跑更正（无效）
 
-此前将 `--device npu:0,1` 的 Qwen3-VL 跑通记为「2 卡 DP SUCCESS」**有误**。
-
-`multimodal_vlm_modelslim_v1` **不支持** `device_indices`：会打 WARNING 后**忽略多卡参数，按单卡 `LayerWiseRunner` 执行**。
-
-日志证据（`/tmp/p2-vl4b-dp2.log`）：
+`multimodal_vlm_modelslim_v1` **不支持** `device_indices`：警告后忽略，回退单卡 `LayerWiseRunner`。
 
 ```text
-INFO  - using 2 devices: npu:0,1
 WARNING - Specifying device indices is not supported in multimodal_vlm_modelslim_v1 quant_service. Device indices will be ignored.
-INFO  - Created runner LayerWiseRunner successfully
-...
-LoadProcessor(device=npu:0, ...)   # 全程仅 npu:0
-===========SUCCESS===========
+Created runner LayerWiseRunner successfully
 ```
 
-对应代码：`msmodelslim/core/quant_service/multimodal_vlm_v1/quant_service.py`（`device_indices is not None` → warning + ignore）。
+该次 Qwen3-VL `--device npu:0,1` **不能**作为多卡证据；仅证明 Bridge **单卡**可跑通（SHA256 与 tip 单卡双跑 MATCH）。
 
-因此该次 VL 结果只能证明：**PausableForward Bridge 在单卡 VLM 路径可跑通**；**不能**作为多卡证据。
+## 二、有效：P2-LLM-DP2（真 2 卡 DP + PausableForward）
 
-## 二、有效结论（单卡 VLM）
+| 项 | 值 |
+|----|-----|
+| 目的 | 验证已迁 Bridge 的 Qwen3 Adapter 在 `modelslim_v1` **DpLayerWiseRunner** 下可跑通 |
+| 物理 NPU | `ASCEND_RT_VISIBLE_DEVICES=0,3` |
+| 逻辑设备 | `--device npu:0,1` |
+| 模型 | `/data/models/Qwen3-0.6B`（`--model_type Qwen3-4B`，同架构 Adapter） |
+| 配置 | `lab_practice/equiv/p2_llm_dp_w8a8.yaml` |
+| 校准 | `lab_calib/boolq.jsonl`（50 条） |
+| 输出 / 日志 | `/tmp/p2-llm06b-dp2` / `/tmp/p2-llm06b-dp2.log` |
+| 耗时 | ~5.5 min（17:28 → 17:33） |
 
-| 测试项 | 类型 | 测试目的 | 结果 |
-|--------|------|----------|------|
-| **P2-VL-1card** | E2E | Qwen3-VL-4B + Bridge（`generated_forward_from`）单卡量化跑通 | ✅ **SUCCESS** |
-| SHA256 自洽 | 对照 | 与此前 tip 单卡双跑产物一致 | ✅ **MATCH**（见下） |
+### 结果
+
+| 检查点 | 证据 | 结果 |
+|--------|------|------|
+| 选用 DP Runner | `multi device configuration detected, using distributed layer-wise pipeline` | ✅ |
+| 启动 2 进程 | `Starting distributed execution with 2 devices: [0, 1]` | ✅ |
+| Rank 初始化 | `Rank 0/2 initialized on device 0 ... backend hccl` | ✅ |
+| 跨卡任务 | `【DTS】 ... world_size=2 rank=0 ...` | ✅ |
+| 分布式保存合并 | `DistributedAscendV1Saver` + `Merge ranks completed successfully` | ✅ |
+| 量化结束 | `===========SUCCESS===========`，exit=0 | ✅ |
+
+### SHA256
 
 | 文件 | SHA256 |
 |------|--------|
-| `quant_model_weights-00001-of-00002.safetensors` | `8c78cf14a20c30cdee21aa8823ed53f3668b3720f9e5394bbcafb0029a8626dd` |
-| `quant_model_weights-00002-of-00002.safetensors` | `8a1ec506cc7db9ed6444e124a1a4a691f60919d5da05458b35b6d2fd418ac9d4` |
+| `quant_model_weights-00001-of-00002.safetensors` | `3f1fe7b20b6eef286c38dc14f819d50b1df435e720af732f6d06761a2901db5c` |
+| `quant_model_weights-00002-of-00002.safetensors` | `0ef55ac667ee878215a52ff9c2207546346190e4d51b40f9c91bbf9b1c65be89` |
 
-配置：`lab_practice/equiv/p2_vl_dp_w8a8.yaml`（名称含 dp 仅为历史命令；实际为单卡）。
+## 三、单卡 VLM（P2-VL-1card，仍有效）
 
-## 三、多卡真实验收口径
+| 测试项 | 结果 |
+|--------|------|
+| Qwen3-VL-4B Bridge 单卡 SUCCESS | ✅ |
+| SHA256 vs tip 双跑 | ✅ MATCH（`8c78cf14…` / `8a1ec506…`） |
 
-| 路径 | 是否支持多卡 | 说明 |
-|------|--------------|------|
-| `multimodal_vlm_modelslim_v1`（Qwen3-VL 等） | ❌ | 忽略 `device_indices`，单卡 `LayerWiseRunner` |
-| `modelslim_v1`（Qwen3 dense 等） | ✅ | 可走 `DpLayerWiseRunner`；Qwen3 Adapter 已迁 Bridge |
+## 四、结论
 
-**PausableForward 多卡**应以 **`modelslim_v1` + Qwen3（已 `generated_forward_from`）** 在 2+ 卡上跑通为准；**尚未完成**。
+1. **VLM 路径无多卡**：quant_service 层限制，与 PausableForward 无关。  
+2. **LLM `modelslim_v1` 路径真多卡可用**：Qwen3（`generated_forward_from` / PausableForward）+ `DpLayerWiseRunner` 2 卡 **SUCCESS**。  
+3. PausableForward 为每 rank 独立 worker；DP 同步由现有 Runner/Processor/DTS 负责，本次未观察到死锁或超时。
 
-## 四、遗留
+## 五、遗留
 
-1. **P2-LLM-DP2**：Qwen3 + `modelslim_v1`，`--device npu:0,1`，确认 `DpLayerWiseRunner` + PausableForward SUCCESS（及可选 vs 单卡 SHA256）。
-2. **P2-VL**：Bridge 迁移前 vs 迁移后 bit-exact（需固定 pre-Bridge 基点）。
-3. VLM 多卡本身不在本特性范围（quant_service 层限制）。
+1. **P2-VL 迁移对照**：Bridge 迁移前 vs 后 bit-exact（需固定 pre-Bridge 基点）。  
+2. 未做 DP2 vs 单卡 SHA256 对照（可选）。  
+3. 未覆盖 4/8 卡。
