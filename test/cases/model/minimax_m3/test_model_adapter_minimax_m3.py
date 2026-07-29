@@ -22,7 +22,8 @@ class _MockMiniMaxM3VLDenseMLP:
         pass
 
 
-class _MockMiniMaxM3VLRMSNorm(nn.Module):
+# 类名必须与 transformers 原始类名一致，否则 type(module).__name__ 断言会失败
+class MiniMaxM3VLRMSNorm(nn.Module):
     def __init__(self, *args, **kwargs):
         super().__init__()
         self.weight = nn.Parameter(torch.ones(1))
@@ -46,7 +47,7 @@ class _MockMiniMaxM3VLTextConfig:
 _mock_vl = MagicMock()
 _mock_vl.modeling_minimax_m3_vl.MiniMaxM3VLDecoderLayer = _MockMiniMaxM3VLDecoderLayer
 _mock_vl.modeling_minimax_m3_vl.MiniMaxM3VLDenseMLP = _MockMiniMaxM3VLDenseMLP
-_mock_vl.modeling_minimax_m3_vl.MiniMaxM3VLRMSNorm = _MockMiniMaxM3VLRMSNorm
+_mock_vl.modeling_minimax_m3_vl.MiniMaxM3VLRMSNorm = MiniMaxM3VLRMSNorm
 _mock_vl.modeling_minimax_m3_vl.MiniMaxM3VLSparseMoeBlock = _MockMiniMaxM3VLSparseMoeBlock
 _mock_vl.configuration_minimax_m3_vl.MiniMaxM3VLVisionConfig = _MockMiniMaxM3VLVisionConfig
 _mock_vl.configuration_minimax_m3_vl.MiniMaxM3VLTextConfig = _MockMiniMaxM3VLTextConfig
