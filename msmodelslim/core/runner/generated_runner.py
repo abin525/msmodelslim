@@ -46,7 +46,6 @@ from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.cache.memory import load_cached
 from msmodelslim.utils.exception import (
     InvalidDatasetError,
-    SecurityError,
     ToDoError,
     UnexpectedError,
     UnsupportedError,
@@ -86,43 +85,6 @@ def init_pipeline_generators(
             generators.append(generator)
         return generators
     return [pipeline_interface.generate_model_visit(model)]
-
-
-def advance_pipeline_generators(
-    generators: List[Generator[ProcessRequest, Any, None]],
-    inputs: Optional[List[Any]],
-    processor_names: Optional[List[str]] = None,
-) -> Optional[List[ProcessRequest]]:
-    """Legacy lockstep helper retained for callers outside GeneratedRunner."""
-    send_values = inputs if inputs else [None] * len(generators)
-    requests: List[ProcessRequest] = []
-    exhausted_indices: List[int] = []
-    for index, (generator, response) in enumerate(zip(generators, send_values)):
-        try:
-            requests.append(generator.send(response))
-        except StopIteration:
-            exhausted_indices.append(index)
-    if exhausted_indices:
-        if len(exhausted_indices) == len(generators):
-            return None
-        active_indices = [
-            index for index in range(len(generators))
-            if index not in exhausted_indices
-        ]
-        processor_context = (
-            f"; shared processors={processor_names}"
-            if processor_names
-            else ""
-        )
-        raise UnexpectedError(
-            "Pipeline generators ended out of sync: "
-            f"generator(s) {exhausted_indices} exhausted before generator(s) "
-            f"{active_indices}{processor_context}.",
-            action="Ensure every calibration sample yields the same model pipeline.",
-        )
-    if not requests:
-        raise SecurityError("requests cannot be empty")
-    return requests
 
 
 class GeneratedProcessUnit:
@@ -251,13 +213,12 @@ class GeneratedRunner(BaseRunner):
             calib_data=calib_data,
             data_recorder=data_recorder,
         )
-        self.generated_schedule(process_units, data_recorder, model, calib_data)
+        self.generated_schedule(process_units, model, calib_data)
 
     @torch.no_grad()
     def generated_schedule(
         self,
         process_units: List[GeneratedProcessUnit],
-        data_recorder: DataUnit,
         model: nn.Module,
         calib_data: Optional[List[Any]] = None,
     ):
@@ -286,7 +247,7 @@ class GeneratedRunner(BaseRunner):
                 if isinstance(result, RunCompleted):
                     completed = True
                     break
-                decision = self._run_target(result, process_units, data_recorder)
+                decision = self._run_target(result, process_units)
                 group.resume(decision)
         except UnexpectedError as error:
             if "ended before barrier" in str(error):
@@ -321,7 +282,6 @@ class GeneratedRunner(BaseRunner):
         self,
         target_batch: TargetBatch,
         process_units: List[GeneratedProcessUnit],
-        data_recorder: DataUnit,
     ):
         batch_request = BatchProcessRequest(
             name=(

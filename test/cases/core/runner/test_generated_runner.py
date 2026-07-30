@@ -16,7 +16,6 @@ from msmodelslim.core.base.protocol import DataUnit, ProcessRequest
 from msmodelslim.core.runner.generated_runner import (
     GeneratedProcessUnit,
     GeneratedRunner,
-    advance_pipeline_generators,
     init_pipeline_generators,
 )
 from msmodelslim.core.runner.run_protocol import (
@@ -28,7 +27,6 @@ from msmodelslim.core.runner.run_protocol import (
 )
 from msmodelslim.utils.exception import (
     InvalidDatasetError,
-    SecurityError,
     UnexpectedError,
 )
 
@@ -226,7 +224,6 @@ class TestGeneratedRunner:
         ):
             runner.generated_schedule(
                 [_unit(model, processor)],
-                DataUnit(None, None),
                 model,
                 calib_data=[0, 1],
             )
@@ -263,7 +260,6 @@ class TestGeneratedRunner:
         ):
             GeneratedRunner(adapter).generated_schedule(
                 [unit],
-                DataUnit(None, None),
                 Mock(),
             )
 
@@ -281,7 +277,6 @@ class TestGeneratedRunner:
 
         GeneratedRunner(adapter).generated_schedule(
             [_unit(model, processor)],
-            DataUnit(None, None),
             model,
         )
 
@@ -304,7 +299,6 @@ class TestGeneratedRunner:
         ):
             runner.generated_schedule(
                 [_unit(model, processor)],
-                DataUnit(None, None),
                 model,
                 calib_data=[0, 1],
             )
@@ -319,34 +313,6 @@ class TestGeneratedRunnerFunctions:
     def _generator(*names):
         for name in names:
             yield ProcessRequest(name=name, module=Mock(), args=(), kwargs={})
-
-    def test_advance_pipeline_generators_returns_requests_when_all_yield(self):
-        requests = advance_pipeline_generators(
-            [self._generator("a"), self._generator("a")],
-            inputs=None,
-        )
-
-        assert [request.name for request in requests] == ["a", "a"]
-
-    def test_advance_pipeline_generators_returns_none_when_all_end_together(self):
-        generators = [self._generator(), self._generator()]
-
-        assert advance_pipeline_generators(generators, inputs=None) is None
-
-    def test_advance_pipeline_generators_raises_when_one_generator_ends_early(self):
-        with pytest.raises(
-            UnexpectedError,
-            match=r"generator\(s\) \[0\].*ToyProcessor",
-        ):
-            advance_pipeline_generators(
-                [self._generator(), self._generator("a")],
-                inputs=None,
-                processor_names=["ToyProcessor"],
-            )
-
-    def test_advance_pipeline_generators_raises_security_error_when_list_is_empty(self):
-        with pytest.raises(SecurityError, match="requests cannot be empty"):
-            advance_pipeline_generators([], inputs=None)
 
     def test_init_pipeline_generators_raises_when_forward_has_no_calibration_data(self):
         with pytest.raises(InvalidDatasetError, match="Calib data"):
