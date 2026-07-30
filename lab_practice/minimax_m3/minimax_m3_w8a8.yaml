@@ -44,7 +44,6 @@ spec:
         - "*mlp.down_proj*"
         - "*shared_experts.down_proj*"
         - "*mlp.gate"
-        # e_score_correction_bias 是 bias 参数，非 Linear 结构，linear_quant 会自动跳过
         - "*indexer*"
         - "*index_*"
   save:
