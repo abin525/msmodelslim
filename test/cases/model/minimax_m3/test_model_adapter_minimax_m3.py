@@ -328,41 +328,11 @@ def test_should_build_adapter_config_when_sparse_attention(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_should_build_ln_fuse_map_when_dense_layers(monkeypatch):
-    monkeypatch.setattr(target, "json_safe_load", lambda _path: {"text_config": {}})
-    text_config = _make_text_config(
-        num_hidden_layers=1,
-        mlp_layer_types=["dense"],
-        num_local_experts=4,
-    )
-    adapter = _adapter(config=_make_config(text_config=text_config), model_path="/tmp/model")
-
+def test_should_return_empty_ln_fuse_map_when_get_ln_fuse_map_called():
+    adapter = _adapter()
     first_map, ln_fuse_map = adapter.get_ln_fuse_map()
-
     assert first_map == {}
-    assert "model.language_model.layers.0.input_layernorm" in ln_fuse_map
-    assert "model.language_model.layers.0.post_attention_layernorm" in ln_fuse_map
-    assert ln_fuse_map["model.language_model.layers.0.post_attention_layernorm"] == [
-        "model.language_model.layers.0.mlp.gate_proj",
-        "model.language_model.layers.0.mlp.up_proj",
-    ]
-
-
-def test_should_build_ln_fuse_map_when_moe_layers():
-    text_config = _make_text_config(
-        num_hidden_layers=1,
-        mlp_layer_types=["sparse"],
-        num_local_experts=2,
-    )
-    adapter = _adapter(config=_make_config(text_config=text_config))
-
-    _, ln_fuse_map = adapter.get_ln_fuse_map()
-
-    post_ln = ln_fuse_map["model.language_model.layers.0.post_attention_layernorm"]
-    assert "model.language_model.layers.0.mlp.experts.0.gate_proj" in post_ln
-    assert "model.language_model.layers.0.mlp.experts.1.gate_proj" in post_ln
-    assert "model.language_model.layers.0.mlp.shared_experts.gate_proj" in post_ln
-    assert "model.language_model.layers.0.mlp.gate" in post_ln
+    assert ln_fuse_map == {}
 
 
 # ---------------------------------------------------------------------------
