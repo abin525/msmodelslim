@@ -50,10 +50,12 @@ from msmodelslim.model.interface_hub import (
     AscendV1GlobalModelDtypeInterface,
     AscendV1SaveInterface,
     FlexSmoothQuantInterface,
+    IterSmoothInterface,
     LayerWiseOffloadOptionalInterface,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
 )
+from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.security import (
@@ -88,7 +90,9 @@ class MiniMaxM3ModelAdapter(  # pylint: disable=too-many-ancestors
     VLMBaseModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
+    IterSmoothInterface,
     FlexSmoothQuantInterface,
+    QuaRotInterface,
     LayerWiseOffloadOptionalInterface,
     AscendV1SaveInterface,
     AscendV1GlobalModelDtypeInterface,
