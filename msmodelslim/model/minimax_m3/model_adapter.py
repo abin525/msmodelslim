@@ -50,12 +50,10 @@ from msmodelslim.model.interface_hub import (
     AscendV1GlobalModelDtypeInterface,
     AscendV1SaveInterface,
     FlexSmoothQuantInterface,
-    IterSmoothInterface,
     LayerWiseOffloadOptionalInterface,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
 )
-from msmodelslim.processor.quarot import QuaRotInterface
 from msmodelslim.utils.exception import InvalidModelError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.utils.security import (
@@ -90,9 +88,7 @@ class MiniMaxM3ModelAdapter(  # pylint: disable=too-many-ancestors
     VLMBaseModelAdapter,
     ModelInfoInterface,
     ModelSlimPipelineInterfaceV1,
-    IterSmoothInterface,
     FlexSmoothQuantInterface,
-    QuaRotInterface,
     LayerWiseOffloadOptionalInterface,
     AscendV1SaveInterface,
     AscendV1GlobalModelDtypeInterface,
@@ -784,49 +780,3 @@ class MiniMaxM3ModelAdapter(  # pylint: disable=too-many-ancestors
 
     def get_bake_names(self):
         return [], []
-
-    @lru_cache(maxsize=1)
-    def get_rotate_map(self, block_size: int):
-        text_config = self.config.text_config
-        num_experts = self._get_num_experts()
-
-        rot = QuaRotInterface.get_rotate_command(
-            size=text_config.hidden_size,
-            block_size=block_size,
-            mode=QuaRotInterface.QuaRotMode.HADAMARD,
-        )
-
-        pre_run_left: Dict[str, Any] = {}
-        pre_run_right: Dict[str, Any] = {"model.language_model.embed_tokens": rot}
-        pre_run_left["model.multi_modal_projector.merge_linear_2"] = rot
-        pre_run = QuaRotInterface.RotatePair(left_rot=pre_run_left, right_rot=pre_run_right)
-
-        rot_left: Dict[str, Any] = {}
-        rot_right: Dict[str, Any] = {"lm_head": rot}
-
-        for layer_idx in range(text_config.num_hidden_layers):
-            rot_right[f"model.language_model.layers.{layer_idx}.self_attn.q_proj"] = rot
-            rot_right[f"model.language_model.layers.{layer_idx}.self_attn.k_proj"] = rot
-            rot_right[f"model.language_model.layers.{layer_idx}.self_attn.v_proj"] = rot
-            rot_left[f"model.language_model.layers.{layer_idx}.self_attn.o_proj"] = rot
-            if self._is_sparse_layer(layer_idx):
-                rot_right[f"model.language_model.layers.{layer_idx}.self_attn.indexer.q_proj"] = rot
-                rot_right[f"model.language_model.layers.{layer_idx}.self_attn.indexer.k_proj"] = rot
-
-            if self._is_moe_layer(layer_idx):
-                for i in range(num_experts):
-                    rot_right[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.gate_proj"] = rot
-                    rot_right[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.up_proj"] = rot
-                    rot_left[f"model.language_model.layers.{layer_idx}.mlp.experts.{i}.down_proj"] = rot
-                rot_right[f"model.language_model.layers.{layer_idx}.mlp.shared_experts.gate_proj"] = rot
-                rot_right[f"model.language_model.layers.{layer_idx}.mlp.shared_experts.up_proj"] = rot
-                rot_left[f"model.language_model.layers.{layer_idx}.mlp.shared_experts.down_proj"] = rot
-                rot_right[f"model.language_model.layers.{layer_idx}.mlp.gate"] = rot
-            else:
-                rot_right[f"model.language_model.layers.{layer_idx}.mlp.gate_proj"] = rot
-                rot_right[f"model.language_model.layers.{layer_idx}.mlp.up_proj"] = rot
-                rot_left[f"model.language_model.layers.{layer_idx}.mlp.down_proj"] = rot
-
-        rot_pair = QuaRotInterface.RotatePair(left_rot=rot_left, right_rot=rot_right)
-
-        return [pre_run], [rot_pair]
