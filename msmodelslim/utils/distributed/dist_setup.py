@@ -28,6 +28,88 @@ import torch.distributed as dist
 from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.exception import SchemaValidateError, EnvError
 
+# 每 rank 默认独占的 CPU 核数（可用环境变量 MSMODELSLIM_CORES_PER_RANK 覆盖）
+# 192 核 / 4 rank → 48；256 核 / 4 rank → 64
+_DEFAULT_CORES_PER_RANK = 48
+
+
+def apply_rank_cpu_affinity(rank: int, cores_per_rank: int | None = None) -> None:
+    """
+    为当前进程绑定互不重叠的 CPU 核：rank i → [i*N, (i+1)*N)。
+
+    HCCL / 容器调度常把子进程钉到 CPU0，需在 init_process_group 之后调用本函数恢复。
+    """
+    if cores_per_rank is None:
+        cores_per_rank = int(os.environ.get("MSMODELSLIM_CORES_PER_RANK", str(_DEFAULT_CORES_PER_RANK)))
+    if cores_per_rank <= 0:
+        get_logger().warning("Skip CPU affinity: invalid cores_per_rank=%s", cores_per_rank)
+        return
+
+    online = os.cpu_count() or 1
+    start = rank * cores_per_rank
+    end = start + cores_per_rank
+    if start >= online:
+        get_logger().warning(
+            "Skip CPU affinity for rank %s: start=%s >= online_cpus=%s "
+            "(need %s ranks * %s cores)",
+            rank, start, online, rank + 1, cores_per_rank,
+        )
+        return
+    if end > online:
+        get_logger().warning(
+            "Rank %s CPU range [%s, %s) exceeds online_cpus=%s; clamping to [%s, %s)",
+            rank, start, end, online, start, online,
+        )
+        end = online
+
+    cpus = set(range(start, end))
+    try:
+        os.sched_setaffinity(0, cpus)
+    except OSError as e:
+        get_logger().warning("Failed to set CPU affinity for rank %s to [%s, %s): %s", rank, start, end, e)
+        return
+
+    # 与绑核范围对齐，避免 OMP 开出超出亲和性的线程
+    n_threads = len(cpus)
+    os.environ["OMP_NUM_THREADS"] = str(n_threads)
+    os.environ["MKL_NUM_THREADS"] = str(n_threads)
+    try:
+        torch.set_num_threads(n_threads)
+    except Exception:
+        pass
+
+    actual = sorted(os.sched_getaffinity(0))
+    get_logger().info(
+        "Rank %s CPU affinity set to %s cores: %s-%s (requested [%s, %s))",
+        rank, len(actual), actual[0], actual[-1], start, end,
+    )
+
+    # HCCL / 调度器可能再次把进程钉回单核，后台定期恢复
+    def _affinity_watchdog(target: set[int], label: int) -> None:
+        import time
+        import threading
+        while True:
+            time.sleep(15)
+            try:
+                cur = os.sched_getaffinity(0)
+                if cur != target:
+                    os.sched_setaffinity(0, target)
+                    get_logger().warning(
+                        "Rank %s CPU affinity restored (%s cores -> %s cores)",
+                        label, len(cur), len(target),
+                    )
+            except Exception:
+                return
+
+    try:
+        import threading
+        threading.Thread(
+            target=_affinity_watchdog, args=(cpus, rank), daemon=True, name=f"cpu-aff-r{rank}"
+        ).start()
+    except Exception:
+        pass
+
+
 
 def find_free_port(start_port=29500, max_attempts=100):
     """
@@ -104,3 +186,6 @@ def setup_distributed(rank, world_size, backend, master_port=None, device_index=
         world_size=world_size,
         rank=rank
     )
+
+    # HCCL 初始化常把亲和性钉到单核，之后再按 rank 绑核（默认每 rank 64 核）
+    apply_rank_cpu_affinity(rank)
