@@ -77,6 +77,9 @@ class LayerWiseRunner(GeneratedRunner):
 
         if device == DeviceType.NPU and device_indices:
             torch.npu.set_device(f"npu:{device_indices[0]}")
+            # 单卡路径也会被 HCCL/调度钉到 CPU0，按 rank0 绑核（默认 48）
+            from msmodelslim.utils.distributed.dist_setup import apply_rank_cpu_affinity
+            apply_rank_cpu_affinity(0)
 
         processor_list = self.process_config_list.copy()
         self.preprocess_processor(processor_list, model, device=device)

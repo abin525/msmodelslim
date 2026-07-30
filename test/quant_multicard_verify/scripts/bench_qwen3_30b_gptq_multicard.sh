@@ -33,7 +33,12 @@ SAVE_BASE="${SAVE_BASE:-/home/hongchuan/output/gptq_multicard_bench}"
 DEVICE_1CARD="${DEVICE_1CARD:-npu:1}"
 DEVICE_MCARD="${DEVICE_MCARD:-npu:1,5,6}"
 MODEL_TYPE="${MODEL_TYPE:-Qwen3-30B}"
-CPU_AFFINITY="${CPU_AFFINITY:-0-63}"
+# 父进程不要绑死在 0-63：多卡 spawn 子进程会继承亲和性掩码，导致无法再扩到其他核。
+# 多卡时由各 rank 在 HCCL init 后自行绑核（默认每 rank 64 核：0-63 / 64-127 / ...）。
+# 单卡时可用 CPU_AFFINITY 限制父进程；多卡默认不 taskset。
+CPU_AFFINITY="${CPU_AFFINITY:-}"
+CORES_PER_RANK="${CORES_PER_RANK:-64}"
+export MSMODELSLIM_CORES_PER_RANK="${CORES_PER_RANK}"
 
 RUN_1CARD=1
 RUN_MCARD=1
@@ -75,15 +80,20 @@ run_quant() {
   local start_ts end_ts elapsed
   start_ts=$(date +%s)
 
-  # 显式绑核：容器内默认常被钉在 CPU0，导致权重加载极慢
-  taskset -c "${CPU_AFFINITY}" msmodelslim quant \
-    --model_type "${MODEL_TYPE}" \
-    --model_path "${MODEL_PATH}" \
-    --save_path "${save_path}" \
-    --config_path "${CONFIG_PATH}" \
-    --device "${device}" \
-    --trust_remote_code True \
-    2>&1 | tee "${log_file}"
+  # 多卡：父进程保持全核可见，子 rank 各自绑 64 核；单卡：可选 CPU_AFFINITY
+  local -a cmd=(msmodelslim quant
+    --model_type "${MODEL_TYPE}"
+    --model_path "${MODEL_PATH}"
+    --save_path "${save_path}"
+    --config_path "${CONFIG_PATH}"
+    --device "${device}"
+    --trust_remote_code True
+  )
+  if [[ -n "${CPU_AFFINITY}" ]]; then
+    taskset -c "${CPU_AFFINITY}" "${cmd[@]}" 2>&1 | tee "${log_file}"
+  else
+    "${cmd[@]}" 2>&1 | tee "${log_file}"
+  fi
 
   end_ts=$(date +%s)
   elapsed=$((end_ts - start_ts))
