@@ -101,12 +101,15 @@ spec:
         - "model.layers.74.*"
         - "model.layers.78.*"
 
-    # fa3 quantization for knope (kv_cache compression): per-token int8 on MLA kv_a_layernorm output
+    # fa3 quantization for knope (kv_cache compression): per-tile int8 on MLA kv_a_layernorm output
+    # NOTE: scope/symmetric/method are only used for JSON quant_type metadata output.
+    #       The actual simulation is hardcoded as per-tile symmetric quantization (tile_size=128)
+    #       in _wrap_kvcache_compress, matching SFA kv_cache_quant_mode=3 behavior.
     # Skip the precision-sensitive layers in GLM5.2
     - type: "fa3_quant"
       qconfig:
         dtype: "int8"
-        scope: "per_token"
+        scope: "per_block"
         symmetric: True
         method: "minmax"
       include:
@@ -129,7 +132,6 @@ spec:
           include:
             - "*self_attn*"
           exclude:
-            - "model.layers.78.*"
             - "*kv_b_proj"
             - "*wk"
             - "*weights_proj"
@@ -138,15 +140,12 @@ spec:
           include:
             - "*mlp*"
           exclude:
-            - "model.layers.78.*"
             - "*gate"
             - "*mlp.experts.*"
         - type: "linear_quant"
           qconfig: *default_w4a8_dynamic
           include:
             - "*mlp.experts.*"
-          exclude:
-            - "model.layers.78.*"
 
   dataset: mix_calib.jsonl
   save:

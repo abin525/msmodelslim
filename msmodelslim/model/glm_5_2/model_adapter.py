@@ -621,20 +621,29 @@ class GLM52ModelAdapter(  # pylint: disable=too-many-ancestors
                 root_module.set_submodule('fa3_k', FA3QuantPlaceHolder(ratio=0.9999))
             _wrap_indexer_forward(module)
 
-        # ---- knope int8 quantization simulation for kv_cache compression ----
-        # Reference: SFA int8 KV quant sparse attention (kv_cache_quant_mode=3)
-        # Quantization is per-tile with tile_size=128, symmetric int8
+        # ---- knope quantization simulation for kv_cache compression ----
+        # Reference: SFA KV quant sparse attention (kv_cache_quant_mode=3)
+        # Quantization is per-tile with tile_size=128, symmetric
+        # Supports int8 (max_val=127.0) and fp8_e4m3 (max_val=448.0)
         KNOPE_TILE_SIZE = 128
+        _KNOPE_FP8_MAX = 448.0
+        _KNOPE_INT8_MAX = 127.0
 
-        def _wrap_kvcache_compress(mla_mod: nn.Module):
-            """Simulate knope int8 quantization by fake-quantizing kv latent
+        def _wrap_kvcache_compress(mla_mod: nn.Module, quant_dtype: str = "int8"):
+            """Simulate knope quantization by fake-quantizing kv latent
             in kv_a_layernorm output, which is the data stored in kv_cache.
-            Uses per-tile symmetric int8 quantization (tile_size=128)
-            to match SFA kv_cache_quant_mode=3.
-            """
+            Uses per-tile symmetric quantization (tile_size=128).
 
-            def _fake_quant_int8_per_tile(x: torch.Tensor, tile_size: int = KNOPE_TILE_SIZE) -> torch.Tensor:
-                """Per-tile symmetric int8 quantize-dequantize.
+            Args:
+                mla_mod: The MLA module to wrap.
+                quant_dtype: Quantization dtype ("int8" or "fp8_e4m3").
+            """
+            max_val = _KNOPE_FP8_MAX if quant_dtype == "fp8_e4m3" else _KNOPE_INT8_MAX
+            qmin = -int(max_val)
+            qmax = int(max_val)
+
+            def _fake_quant_per_tile(x: torch.Tensor, tile_size: int = KNOPE_TILE_SIZE) -> torch.Tensor:
+                """Per-tile symmetric quantize-dequantize.
                 Aligns with SFA kv_cache_quant_mode=3 behavior.
                 """
                 orig_shape = x.shape
@@ -647,16 +656,19 @@ class GLM52ModelAdapter(  # pylint: disable=too-many-ancestors
                 x_tiled = x.reshape(*x.shape[:-1], -1, tile_size)
                 # Per-tile scale
                 amax = x_tiled.abs().amax(dim=-1, keepdim=True).clamp(min=1e-12)
-                scale = amax / 127.0
-                x_quant = torch.clamp(torch.round(x_tiled / scale), -128, 127)
+                scale = amax / max_val
+                x_quant = torch.clamp(torch.round(x_tiled / scale), qmin, qmax)
                 x_dequant = (x_quant * scale).reshape(*x.shape[:-1], -1)
                 # Remove padding
                 return x_dequant[..., :last_dim].reshape(orig_shape)
 
             def _knope_quant_hook(_module, _input, output):
-                return _fake_quant_int8_per_tile(output)
+                return _fake_quant_per_tile(output)
 
             mla_mod.kv_a_layernorm.register_forward_hook(_knope_quant_hook)
+
+        # Determine knope quant dtype from the adapter's stored config (default: "int8")
+        _knope_quant_dtype = getattr(self, '_knope_quant_dtype', "int8")
 
         for name, module in root_module.named_modules():
             module_type = module.__class__.__name__
@@ -669,10 +681,10 @@ class GLM52ModelAdapter(  # pylint: disable=too-many-ancestors
                 continue
 
             if name != "":
-                root_module.set_submodule(f'{name}.knope_quant', FA3QuantPlaceHolder(ratio=0.9999))
+                root_module.set_submodule(f'{name}.knope_p', FA3QuantPlaceHolder(ratio=0.9999))
             else:
-                root_module.set_submodule('knope_quant', FA3QuantPlaceHolder(ratio=0.9999))
-            _wrap_kvcache_compress(module)
+                root_module.set_submodule('knope_p', FA3QuantPlaceHolder(ratio=0.9999))
+            _wrap_kvcache_compress(module, quant_dtype=_knope_quant_dtype)
 
     def get_attention_module_cls(self) -> str:
         return "MLA"
