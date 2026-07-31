@@ -65,14 +65,11 @@ spec:
       - "model.layers.70.*"
       - "model.layers.74.*"
       - "model.layers.78.*"
-  # fa3 quantization for knope (kv_cache compression): per-tile fp8 on MLA kv_a_layernorm output
-  # NOTE: scope/symmetric/method are only used for JSON quant_type metadata output.
-  #       The actual simulation is hardcoded as per-tile symmetric quantization (tile_size=128)
-  #       in _wrap_kvcache_compress, matching SFA kv_cache_quant_mode=3 behavior.
+  # fa3 quantization for knope (kv_cache compression): per-tile mxfp8 on MLA kv_a_layernorm output
   # Skip the precision-sensitive layers in GLM5.2
   - type: "fa3_quant"
     qconfig:
-      dtype: "fp8_e4m3"
+      dtype: "mxfp8"
       scope: "per_block"
       symmetric: True
       method: "minmax"
