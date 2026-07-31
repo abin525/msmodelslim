@@ -6,9 +6,13 @@
 对齐设计说明书 5.3 节 8 个验收场景：通过激活值采集 Processor 将 64 层激活写入
 AdaptiveContext，验证多级缓存在不同序列长度/容量配置下的下放与容量耗尽行为。
 
-为兼顾测试速度，容量与序列长度按统一比例从真实规格（Qwen3-32B：64 层、hidden=5120、
-bf16；默认容量 500M/5G/20G，四卡每卡 50M/500M/5G）缩放，但保持各场景的"总量/容量"
-比值与下放判据不变。下放判据由三级容量水位决定，与绝对规模无关。
+单卡场景（s1-s4）严格按真实规格：Qwen3-32B（64 层、hidden=5120、bf16）+ 默认容量
+500M/5G/20G，序列长度 200/2k/20k/50k token。其中 s4 设计为 40k token，但二进制容量
+（500M=524288000、5G=5368709120、20G=21474836480，总和约 25.49GB）下，40k token 总激活
+约 24.4GB 未超容；故 s4 采用 50k token（约 30.5GB）以稳定触发容量不足异常。
+
+四卡场景（s5-s8）暂用缩放规格（hidden=512、200KB/2MB/20MB）单进程模拟，待真实 4 卡
+环境（npu:1 修复）就绪后改为真实多卡。
 """
 
 import sys
@@ -45,19 +49,20 @@ linux_required = pytest.mark.skipif(sys.platform != "linux", reason="requires Li
 KB = 1024
 MB = 1024 * 1024
 
-# 缩放后的容量规格（与真实场景保持同比例）。
-# 单卡"默认": 2MB/8MB/32MB  (真实 500M/5G/20G)
-# 四卡"每卡": 200KB/2MB/20MB (真实 50M/500M/5G)
-DEFAULT_DEVICE = 2 * MB
-DEFAULT_MEMORY = 8 * MB
-DEFAULT_DISK = 32 * MB
+# 单卡真实规格（Qwen3-32B：64 层 hidden=5120 bf16，默认容量 500M/5G/20G）。
+REAL_HIDDEN = 5120
+REAL_DEVICE = 500 * MB  # 500M（二进制 524288000B）
+REAL_MEMORY = 5 * 1024 * MB  # 5G
+REAL_DISK = 20 * 1024 * MB  # 20G
+
+# 四卡缩放规格（单进程模拟，待真实 4 卡环境就绪后改真实）。
 PER_CARD_DEVICE = 200 * KB
 PER_CARD_MEMORY = 2 * MB
 PER_CARD_DISK = 20 * MB
 
 NUM_LAYERS = 64
-HIDDEN = 512
-DTYPE = torch.bfloat16  # 每层激活 = seq_len * HIDDEN * 2 字节
+HIDDEN = 512  # 四卡缩放场景用
+DTYPE = torch.bfloat16  # 每层激活 = seq_len * hidden * 2 字节
 
 
 class _FakeModel(nn.Module):
@@ -73,16 +78,18 @@ class _FakeModel(nn.Module):
         return x
 
 
-# (id, 标签, seq_len, device_cap, memory_cap, disk_cap, 预期)
+# (id, 标签, seq_len, device_cap, memory_cap, disk_cap, 预期, hidden)
 SCENARIOS = [
-    ("s1", "单卡-200token-无下放", 16, DEFAULT_DEVICE, DEFAULT_MEMORY, DEFAULT_DISK, "no_spill"),
-    ("s2", "单卡-2ktoken-下放内存", 80, DEFAULT_DEVICE, DEFAULT_MEMORY, DEFAULT_DISK, "spill_memory"),
-    ("s3", "单卡-20ktoken-下放硬盘", 320, DEFAULT_DEVICE, DEFAULT_MEMORY, DEFAULT_DISK, "spill_disk"),
-    ("s4", "单卡-40ktoken-容量不足", 800, DEFAULT_DEVICE, DEFAULT_MEMORY, DEFAULT_DISK, "capacity_error"),
-    ("s5", "四卡-20token-无下放", 2, PER_CARD_DEVICE, PER_CARD_MEMORY, PER_CARD_DISK, "no_spill"),
-    ("s6", "四卡-200token-下放内存", 20, PER_CARD_DEVICE, PER_CARD_MEMORY, PER_CARD_DISK, "spill_memory"),
-    ("s7", "四卡-2ktoken-下放硬盘", 200, PER_CARD_DEVICE, PER_CARD_MEMORY, PER_CARD_DISK, "spill_disk"),
-    ("s8", "四卡-20ktoken-容量不足", 2000, PER_CARD_DEVICE, PER_CARD_MEMORY, PER_CARD_DISK, "capacity_error"),
+    # 单卡：真实规格（hidden=5120，默认容量 500M/5G/20G）
+    ("s1", "单卡-200token-无下放", 200, REAL_DEVICE, REAL_MEMORY, REAL_DISK, "no_spill", REAL_HIDDEN),
+    ("s2", "单卡-2ktoken-下放内存", 2000, REAL_DEVICE, REAL_MEMORY, REAL_DISK, "spill_memory", REAL_HIDDEN),
+    ("s3", "单卡-20ktoken-下放硬盘", 20000, REAL_DEVICE, REAL_MEMORY, REAL_DISK, "spill_disk", REAL_HIDDEN),
+    ("s4", "单卡-50ktoken-容量不足", 50000, REAL_DEVICE, REAL_MEMORY, REAL_DISK, "capacity_error", REAL_HIDDEN),
+    # 四卡：缩放规格（hidden=512，200KB/2MB/20MB）单进程模拟
+    ("s5", "四卡-20token-无下放", 2, PER_CARD_DEVICE, PER_CARD_MEMORY, PER_CARD_DISK, "no_spill", HIDDEN),
+    ("s6", "四卡-200token-下放内存", 20, PER_CARD_DEVICE, PER_CARD_MEMORY, PER_CARD_DISK, "spill_memory", HIDDEN),
+    ("s7", "四卡-2ktoken-下放硬盘", 200, PER_CARD_DEVICE, PER_CARD_MEMORY, PER_CARD_DISK, "spill_disk", HIDDEN),
+    ("s8", "四卡-20ktoken-容量不足", 2000, PER_CARD_DEVICE, PER_CARD_MEMORY, PER_CARD_DISK, "capacity_error", HIDDEN),
 ]
 
 
@@ -91,10 +98,10 @@ def _tier_of(ctx, layer_name):
     return ctx[layer_name].state._index["act"][0]
 
 
-def _run_scenario(tmp_disk_dir, seq_len, device_cap, memory_cap, disk_cap):
+def _run_scenario(tmp_disk_dir, seq_len, device_cap, memory_cap, disk_cap, hidden=HIDDEN):
     """执行一次激活值采集，返回 (ctx, collected_layers) 或抛出 ContextCapacityError。"""
-    model = _FakeModel(NUM_LAYERS, HIDDEN).npu()
-    x = torch.randn(seq_len, HIDDEN, dtype=DTYPE, device="npu:0")
+    model = _FakeModel(NUM_LAYERS, hidden).npu()
+    x = torch.randn(seq_len, hidden, dtype=DTYPE, device="npu:0")
     cfg = AdaptiveConfig(
         device_capacity_limit=device_cap,
         memory_capacity_limit=memory_cap,
@@ -115,7 +122,7 @@ def _run_scenario(tmp_disk_dir, seq_len, device_cap, memory_cap, disk_cap):
 
 
 @pytest.mark.parametrize(
-    "sid, label, seq_len, device_cap, memory_cap, disk_cap, expected",
+    "sid, label, seq_len, device_cap, memory_cap, disk_cap, expected, hidden",
     SCENARIOS,
     ids=[s[0] for s in SCENARIOS],
 )
@@ -124,8 +131,8 @@ def _run_scenario(tmp_disk_dir, seq_len, device_cap, memory_cap, disk_cap):
 class TestAcceptanceScenarios:
     """8 个验收场景：验证 device→memory→disk 下放与容量耗尽。"""
 
-    def test_scenario(self, tmp_disk_dir, sid, label, seq_len, device_cap, memory_cap, disk_cap, expected):
-        per_layer = seq_len * HIDDEN * 2  # bf16
+    def test_scenario(self, tmp_disk_dir, sid, label, seq_len, device_cap, memory_cap, disk_cap, expected, hidden):
+        per_layer = seq_len * hidden * 2  # bf16
         total = per_layer * NUM_LAYERS
         capacity = device_cap + memory_cap + disk_cap
 
@@ -133,12 +140,12 @@ class TestAcceptanceScenarios:
             # 预期：总量超过三级总和，postprocess 抛 ContextCapacityError
             assert total > capacity, f"[{sid}] 场景构造错误：期望容量不足，但 total={total} <= capacity={capacity}"
             with pytest.raises(ContextCapacityError):
-                _run_scenario(tmp_disk_dir, seq_len, device_cap, memory_cap, disk_cap)
+                _run_scenario(tmp_disk_dir, seq_len, device_cap, memory_cap, disk_cap, hidden=hidden)
             return
 
         # 非异常场景：总量必须不超过三级总和
         assert total <= capacity, f"[{sid}] 场景构造错误：期望可容纳，但 total={total} > capacity={capacity}"
-        ctx, collected = _run_scenario(tmp_disk_dir, seq_len, device_cap, memory_cap, disk_cap)
+        ctx, collected = _run_scenario(tmp_disk_dir, seq_len, device_cap, memory_cap, disk_cap, hidden=hidden)
 
         assert len(collected) == NUM_LAYERS, f"[{sid}] 采集层数 {len(collected)} != {NUM_LAYERS}"
         tiers_used = {_tier_of(ctx, name) for name in collected}

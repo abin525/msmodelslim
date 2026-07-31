@@ -4,3 +4,6 @@ msmodelslim/lab_practice
 msmodelslim/lab_calib
 msmodelslim.egg-info/
 .gitcode_token
+
+# NPU 测试 dump 产物(异常转储/编译.o),不入仓库
+extra-info/data-dump/

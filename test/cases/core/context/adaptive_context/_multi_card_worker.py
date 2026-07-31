@@ -1,7 +1,16 @@
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 
-"""多卡测试 worker 函数（独立模块，供 mp.spawn pickle）。"""
+"""多卡测试 worker 函数（独立模块，供 mp.spawn pickle）。
+
+端到端真实数据并行（对齐真实 DPLayerWiseRunner + flex_smooth sync_act_stats）：
+1. 分数据：总 token = seq_len × world_size，每卡取自己 rank 的数据子集（DistributedSampler 语义）；
+2. 每卡持有完整 64 层模型（模型复制，非切分），对自己那份数据跑前向（层间串行），
+   hook 采集每层激活写入本地 AdaptiveSharedContext 三级缓存（触发下放/容量耗尽）；
+3. all_gather 跨卡聚合激活张量（验证端到端聚合通信 + 读时提升），对齐真实 sync_act_stats。
+
+无流水线、无 send/recv 的层间通信；卡间仅协调统计水位 + all_gather 聚合。
+"""
 
 import os
 
@@ -46,13 +55,21 @@ def distributed_worker(
     print("[rank%d] hccl init done" % rank, flush=True)
 
     try:
-        HIDDEN = 128
-        DTYPE = torch.float32
-        NUM_LAYERS = 8
+        HIDDEN = 5120
+        DTYPE = torch.bfloat16
+        NUM_LAYERS = 64
+        # 数据并行：每卡完整 64 层模型（模型复制，非切分）
         model = torch.nn.Sequential(
             *[torch.nn.Linear(HIDDEN, HIDDEN, dtype=DTYPE, device=actual_device) for _ in range(NUM_LAYERS)]
         )
-        x = torch.randn(seq_len, HIDDEN, dtype=DTYPE, device=actual_device)
+
+        # 分数据：总 token = seq_len × world_size，每卡取自己 rank 的数据子集。
+        # 固定种子保证两卡切分自同一份总数据，各 rank 取不重叠的子集（DistributedSampler 语义）。
+        torch.manual_seed(42)
+        total_tokens = seq_len * world_size
+        full_x = torch.randn(total_tokens, HIDDEN, dtype=DTYPE, device=actual_device)
+        local_x = full_x[rank * seq_len:(rank + 1) * seq_len].contiguous()
+        print("[rank%d] data split: total=%d, local=%d" % (rank, total_tokens, local_x.shape[0]), flush=True)
 
         cfg = AdaptiveConfig(
             device_capacity_limit=device_cap,
@@ -74,21 +91,35 @@ def distributed_worker(
 
         _bound = ctx._tiers[DEVICE_TIER].device
         print(
-            "[rank%d] ctx created (client mode), device bound=%s (expected npu:%d)"
-            % (rank, _bound, device_indices[rank]),
+            "[rank%d] ctx created (client mode), device bound=%s, full %d layers"
+            % (rank, _bound, NUM_LAYERS),
             flush=True,
         )
 
         tiers_used = set()
         error = None
+        gathered_ok = False
+        gathered_count = 0
         try:
             with ContextManager(ctx):
+                # 每卡前向采集自己数据子集的激活，写入本地三级缓存
                 for i in range(NUM_LAYERS):
-                    act = model[i](x).detach()
+                    act = model[i](local_x).detach()
                     ctx["layer_%d" % i].state["act"] = act
                     tier = ctx["layer_%d" % i].state._index["act"][0]
                     tiers_used.add(tier)
-            print("[rank%d] write done, tiers=%s" % (rank, tiers_used), flush=True)
+                print("[rank%d] write done, tiers=%s" % (rank, tiers_used), flush=True)
+
+                # 端到端真实：all_gather 跨卡聚合激活张量（对齐 flex_smooth sync_act_stats）。
+                # 对 layer_0 做聚合（避免 64 层全聚合过重），验证跨卡通信 + 读时提升。
+                if expected != "capacity_error":
+                    local_act0 = ctx["layer_0"].state["act"]  # 读触发提升
+                    local_act0 = local_act0.contiguous().to(actual_device)
+                    gathered = [torch.zeros_like(local_act0) for _ in range(world_size)]
+                    dist.all_gather(gathered, local_act0)
+                    gathered_ok = all(g is not None for g in gathered)
+                    gathered_count = len(gathered)
+                    print("[rank%d] all_gather done, count=%d" % (rank, gathered_count), flush=True)
         except Exception as e:
             error = "%s: %s" % (type(e).__name__, e)
             print("[rank%d] error: %s" % (rank, error), flush=True)
@@ -107,6 +138,9 @@ def distributed_worker(
                 "error": error,
                 "global_stats": global_stats,
                 "expected": expected,
+                "gathered_ok": gathered_ok,
+                "gathered_count": gathered_count,
+                "local_tokens": seq_len,
             }
         )
     finally:
