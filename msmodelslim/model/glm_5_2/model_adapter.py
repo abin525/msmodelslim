@@ -624,7 +624,7 @@ class GLM52ModelAdapter(  # pylint: disable=too-many-ancestors
         # ---- knope quantization simulation for kv_cache compression ----
         # Reference: SFA KV quant sparse attention (kv_cache_quant_mode=3)
         # Quantization is per-tile with tile_size=128, symmetric
-        # Supports int8 (max_val=127.0) and fp8_e4m3 (max_val=448.0)
+        # Supports int8 (max_val=127.0) and mxfp8 (max_val=448.0)
         KNOPE_TILE_SIZE = 128
         _KNOPE_FP8_MAX = 448.0
         _KNOPE_INT8_MAX = 127.0
@@ -636,9 +636,9 @@ class GLM52ModelAdapter(  # pylint: disable=too-many-ancestors
 
             Args:
                 mla_mod: The MLA module to wrap.
-                quant_dtype: Quantization dtype ("int8" or "fp8_e4m3").
+                quant_dtype: Quantization dtype ("int8" or "mxfp8").
             """
-            max_val = _KNOPE_FP8_MAX if quant_dtype == "fp8_e4m3" else _KNOPE_INT8_MAX
+            max_val = _KNOPE_FP8_MAX if quant_dtype == "mxfp8" else _KNOPE_INT8_MAX
             qmin = -int(max_val)
             qmax = int(max_val)
 
