@@ -1,7 +1,23 @@
-#!/usr/bin/env python
-# -*- coding: UTF-8 -*-
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
-"""Block linear wrapping and TLQ op installation."""
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+
+# Block linear wrapping and TLQ op installation.
+
 
 from __future__ import annotations
 
@@ -50,20 +66,29 @@ def _subgraph_install_key(op_type: str, subgraph: Subgraph) -> str:
 
 
 class OpInstallReporter:
-    """Records TLQ op installation outcomes; skipped installs are logged only."""
+    """Records TLQ op installation outcomes and surfaces failed binds to users."""
 
     def __init__(self) -> None:
         self._skip_reasons: List[Tuple[str, str]] = []
         self._installed = 0
+
+    @property
+    def installed(self) -> int:
+        return self._installed
+
+    @property
+    def skipped(self) -> int:
+        return len(self._skip_reasons)
 
     def record_installed(self) -> None:
         self._installed += 1
 
     def record_skip(self, key: str, reason: str) -> None:
         self._skip_reasons.append((key, reason))
-        get_logger().debug("Skipped TLQ op install for %s: %s", key, reason)
+        # Config / subgraph mismatches must be visible; debug-only hides YAML mistakes.
+        get_logger().warning("Skipped TLQ op install for %s: %s", key, reason)
 
-    def finish(self, ops: List[TLQOp]) -> List[TLQOp]:
+    def finish(self, ops: List[TLQOp], *, block_name: str = "") -> List[TLQOp]:
         skipped = len(self._skip_reasons)
         get_logger().info(
             "TLQ op binding completed: %d installed, %d skipped, %d total instances",
@@ -71,8 +96,21 @@ class OpInstallReporter:
             skipped,
             len(ops),
         )
-        for key, reason in self._skip_reasons:
-            get_logger().debug("  skipped %s: %s", key, reason)
+        # Attempts existed but every bind failed → hard error (empty ops with wraps
+        # from unmatched subgraph-only configs is OK: skipped stays 0).
+        if self._installed == 0 and skipped > 0:
+            preview = "; ".join(
+                f"{key}: {reason}" for key, reason in self._skip_reasons[:5]
+            )
+            extra = (
+                f" (+{skipped - 5} more)"
+                if skipped > 5
+                else ""
+            )
+            raise UnsupportedError(
+                f"block {block_name!r}: all TLQ op installs failed "
+                f"({skipped} skipped, 0 installed). Examples: {preview}{extra}"
+            )
         return ops
 
 
@@ -190,7 +228,7 @@ class BlockSetup:
                     except UnsupportedError as exc:
                         reporter.record_skip(key, str(exc))
 
-        return reporter.finish(ops)
+        return reporter.finish(ops, block_name=block_name)
 
 
 __all__ = [

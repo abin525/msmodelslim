@@ -16,7 +16,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 import torch
 from torch import nn
@@ -109,15 +109,23 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             len(self._global_adapter_configs),
         )
 
-    def preprocess(self, request: BatchProcessRequest) -> None:
-        param_device = next(request.module.parameters()).device
+    def install(
+        self,
+        request: BatchProcessRequest,
+        teacher_outputs: Optional[Sequence[BlockOutput]] = None,
+    ) -> BlockTLQContext:
+        """Wrap linears, bind ops, and store per-block session. No training / unwrap."""
+        if self._block_setup is None:
+            raise RuntimeError("BlockSetup not initialized; run pre_run first")
 
+        param_device = next(request.module.parameters()).device
         ctx = BlockTLQContext(
             block_name=request.name,
             device=param_device,
         )
-        teacher_outputs = capture_float_teacher(request)
-        ctx.teacher_outputs = teacher_outputs
+        if teacher_outputs is None:
+            teacher_outputs = capture_float_teacher(request)
+        ctx.teacher_outputs = list(teacher_outputs)
         get_logger().info(
             "block %s: captured %d float teacher outputs",
             request.name,
@@ -134,8 +142,10 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         log_npu_mem("AFTER_WRAPPING")
 
         self._sessions[request.name] = ctx
+        return ctx
 
-    def process(self, request: BatchProcessRequest) -> None:
+    def train_block(self, request: BatchProcessRequest) -> None:
+        """Run TLQ training for the installed block session."""
         ctx = self._get_session(request.name)
 
         if self.config.enable_quanted_input and self._propagation_outputs is not None:
@@ -169,15 +179,9 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
             block_name=request.name,
         )
 
-    def postprocess(self, request: BatchProcessRequest) -> None:
+    def finalize(self, request: BatchProcessRequest) -> None:
+        """Load best params, unwrap wrappers, export IR."""
         ctx = self._get_session(request.name)
-
-        if self.config.enable_quanted_input:
-            if self._propagation_outputs is not None:
-                self._inject_propagation_inputs(request)
-            if ctx.ops:
-                self._load_best_op_params(ctx)
-            self._propagation_outputs = capture_quant_propagation(request)
 
         if ctx.ops:
             get_logger().debug(
@@ -197,11 +201,35 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
                 request.name,
             )
 
+    def release(self, request: BatchProcessRequest) -> None:
+        """Drop per-block session state."""
+        ctx = self._sessions.pop(request.name, None)
+        if ctx is None:
+            return
+        ctx.release()
+        get_logger().debug("block %s: released TLQ session", request.name)
+
+    def preprocess(self, request: BatchProcessRequest) -> None:
+        self.install(request)
+
+    def process(self, request: BatchProcessRequest) -> None:
+        self.train_block(request)
+
+    def postprocess(self, request: BatchProcessRequest) -> None:
+        ctx = self._get_session(request.name)
+
+        if self.config.enable_quanted_input:
+            if self._propagation_outputs is not None:
+                self._inject_propagation_inputs(request)
+            if ctx.ops:
+                self._load_best_op_params(ctx)
+            self._propagation_outputs = capture_quant_propagation(request)
+
+        self.finalize(request)
+
         # 始终把浮点 teacher 交给 Runner，保证下一层 preprocess 采 teacher 仍用 FP 输入。
         request.outputs = list(ctx.teacher_outputs)
-        ctx.release()
-        self._sessions.pop(request.name, None)
-        get_logger().debug("block %s: released TLQ session", request.name)
+        self.release(request)
 
     def post_run(self) -> None:
         if self._strategy_resolver is not None:

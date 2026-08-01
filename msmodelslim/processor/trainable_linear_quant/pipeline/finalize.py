@@ -1,4 +1,23 @@
-"""Block finalize: load best params, unwrap wrappers, export fake-quant IR."""
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
+
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+
+# Block finalize: load best params, unwrap wrappers, export fake-quant IR.
+
 
 from __future__ import annotations
 
@@ -76,12 +95,26 @@ def _apply_hook_ir_to_fake_quantizer(
     orig_layer: nn.Linear,
     fake_quantizer: qir.AutoFakeQuantLinear,
 ) -> Tuple[qir.AutoFakeQuantLinear, int]:
+    """Apply HookIR wrappers from a snapshot of ``_forward_pre_hooks``.
+
+    Snapshot avoids iteration issues if hooks mutate the dict; individual hook
+    failures are logged and skipped so one bad hook does not abort finalize.
+    """
     hook_count = 0
     result = fake_quantizer
-    for hook in list(orig_layer._forward_pre_hooks.values()):
-        if isinstance(hook, qir.HookIR):
+    for hook_id, hook in list(orig_layer._forward_pre_hooks.items()):
+        if not isinstance(hook, qir.HookIR):
+            continue
+        try:
             result = hook.wrapper_module(result)
             hook_count += 1
+        except Exception as exc:
+            get_logger().warning(
+                "Failed to apply HookIR %s (%s) on layer: %s",
+                hook_id,
+                type(hook).__name__,
+                exc,
+            )
     return result, hook_count
 
 

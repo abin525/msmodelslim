@@ -1,7 +1,23 @@
-#!/usr/bin/env python
-# -*- coding: UTF-8 -*-
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
-"""由 ``AdapterConfig`` 与 ``nn.Module`` 构建 anti-outlier / TLQ 共用的 ``Subgraph``。"""
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+
+# 由 ``AdapterConfig`` 与 ``nn.Module`` 构建 anti-outlier / TLQ 共用的 ``Subgraph``。
+
 
 from __future__ import annotations
 
@@ -24,6 +40,16 @@ def _subgraph_type_module():
     from msmodelslim.processor.anti_outlier.common import subgraph_type as module
 
     return module
+
+
+def _try_get_submodule(model: nn.Module, name: Optional[str]) -> Optional[nn.Module]:
+    """Resolve ``name`` under ``model``; return ``None`` if missing (no raise)."""
+    if not name:
+        return None
+    try:
+        return model.get_submodule(name)
+    except AttributeError:
+        return None
 
 
 def _non_fusion_smooth_linear_names(
@@ -91,11 +117,23 @@ def build_subgraph_from_adapter(
 
 def _build_non_fusion(model: nn.Module, cfg: AdapterConfig) -> Optional[BuiltSubgraph]:
     st = _subgraph_type_module()
-    target_modules = [model.get_submodule(name) for name in cfg.mapping.targets]
-    target_modules = [m for m in target_modules if m is not None]
+    target_modules: List[nn.Module] = []
+    for name in cfg.mapping.targets:
+        module = _try_get_submodule(model, name)
+        if module is None:
+            get_logger().warning(
+                "Failed to get modules for non-fusion subgraph targets=%s "
+                "(missing or invalid path %r); subgraph_type=%s",
+                cfg.mapping.targets,
+                name,
+                cfg.subgraph_type,
+            )
+            return None
+        target_modules.append(module)
     if not target_modules:
         get_logger().warning(
-            "Failed to get modules for non-fusion subgraph: %s", cfg.mapping.targets
+            "No targets specified for non-fusion subgraph: subgraph_type=%s",
+            cfg.subgraph_type,
         )
         return None
     subgraph = st.NonFusionSubgraph(
@@ -117,12 +155,14 @@ def _build_up_down(
     up_name = cfg.mapping.source
     if not up_name:
         return None
-    up_module = model.get_submodule(up_name)
+    up_module = _try_get_submodule(model, up_name)
     down_name = cfg.mapping.targets[0] if cfg.mapping.targets else ""
-    down_module = model.get_submodule(down_name) if down_name else None
+    down_module = _try_get_submodule(model, down_name) if down_name else None
     if not up_module or not down_module:
         get_logger().warning(
-            "Failed to get modules for up-down subgraph: %s", cfg.mapping.source
+            "Failed to get modules for up-down subgraph: source=%s targets=%s",
+            cfg.mapping.source,
+            cfg.mapping.targets,
         )
         return None
     subgraph = st.UpDownSubgraph(
@@ -141,15 +181,58 @@ def _build_ov(
     *,
     adapter: Optional[Any] = None,
 ) -> Optional[BuiltSubgraph]:
+    """Build OV subgraph; on failure log and return ``None`` (skip that subgraph).
+
+    Matches anti-outlier / TLQ ``build_subgraph_from_adapter`` contract: one bad OV
+    mapping must not abort the whole session. Unexpected errors are logged with type.
+    """
     fusion = cfg.fusion
     fusion_flag = fusion is not None and fusion.fusion_type != "none"
     try:
         if fusion_flag:
             return _build_ov_qkv_fusion(model, cfg)
         return _build_ov_standard(model, cfg, adapter=adapter)
-    except Exception as exc:
-        get_logger().error("Error building OV subgraph: %s", exc)
+    except UnsupportedError as exc:
+        get_logger().warning(
+            "Skip OV subgraph source=%r targets=%r: %s",
+            cfg.mapping.source,
+            cfg.mapping.targets,
+            exc,
+        )
         return None
+    except Exception as exc:
+        get_logger().error(
+            "Error building OV subgraph (type=%s) source=%r targets=%r: %s",
+            type(exc).__name__,
+            cfg.mapping.source,
+            cfg.mapping.targets,
+            exc,
+        )
+        return None
+
+
+def _kv_fusion_dims(cfg: AdapterConfig) -> Optional[tuple[Any, Any]]:
+    """Read KV fusion dims; missing keys → warning and ``None`` (skip subgraph)."""
+    fusion = cfg.fusion
+    if fusion is None or not fusion.custom_config:
+        get_logger().warning(
+            "KV fusion missing custom_config; skip OV source=%r targets=%r",
+            cfg.mapping.source,
+            cfg.mapping.targets,
+        )
+        return None
+    custom = fusion.custom_config
+    required = ("qk_nope_head_dim", "v_head_dim")
+    missing = [key for key in required if key not in custom]
+    if missing:
+        get_logger().warning(
+            "KV fusion custom_config missing %s; skip OV source=%r targets=%r",
+            missing,
+            cfg.mapping.source,
+            cfg.mapping.targets,
+        )
+        return None
+    return custom["qk_nope_head_dim"], custom["v_head_dim"]
 
 
 def _build_ov_qkv_fusion(model: nn.Module, cfg: AdapterConfig) -> Optional[BuiltSubgraph]:
@@ -161,26 +244,37 @@ def _build_ov_qkv_fusion(model: nn.Module, cfg: AdapterConfig) -> Optional[Built
 
     v_name = cfg.mapping.source
     o_name = cfg.mapping.targets[0] if cfg.mapping.targets else ""
-    v_module = model.get_submodule(v_name)
-    o_module = model.get_submodule(o_name)
+    v_module = _try_get_submodule(model, v_name)
+    o_module = _try_get_submodule(model, o_name)
     fusion = cfg.fusion
     extra_config = getattr(cfg, "extra_config", None)
 
+    if v_module is None:
+        get_logger().warning(
+            "V module path %r not found, skipping QKV fusion (targets=%s)",
+            v_name,
+            cfg.mapping.targets,
+        )
+        return None
     if not isinstance(v_module, nn.Linear):
         get_logger().warning("V module %s is not Linear type, skipping QKV fusion", v_name)
         return None
-    if not o_module:
+    if o_module is None:
         get_logger().warning("O module %s not found, skipping QKV fusion", o_name)
         return None
     if fusion is None:
         return None
 
     if fusion.fusion_type == "kv":
+        dims = _kv_fusion_dims(cfg)
+        if dims is None:
+            return None
+        qk_nope_head_dim, v_head_dim = dims
         virtual_v_module = VirtualVModuleFromKVFused(
             v_module,
             num_attention_heads=fusion.num_attention_heads,
-            qk_nope_head_dim=fusion.custom_config["qk_nope_head_dim"],
-            v_head_dim=fusion.custom_config["v_head_dim"],
+            qk_nope_head_dim=qk_nope_head_dim,
+            v_head_dim=v_head_dim,
         )
     elif fusion.fusion_type == "qkv":
         virtual_v_module = VirtualVModuleFromQKVFused(
@@ -212,16 +306,23 @@ def _build_ov_standard(
     st = _subgraph_type_module()
     v_name = cfg.mapping.source
     o_name = cfg.mapping.targets[0] if cfg.mapping.targets else ""
-    v_module = model.get_submodule(v_name)
-    o_module = model.get_submodule(o_name)
+    v_module = _try_get_submodule(model, v_name)
+    o_module = _try_get_submodule(model, o_name)
     extra_config = getattr(cfg, "extra_config", None)
 
+    if v_module is None:
+        get_logger().warning(
+            "V module path %r not found, skipping standard OV (targets=%s)",
+            v_name,
+            cfg.mapping.targets,
+        )
+        return None
     if not isinstance(v_module, nn.Linear):
         get_logger().warning(
             "V module %s is not Linear type, skipping standard OV", v_name
         )
         return None
-    if not o_module:
+    if o_module is None:
         get_logger().warning("O module %s not found, skipping standard OV", o_name)
         return None
 
@@ -249,9 +350,20 @@ def _build_norm_linear(
     source_name = cfg.mapping.source
     if not source_name:
         return None
-    source_module = model.get_submodule(source_name)
-    target_modules = [model.get_submodule(name) for name in cfg.mapping.targets]
-    target_modules = [m for m in target_modules if m is not None]
+    source_module = _try_get_submodule(model, source_name)
+    target_modules: List[nn.Module] = []
+    for name in cfg.mapping.targets:
+        module = _try_get_submodule(model, name)
+        if module is None:
+            get_logger().warning(
+                "Failed to get modules for norm-linear subgraph: source=%s targets=%s "
+                "(missing %r)",
+                source_name,
+                cfg.mapping.targets,
+                name,
+            )
+            return None
+        target_modules.append(module)
     target_names = list(cfg.mapping.targets)
 
     if not source_module or not target_modules:
@@ -277,20 +389,21 @@ def _build_linear_linear(
     source_name = cfg.mapping.source
     if not source_name:
         return None
-    source_module = model.get_submodule(source_name)
-    target_modules = [model.get_submodule(name) for name in cfg.mapping.targets]
-    target_modules = [m for m in target_modules if m is not None]
+    source_module = _try_get_submodule(model, source_name)
     target_name = cfg.mapping.targets[0] if cfg.mapping.targets else ""
+    target_module = _try_get_submodule(model, target_name) if target_name else None
 
-    if not source_module or not target_modules:
+    if not source_module or not target_module:
         get_logger().warning(
-            "Failed to get modules for linear-linear subgraph: %s", source_name
+            "Failed to get modules for linear-linear subgraph: source=%s targets=%s",
+            source_name,
+            cfg.mapping.targets,
         )
         return None
 
     subgraph = st.LinearLinearSubgraph(
         source_module,
-        target_modules[0],
+        target_module,
         linear1_name=source_name,
         linear2_name=target_name,
     )
@@ -303,4 +416,3 @@ _BUILDERS = {
     "norm-linear": _build_norm_linear,
     "linear-linear": _build_linear_linear,
 }
-

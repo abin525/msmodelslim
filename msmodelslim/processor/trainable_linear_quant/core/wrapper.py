@@ -1,9 +1,23 @@
-# Copyright (c) 2023 Intel Corporation
-# Copyright (c) 2025 Huawei Technologies Co.,Ltd.
-#
-# SPDX-License-Identifier: Apache-2.0
+"""
+-------------------------------------------------------------------------
+This file is part of the MindStudio project.
+Copyright (c) 2026 Huawei Technologies Co.,Ltd.
 
-"""TrainableLinearQuantWrapper：持有 x/w 伪量化 Kernel，不含 Op 逻辑。"""
+MindStudio is licensed under Mulan PSL v2.
+You can use this software according to the terms and conditions of the Mulan PSL v2.
+You may obtain a copy of Mulan PSL v2 at:
+
+         http://license.coscl.org.cn/MulanPSL2
+
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v2 for more details.
+-------------------------------------------------------------------------
+"""
+
+# TrainableLinearQuantWrapper：持有 x/w 伪量化 Kernel，不含 Op 逻辑。
+
 
 from __future__ import annotations
 
@@ -105,9 +119,10 @@ class TrainableLinearQuantWrapper(nn.Module):
         return merged
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if self.orig_layer._forward_pre_hooks:
-            for hook in self.orig_layer._forward_pre_hooks.values():
-                x = _apply_pre_hook_to_tensor(hook, self.orig_layer, x)
+        # Snapshot hooks so registration/removal during apply cannot break iteration.
+        pre_hooks = list(self.orig_layer._forward_pre_hooks.values())
+        for hook in pre_hooks:
+            x = _apply_pre_hook_to_tensor(hook, self.orig_layer, x)
 
         x = self._apply_forward_act_transforms(x)
 
