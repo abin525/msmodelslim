@@ -349,21 +349,42 @@ class HistogramObserver(TorchHistogramObserver):
 
         # 多卡同步：合并所有 rank 的直方图（histogram 已在上方 forward 更新，勿重复 forward）
         if sync:
-            _group = group if group is not None else dist.group.WORLD
-            histogram_list = [torch.zeros(self.histogram.shape, device=self.histogram.device)
-                              for _ in range(dist.get_world_size(_group))]
-            min_val_list = [torch.zeros(self.min_val.shape, device=self.min_val.device)
-                            for _ in range(dist.get_world_size(_group))]
-            max_val_list = [torch.zeros(self.max_val.shape, device=self.max_val.device)
-                            for _ in range(dist.get_world_size(_group))]
-            dist.all_gather(histogram_list, self.histogram, group=_group)
-            dist.all_gather(min_val_list, self.min_val, group=_group)
-            dist.all_gather(max_val_list, self.max_val, group=_group)
-            new_histogram, new_min_val, new_max_val = _merge_histogram(histogram_list, min_val_list, max_val_list)
-            self.histogram = new_histogram
-            self.min_val = new_min_val
-            self.max_val = new_max_val
-            self.clip_min, self.clip_max = self._non_linear_param_search()
+            self.finalize_sync(group=group)
+
+    def finalize_sync(self, group: Optional[dist.ProcessGroup] = None) -> None:
+        """
+        校准结束后统一合并所有 rank 的直方图并重新搜索截断值。
+
+        forward 阶段各 rank 本地累积直方图（update 不通信）；本方法在 Processor 的
+        postprocess 阶段对所有启用了 sync 的观察器调用一次，避免 MoE 稀疏激活下
+        部分 rank 的专家未被路由（forward 未调用）导致 all_gather 参与不一致而死锁。
+        """
+        if not (dist.is_available() and dist.is_initialized()):
+            return
+        _group = group if group is not None else dist.group.WORLD
+        # MoE 稀疏激活下未更新过的直方图可能仍在 CPU，HCCL 不支持 CPU 集合通信，
+        # 统一 staging 到当前加速器设备再 all_gather。
+        if torch.npu.is_available():
+            dev = torch.device(f"npu:{torch.npu.current_device()}")
+        else:
+            dev = self.histogram.device
+        histogram = self.histogram.to(dev)
+        min_val = self.min_val.to(dev)
+        max_val = self.max_val.to(dev)
+        histogram_list = [torch.zeros(histogram.shape, device=dev)
+                          for _ in range(dist.get_world_size(_group))]
+        min_val_list = [torch.zeros(min_val.shape, device=dev)
+                        for _ in range(dist.get_world_size(_group))]
+        max_val_list = [torch.zeros(max_val.shape, device=dev)
+                        for _ in range(dist.get_world_size(_group))]
+        dist.all_gather(histogram_list, histogram, group=_group)
+        dist.all_gather(min_val_list, min_val, group=_group)
+        dist.all_gather(max_val_list, max_val, group=_group)
+        new_histogram, new_min_val, new_max_val = _merge_histogram(histogram_list, min_val_list, max_val_list)
+        self.histogram = new_histogram
+        self.min_val = new_min_val
+        self.max_val = new_max_val
+        self.clip_min, self.clip_max = self._non_linear_param_search()
 
     def reset(self):
         """

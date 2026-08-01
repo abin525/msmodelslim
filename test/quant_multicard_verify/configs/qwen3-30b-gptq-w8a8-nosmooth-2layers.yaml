@@ -1,0 +1,39 @@
+# Qwen3-30B-A3B：无 SmoothQuant，仅 Histogram 激活量化 + GPTQ 权重（二分定位用）
+apiversion: modelslim_v1
+metadata:
+  config_id: qwen3-30b-gptq-w8a8-nosmooth-2layers
+  score: 90
+  verified_model_types:
+    - Qwen3-30B
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+spec:
+  dataset: mix_calib.jsonl
+
+  process:
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "per_tensor"
+          dtype: "int8"
+          symmetric: True
+          method: "histogram"
+        weight:
+          scope: "per_channel"
+          dtype: "int8"
+          symmetric: True
+          method: "gptq"
+      include:
+        - "model.layers.0.*"
+        - "model.layers.1.*"
+      exclude:
+        - "model.layers.0.mlp.gate"
+        - "model.layers.1.mlp.gate"
+
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4

@@ -94,8 +94,10 @@ class ActPerTensorHistogram(AutoActQuantizer):
             torch.Tensor: 量化后的张量，保持与输入相同的形状和数据类型
         """
         
-        # 更新直方图观察器，统计输入张量的分布信息
-        self.histogram_observer.update(x, sync=self.sync)
+        # 更新直方图观察器，统计输入张量的分布信息。
+        # forward 阶段各 rank 本地累积，不做跨 rank 通信（sync 合并延迟到 finalize_sync，
+        # 避免 MoE 稀疏激活下部分 rank 的专家未被路由导致 all_gather 参与不一致而死锁）。
+        self.histogram_observer.update(x, sync=False)
     
         # 获取基于直方图统计的最佳截断值
         # clip_min: 最小截断值，clip_max: 最大截断值
@@ -133,3 +135,22 @@ class ActPerTensorHistogram(AutoActQuantizer):
                 action="Please call forward first"
             )
         return self.q_param
+
+    def finalize_sync(self) -> None:
+        """
+        校准结束后统一合并所有 rank 的直方图并重算量化参数。
+
+        仅当 self.sync 启用（shared 模块）时执行跨 rank all_gather 合并；
+        各 rank 对同一模块都会调用本方法，保证 collective 参与一致。
+        """
+        if not self.sync:
+            return
+        self.histogram_observer.finalize_sync()
+        clip_min, clip_max = self.histogram_observer.get_clip_bounds()
+        self.q_param = calculate_qparam(
+            min_val=clip_min,
+            max_val=clip_max,
+            q_dtype=QDType(self.config.dtype),
+            q_scope=QScope(self.config.scope),
+            symmetric=self.config.symmetric,
+        )

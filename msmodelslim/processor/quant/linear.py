@@ -121,11 +121,27 @@ class LinearQuantProcessor(AutoSessionProcessor):
     def postprocess(self, request: BatchProcessRequest) -> None:
         # 校准结束后合并 Gram / 构造 Hessian（单卡与多卡均走此路径）
         self._finalize_gptq_gram_stats(request.name, request.module)
+        # 校准结束后统一合并 Histogram 激活量化直方图（多卡）
+        self._finalize_histogram_sync(request.name, request.module)
         if dist.is_initialized() and self.dist_helper is not None:
             self._quantize_gptq_with_dts(request.name, request.module)
         self._deploy(request.name, request.module)
         # 清理分布式辅助类
         self.dist_helper = None
+
+    def _finalize_histogram_sync(self, prefix: str, module: nn.Module) -> None:
+        """校准 forward 结束后，对启用了 sync 的 Histogram 激活量化器统一跨 rank 合并直方图。
+
+        forward 阶段各 rank 本地累积直方图（不做通信）；此处统一 all_gather 合并，
+        避免 MoE 稀疏激活下部分 rank 的专家未被路由（forward 未调用）导致 collective
+        参与不一致而死锁。local_only 模块的量化器 sync=False，finalize_sync 直接返回。
+        """
+        for name, submodule in module.named_modules(prefix=prefix):
+            if not isinstance(submodule, LinearQuantizer):
+                continue
+            iq = submodule.input_quantizer
+            if hasattr(iq, "finalize_sync"):
+                iq.finalize_sync()
 
     def _install_quantizer(self, prefix: str, module: nn.Module) -> None:
         for name, submodule in module.named_modules(prefix=prefix):

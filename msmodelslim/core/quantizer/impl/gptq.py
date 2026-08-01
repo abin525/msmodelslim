@@ -68,6 +68,12 @@ def load_gptq_quantized_from_broadcast_tensors(
         scheme_symmetric: bool,
 ) -> None:
     """在非 executor rank 上重建 GPTQ 量化结果（与 get_q_storage 后状态一致）。"""
+    # 广播得到的张量在 CPU 上（HCCL staging 后拷回 CPU），需移动到与权重一致的设备，
+    # 否则 W8A8 保存路径 deq_scale = input_scale * weight_scale 会因设备不一致报错。
+    device = wq.weight.value.device if wq.weight is not None else scale.device
+    scale = scale.to(device)
+    offset = offset.to(device)
+    w_q_storage_value = w_q_storage_value.to(device)
     wq.w_q_param = QParam(
         scheme=QScheme(scope=scheme_scope, dtype=scheme_dtype, symmetric=scheme_symmetric),
         ext={"scale": scale, "offset": offset},
