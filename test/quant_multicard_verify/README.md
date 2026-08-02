@@ -17,6 +17,7 @@ quant_multicard_verify/
 │   └── scene4_minimax_w8a8_100/       # MiniMax-M2.5/M2.7 同方案 100条（静态方案）
 ├── common/
 │   ├── bench_template.sh              # 通用 1/4/8 卡 wall-clock 加速比基准脚本
+│   ├── download_models.sh             # ModelScope 模型下载脚本（4 个验收模型）
 │   └── infer_compare_npu.py           # 量化产物精度对比脚本（NPU 推理：cosine/生成一致性）
 ├── result/                            # 验收结果（按场景归档）
 │   ├── scene1/  scene2/  scene4/      # 各场景日志/CSV/结论（待填充）
@@ -46,6 +47,21 @@ quant_multicard_verify/
 > - 场景 3/5 依赖 W4A16 静态量化（部署 IR `AutoFakeQuantLinear` 目前缺
 >   `(float act, int4 weight)` 组合），暂跳过，待实现后补齐。
 > - 精度损失<1% 的验收口径：任务准确率对比（仓库 `precision_tool/`，boolq/ceval 等）。
+
+## 如何下载模型（ModelScope）
+
+先安装依赖：`pip install modelscope`，然后执行（默认下载全部 4 个模型到 `$HOME/enjun/models/`）：
+
+```bash
+bash test/quant_multicard_verify/common/download_models.sh          # 全部模型（scene1/2/3/4）
+bash test/quant_multicard_verify/common/download_models.sh scene1   # 只下载场景1（Qwen3-30B-A3B）
+bash test/quant_multicard_verify/common/download_models.sh scene4   # 场景4 默认（MiniMax-M2.7）
+bash test/quant_multicard_verify/common/download_models.sh minimax2.5  # 场景4 备选（MiniMax-M2.5）
+```
+
+自定义存放目录用 `MODEL_DIR=/data/models bash .../download_models.sh`（默认与
+`scenes/*/bench.sh` 的 `MODEL_PATH` 约定一致：`$HOME/enjun/models`）。脚本基于
+`snapshot_download` 支持断点续传；模型仓库对应关系见脚本头部注释。
 
 ## 如何跑一个场景（示例：场景 1）
 
