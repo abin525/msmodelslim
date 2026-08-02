@@ -9,6 +9,7 @@
 ```
 quant_multicard_verify/
 ├── README.md                          # 本文件：目录导航 + 验收标准对照
+├── ACCEPTANCE.md                      # 官方验收标准原文（任务范围/交付件/逐场景指标/完成标准）
 ├── scenes/                            # 每个验收场景一套：config + bench.sh
 │   ├── scene1_qwen30b_w8a8_500/       # Qwen3-30B-A3B SmoothQuant+Histogram+GPTQ W8A8 500条
 │   ├── scene2_qwen32b_w8a8_100/       # Qwen3-32B（dense）同方案 100条
@@ -26,13 +27,15 @@ quant_multicard_verify/
 
 ## 验收标准对照
 
-| 场景 | 模型 | 方案 | 数据 | 验收指标 | 配置 | 状态 |
-|------|------|------|------|----------|------|------|
-| 1 | Qwen3-30B-A3B (MoE) | SmoothQuant+Histogram+GPTQ W8A8 | 500条 | 精度损失<1%；4卡≥2x；8卡≥4x | `scenes/scene1_qwen30b_w8a8_500/config.yaml` | ⏳ 待跑 |
-| 2 | Qwen3-32B (dense) | 同上 | 100条 | 精度损失<1%；4卡≥1.2x；8卡≥2.4x | `scenes/scene2_qwen32b_w8a8_100/config.yaml` | ⏳ 待跑 |
-| 3 | DeepSeek-V4-Flash (MoE) | SmoothQuant+GPTQ W4A16 | 100条 | 正常运行；4卡≥2x；8卡≥4x | 待 W4A16 静态量化支持 | ⏸ 跳过 |
-| 4 | MiniMax-M2.5/M2.7 (MoE) | SmoothQuant+Histogram+GPTQ W8A8 | 100条 | 正常运行；4卡≥2x；8卡≥4x | `scenes/scene4_minimax_w8a8_100/config.yaml` | ⏳ 待跑 |
-| 5 | Qwen3-30B-A3B (MoE) | SmoothQuant+GPTQ W4A16 | 100条 | 精度损失<1%；4卡≥2x；8卡≥4x | 待 W4A16 静态量化支持 | ⏸ 跳过 |
+| 场景 | 模型 | 方案 | 数据 | 验收指标 | 场景用途 | 配置 | 状态 |
+|------|------|------|------|----------|----------|------|------|
+| 1 | Qwen3-30B-A3B (MoE) | SmoothQuant+Histogram+GPTQ W8A8 | 500条 | 精度损失<1%；4卡≥2x；8卡≥4x | 综合验证 MoE 多卡算法正确性与加速比 | `scenes/scene1_qwen30b_w8a8_500/config.yaml` | ⏳ 待跑 |
+| 2 | Qwen3-32B (dense) | 同上 | 100条 | 精度损失<1%；4卡≥1.2x；8卡≥2.4x | 综合验证 Dense 多卡算法正确性与加速比 | `scenes/scene2_qwen32b_w8a8_100/config.yaml` | ⏳ 待跑 |
+| 3 | DeepSeek-V4-Flash (MoE) | SmoothQuant+GPTQ W4A16 | 100条 | 正常运行；4卡≥2x；8卡≥4x | 泛化验证 MoE 多卡算法正确性与加速比 | 待 W4A16 静态量化支持 | ⏸ 跳过 |
+| 4 | MiniMax-M2.5/M2.7 (MoE) | SmoothQuant+Histogram+GPTQ W8A8 | 100条 | 正常运行；4卡≥2x；8卡≥4x | 泛化验证 MoE 多卡算法正确性与加速比 | `scenes/scene4_minimax_w8a8_100/config.yaml` | ⏳ 待跑 |
+| 5 | Qwen3-30B-A3B (MoE) | SmoothQuant+GPTQ W4A16 | 100条 | 精度损失<1%；4卡≥2x；8卡≥4x | 综合验证 MoE SmoothQuant+GPTQ 多卡正确性与加速比 | 待 W4A16 静态量化支持 | ⏸ 跳过 |
+
+> 官方验收标准原文（任务范围/交付件/逐场景指标/完成标准）见 [ACCEPTANCE.md](ACCEPTANCE.md)。
 
 > 说明：
 > - 场景 3/5 依赖 W4A16 静态量化（部署 IR `AutoFakeQuantLinear` 目前缺
