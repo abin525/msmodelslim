@@ -6,7 +6,8 @@
 
 ## 目录结构
 
-```
+<!-- markdownlint-disable MD013 -->
+```text
 quant_multicard_verify/
 ├── README.md                          # 本文件：目录导航 + 验收标准对照
 ├── ACCEPTANCE.md                      # 官方验收标准原文（任务范围/交付件/逐场景指标/完成标准）
@@ -24,9 +25,11 @@ quant_multicard_verify/
     ├── configs/                       # 早期/调试配置（2layers 复现、w4a8 等）
     └── scripts/                       # 早期单场景脚本（已被 scenes/*/bench.sh 取代）
 ```
+<!-- markdownlint-enable MD013 -->
 
 ## 验收标准对照
 
+<!-- markdownlint-disable MD013 -->
 | 场景 | 模型 | 方案 | 数据 | 验收指标 | 场景用途 | 配置 | 状态 |
 |------|------|------|------|----------|----------|------|------|
 | 1 | Qwen3-30B-A3B (MoE) | SmoothQuant+Histogram+GPTQ W8A8 | 500条 | 精度损失<1%；4卡≥2x；8卡≥4x | 综合验证 MoE 多卡算法正确性与加速比 | `scenes/scene1_qwen30b_w8a8_500/config.yaml` | ⏳ 待跑 |
@@ -34,10 +37,12 @@ quant_multicard_verify/
 | 3 | DeepSeek-V4-Flash (MoE) | SmoothQuant+GPTQ W4A16 | 100条 | 正常运行；4卡≥2x；8卡≥4x | 泛化验证 MoE 多卡算法正确性与加速比 | 待 W4A16 静态量化支持 | ⏸ 跳过 |
 | 4 | MiniMax-M2.5/M2.7 (MoE) | SmoothQuant+Histogram+GPTQ W8A8 | 100条 | 正常运行；4卡≥2x；8卡≥4x | 泛化验证 MoE 多卡算法正确性与加速比 | `scenes/scene4_minimax_w8a8_100/config.yaml` | ⏳ 待跑 |
 | 5 | Qwen3-30B-A3B (MoE) | SmoothQuant+GPTQ W4A16 | 100条 | 精度损失<1%；4卡≥2x；8卡≥4x | 综合验证 MoE SmoothQuant+GPTQ 多卡正确性与加速比 | 待 W4A16 静态量化支持 | ⏸ 跳过 |
+<!-- markdownlint-enable MD013 -->
 
 > 官方验收标准原文（任务范围/交付件/逐场景指标/完成标准）见 [ACCEPTANCE.md](ACCEPTANCE.md)。
-
+>
 > 说明：
+>
 > - 场景 3/5 依赖 W4A16 静态量化（部署 IR `AutoFakeQuantLinear` 目前缺
 >   `(float act, int4 weight)` 组合），暂跳过，待实现后补齐。
 > - 精度损失<1% 的验收口径：任务准确率对比（仓库 `precision_tool/`，boolq/ceval 等）。

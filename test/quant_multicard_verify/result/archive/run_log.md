@@ -5,6 +5,7 @@
 
 ## 用例总览
 
+<!-- markdownlint-disable MD013 -->
 | # | 用例 | 配置 | 模型 | 层数 | 方案 | 状态 |
 |---|------|------|------|------|------|------|
 | 1 | Qwen3-30B GPTQ-only W8A8 | qwen3-30b-gptq-only-w8a8.yaml | Qwen3-30B-A3B (MoE) | 48 | act=float + weight=GPTQ int8 | ✅ 完成 |
@@ -12,6 +13,7 @@
 | 3 | Qwen3-30B 完整 W8A8 | qwen3-30b-gptq-w8a8-100.yaml | Qwen3-30B-A3B (MoE) | 48 | SmoothQuant+Histogram+GPTQ | ✅ 完成（修复后） |
 | 4 | Qwen3-30B W4A8 | --quant_type w4a8（官方） | Qwen3-30B-A3B (MoE) | 48 | W4A8 dynamic | ✅ 完成 |
 | 5 | DeepSeek-V4-Flash W8A8 | --quant_type w8a8（官方） | DeepSeek-V4-Flash | 43 | W8A8 dynamic + QuaRot | ✅ 完成 |
+<!-- markdownlint-enable MD013 -->
 
 ---
 
@@ -67,8 +69,10 @@
 
 ### 用例 3 根因定位与修复
 
-- **二分定位**：无 SmoothQuant 对照测试（仅 Histogram+GPTQ）layer 0 同样卡 16+ 分钟 → 根因在 **Histogram 激活量化的多卡同步**，与 SmoothQuant 无关
-- **根因**：`ActPerTensorHistogram.forward` 每次 forward 都调 `update(x, sync=True)` 做 3 次 all_gather。
+- **二分定位**：无 SmoothQuant 对照测试（仅 Histogram+GPTQ）layer 0 同样卡 16+ 分钟
+  → 根因在 **Histogram 激活量化的多卡同步**，与 SmoothQuant 无关
+- **根因**：`ActPerTensorHistogram.forward` 每次 forward 都调 `update(x, sync=True)`
+  做 3 次 all_gather。
   MoE 稀疏路由下某专家在某 rank 未被选中（forward 未调用）→ 该 rank 不参与 all_gather →
   其他 rank 在 collective 处死等 → HCCL socket 超时（EI0006）
 - **修复**（3 处）：
@@ -119,6 +123,7 @@
 
 ## 汇总（5 个用例全部完成）
 
+<!-- markdownlint-disable MD013 -->
 | # | 用例 | 模型结构 | 方案 | 层数 | 总耗时 | 加速比 | 产物 |
 |---|------|---------|------|------|--------|--------|------|
 | 1 | Qwen3-30B GPTQ-only W8A8 | MoE | 静态 GPTQ int8（act 直通） | 48 | ~113min | **3.86x** | 30GB/9 分片 |
@@ -126,6 +131,7 @@
 | 3 | Qwen3-30B 完整 W8A8 | MoE | SmoothQuant+Histogram+GPTQ | 48 | ~247min | **3.89x** | 30GB/9 分片 |
 | 4 | Qwen3-30B W4A8 | MoE | W4A8 dynamic（官方） | 48 | ~14min | - | 19GB/8 分片 |
 | 5 | DeepSeek-V4-Flash W8A8 | MoE | W8A8 dynamic+QuaRot（官方） | 43 | ~22min | - | 280GB/72 分片 |
+<!-- markdownlint-enable MD013 -->
 
 ### 核心结论
 
@@ -137,8 +143,3 @@
 3. **官方 `--quant_type` 路径更稳**：W4A8/W8A8 dynamic 类量化优先用官方方式；
    静态线性量化（SmoothQuant/Histogram/GPTQ）仅适用于 model.py 不直接访问 `.weight` 的模型
 4. **CPU 绑核修复**在多卡量化中稳定生效（各用例均无单核瓶颈问题）
-
-
-
-
-
