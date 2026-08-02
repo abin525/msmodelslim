@@ -5,6 +5,10 @@ metadata:
   score: 90
   verified_model_types:
     - Qwen3-30B
+  verified_tags:
+    Qwen3-30B:
+      - - transformers
+        - Ascend910B2
   label:
     w_bit: 8
     a_bit: 8
