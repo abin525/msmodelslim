@@ -9,9 +9,9 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 PROJECT_DIR=$(cd "${SCRIPT_DIR}/../../../.." &>/dev/null && pwd)
 cd "${PROJECT_DIR}"
 exec msmodelslim quant \
-  --model_type Qwen3-30B \
-  --model_path ~/enjun/models/Qwen3-30B-A3B \
-  --save_path ~/enjun/models/out/qwen3-30b-full-w8a8-2layers-test \
-  --config_path test/quant_multicard_verify/configs/archive/qwen3-30b-gptq-w8a8-100-2layers.yaml \
+  --model_type Qwen3-32B \
+  --model_path ~/enjun/models/Qwen3-32B \
+  --save_path ~/enjun/models/out/qwen3-32b-w8a8-4card \
+  --config_path test/quant_multicard_verify/archive/configs/qwen3-32b-w8a8.yaml \
   --device npu:0,1,2,3 \
   --trust_remote_code True

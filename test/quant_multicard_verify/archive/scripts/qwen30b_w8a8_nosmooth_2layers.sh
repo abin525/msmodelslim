@@ -11,7 +11,7 @@ cd "${PROJECT_DIR}"
 exec msmodelslim quant \
   --model_type Qwen3-30B \
   --model_path ~/enjun/models/Qwen3-30B-A3B \
-  --save_path ~/enjun/models/out/s1-1card-baseline-2layers \
-  --config_path test/quant_multicard_verify/configs/archive/qwen3-30b-w8a8-500-2layers.yaml \
+  --save_path ~/enjun/models/out/qwen3-30b-w8a8-nosmooth-2layers \
+  --config_path test/quant_multicard_verify/archive/configs/qwen3-30b-gptq-w8a8-nosmooth-2layers.yaml \
   --device npu:0,1,2,3 \
   --trust_remote_code True

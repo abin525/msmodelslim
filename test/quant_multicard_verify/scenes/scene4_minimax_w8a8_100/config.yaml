@@ -1,0 +1,46 @@
+# MiniMax-M2.5/M2.7：SmoothQuant + Histogram + GPTQ W8A8（多卡 MoE 泛化验证，静态方案）
+# 验收：正常运行，4卡加速比>=2x，8卡加速比>=4x
+apiversion: modelslim_v1
+metadata:
+  config_id: minimax-m2-w8a8-static
+  score: 90
+  verified_model_types:
+    - MiniMax-M2.7
+    - MiniMax-M2.5
+  label:
+    w_bit: 8
+    a_bit: 8
+    is_sparse: False
+    kv_cache: False
+
+spec:
+  dataset: laos_calib_100.jsonl
+
+  process:
+    - type: "smooth_quant"
+      alpha: 0.5
+      symmetric: True
+      include:
+        - "*"
+
+    - type: "linear_quant"
+      qconfig:
+        act:
+          scope: "per_tensor"
+          dtype: "int8"
+          symmetric: True
+          method: "histogram"
+        weight:
+          scope: "per_channel"
+          dtype: "int8"
+          symmetric: True
+          method: "gptq"
+      include:
+        - "*self_attn*"
+        - "*block_sparse_moe.experts*"
+      exclude:
+        - "*block_sparse_moe.gate*"
+
+  save:
+    - type: "ascendv1_saver"
+      part_file_size: 4

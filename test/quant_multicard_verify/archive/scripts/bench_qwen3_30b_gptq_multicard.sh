@@ -18,7 +18,7 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
-PROJECT_DIR=$(cd "$SCRIPT_DIR/../../.." &>/dev/null && pwd)
+PROJECT_DIR=$(cd "$SCRIPT_DIR/../../../.." &>/dev/null && pwd)
 CONFIG_PATH="${CONFIG_PATH:-${SCRIPT_DIR}/../configs/qwen3-30b-gptq-only-w8a8.yaml}"
 
 # 优先 source 量化环境（OMP/MKL + taskset 约定），避免单核亲和导致加载极慢
