@@ -19,10 +19,17 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+import os
 from abc import abstractmethod
+from pathlib import Path
+from typing import Any, Dict
+
+from torch import nn
 
 from msmodelslim.core.runner.pipeline_interface import PipelineInterface
+from msmodelslim.utils.cache import load_cached_data_for_models
 from msmodelslim.utils.exception import ToDoError
+from msmodelslim.utils.logging import get_logger
 
 
 class LegacyMultimodalPipelineInterface(PipelineInterface):
@@ -66,3 +73,35 @@ class LegacyMultimodalPipelineInterface(PipelineInterface):
             "This model does not support set_model_args.",
             action="Please implement set_model_args for your model.",
         )
+
+    def load_or_dump_calib_data(
+        self,
+        models: Dict[str, nn.Module],
+        dump_config: Any,
+        save_path: Path,
+    ) -> Dict[str, Any]:
+        """Load cached calib data or dump via ``run_calib_inference``.
+
+        Default behavior matches the former inline logic in
+        ``MultimodalSDModelslimV1QuantService._quant_process_legacy`` (enable_dump=True).
+        Subclasses that hold large auxiliaries (e.g. T5/VAE) may override and release
+        them after dump/cache completes — including on cache hit.
+        """
+        config_dump_data_dir = dump_config.dump_data_dir
+        base_dir = config_dump_data_dir if config_dump_data_dir else save_path
+
+        pth_file_path_list = {}
+        for expert_name, _ in models.items():
+            pth_file_path_list[expert_name] = os.path.join(
+                base_dir,
+                f"calib_data_{self.model_args.task_config}_{expert_name}.pth",
+            )
+
+        calib_data = load_cached_data_for_models(
+            pth_file_path_list=pth_file_path_list,
+            generate_func=self.run_calib_inference,
+            models=models,
+            dump_config=dump_config,
+        )
+        get_logger().info(f"prepare calib_data from {base_dir} success")
+        return calib_data

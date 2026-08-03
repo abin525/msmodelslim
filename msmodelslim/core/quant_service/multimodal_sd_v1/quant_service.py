@@ -22,7 +22,6 @@ See the Mulan PSL v2 for more details.
 # pylint: disable=logging-fstring-interpolation
 
 import functools
-import os
 from pathlib import Path
 from typing import Optional, List, Literal
 
@@ -32,7 +31,7 @@ from msmodelslim.core.quant_service.dataset_loader_infra import DatasetLoaderInf
 from msmodelslim.core.quant_service import KeyInfoPersistenceInfra
 from msmodelslim.core.runner.layer_wise_runner import LayerWiseRunner
 from msmodelslim.model import IModel
-from msmodelslim.utils.cache import load_cached_data_for_models, to_device
+from msmodelslim.utils.cache import to_device
 from msmodelslim.utils.exception import SchemaValidateError, UnsupportedError
 from msmodelslim.utils.logging import get_logger, logger_setter
 from msmodelslim.core.context import IContextFactory, ContextManager
@@ -275,7 +274,13 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
         device: DeviceType = DeviceType.NPU,
     ):
         """主仓兼容编排：set_model_args → load_pipeline → run_calib_inference。"""
-        model_adapter.set_model_args(quant_config.spec.multimodal_sd_config.model_extra['model_config'])
+        sd_config = quant_config.spec.multimodal_sd_config
+        inference_raw = sd_config.resolve_inference_raw()
+        if not inference_raw:
+            raise SchemaValidateError(
+                "Legacy pipeline requires inference_config or model_config in multimodal_sd_config.",
+            )
+        model_adapter.set_model_args(inference_raw)
         model_adapter.load_pipeline()
 
         get_logger().info("==========QUANTIZATION: Prepare Dataset==========")
@@ -284,29 +289,8 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
 
         dump_config = quant_config.spec.multimodal_sd_config.dump_config
         if dump_config.enable_dump:
-            config_dump_data_dir = dump_config.dump_data_dir
-            if config_dump_data_dir:
-                base_dir = config_dump_data_dir
-            else:
-                base_dir = save_path
-
-            pth_file_path_list = {}
-            for expert_name, _ in models.items():
-                pth_file_path_list[expert_name] = os.path.join(
-                    base_dir,
-                    f"calib_data_{model_adapter.model_args.task_config}_{expert_name}.pth",
-                )
-
-            calib_data = load_cached_data_for_models(
-                pth_file_path_list=pth_file_path_list,
-                generate_func=model_adapter.run_calib_inference,
-                models=models,
-                dump_config=dump_config,
-            )
-
-            get_logger().info(f"prepare calib_data from {base_dir} success")
-            if hasattr(model_adapter, 'release_auxiliary_models'):
-                model_adapter.release_auxiliary_models()
+            # Dump/cache (+ optional auxiliary release) owned by the adapter.
+            calib_data = model_adapter.load_or_dump_calib_data(models, dump_config, save_path)
         else:
             tips = (
                 "With enable_dump=False in the current config, calibration data will not be loaded/dumped. "
@@ -358,6 +342,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
         raw_dataset = self.dataset_loader.get_dataset_by_name(dataset_name)
         calib_dataset = model_adapter.handle_dataset(raw_dataset)
         dump_config = quant_config.spec.multimodal_sd_config.dump_config
+        # Adapter owns dump/cache and any model-specific auxiliary release.
         calib_data = model_adapter.prepare_calib_data(
             models=models,
             dump_config=dump_config,
@@ -365,10 +350,6 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             dataset=calib_dataset,
             inference_config=inference_config,
         )
-        # Fallback for adapters that dump calib but do not release T5/VAE inside
-        # prepare_calib_data (Wan base already releases when enable_dump=True).
-        if hasattr(model_adapter, "release_auxiliary_models"):
-            model_adapter.release_auxiliary_models()
 
         calib_data = to_device(calib_data, device.value)
         get_logger().info("==========QUANTIZATION: Run Quantization==========")
