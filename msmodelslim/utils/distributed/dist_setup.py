@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 
 import os
 import socket
+from typing import Optional, Set
 
 import torch
 import torch.distributed as dist
@@ -33,7 +34,7 @@ from msmodelslim.utils.exception import SchemaValidateError, EnvError
 _DEFAULT_CORES_PER_RANK = 48
 
 
-def apply_rank_cpu_affinity(rank: int, cores_per_rank: int | None = None) -> None:
+def apply_rank_cpu_affinity(rank: int, cores_per_rank: Optional[int] = None) -> None:
     """
     为当前进程绑定互不重叠的 CPU 核：rank i → [i*N, (i+1)*N)。
 
@@ -85,7 +86,7 @@ def apply_rank_cpu_affinity(rank: int, cores_per_rank: int | None = None) -> Non
     )
 
     # HCCL / 调度器可能再次把进程钉回单核，后台定期恢复
-    def _affinity_watchdog(target: set[int], label: int) -> None:
+    def _affinity_watchdog(target: Set[int], label: int) -> None:
         import time
         import threading
         while True:
