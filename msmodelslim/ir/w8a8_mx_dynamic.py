@@ -28,7 +28,7 @@ from msmodelslim.ir.api import calculate_qparam, fake_quantize, dequantize
 from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserverConfig
 from msmodelslim.ir import AutoFakeQuantLinear
 from msmodelslim.ir import mxfp8_per_block_sym
-from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
+from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks, validate_mx_dynamic_weight_scale
 from msmodelslim.utils.logging import logger_setter
 
 
@@ -50,19 +50,8 @@ class W8A8MXDynamicPerBlockFakeQuantLinear(AutoFakeQuantLinear):
         self.weight = nn.Parameter(w_q.value, requires_grad=False)
         self.bias = nn.Parameter(bias, requires_grad=False) if bias is not None else None
 
-        # === Shape validation ===
-        if self.weight.ndim != 2:
-            raise ValueError(f"weight must be 2D [out, in], got {self.weight.shape}")
-        out_features = self.weight.shape[0]
-        if self.bias is not None and self.bias.ndim != 1:
-            raise ValueError(f"bias must be 1D, got {self.bias.shape}")
-        if self.bias is not None and self.bias.shape[0] != out_features:
-            raise ValueError(f"bias dim 0 ({self.bias.shape[0]}) != weight dim 0 ({out_features})")
-        # weight_scale: initial shape may be [out, 1] (per-channel init) or [out, n_blocks] (after training)
-        if self.weight_scale.ndim not in (2, 3):
-            raise ValueError(f"weight_scale must be 2D or 3D, got {self.weight_scale.shape}")
-        if self.weight_scale.shape[0] != out_features:
-            raise ValueError(f"weight_scale dim 0 ({self.weight_scale.shape[0]}) != weight dim 0 ({out_features})")
+        # weight_scale may be [out, 1] (per-channel init) or [out, n_blocks] (after training)
+        validate_mx_dynamic_weight_scale(self.weight, self.weight_scale, self.bias)
 
         minmax_config = MinMaxBlockObserverConfig(axes=self.x_axes)
         self.x_minmax_block_observer = MsMinMaxBlockObserver(minmax_config)

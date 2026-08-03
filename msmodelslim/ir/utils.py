@@ -26,7 +26,62 @@ Internal Methods:
 """
 
 import torch
+from typing import Optional
+
 from msmodelslim.utils.exception import SchemaValidateError
+
+
+def validate_mx_dynamic_weight_scale(
+    weight: torch.Tensor,
+    weight_scale: torch.Tensor,
+    bias: Optional[torch.Tensor] = None,
+    *,
+    block_size: Optional[int] = None,
+    require_block_numel: bool = False,
+) -> None:
+    """Validate MX dynamic Linear weight / scale (/ optional bias) shapes.
+
+    - Always: ``weight`` is 2D ``[out, in]``; ``weight_scale`` ndim in ``(2, 3)``
+      and ``shape[0] == out``.
+    - Optional bias: 1D with ``shape[0] == out``.
+    - When ``require_block_numel``: ``weight_scale.numel() == out * (in // block_size)``
+      (strict per-block layout, used by W4A4 MX path).
+    """
+    if weight.ndim != 2:
+        raise SchemaValidateError(f"weight must be 2D [out, in], got {tuple(weight.shape)}")
+    out_features, in_features = weight.shape[0], weight.shape[1]
+
+    if bias is not None:
+        if bias.ndim != 1:
+            raise SchemaValidateError(f"bias must be 1D, got {tuple(bias.shape)}")
+        if bias.shape[0] != out_features:
+            raise SchemaValidateError(
+                f"bias dim 0 ({bias.shape[0]}) != weight dim 0 ({out_features})"
+            )
+
+    if weight_scale.ndim not in (2, 3):
+        raise SchemaValidateError(
+            f"weight_scale must be 2D or 3D, got ndim={weight_scale.ndim} "
+            f"shape={tuple(weight_scale.shape)}"
+        )
+    if weight_scale.shape[0] != out_features:
+        raise SchemaValidateError(
+            f"weight_scale dim 0 ({weight_scale.shape[0]}) != weight dim 0 ({out_features})"
+        )
+
+    if require_block_numel:
+        if block_size is None or block_size <= 0:
+            raise SchemaValidateError(
+                f"block_size must be > 0 when require_block_numel=True, got {block_size}"
+            )
+        n_blocks = in_features // block_size
+        expected_numel = out_features * n_blocks
+        if weight_scale.numel() != expected_numel:
+            raise SchemaValidateError(
+                f"weight_scale has {weight_scale.numel()} elements, "
+                f"expected {out_features} x {n_blocks} = {expected_numel} "
+                f"(weight shape {tuple(weight.shape)}, block_size {block_size})"
+            )
 
 
 def reshape_to_blocks(a, axes, block_size):

@@ -26,13 +26,12 @@ from torch.nn import functional as F
 from msmodelslim.ir.api import calculate_qparam, fake_quantize, dequantize
 from msmodelslim.ir.qal import QABCRegistry, QScope, QScheme, QParam, QStorage, QDType
 from msmodelslim.ir import AutoFakeQuantLinear
-from msmodelslim.utils.exception import SchemaValidateError
 from msmodelslim.utils.logging import logger_setter
 
 from msmodelslim.ir import mxfp4_per_block_sym
 from msmodelslim.core.observer import MsMinMaxBlockObserver, MinMaxBlockObserverConfig
 
-from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks
+from msmodelslim.ir.utils import reshape_to_blocks, undo_reshape_to_blocks, validate_mx_dynamic_weight_scale
 
 
 @QABCRegistry.multi_register(dispatch_key=[(mxfp4_per_block_sym, mxfp4_per_block_sym)], abc_type=AutoFakeQuantLinear)
@@ -56,21 +55,13 @@ class W4A4MXDynamicPerBlockFakeQuantLinear(AutoFakeQuantLinear):
         minmax_config = MinMaxBlockObserverConfig(axes=self.x_axes)
         self.x_minmax_block_observer = MsMinMaxBlockObserver(minmax_config)
 
-        n_out = self.weight.shape[0]
-        n_blocks = self.weight.shape[1] // self.w_mx_finfo.block_size
-        expected_numel = n_out * n_blocks
-        if self.weight_scale.numel() != expected_numel:
-            raise SchemaValidateError(
-                f"weight_scale has {self.weight_scale.numel()} elements, "
-                f"expected {n_out} x {n_blocks} = {expected_numel} "
-                f"(weight shape {self.weight.shape}, block_size {self.w_mx_finfo.block_size})"
-            )
-        expected_ndim = (2, 3)
-        if self.weight_scale.ndim not in expected_ndim:
-            raise SchemaValidateError(
-                f"weight_scale has {self.weight_scale.ndim} dimensions, "
-                f"expected {expected_ndim} (shape {self.weight_scale.shape} vs expected [{n_out}, {n_blocks}] or [{n_out}, {n_blocks}, 1])"
-            )
+        validate_mx_dynamic_weight_scale(
+            self.weight,
+            self.weight_scale,
+            self.bias,
+            block_size=self.w_mx_finfo.block_size,
+            require_block_numel=True,
+        )
 
     def __repr__(self) -> str:
         return f"W4A4MXDynamicPerBlockFakeQuantLinear(symmetric={self.w_scheme.symmetric})"
