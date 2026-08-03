@@ -1,9 +1,9 @@
 apiversion: multimodal_vlm_modelslim_v1
 metadata:
-  config_id: Qwen3_5_27B_dense_w4a4
+  config_id: Qwen3_5_35B_w4a4
   score: 90
   verified_model_types:
-    - Qwen3.5-27B
+    - Qwen3.5-35B
   label:
     w_bit: 4
     a_bit: 4
