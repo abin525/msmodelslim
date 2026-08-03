@@ -29,7 +29,7 @@ from pydantic import BaseModel
 from msmodelslim.utils.exception import ConfigError, EnvVarError
 from msmodelslim.utils.security.path import get_valid_read_path
 
-CONFIG_PATH = '../config/config.ini'
+CONFIG_PATH = '../../config/config.ini'
 
 SECTION_URL = 'URL'
 KEY_REPO_URL = 'repository_url'

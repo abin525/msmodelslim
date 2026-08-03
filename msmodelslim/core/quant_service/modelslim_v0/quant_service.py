@@ -90,6 +90,7 @@ class ModelslimV0QuantService(IQuantService):
         save_path: Optional[Path] = None,
         device: DeviceType = DeviceType.NPU,
         device_indices: Optional[List[int]] = None,
+        **kwargs,
     ) -> None:
         if not isinstance(quant_config, BaseQuantConfig):
             raise SchemaValidateError("task must be a BaseTask", action='Please make sure the task is a BaseTask')

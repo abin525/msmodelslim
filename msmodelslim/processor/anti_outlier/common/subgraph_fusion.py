@@ -28,6 +28,7 @@ from torch import nn
 
 from msmodelslim.processor.anti_outlier.common.subgraph_type import UpDownSubgraph, LinearLinearSubgraph, NonFusionSubgraph, NormLinearSubgraph, OVSubgraph, Subgraph
 from msmodelslim.core.context import get_current_context
+from msmodelslim.ir.rms_norm import RMSNorm
 
 
 @torch.no_grad()
@@ -195,9 +196,17 @@ class NormLinearSubgraphFusion(SubgraphFusionStrategy):
         # Note: norm layer doesn't have a name field in the subgraph, so we pass None
         if getattr(subgraph.norm, "bias", None) is not None:
             subgraph.norm.bias.mul_(1.0 / scales_tensor)
-        apply_smooth_scale_shift(
-            subgraph.norm, (1.0 / scales_tensor).squeeze(), norm_shift, None
-        )
+        inv_scales = (1.0 / scales_tensor).squeeze()
+        if isinstance(subgraph.norm, RMSNorm):
+            # offset-style RMSNorm: forward = rms(x) * (1.0 + weight)
+            # correct smoothing: effective_new = (1.0 + w) / scales, store w_new = effective_new - 1.0
+            subgraph.norm.weight.data = (
+                (1.0 + subgraph.norm.weight.data) * inv_scales - 1.0
+            )
+        else:
+            apply_smooth_scale_shift(
+                subgraph.norm, inv_scales, norm_shift, None
+            )
 
 
 class NonFusionSubgraphFusion(SubgraphFusionStrategy):

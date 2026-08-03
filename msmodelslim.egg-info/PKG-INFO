@@ -1,0 +1,26 @@
+Metadata-Version: 2.4
+Name: msmodelslim
+Version: 26.0.0a1
+Summary: msModelSlim, MindStudio ModelSlim Tools
+Home-page: https://gitcode.com/Ascend/msmodelslim
+License: Mulan PSL v2
+Keywords: msmodelslim
+Requires-Python: >=3.7
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: easydict==1.13
+Requires-Dist: einops
+Requires-Dist: pydantic>=2.10.1
+Requires-Dist: wcmatch>=10.0
+Requires-Dist: accelerate>=0.28.0
+Requires-Dist: requests
+Requires-Dist: scipy
+Requires-Dist: pygtrie
+Dynamic: description-content-type
+Dynamic: home-page
+Dynamic: keywords
+Dynamic: license
+Dynamic: license-file
+Dynamic: requires-dist
+Dynamic: requires-python
+Dynamic: summary

@@ -55,6 +55,7 @@ class QuantServiceProxy(IQuantService):
         vlm_dataset_loader: Optional[DatasetLoaderInfra] = None,
         context_factory: IContextFactory = None,
         debug_info_persistence: Optional[KeyInfoPersistenceInfra] = None,
+        debug_layers: Optional[List[int]] = None,
         **kwargs,
     ):
         """QuantServiceConfig 与 dataset_loader、vlm_dataset_loader 分开传入。"""
@@ -64,6 +65,7 @@ class QuantServiceProxy(IQuantService):
         self._service_cache: Dict[str, IQuantService] = {}
         self.context_factory = context_factory
         self.debug_info_persistence = debug_info_persistence
+        self.debug_layers = debug_layers or []
 
     def quantize(
             self,
@@ -91,6 +93,7 @@ class QuantServiceProxy(IQuantService):
             save_path=save_path,
             device=device,
             device_indices=device_indices,
+            debug_layers=getattr(self, 'debug_layers', []),
         )
 
     def _dataset_loader_for_apiversion(self, apiversion: str) -> DatasetLoaderInfra:

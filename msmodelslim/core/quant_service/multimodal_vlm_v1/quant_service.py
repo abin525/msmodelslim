@@ -113,7 +113,8 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         return RunnerType.LAYER_WISE
 
     def quantize(self, quant_config: BaseQuantConfig, model_adapter: Any, save_path: Optional[Path] = None,
-                 device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None):
+                 device: DeviceType = DeviceType.NPU, device_indices: Optional[List[int]] = None,
+                 **kwargs) -> None:
         """
         Main quantization entry point.
         
@@ -149,7 +150,8 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
             model_adapter,
             save_path,
             device,
-            device_indices
+            device_indices,
+            debug_layers=kwargs.get("debug_layers", []),
         )
 
     def quant_process(self,
@@ -157,7 +159,8 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
                       model_adapter: PipelineInterface,
                       save_path: Optional[Path],
                       device: DeviceType = DeviceType.NPU,
-                      device_indices: Optional[List[int]] = None
+                      device_indices: Optional[List[int]] = None,
+                      debug_layers: Optional[List[int]] = None,
                       ):
         """
         Core quantization process.
@@ -182,6 +185,9 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         if device == DeviceType.NPU:
             # Enable binary compilation for NPU
             torch.npu.set_compile_mode(jit_compile=False)
+            if device_indices is not None and len(device_indices) > 0:
+                torch.npu.set_device(device_indices[0])
+                get_logger().info("Set NPU device to %s", device_indices[0])
 
         get_logger().info(f"==========QUANTIZATION: Prepare Dataset==========")
 
@@ -226,10 +232,23 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
         runner = LayerWiseRunner(adapter=model_adapter, offload_device=offload_device)
         ctx = self.context_factory.create()
         get_logger().info(f"Created runner LayerWiseRunner successfully")
+
+        # Debug 模式：将 debug_layers 存入 context，供 LinearQuantProcessor 读取
+        if self.debug_info_persistence is not None:
+            debug_layers_list = debug_layers or []
+            ctx["quant_debug"].state["debug_layers"] = debug_layers_list
+            get_logger().info(
+                "Debug mode enabled, weight & activation distribution will be recorded (full tensor layers=%s)",
+                debug_layers_list if debug_layers_list else "stats only",
+            )
+
         with ContextManager(ctx=ctx):
             # Add all processors
             for process_cfg in final_process_cfg:
                 runner.add_processor(processor_cfg=process_cfg)
+
+            if self.debug_info_persistence is not None:
+                runner.debug_save_dir = str(self.debug_info_persistence.save_dir)
 
             # Run quantization
             runner.run(calib_data=dataset, device=device)
@@ -237,7 +256,15 @@ class MultimodalVLMModelslimV1QuantService(IQuantService):
 
         # Save context if persistence is provided
         if self.debug_info_persistence is not None:
-            get_logger().info(f"==========SAVE CONTEXT DEBUG INFO==========")
+            get_logger().info("==========SAVE DEBUG INFO==========")
+            # 诊断：打印 context 中的 namespace 和 debug 数据
+            ctx_keys = list(ctx.keys()) if ctx else []
+            get_logger().info("Context namespaces: %s", ctx_keys)
+            for ns_key in ctx_keys:
+                ns = ctx[ns_key]
+                debug_keys = list(ns.debug.keys()) if ns.debug else []
+                state_keys = list(ns.state.keys()) if ns.state else []
+                get_logger().info("  [%s] debug keys: %s, state keys: %s", ns_key, debug_keys, state_keys)
             try:
                 self.debug_info_persistence.save_from_context(ctx=ctx)
             except Exception as e:

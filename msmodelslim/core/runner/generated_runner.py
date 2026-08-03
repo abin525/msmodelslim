@@ -19,9 +19,11 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 import gc
+from pathlib import Path
 from typing import List, Optional, Any, Generator
 
 import torch
+from safetensors.torch import save_file
 from torch import distributed as dist
 from torch import nn
 from torch.utils.data import DataLoader, DistributedSampler
@@ -50,6 +52,7 @@ class GeneratedProcessUnit:
             pipeline_interface: PipelineInterface,
             calib_data: Optional[List[Any]],
             data_recorder: Optional[DataUnit],
+            debug_save_dir: Optional[str] = None,
     ):
         self.model = model
         self.processor = processor
@@ -58,6 +61,8 @@ class GeneratedProcessUnit:
         self.data_recorder = data_recorder
 
         self.generators: Optional[List[Generator[ProcessRequest, Any, None]]] = None
+        self._debug_last_batch_request: Optional[BatchProcessRequest] = None
+        self._debug_save_dir: Optional[str] = debug_save_dir
 
     def __repr__(self):
         return self.processor.__repr__()
@@ -80,8 +85,82 @@ class GeneratedProcessUnit:
                                                                               to_device(data, next(
                                                                                   self.model.parameters()).device))
                                for data in dataloader]
+
+            # Save input data for PPL computation when debug is enabled
+            if self._debug_save_dir is not None:
+                inputs_dir = Path(self._debug_save_dir) / "logits"
+                inputs_dir.mkdir(parents=True, exist_ok=True)
+                # Re-iterate the dataloader to save inputs
+                for idx, data in enumerate(get_input_datas(self.pipeline_interface, self.calib_data)):
+                    self._save_input_for_debug(data, idx, inputs_dir)
         else:
             self.generators = [self.pipeline_interface.generate_model_visit(self.model)]
+
+    @staticmethod
+    def _save_input_for_debug(data: Any, idx: int, save_dir: Path) -> None:
+        """Save input data as safetensors for PPL computation."""
+        if isinstance(data, torch.Tensor):
+            save_file({"input": data.cpu().contiguous()}, str(save_dir / f"input_{idx}.safetensors"))
+        elif isinstance(data, dict):
+            tensors = {}
+            for k, v in data.items():
+                if isinstance(v, torch.Tensor):
+                    tensors[k] = v.cpu().contiguous()
+            if tensors:
+                save_file(tensors, str(save_dir / f"input_{idx}.safetensors"))
+        elif isinstance(data, (tuple, list)):
+            tensors = {}
+            for sub_idx, sub_v in enumerate(data):
+                if isinstance(sub_v, torch.Tensor):
+                    tensors[f"input_{sub_idx}"] = sub_v.cpu().contiguous()
+            if tensors:
+                save_file(tensors, str(save_dir / f"input_{idx}.safetensors"))
+
+    def _save_last_logits_for_debug(self) -> None:
+        """Save last hidden states and model head weights as safetensor files.
+
+        Saves hidden states (last layer output) to {debug_save_dir}/logits/logits_{idx}.safetensors,
+        and model head weights (lm_head, norm) to model_head.safetensors for PPL computation.
+        Called when the generator exhausts (StopIteration), so only the
+        final forward step's outputs are captured.
+        """
+        if self._debug_last_batch_request is None or self._debug_save_dir is None:
+            return
+
+        batch_request = self._debug_last_batch_request
+        if batch_request.outputs is None:
+            return
+
+        logits_dir = Path(self._debug_save_dir) / "logits"
+        logits_dir.mkdir(parents=True, exist_ok=True)
+
+        # Save hidden states
+        for idx, out in enumerate(batch_request.outputs):
+            if isinstance(out, torch.Tensor):
+                file_name = f"hidden_{idx}.safetensors"
+                save_file({"hidden": out.detach().cpu().contiguous()}, str(logits_dir / file_name))
+                get_logger().debug("Saved hidden states to %s", logits_dir / file_name)
+            elif isinstance(out, (tuple, list)):
+                for sub_idx, sub_out in enumerate(out):
+                    if isinstance(sub_out, torch.Tensor):
+                        file_name = f"hidden_{idx}_sub_{sub_idx}.safetensors"
+                        save_file({"hidden": sub_out.detach().cpu().contiguous()}, str(logits_dir / file_name))
+                        get_logger().debug("Saved hidden states to %s", logits_dir / file_name)
+
+        # Save model head weights (norm + lm_head) for offline PPL computation
+        model_head = {}
+        if hasattr(self.model, 'lm_head') and hasattr(self.model.lm_head, 'weight'):
+            model_head["lm_head.weight"] = self.model.lm_head.weight.detach().cpu().contiguous()
+        if hasattr(self.model, 'model') and hasattr(self.model.model, 'norm') and \
+                hasattr(self.model.model.norm, 'weight'):
+            model_head["model.norm.weight"] = self.model.model.norm.weight.detach().cpu().contiguous()
+        if hasattr(self.model, 'model') and hasattr(self.model.model, 'norm') and \
+                hasattr(self.model.model.norm, 'bias'):
+            model_head["model.norm.bias"] = self.model.model.norm.bias.detach().cpu().contiguous()
+        if model_head:
+            save_file(model_head, str(logits_dir / "model_head.safetensors"))
+            get_logger().info("Saved model head weights (%d tensors) to %s",
+                              len(model_head), logits_dir / "model_head.safetensors")
 
     def make_progress(self) -> bool:
         requests = []
@@ -91,6 +170,7 @@ class GeneratedProcessUnit:
                 request = gen.send(response)
                 requests.append(request)
             except StopIteration:
+                self._save_last_logits_for_debug()
                 return False
 
         if not requests:
@@ -109,6 +189,7 @@ class GeneratedProcessUnit:
 
         if batch_request.outputs is not None:
             self.data_recorder.output = batch_request.outputs
+            self._debug_last_batch_request = batch_request
 
         if hasattr(torch, 'npu'):
             gc.collect()
@@ -141,6 +222,7 @@ class GeneratedRunner(BaseRunner):
         super().__init__()
         self.process_config_list: List[AutoProcessorConfig] = []
         self.adapter = adapter
+        self.debug_save_dir: Optional[str] = None
 
     def preprocess_processor(self, processor_list: List[AutoProcessorConfig], model: nn.Module,
                              device: DeviceType = DeviceType.NPU):
@@ -174,6 +256,7 @@ class GeneratedRunner(BaseRunner):
                 pipeline_interface=self.adapter,
                 calib_data=calib_data,
                 data_recorder=data_recorder,
+                debug_save_dir=self.debug_save_dir,
             ))
         return process_unit
 

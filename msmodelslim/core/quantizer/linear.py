@@ -49,7 +49,7 @@ class LinearQConfig(BaseModel):
 class LinearQuantizer(nn.Module):
 
     @validate_call(config=dict(arbitrary_types_allowed=True))
-    def __init__(self, config: LinearQConfig, *args, **kwargs):
+    def __init__(self, config: LinearQConfig, layer_name: str = "", *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.config = config
         self.sync = False  # 默认不启用同步操作
@@ -57,6 +57,15 @@ class LinearQuantizer(nn.Module):
         self.weight_quantizer = AutoWeightQuantizer.from_config(config.weight)
         self.bias: Optional[nn.Parameter] = None
         self.q_weight: Optional[QStorage] = None
+
+        # 激活值统计采集（debug 模式）
+        self.layer_name = layer_name
+        self._call_count = 0
+        self._running_min = None
+        self._running_max = None
+        self._running_sum = None       # Σx
+        self._running_sum_sq = None    # Σx²
+        self._num_elements = 0
 
     def enable_sync(self):
         """启用同步操作，并递归启用所有子量化器的同步"""
@@ -77,10 +86,52 @@ class LinearQuantizer(nn.Module):
             self.register_forward_pre_hook(hook, with_kwargs=with_kwargs)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.layer_name:
+            self._collect_activation_stats(x)
         with QStorage.set_value_float_type(x.dtype):
             x = self.input_quantizer(x)
             weight = self.weight_quantizer(x)
         return F.linear(x, weight, self.bias)
+
+    def _collect_activation_stats(self, x: torch.Tensor) -> None:
+        """累积激活值的 min/max/Σx/Σx² 用于计算最终统计量。"""
+        self._call_count += 1
+        x_cpu = x.detach().cpu().to(torch.float32)
+        cur_min = x_cpu.min().item()
+        cur_max = x_cpu.max().item()
+        cur_sum = x_cpu.sum().item()
+        cur_sum_sq = (x_cpu ** 2).sum().item()
+        n = x_cpu.numel()
+        if self._running_min is None:
+            self._running_min = cur_min
+            self._running_max = cur_max
+            self._running_sum = cur_sum
+            self._running_sum_sq = cur_sum_sq
+            self._num_elements = n
+        else:
+            self._running_min = min(self._running_min, cur_min)
+            self._running_max = max(self._running_max, cur_max)
+            self._running_sum += cur_sum
+            self._running_sum_sq += cur_sum_sq
+            self._num_elements += n
+
+    def finalize_debug_stats(self) -> Optional[dict]:
+        """计算最终统计量，返回 dict 或 None。"""
+        if self._call_count == 0 or self._num_elements == 0:
+            return None
+        n = self._num_elements
+        m1 = self._running_sum / n
+        m2 = self._running_sum_sq / n
+        var = m2 - m1 * m1
+        std = var ** 0.5 if var > 0 else 0.0
+        return {
+            "min": self._running_min,
+            "max": self._running_max,
+            "mean": round(m1, 6),
+            "std": round(std, 6),
+            "var": round(var, 6),
+            "num_elements": n,
+        }
 
     def deploy(self):
         fake_quantizer = qir.AutoFakeQuantLinear.create(

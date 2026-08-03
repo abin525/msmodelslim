@@ -129,6 +129,8 @@ class ModelslimV1QuantService(IQuantService):
         save_path: Optional[Path] = None,
         device: DeviceType = DeviceType.NPU,
         device_indices: Optional[List[int]] = None,
+        debug_layers: Optional[List[int]] = None,
+        **kwargs,
     ):
         if not isinstance(quant_config, BaseQuantConfig):
             raise SchemaValidateError(
@@ -149,7 +151,8 @@ class ModelslimV1QuantService(IQuantService):
             )
 
         return self.quant_process(
-            ModelslimV1QuantConfig.from_base(quant_config), model_adapter, save_path, device, device_indices
+            ModelslimV1QuantConfig.from_base(quant_config), model_adapter, save_path, device, device_indices,
+            debug_layers=debug_layers or [],
         )
 
     def quant_process(
@@ -159,6 +162,7 @@ class ModelslimV1QuantService(IQuantService):
         save_path: Optional[Path],
         device: DeviceType = DeviceType.NPU,
         device_indices: Optional[List[int]] = None,
+        debug_layers: Optional[List[int]] = None,
     ):
         # clear quant_model_path before quantization
         if save_path and save_path.exists():
@@ -183,6 +187,15 @@ class ModelslimV1QuantService(IQuantService):
 
         runner_type = self._choose_runner_type(quant_config, model_adapter, device_indices)
         ctx = self.context_factory.create(is_distributed=(runner_type == RunnerType.DP_LAYER_WISE))
+
+        # Debug 模式：将 debug_layers 存入 context，供 LinearQuantProcessor 读取
+        if self.debug_info_persistence is not None:
+            debug_layers_list = debug_layers or []
+            ctx["quant_debug"].state["debug_layers"] = debug_layers_list
+            get_logger().info(
+                "Debug mode enabled, weight & activation distribution will be recorded (full tensor layers=%s)",
+                debug_layers_list if debug_layers_list else "stats only",
+            )
 
         def _create_runner():
             if runner_type == RunnerType.MODEL_WISE:
@@ -213,6 +226,8 @@ class ModelslimV1QuantService(IQuantService):
                 prior_dataset = self.dataset_loader.get_dataset_by_name(prior_dataset_name)
                 get_logger().info("prepare dataset from %s success", prior_dataset_name)
                 runner = _create_runner()
+                if self.debug_info_persistence is not None:
+                    runner.debug_save_dir = str(self.debug_info_persistence.save_dir)
                 for process_cfg in prior_stage.process:
                     runner.add_processor(processor_cfg=process_cfg)
                 runner.run(calib_data=prior_dataset, device=device, device_indices=device_indices)
@@ -223,6 +238,8 @@ class ModelslimV1QuantService(IQuantService):
             get_logger().info("prepare dataset from %s success", quant_config.spec.dataset)
             get_logger().info("Create runner %s success", runner_type)
             runner = _create_runner()
+            if self.debug_info_persistence is not None:
+                runner.debug_save_dir = str(self.debug_info_persistence.save_dir)
             for process_cfg in quant_config.spec.process:
                 runner.add_processor(processor_cfg=process_cfg)
             if save_path is not None:

@@ -38,14 +38,14 @@ from msmodelslim.core.context import ContextFactory
 
 def get_practice_dir():
     cur_dir = os.path.dirname(os.path.abspath(__file__))
-    lab_practice_dir = os.path.abspath(os.path.join(cur_dir, '../../lab_practice'))
+    lab_practice_dir = os.path.abspath(os.path.join(cur_dir, '../../../lab_practice'))
     lab_practice_dir = get_valid_read_path(lab_practice_dir, is_dir=True)
     return Path(lab_practice_dir)
 
 
 def get_dataset_dir():
     cur_dir = os.path.dirname(os.path.abspath(__file__))
-    lab_calib_dir = os.path.abspath(os.path.join(cur_dir, '../../lab_calib'))
+    lab_calib_dir = os.path.abspath(os.path.join(cur_dir, '../../../lab_calib'))
     lab_calib_dir = get_valid_read_path(lab_calib_dir, is_dir=True)
     return Path(lab_calib_dir)
 
@@ -67,8 +67,10 @@ def main(args):
 
     # Create context persistence if debug mode is enabled
     debug_info_persistence = None
+    debug_layers = None
     if args.debug:
         debug_info_persistence = DebugInfoPersistence(save_dir=args.save_path)
+        debug_layers = getattr(args, 'debug_layers', None) or []
 
     quant_service = QuantServiceProxy(
         QuantServiceProxyConfig(apiversion="proxy"),
@@ -76,6 +78,7 @@ def main(args):
         vlm_dataset_loader,
         context_factory=ContextFactory(enable_debug=args.debug),
         debug_info_persistence=debug_info_persistence,
+        debug_layers=debug_layers,
     )
 
     # 创建YAML量化配置导出器

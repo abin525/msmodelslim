@@ -131,6 +131,10 @@ def main():
                                    "Please ensure the security of the loaded custom code file.")
     quant_parser.add_argument("--debug", action="store_true",
                               help="Enable debug mode for context recording")
+    quant_parser.add_argument("--debug_layers", type=int, nargs="*", default=None,
+                              help="Layer indices to record full activation tensors in debug mode "
+                                   "(e.g. --debug_layers 3 6 9). "
+                                   "Other layers only record statistics. Requires --debug.")
     quant_parser.add_argument('--tag', nargs='*', default=None,
                               help="Optional tag to match configs with verified scenario tags (e.g. mindie Atlas_A2_Inference, vllm cpu). "
                                    "User can add multiple tags; matching requires all tags to appear in the same scenario."

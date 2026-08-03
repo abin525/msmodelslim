@@ -1,0 +1,85 @@
+INFO 06-04 09:08:13 [__init__.py:44] Available plugins for group vllm.platform_plugins:
+INFO 06-04 09:08:13 [__init__.py:46] - ascend -> vllm_ascend:register
+INFO 06-04 09:08:13 [__init__.py:49] All plugins in this group will be loaded. Set `VLLM_PLUGINS` to control which plugins to load.
+INFO 06-04 09:08:13 [__init__.py:212] Platform plugin ascend is activated
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/vllm-workspace/vllm/vllm/entrypoints/openai/api_server.py", line 24, in <module>
+    from vllm.engine.arg_utils import AsyncEngineArgs
+  File "/vllm-workspace/vllm/vllm/engine/arg_utils.py", line 35, in <module>
+    from vllm.config import (
+  File "/vllm-workspace/vllm/vllm/config/__init__.py", line 19, in <module>
+    from vllm.config.model import (
+  File "/vllm-workspace/vllm/vllm/config/model.py", line 23, in <module>
+    from vllm.transformers_utils.config import (
+  File "/vllm-workspace/vllm/vllm/transformers_utils/config.py", line 16, in <module>
+    from transformers.models.auto.image_processing_auto import get_image_processor_config
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/transformers/models/auto/image_processing_auto.py", line 37, in <module>
+    from .auto_factory import _LazyAutoMapping
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/transformers/models/auto/auto_factory.py", line 43, in <module>
+    from ...generation import GenerationMixin
+  File "<frozen importlib._bootstrap>", line 1229, in _handle_fromlist
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/transformers/utils/import_utils.py", line 2249, in __getattr__
+    module = self._get_module(self._class_to_module[name])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/transformers/utils/import_utils.py", line 2481, in _get_module
+    return importlib.import_module("." + module_name, self.__name__)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/python3.11.14/lib/python3.11/importlib/__init__.py", line 126, in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/transformers/generation/utils.py", line 53, in <module>
+    from .candidate_generator import (
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/transformers/generation/candidate_generator.py", line 31, in <module>
+    from sklearn.metrics import roc_curve
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/sklearn/__init__.py", line 70, in <module>
+    from sklearn.base import clone  # noqa: E402
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/sklearn/base.py", line 19, in <module>
+    from sklearn.utils._metadata_requests import _MetadataRequester, _routing_enabled
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/sklearn/utils/__init__.py", line 9, in <module>
+    from sklearn.utils._chunking import gen_batches, gen_even_slices
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/sklearn/utils/_chunking.py", line 11, in <module>
+    from sklearn.utils._param_validation import Interval, validate_params
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/sklearn/utils/_param_validation.py", line 17, in <module>
+    from sklearn.utils.validation import _is_arraylike_not_scalar
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/sklearn/utils/validation.py", line 24, in <module>
+    from sklearn.utils._array_api import (
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/sklearn/utils/_array_api.py", line 20, in <module>
+    from sklearn.utils.fixes import parse_version
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/sklearn/utils/fixes.py", line 16, in <module>
+    import scipy.stats
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/stats/__init__.py", line 628, in <module>
+    from ._stats_py import *
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/stats/_stats_py.py", line 49, in <module>
+    from . import distributions
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/stats/distributions.py", line 10, in <module>
+    from . import _continuous_distns
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/stats/_continuous_distns.py", line 13, in <module>
+    from scipy.interpolate import BSpline
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/interpolate/__init__.py", line 203, in <module>
+    from ._cubic import *
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/interpolate/_cubic.py", line 401, in <module>
+    @xp_capabilities(cpu_only=True, xfail_backends=[
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/_lib/_array_api.py", line 845, in decorator
+    doc = FunctionDoc(f)
+          ^^^^^^^^^^^^^^
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/_lib/_docscrape.py", line 589, in __init__
+    NumpyDocString.__init__(self, doc, config)
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/_lib/_docscrape.py", line 148, in __init__
+    self._parse()
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/_lib/_docscrape.py", line 392, in _parse
+    sections = list(self._read_sections())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/_lib/_docscrape.py", line 214, in _read_sections
+    data = self._read_to_next_section()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/_lib/_docscrape.py", line 204, in _read_to_next_section
+    while not self._is_at_section() and not self._doc.eof():
+              ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/python3.11.14/lib/python3.11/site-packages/scipy/_lib/_docscrape.py", line 180, in _is_at_section
+    if len(l2) >= 3 and (set(l2) in ({"-"}, {"="})) and len(l2) != len(l1):
+                         ^^^^^^^
+KeyboardInterrupt

@@ -68,8 +68,7 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
             model_adapter: IModel,
             save_path: Optional[Path] = None,
             device: DeviceType = DeviceType.NPU,
-            device_indices: Optional[List[int]] = None,
-    ) -> None:
+            device_indices: Optional[List[int]] = None,            **kwargs,    ) -> None:
         if not isinstance(quant_config, BaseQuantConfig):
             raise SchemaValidateError("task must be a BaseTask")
         if not isinstance(model_adapter, MultimodalPipelineInterface):
@@ -131,6 +130,8 @@ class MultimodalSDModelslimV1QuantService(IQuantService):
                 get_logger().warning(f"runner for multimodal_sd_v1 is not layer_wise, will be converted to layer_wise.")
 
             runner = LayerWiseRunner(adapter=model_adapter)
+            if self.debug_info_persistence is not None:
+                runner.debug_save_dir = str(self.debug_info_persistence.save_dir)
             ctx = self.context_factory.create()
             with ContextManager(ctx=ctx):
                 for process_cfg in final_process_cfg:

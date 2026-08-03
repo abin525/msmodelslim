@@ -33,7 +33,7 @@ class RMSNorm(nn.Module):
         RMSNorm is equivalent to T5LayerNorm
         """
         super().__init__()
-        self.weight = nn.Parameter(torch.ones(hidden_size))
+        self.weight = nn.Parameter(torch.zeros(hidden_size))
         self.variance_epsilon = eps
 
     def forward(self, hidden_states):
@@ -44,5 +44,5 @@ class RMSNorm(nn.Module):
         if self.weight.dtype in [torch.float16, torch.bfloat16]:
             hidden_states = hidden_states.to(self.weight.dtype)
 
-        return (self.weight * hidden_states).to(torch.float32)
+        return (1.0 + self.weight) * hidden_states
         
