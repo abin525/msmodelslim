@@ -45,6 +45,49 @@ def _resolve_per_block_size(w_q_scheme: QScheme, group_size: int) -> int:
     return -1
 
 
+def _is_mx_scheme(w_q_scheme: QScheme) -> bool:
+    try:
+        return int(w_q_scheme.dtype.mx_finfo.block_size) > 0
+    except SchemaValidateError:
+        return False
+
+
+def _export_scale_offset_for_fake_quant(
+    scale: torch.Tensor,
+    offset: torch.Tensor,
+    *,
+    out_features: int,
+    in_features: int,
+    block_size: int,
+    is_mx: bool,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Reshape scale/offset for ``AutoFakeQuantLinear``.
+
+    MX FakeQuant IR runs ``reshape_to_blocks`` on weight → ``[out, n_blocks, block_size]``.
+    Scale must broadcast with that layout, so MX exports ``[out, n_blocks, 1]``.
+    Non-MX group/channel paths keep the previous ``[out, n_blocks]`` / 1D layout.
+    """
+    if block_size is not None and block_size > 0 and is_mx:
+        n_blocks = (in_features + block_size - 1) // block_size
+        if scale.numel() == out_features:
+            scale = scale.reshape(out_features, 1, 1).expand(out_features, n_blocks, 1).contiguous()
+            offset = offset.reshape(out_features, 1, 1).expand(out_features, n_blocks, 1).contiguous()
+        else:
+            scale = scale.reshape(out_features, n_blocks, 1)
+            offset = offset.reshape(out_features, n_blocks, 1)
+        return scale, offset
+
+    if block_size is not None and block_size > 0 and scale.numel() == out_features:
+        n_blocks = (in_features + block_size - 1) // block_size
+        scale = scale.reshape(out_features, 1).expand(out_features, n_blocks).contiguous()
+        offset = offset.reshape(out_features, 1).expand(out_features, n_blocks).contiguous()
+        return scale, offset
+
+    scale = scale.reshape(out_features, -1).squeeze(1)
+    offset = offset.reshape(out_features, -1).squeeze(1)
+    return scale, offset
+
+
 def create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLinear:
     w_q_scheme: QScheme = orig_layer.weight_qconfig.to_scheme()
     group_size = orig_layer.weight_qconfig.ext.get("group_size", -1)
@@ -52,15 +95,14 @@ def create_fake_quantizer(orig_layer: torch.nn.Linear) -> qir.AutoFakeQuantLinea
     weight = orig_layer.weight
     out_features, in_features = weight.shape[0], weight.shape[1]
     block_size = _resolve_per_block_size(w_q_scheme, group_size)
-    scale = torch.tensor(orig_layer.scale)
-    offset = torch.tensor(orig_layer.zp)
-    if block_size is not None and block_size > 0 and scale.numel() == out_features:
-        n_blocks = (in_features + block_size - 1) // block_size
-        scale = scale.reshape(out_features, 1).expand(out_features, n_blocks).contiguous()
-        offset = offset.reshape(out_features, 1).expand(out_features, n_blocks).contiguous()
-    else:
-        scale = scale.reshape(out_features, -1).squeeze(1)
-        offset = offset.reshape(out_features, -1).squeeze(1)
+    scale, offset = _export_scale_offset_for_fake_quant(
+        torch.as_tensor(orig_layer.scale),
+        torch.as_tensor(orig_layer.zp),
+        out_features=out_features,
+        in_features=in_features,
+        block_size=block_size,
+        is_mx=_is_mx_scheme(w_q_scheme),
+    )
 
     get_logger().debug(
         "Creating fake quantizer: block_size=%s, scale_shape=%s, offset_shape=%s",
