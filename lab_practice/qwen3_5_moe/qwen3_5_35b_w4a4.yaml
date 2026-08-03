@@ -43,7 +43,8 @@ spec:
           include: 
             - "*language*"
           exclude:
-            - "*gate*"
+            - "*mlp.gate"
+            - "*mlp.shared_expert"
             - "*attn*"
         - type: "linear_quant"
           qconfig: *default_w8a8_dynamic
