@@ -560,7 +560,7 @@ class TestSafeWriteUmask:
         assert os.stat(target).st_mode & (stat.S_IWGRP | stat.S_IWOTH | stat.S_IROTH | stat.S_IXOTH) == 0
 
     def test_umask_restored_after_exception(self):
-        """异常退出后应恢复原 umask"""
+        """异常退出后应恢复原 umask（with 与装饰器）"""
         from msmodelslim.utils.security.path import SafeWriteUmask
 
         before = os.umask(0)
@@ -569,6 +569,16 @@ class TestSafeWriteUmask:
             with pytest.raises(RuntimeError):
                 with SafeWriteUmask(umask=0o077):
                     raise RuntimeError("boom")
+            after = os.umask(0)
+            os.umask(after)
+            assert after == before
+
+            @SafeWriteUmask
+            def _boom():
+                raise RuntimeError("boom")
+
+            with pytest.raises(RuntimeError):
+                _boom()
             after = os.umask(0)
             os.umask(after)
             assert after == before

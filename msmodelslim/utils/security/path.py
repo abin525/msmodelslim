@@ -304,10 +304,10 @@ def safe_delete_path_if_exists(path, logger_level="info"):
         path = get_valid_write_path(path, is_dir=is_dir, warn_exists=False)
         logger_func = LOGGER_FUNC[logger_level]
         if os.path.isfile(path):
-            logger_func(f"File '{path}' exists and will be deleted.")
+            logger_func("File '%s' exists and will be deleted.", path)
             os.remove(path)
         else:
-            logger_func(f"Folder '{path}' exists and will be deleted.")
+            logger_func("Folder '%s' exists and will be deleted.", path)
             shutil.rmtree(path)
 
 
@@ -347,8 +347,10 @@ class SafeWriteUmask:
 
     def __call__(self, *args, **kwargs):
         self.__enter__()
-        out = self.func(*args, **kwargs)
-        self.__exit__()
+        try:
+            out = self.func(*args, **kwargs)
+        finally:
+            self.__exit__()
         return out
 
     def __enter__(self):

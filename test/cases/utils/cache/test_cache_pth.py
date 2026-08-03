@@ -222,6 +222,25 @@ class TestDumperManager:
             mock_umask.assert_called_once()
             assert dumper.old_forward is None
 
+    def test_dumper_manager_save_restores_forward_on_failure(self, mock_module, mock_dump_config):
+        """torch.save 失败时也应恢复 module.forward"""
+        dumper = DumperManager(mock_module, capture_mode="args")
+        hooked_forward = mock_module.forward
+        original_forward = dumper.old_forward
+
+        with (
+            patch('msmodelslim.utils.cache.pth.torch.save', side_effect=OSError("disk full")),
+            patch('msmodelslim.utils.cache.pth.SafeWriteUmask') as mock_umask,
+        ):
+            mock_umask.return_value.__enter__ = Mock(return_value=None)
+            mock_umask.return_value.__exit__ = Mock(return_value=None)
+            with pytest.raises(OSError, match="disk full"):
+                dumper.save("/test/output.pth")
+
+        assert mock_module.forward is original_forward
+        assert dumper.old_forward is None
+        assert hooked_forward is not original_forward
+
     def test_dumper_manager_reset(self, mock_module, mock_dump_config):
         """测试DumperManager的reset方法"""
         dumper = DumperManager(mock_module, capture_mode="args")

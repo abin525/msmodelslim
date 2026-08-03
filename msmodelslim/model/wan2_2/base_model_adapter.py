@@ -351,7 +351,7 @@ class Wan2_2BaseModelAdapter(
                 for tensor_attr in ("mean", "std"):
                     tensor = getattr(vae, tensor_attr, None)
                     if isinstance(tensor, torch.Tensor):
-                        tensor.cpu()
+                        setattr(vae, tensor_attr, tensor.cpu())
                 del pipeline.vae
                 pipeline.vae = None
                 released.append(f"{attr}.vae")

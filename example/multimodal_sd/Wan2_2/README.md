@@ -172,7 +172,8 @@ spec:
     - type: "mindie_format_saver"
       part_file_size: 0
 
-  multimodal_sd_config:    dump_config:
+  multimodal_sd_config:
+    dump_config:
       enable_dump: False    # 全动态量化示例；静态/离群值抑制请改为 True
       capture_mode: "args"
       dump_data_dir: ""     # 空则使用 save_path；pth 见下文命名规则

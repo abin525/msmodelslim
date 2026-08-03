@@ -205,13 +205,14 @@ class DumperManager(nn.Module):
     def save(self, path: str = '__output.pth') -> List[Dict[str, Any]]:
         """Save captured data and restore original forward method."""
         data = self.input_capture.get_all()
-        with SafeWriteUmask():
-            torch.save(data, path)
-
-        # Restore original forward method
-        if self.old_forward:
-            self.module.forward = self.old_forward
-            self.old_forward = None
+        try:
+            with SafeWriteUmask():
+                torch.save(data, path)
+        finally:
+            # Restore original forward even if save fails (disk full, permission, etc.)
+            if self.old_forward:
+                self.module.forward = self.old_forward
+                self.old_forward = None
 
         get_logger().info('Captured data saved to: %r', path)
         return data
