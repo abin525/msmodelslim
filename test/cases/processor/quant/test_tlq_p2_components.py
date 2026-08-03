@@ -236,6 +236,57 @@ class TestCreateFakeQuantizer(unittest.TestCase):
         fake = create_fake_quantizer(layer)
         self.assertIsNotNone(fake)
 
+    def test_mxfp4_scale_exports_ir_broadcastable_shape(self):
+        """TLQ MX scale must be [out, n_blocks, 1] to broadcast with IR reshape_to_blocks."""
+        in_features, out_features, block_size = 64, 8, 32
+        n_blocks = in_features // block_size
+        layer = nn.Linear(in_features, out_features)
+        layer.weight_qconfig = QConfig(
+            dtype=QDType.MXFP4,
+            scope=QScope.PER_BLOCK,
+            symmetric=True,
+            method="minmax",
+        )
+        layer.act_qconfig = QConfig(
+            dtype=QDType.MXFP4,
+            scope=QScope.PER_BLOCK,
+            symmetric=True,
+            method="minmax",
+        )
+        # Simulate TLQ training output (keepdim on block dim) then flattened mid-shape.
+        layer.scale = torch.ones(out_features, n_blocks, 1)
+        layer.zp = torch.zeros(out_features, n_blocks, 1)
+        fake = create_fake_quantizer(layer)
+        self.assertEqual(tuple(fake.weight_scale.shape), (out_features, n_blocks, 1))
+
+        # Forward must not raise on ndim mismatch (no IR-side squeeze shim).
+        x = torch.randn(2, in_features)
+        y = fake(x)
+        self.assertEqual(y.shape, (2, out_features))
+
+    def test_mxfp4_per_channel_init_expands_to_ir_shape(self):
+        in_features, out_features, block_size = 64, 8, 32
+        n_blocks = in_features // block_size
+        layer = nn.Linear(in_features, out_features)
+        layer.weight_qconfig = QConfig(
+            dtype=QDType.MXFP4,
+            scope=QScope.PER_BLOCK,
+            symmetric=True,
+            method="minmax",
+        )
+        layer.act_qconfig = QConfig(
+            dtype=QDType.MXFP4,
+            scope=QScope.PER_BLOCK,
+            symmetric=True,
+            method="minmax",
+        )
+        layer.scale = torch.ones(out_features)
+        layer.zp = torch.zeros(out_features)
+        fake = create_fake_quantizer(layer)
+        self.assertEqual(tuple(fake.weight_scale.shape), (out_features, n_blocks, 1))
+        y = fake(torch.randn(2, in_features))
+        self.assertEqual(y.shape, (2, out_features))
+
 
 class TestApplyHookIr(unittest.TestCase):
     def test_failed_hook_is_skipped_with_warning(self):
