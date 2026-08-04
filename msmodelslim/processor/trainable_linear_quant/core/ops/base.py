@@ -210,3 +210,37 @@ def create_subgraph_tlq_op(
 
 def registered_tlq_op_types() -> List[str]:
     return list_registered_plugin_types(TRAIN_OPERATION_ENTRY_GROUP)
+
+
+def format_tensor_dbg(
+    tensor: Optional[torch.Tensor],
+    include_abs_mean: bool = False,
+    include_nnz: bool = False,
+    include_grad: bool = False,
+) -> str:
+    """Format tensor stats for bind/finalize/DEBUG logs.
+
+    Base fields: ``min/max/mean``. Optional ``abs_mean``/``nnz`` for sparse offsets;
+    ``include_grad`` for trainer pre_step snapshots.
+    """
+    if tensor is None:
+        return "none"
+    t = tensor.detach().float().reshape(-1)
+    parts = [
+        f"min={float(t.min()):.4g}",
+        f"max={float(t.max()):.4g}",
+        f"mean={float(t.mean()):.4g}",
+    ]
+    if include_abs_mean:
+        parts.append(f"abs_mean={float(t.abs().mean()):.4g}")
+    if include_nnz:
+        parts.append(f"nnz={int((t.abs() > 0).sum())}/{t.numel()}")
+    if include_grad:
+        grad = tensor.grad
+        if grad is None:
+            parts.append("grad=None")
+        else:
+            g = grad.detach().float().reshape(-1)
+            parts.append(f"grad_abs_mean={float(g.abs().mean()):.4g}")
+            parts.append(f"grad_nnz={int((g.abs() > 0).sum())}/{g.numel()}")
+    return ",".join(parts)

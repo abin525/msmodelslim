@@ -56,11 +56,11 @@ class TestTrainableLinearQuantBlockTrainerInit(unittest.TestCase):
 
     def test_lr_default_from_config(self):
         trainer = _make_trainer()
-        self.assertAlmostEqual(trainer.config.lr, 0.05)
+        self.assertAlmostEqual(trainer.config.lr, 0.01)
 
     def test_lr_iters_zero_unchanged(self):
         trainer = _make_trainer(iters=0)
-        self.assertEqual(trainer.config.lr, 0.05)
+        self.assertEqual(trainer.config.lr, 0.01)
 
 
 class TestTrainableLinearQuantBlockTrainerCheckpoint(unittest.TestCase):

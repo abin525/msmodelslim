@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details.
 -------------------------------------------------------------------------
 """
 
+import json
 from typing import Dict, List, Optional, Sequence
 
 import torch
@@ -78,6 +79,15 @@ class TrainableLinearQuantProcessor(AutoSessionProcessor):
         return False
 
     def pre_run(self) -> None:
+        get_logger().info(
+            "TLQ config: %s",
+            json.dumps(
+                self.config.model_dump(mode="json", exclude_none=True),
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+        )
+
         for _, param in self.model.named_parameters():
             param.requires_grad_(False)
 

@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details.
 from __future__ import annotations
 
 import copy
+import logging
 from collections import defaultdict
 from typing import Any, Dict, List, Sequence, Set, Tuple, Union
 
@@ -41,7 +42,7 @@ from .checkpoint_selector import (
     save_best_params,
 )
 from .loss_evaluator import BlockLossEvaluator
-from msmodelslim.processor.trainable_linear_quant.core.ops.base import TLQOp
+from msmodelslim.processor.trainable_linear_quant.core.ops.base import TLQOp, format_tensor_dbg
 from msmodelslim.utils.seed import seed_all
 
 _BATCH_SIZE = 1
@@ -145,6 +146,36 @@ class TrainableLinearQuantBlockTrainer:
             lr_schedule = copy.deepcopy(self._lr_scheduler)
         return optimizer, lr_schedule
 
+    @torch.no_grad()
+    def _log_ops_param_dbg(
+        self,
+        block_name: str,
+        iter_idx: int,
+        tlq_ops: Sequence[TLQOp],
+        phase: str,
+    ) -> None:
+        """Per-op trainable param (/grad) snapshot; only emitted at DEBUG level."""
+        # logger.debug 会先求值实参；非 DEBUG 时跳过，避免每 iter 做张量统计。
+        if not get_logger().isEnabledFor(logging.DEBUG):
+            return
+        with_grad = phase == "pre_step"
+        for op in tlq_ops:
+            fields = [
+                f"{key}({format_tensor_dbg(tensor, include_abs_mean=True, include_grad=with_grad)})"
+                for key, tensor in op.train_params.items()
+                if isinstance(tensor, torch.Tensor)
+            ]
+            if not fields:
+                continue
+            get_logger().debug(
+                "block %s iter %d [%s] op %s: %s",
+                block_name,
+                iter_idx,
+                phase,
+                op.op_id,
+                " ".join(fields),
+            )
+
     @torch.enable_grad()
     def train_block(
         self,
@@ -190,6 +221,8 @@ class TrainableLinearQuantBlockTrainer:
                 should_save,
                 should_stop,
             )
+            # DEBUG：step 前看参数+梯度，确认各 Op 是否收到有效 grad。
+            self._log_ops_param_dbg(block_name, iter_idx, tlq_ops, phase="pre_step")
             if should_save:
                 save_best_params(tlq_ops)
 
@@ -198,6 +231,8 @@ class TrainableLinearQuantBlockTrainer:
                 return mean_loss, True
 
             self.step(optimizer, lr_schedule)
+            # DEBUG：step 后看参数是否被 SignSGD 更新。
+            self._log_ops_param_dbg(block_name, iter_idx, tlq_ops, phase="post_step")
             return mean_loss, False
 
         last_mean_loss = 0.0

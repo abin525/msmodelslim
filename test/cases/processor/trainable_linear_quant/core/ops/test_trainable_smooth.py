@@ -18,12 +18,12 @@ from msmodelslim.processor.anti_outlier.common.subgraph_type import (
     UpDownSubgraph,
 )
 from msmodelslim.processor.trainable_linear_quant import interface as tlq_interface
+from msmodelslim.processor.trainable_linear_quant.core.ops.base import format_tensor_dbg
 from msmodelslim.processor.trainable_linear_quant.core.ops.trainable_smooth import (
     TrainableSmoothOp,
     TrainableSmoothOpConfig,
     _register_non_fusion_smooth_hook,
     _resolve_smooth_fusion_layer,
-    _scale_dbg,
     get_non_fusion_smooth_hook_scales,
     remove_non_fusion_smooth_hooks,
     smooth_source_module,
@@ -102,8 +102,8 @@ class TestSmoothHelpers(unittest.TestCase):
         self.assertEqual(removed, 1)
         self.assertIsNone(get_non_fusion_smooth_hook_scales(linear))
 
-        self.assertEqual(_scale_dbg(None), "none")
-        self.assertIn("min=", _scale_dbg(torch.tensor([0.5, 1.5])))
+        self.assertEqual(format_tensor_dbg(None), "none")
+        self.assertIn("min=", format_tensor_dbg(torch.tensor([0.5, 1.5])))
 
     def test_config_validator(self):
         cfg = TrainableSmoothOpConfig(enable_subgraph_type=["norm-linear", "ov"])
