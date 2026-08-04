@@ -180,6 +180,130 @@ spec:
 | down_proj_online_layers | 指定使用在线旋转的down层 | `array[int]` | 用于指定哪些层的down_proj使用在线旋转，类型为由层索引组成的列表        | `[]`       |
 | export_extra_info       | 是否导出全局旋转信息     | `bool`       | 为 True 时注入相应 HookIR；若使用 ascend_v1_saver，会在量化权重路径下生成 optional 目录保存额外 safetensors（含 QuaRot 全局旋转矩阵），并在 quant_model_description.json 中追加描述字段；为 False 则不导出 | `True`     |
 
+### 无损自检
+
+QuaRot通过通用`lossless_check`容器完成处理前后自动自检。容器只包装一个子Processor，
+在同一Adapter请求内执行参考前向、子Processor处理、处理后前向、语义对齐和指标比较。
+比较完成后立即释放激活、Hook和Session，不累积整网hidden states。
+
+自检不是data-free流程。输入必须经过数据集加载、Adapter的`handle_dataset`和
+`generate_model_forward`。文本、多模态字段、MTP预处理和模型入参均由对应Adapter构造，
+容器不会猜测或生成token、图像、音频或hidden states。
+
+若子Processor未完整实现无损自检协议，或Adapter未实现`generate_model_forward`，
+容器会输出WARNING日志并跳过比较，但仍按原流程执行子Processor，不阻断正常处理。
+这类结果的`passed`为`null`，不能作为自检通过证据。
+
+#### 离线QuaRot自检
+
+离线QuaRot使用`quarot`子Processor，且必须配置`online: False`。不要在同一流程中再配置
+第二个`quarot`，否则模型权重会被重复处理。
+
+```yaml
+spec:
+  dataset: test.json
+  process:
+    - type: "lossless_check"
+      patterns:
+        - "model.layers.0.self_attn.*_proj"
+      configs:
+        - type: "quarot"
+          online: False
+          block_size: -1
+          export_extra_info: True
+```
+
+`dataset`沿用快速量化的标准数据集配置。建议先使用1至2条能触发目标结构的代表性样本；
+条件专家模型和多模态模型应补充覆盖必验路由或模态的样本。样本未触发的理论结构会记录为
+未观察目标，不会被错误计为通过。
+
+#### 容器配置
+
+| 字段名 | 类型 | 说明 | 默认值 |
+| --- | --- | --- | --- |
+| type | `string` | 外层固定为`lossless_check` | `"lossless_check"` |
+| configs | `array[object]` | 恰好一个子Processor；禁止嵌套容器 | 无 |
+| patterns | `array[string]` | 大小写敏感通配符，匹配完整结构名；多个pattern取并集 | `["*"]` |
+| metrics | `array[object]` | 可选的已注册指标列表 | `[]` |
+| default_metric_policy | `string` | 通用指标策略 | `"required"` |
+
+每个`metrics`元素支持以下字段：
+
+| 字段名 | 类型 | 说明 | 默认值 |
+| --- | --- | --- | --- |
+| name | `string` | 已注册的指标名，例如`cosine_similarity` | 无 |
+| threshold | `float` | 指标阈值；是否必填由指标实现决定 | `null` |
+| gating | `bool` | 是否参与通过/失败判定 | `true` |
+| options | `object` | 指标自定义选项，只允许布尔、整数、浮点数和字符串值 | `{}` |
+
+内置通用指标`numerical_equivalence`会根据Tensor dtype与数值尺度推导容差，同时记录
+逐元素接近性和分布误差。该指标不接受手工`threshold`或`options`覆盖。
+
+`default_metric_policy`语义如下：
+
+- `required`：通用指标作为关键指标，失败时立即终止；这是默认行为。
+- `auxiliary`：通用指标仅记录结果，由自定义关键指标决定是否通过。
+- `disabled`：不执行通用指标，必须至少配置一个`gating: true`的自定义指标。
+
+未显式配置`metrics`时，子Processor可通过`LosslessMetricProvider`推荐指标；否则使用
+用户配置。无论来源如何，最终必须至少存在一个关键指标。
+
+以下示例使用余弦相似度作为关键指标，并保留通用指标作为辅助信息：
+
+```yaml
+spec:
+  dataset: test.json
+  process:
+    - type: "lossless_check"
+      default_metric_policy: "auxiliary"
+      metrics:
+        - name: "cosine_similarity"
+          threshold: 0.9999
+          gating: true
+      configs:
+        - type: "quarot"
+          online: False
+          block_size: -1
+```
+
+#### 检查范围与判定
+
+容器在Adapter已有请求范围内捕获目标结构的input和output，并按真实调用顺序逐次比较。
+同一结构被多次调用时，每次调用使用独立的`invocation`编号。离线QuaRot右旋恢复处理后
+input坐标，左旋恢复处理后output坐标；同一目标存在多条旋转命令时按严格逆序恢复。
+Norm融合、bake mean、split旋转和全局旋转也会对齐到共同语义空间。
+
+`patterns`只限制比较范围，不改变子Processor的处理范围。未命中的pattern会统一告警；
+范围内理论结构不存在时报告`structure_not_found`。模型中存在但Adapter请求未暴露，
+或两次前向均未执行的结构写入`skipped_targets`。结构只在一次前向执行时，
+以`invocation_count_mismatch`立即失败。
+
+容器保证两次前向可比：比较期间临时使用评估态，处理后前向前回放Python、CPU及
+已初始化加速器的随机状态，退出时逐模块恢复训练状态。内部前向使用`no_grad`；
+成功后随机状态等价于只执行一次正式处理后前向，异常时恢复到请求开始前状态。
+
+常规关键指标通过时输出INFO日志。检测到首个异常后先写入结果，再输出ERROR日志并抛出异常，
+不继续执行后续结构。日志与结果会标明`processor`、`decoder`、`structure`、
+`structure_type`、`side`、`invocation`、`path`、`reason`、`metric_name`、
+`metric_value`和`threshold`。指标失败时使用四条连续ERROR记录，依次给出结论、失败位置、
+`failed_metrics`和`key_metrics`。其中`failed_metrics`逐项标明未达标子指标的实测值、
+期望比较关系和阈值，`key_metrics`保留本次判定的其他关键观测值。常见`reason`包括：
+
+- `metric_threshold_exceeded`：关键指标超过阈值。
+- `structure_not_found`：理论目标无法在模型中解析。
+- `invocation_count_mismatch`或`invocation_order_mismatch`：处理前后调用轨迹不一致。
+- `shape_mismatch`、`dtype_mismatch`或`device_mismatch`：Tensor基础属性变化。
+- `non_finite_value`：出现NaN或Inf。
+- `alignment_error`：子Processor无法恢复到共同语义空间。
+- `protocol_contract_invalid`：Session未完整实现约定接口。
+
+运行结果写入Context的`lossless_check.state.result`。结果只保存可序列化摘要，
+不保存Tensor、Module、Hook或Session。完整通过时`passed: true`；能力不足或目标未完整覆盖时
+`passed: null`并给出`skip_reason`；指标或结构异常时`passed: false`并记录首个异常。
+
+自检实际启用时，不支持分布式执行，也不支持需要KV Cache的子Processor。若因能力不足跳过自检，
+容器只代理子Processor原有行为。
+
 ## 模型适配
 
 ### 接口与数据结构
@@ -196,12 +320,10 @@ class QuaRotMode(Enum):
     BLOCK_HADAMARD = "block_hadamard"
     BLOCK_HADAMARD_SHIFTED = "block_hadamard_shifted"
 
-
 class RotSide(Enum):
     """旋转方向枚举"""
     LEFT = "left"  # 左旋转
     RIGHT = "right"  # 右旋转
-
 
 @dataclass
 class RotateCommand:
@@ -209,7 +331,6 @@ class RotateCommand:
     target: str  # 目标模块名称
     rot: Any  # 旋转矩阵
     side: RotSide  # 旋转方向
-
 
 @dataclass
 class RotatePair:
