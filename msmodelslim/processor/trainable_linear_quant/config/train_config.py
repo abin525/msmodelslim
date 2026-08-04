@@ -90,7 +90,7 @@ class BlockTrainConfig(BaseModel):
         description="梯度累加步数，用于在有限显存下调节等效 batch",
     )
     lr: float = Field(
-        default=0.05,
+        default=0.01,
         gt=0.0,
         validation_alias=AliasChoices("lr", "learning_rate"),
         description="全局基础学习率",

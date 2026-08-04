@@ -46,7 +46,7 @@ from msmodelslim.utils.plugin import register_plugin
 from msmodelslim.processor.trainable_linear_quant.core.kernels.base import FakeQuantStage
 from msmodelslim.processor.trainable_linear_quant.core.kernels.context import FakeQuantPipelineContext
 from msmodelslim.processor.trainable_linear_quant.core.wrapper import TrainableLinearQuantWrapper
-from .base import SubgraphTLQOp, TLQOpConfig
+from .base import SubgraphTLQOp, TLQOpConfig, format_tensor_dbg
 
 SMOOTH_SCALE_KEY = "smooth_scale"
 SMOOTH_SCALE_MIN = 0.1
@@ -106,13 +106,6 @@ def _register_non_fusion_smooth_hook(layer: nn.Module, scales: torch.Tensor) -> 
     hook_ir = NonFusionSmoothQuantHookIR(scales.clone())
     hook_handle = layer.register_forward_pre_hook(hook_ir)
     hook_ir.set_hook_handle(hook_handle)
-
-
-def _scale_dbg(scale: Optional[torch.Tensor]) -> str:
-    if scale is None:
-        return "none"
-    s = scale.detach().float().reshape(-1).cpu()
-    return f"min={float(s.min()):.4g},max={float(s.max()):.4g},mean={float(s.mean()):.4g}"
 
 
 class TrainableSmoothOpConfig(TLQOpConfig):
@@ -185,8 +178,8 @@ class TrainableSmoothOp(SubgraphTLQOp):
                 get_logger().info(
                     "[trainable_smooth] bind %s s_o(%s) s_t_init(%s)",
                     name,
-                    _scale_dbg(s_o),
-                    _scale_dbg(self._smooth_scale),
+                    format_tensor_dbg(s_o),
+                    format_tensor_dbg(self._smooth_scale),
                 )
 
     def _listener_smooth_scale(self, scale: torch.Tensor) -> torch.Tensor:
@@ -257,9 +250,9 @@ class TrainableSmoothOp(SubgraphTLQOp):
                 get_logger().info(
                     "[trainable_smooth] finalize %s s_o(%s) s_t(%s) s(%s)",
                     name,
-                    _scale_dbg(prior_s),
-                    _scale_dbg(s_t),
-                    _scale_dbg(merged),
+                    format_tensor_dbg(prior_s),
+                    format_tensor_dbg(s_t),
+                    format_tensor_dbg(merged),
                 )
                 remove_non_fusion_smooth_hooks(layer)
                 _register_non_fusion_smooth_hook(layer, merged.detach().clone())
@@ -267,8 +260,8 @@ class TrainableSmoothOp(SubgraphTLQOp):
             get_logger().info(
                 "[trainable_smooth] finalize %s s_o(none) s_t(%s) s(%s)",
                 name,
-                _scale_dbg(s_t),
-                _scale_dbg(s_t),
+                format_tensor_dbg(s_t),
+                format_tensor_dbg(s_t),
             )
             remove_non_fusion_smooth_hooks(layer)
             _register_non_fusion_smooth_hook(layer, s_t.detach().clone())

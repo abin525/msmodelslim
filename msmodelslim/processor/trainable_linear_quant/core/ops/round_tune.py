@@ -25,6 +25,7 @@ from pydantic import Field
 from torch import nn
 
 from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.plugin import register_plugin
 
 from msmodelslim.ir.qal import QDType
@@ -41,7 +42,7 @@ from msmodelslim.processor.trainable_linear_quant.core.kernels.mxfp import (
     _reshape_blocks_last_dim,
 )
 
-from .base import LinearTLQOp, TLQOpConfig
+from .base import LinearTLQOp, TLQOpConfig, format_tensor_dbg
 
 
 class RoundTuneOpConfig(TLQOpConfig):
@@ -94,16 +95,32 @@ class RoundTuneOp(LinearTLQOp):
         if self._kernel_family not in ("int", "mxfp"):
             raise UnsupportedError(f"RoundTuneOp does not support dtype {w_kernel.config.dtype!r}")
         self._value: Optional[nn.Parameter] = None
+        self._value_init_dbg = "none"
 
     def bind(self) -> None:
         weight = self.target_modules[self.layer_path].orig_layer.weight
         dev = weight.device
         self._value = nn.Parameter(torch.zeros(weight.shape, dtype=torch.float32, device=dev), requires_grad=True)
+        self._value_init_dbg = format_tensor_dbg(self._value, include_abs_mean=True, include_nnz=True)
+        get_logger().info(
+            "[round_tune] bind %s family=%s v_init(%s)",
+            self.layer_path,
+            self._kernel_family,
+            self._value_init_dbg,
+        )
         wrapper = self.target_modules[self.layer_path]
         wrapper.register_train_op(self, side="weight")
         wrapper.w_kernel.add_listener(self._on_stage, op_id=self.op_id)
 
     def unbind(self) -> None:
+        # load_best_params 已在 Processor finalize 前调用；此处打印最优快照数值便于对比初值。
+        get_logger().info(
+            "[round_tune] finalize %s family=%s v_init(%s) v(%s)",
+            self.layer_path,
+            self._kernel_family,
+            self._value_init_dbg,
+            format_tensor_dbg(self._value, include_abs_mean=True, include_nnz=True),
+        )
         self.target_modules[self.layer_path].w_kernel.remove_listeners(self.op_id)
 
     @property

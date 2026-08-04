@@ -14,7 +14,7 @@ from msmodelslim.processor.trainable_linear_quant.config.train_config import (
 class TestBlockTrainConfigResolved:
     def test_lr_default(self):
         cfg = BlockTrainConfig()
-        assert cfg.lr == pytest.approx(0.05)
+        assert cfg.lr == pytest.approx(0.01)
 
     def test_lr_explicit(self):
         cfg = BlockTrainConfig(lr=0.02)
@@ -22,7 +22,7 @@ class TestBlockTrainConfigResolved:
 
     def test_lr_iters_zero_unchanged(self):
         cfg = BlockTrainConfig(iters=0)
-        assert cfg.lr == pytest.approx(0.05)
+        assert cfg.lr == pytest.approx(0.01)
 
     def test_negative_iters_raises(self):
         with pytest.raises(Exception):

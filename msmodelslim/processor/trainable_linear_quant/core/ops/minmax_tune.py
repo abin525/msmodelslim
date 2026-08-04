@@ -25,6 +25,7 @@ from pydantic import Field
 from torch import nn
 
 from msmodelslim.utils.exception import UnsupportedError
+from msmodelslim.utils.logging import get_logger
 from msmodelslim.utils.plugin import register_plugin
 
 from msmodelslim.processor.trainable_linear_quant.core.kernels.base import FakeQuantStage
@@ -36,7 +37,7 @@ from msmodelslim.processor.trainable_linear_quant.core.kernels.context import (
 from msmodelslim.processor.trainable_linear_quant.core.kernels.int import IntFakeQuantContext
 from msmodelslim.processor.trainable_linear_quant.core.kernels.mxfp import MxFakeQuantContext
 
-from .base import LinearTLQOp, TLQOpConfig
+from .base import LinearTLQOp, TLQOpConfig, format_tensor_dbg
 
 
 class MinmaxTuneOpConfig(TLQOpConfig):
@@ -63,6 +64,8 @@ class MinmaxTuneOp(LinearTLQOp):
             raise UnsupportedError(f"MinmaxTuneOp does not support dtype {w_kernel.config.dtype!r}")
         self._min_scale: Optional[nn.Parameter] = None
         self._max_scale: Optional[nn.Parameter] = None
+        self._min_scale_init_dbg = "none"
+        self._max_scale_init_dbg = "none"
 
     def bind(self) -> None:
         weight = self.target_modules[self.layer_path].orig_layer.weight
@@ -72,11 +75,30 @@ class MinmaxTuneOp(LinearTLQOp):
         if self._kernel_family == "int":
             self._min_scale = nn.Parameter(torch.ones(shape, dtype=torch.float32, device=dev), requires_grad=True)
         self._max_scale = nn.Parameter(torch.ones(shape, dtype=torch.float32, device=dev), requires_grad=True)
+        self._min_scale_init_dbg = format_tensor_dbg(self._min_scale)
+        self._max_scale_init_dbg = format_tensor_dbg(self._max_scale)
+        get_logger().info(
+            "[minmax_tune] bind %s family=%s min_scale_init(%s) max_scale_init(%s)",
+            self.layer_path,
+            self._kernel_family,
+            self._min_scale_init_dbg,
+            self._max_scale_init_dbg,
+        )
         wrapper = self.target_modules[self.layer_path]
         wrapper.register_train_op(self, side="weight")
         wrapper.w_kernel.add_listener(self._on_stage, op_id=self.op_id)
 
     def unbind(self) -> None:
+        # load_best_params 已在 Processor finalize 前调用；此处打印最优快照数值便于对比初值。
+        get_logger().info(
+            "[minmax_tune] finalize %s family=%s min_scale_init(%s) min_scale(%s) max_scale_init(%s) max_scale(%s)",
+            self.layer_path,
+            self._kernel_family,
+            self._min_scale_init_dbg,
+            format_tensor_dbg(self._min_scale),
+            self._max_scale_init_dbg,
+            format_tensor_dbg(self._max_scale),
+        )
         self.target_modules[self.layer_path].w_kernel.remove_listeners(self.op_id)
 
     @property
