@@ -213,26 +213,6 @@ spec:
           export_extra_info: True
 ```
 
-#### 在线QuaRot自检
-
-实现`OnlineQuaRotInterface`的模型可将`online_quarot`作为子Processor。容器按
-`RotationType.INPUT`、`OUTPUT`、`REPLACE`或`OFFLINE`恢复输入或输出的公共语义空间，
-同一套Session机制可用于Wan2.2等在线旋转场景。
-
-```yaml
-spec:
-  dataset: test.json
-  process:
-    - type: "lossless_check"
-      patterns:
-        - "blocks.0.*attn.*_rot"
-      configs:
-        - type: "online_quarot"
-          include:
-            - "blocks.0.*"
-          block_size: -1
-```
-
 `dataset`沿用快速量化的标准数据集配置。建议先使用1至2条能触发目标结构的代表性样本；
 条件专家模型和多模态模型应补充覆盖必验路由或模态的样本。样本未触发的理论结构会记录为
 未观察目标，不会被错误计为通过。
