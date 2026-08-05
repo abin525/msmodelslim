@@ -117,6 +117,7 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
         return {
             qir.W8A8StaticFakeQuantLinear: self.on_w8a8_static,
             qir.W8A8DynamicPerChannelFakeQuantLinear: self.on_w8a8_dynamic_per_channel,
+            qir.FakeQuantDynamicCache: self.on_fake_quant_dynamic_cache,
             nn.Linear: self.on_float_linear,
             nn.Module: self.on_float_module,
         }
@@ -169,6 +170,46 @@ class CompressedTensorsQuantFormat(QuantFormatBase):
 
             if module.bias is not None:
                 self.safetensors_writer.write(prefix + ".bias", module.bias)
+
+    def on_fake_quant_dynamic_cache(self, prefix: str, module: qir.FakeQuantDynamicCache) -> None:
+        """KV Cache (C8) 量化参数保存。"""
+        prefix_list = prefix.split(".")
+        prefix_no_last = ".".join(prefix_list[:-1])
+        with torch.device(module.kv_cache_scale.device):
+            if "key_states" in prefix_list[-1]:
+                self.safetensors_writer.write(
+                    prefix_no_last + ".k_proj.kv_cache_scale",
+                    module.kv_cache_scale.to(torch.float32),
+                )
+                if torch.any(module.kv_cache_offset != 0):
+                    self.safetensors_writer.write(
+                        prefix_no_last + ".k_proj.kv_cache_zero_point",
+                        module.kv_cache_offset,
+                    )
+            elif "value_states" in prefix_list[-1]:
+                self.safetensors_writer.write(
+                    prefix_no_last + ".v_proj.kv_cache_scale",
+                    module.kv_cache_scale.to(torch.float32),
+                )
+                if torch.any(module.kv_cache_offset != 0):
+                    self.safetensors_writer.write(
+                        prefix_no_last + ".v_proj.kv_cache_zero_point",
+                        module.kv_cache_offset,
+                    )
+            else:
+                logger.warning(
+                    "Unknown dynamic cache prefix: %s, saving with original prefix",
+                    prefix,
+                )
+                self.safetensors_writer.write(
+                    prefix + ".kv_cache_scale",
+                    module.kv_cache_scale.to(torch.float32),
+                )
+                if torch.any(module.kv_cache_offset != 0):
+                    self.safetensors_writer.write(
+                        prefix + ".kv_cache_zero_point",
+                        module.kv_cache_offset,
+                    )
 
     def on_float_linear(self, prefix: str, module: nn.Linear) -> None:
         logger.debug("Exporting float Linear layer (unquantized): %s", prefix)

@@ -32,7 +32,9 @@ import msmodelslim.ir as qir
 from msmodelslim import logger
 from msmodelslim.format.compressed_tensors_format.config.base import QuantizationFormat
 from msmodelslim.format.compressed_tensors_format.quantization.quant_args import (
+    QuantizationArgs,
     QuantizationStrategy,
+    QuantizationType,
 )
 from msmodelslim.format.compressed_tensors_format.quantization.quant_scheme import (
     QuantizationScheme,
@@ -238,3 +240,49 @@ def _compress_module_names_to_regex(module_names: List[str]) -> List[str]:
     if not regex_body:
         return []
     return [f"re:{regex_body}(?![.\\w])"]
+
+
+def infer_kv_cache_scheme(model: nn.Module) -> QuantizationArgs | None:
+    """从量化后的模型推断 KV Cache 量化方案（C8）。
+
+    扫描模型中的 ``FakeQuantDynamicCache`` 模块，取第一个出现的模块作为
+    KV Cache 全局量化方案（各层 KV 量化策略在当前实现中是统一的）。
+    """
+    kv_cache_module: qir.FakeQuantDynamicCache | None = None
+    kv_cache_count = 0
+
+    for module in model.modules():
+        if isinstance(module, qir.FakeQuantDynamicCache):
+            if kv_cache_module is None:
+                kv_cache_module = module
+            kv_cache_count += 1
+
+    if kv_cache_module is None:
+        return None
+
+    x_scheme = getattr(kv_cache_module, "x_q_scheme", None)
+    symmetric = False
+    if x_scheme is not None:
+        symmetric = bool(getattr(x_scheme, "symmetric", False))
+
+    has_offset = False
+    try:
+        offset = kv_cache_module.kv_cache_offset
+        has_offset = torch.any(offset != 0).item()
+    except Exception:
+        has_offset = False
+
+    scheme = QuantizationArgs(
+        num_bits=8,
+        type=QuantizationType.INT,
+        strategy=QuantizationStrategy.CHANNEL,
+        symmetric=symmetric,
+        dynamic=False,
+        observer="memoryless_minmax",
+    )
+    logger.info(
+        "Inferred KV cache quantization scheme from %d module(s): symmetric=%s",
+        kv_cache_count,
+        symmetric,
+    )
+    return scheme

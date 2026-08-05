@@ -91,5 +91,5 @@ spec:
 
   dataset: mix_calib.jsonl
   save:
-    - type: "ascendv1_saver"
+    - type: "compressed_tensors"
       part_file_size: 4

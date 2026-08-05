@@ -40,6 +40,7 @@ from msmodelslim.format.compressed_tensors_format.config.base import (
 from msmodelslim.format.compressed_tensors_format.quantization.quant_config_builder import (
     infer_config_groups,
     infer_ignore,
+    infer_kv_cache_scheme,
     infer_root_format,
 )
 from msmodelslim.format.compressed_tensors_format.quantization.quant_args import QuantizationArgs
@@ -95,16 +96,16 @@ class QuantizationConfig(BaseModel):
     @classmethod
     def from_model(cls, model: nn.Module) -> Optional["QuantizationConfig"]:
         """从量化后的模型反向推导完整的 ``QuantizationConfig``。"""
-        # 暂不支持kv cache量化, 先设置为None; todo: 支持kv cache量化
         config_groups = infer_config_groups(model)
-        if not config_groups:
+        kv_cache_scheme = infer_kv_cache_scheme(model)
+        if not config_groups and kv_cache_scheme is None:
             logger.warning("No quantized modules found; config groups inference skipped")
             return None
 
         return cls(
-            config_groups=config_groups,
-            kv_cache_scheme=None,
-            format=infer_root_format(config_groups),
+            config_groups=config_groups if config_groups else {"group_0": QuantizationScheme(targets=["Linear"])},
+            kv_cache_scheme=kv_cache_scheme,
+            format=infer_root_format(config_groups) if config_groups else QuantizationFormat.int_quantized,
             quantization_status=QuantizationStatus.COMPRESSED,
             ignore=infer_ignore(model),
         )
